@@ -126,6 +126,13 @@ has_policy_section() { grep -qE "^#+[[:space:]]+$1[[:space:]]*\$" "$root/CLAUDE.
 # user-level settings file.
 entry_has() { printf '%s\n' "$1" | awk -v p="$2" 'index($0, p) == 1 { hit = 1 } END { exit !hit }'; }
 
+# jq_lf ARGS... — jq with carriage returns stripped from its output. A native Windows jq build
+# ends every output line with CRLF, and a stray CR breaks exact-match greps, string compares,
+# integer guards and `$`-anchored seds on that output; the same `| tr -d '\r'` convention as the
+# gh reads below. Under this script's `set -uo pipefail` the function's exit status is jq's, not
+# tr's. Exit-status-only probes (`jq -e . FILE >/dev/null`) read no output and stay on bare jq.
+jq_lf() { jq "$@" | tr -d '\r'; }
+
 # bt — a single backtick, hoisted here (was previously local to the test-suite-ratchet check
 # below) so both that check and the verification-scope candidate scan (see
 # claude_md_verification_scope/verification_candidates below) can build the same documented
@@ -691,7 +698,7 @@ if [ "$provider" = codex ]; then
   # could never reach hooks/list at all.
   cx_client_version="0"
   if $jq_ready; then
-    cx_v="$(jq -r '.version // empty' "$cx_plugin_root/.claude-plugin/plugin.json" 2>/dev/null)"
+    cx_v="$(jq_lf -r '.version // empty' "$cx_plugin_root/.claude-plugin/plugin.json" 2>/dev/null)"
     [ -n "$cx_v" ] && [ "$cx_v" != "null" ] && cx_client_version="$cx_v"
   fi
 
@@ -701,7 +708,7 @@ if [ "$provider" = codex ]; then
   # from a missing, unreadable, or unparseable hooks.json, or one with no recognisable hook
   # entries — fails the same "can't tell" way as codex/jq being absent, rather than only being
   # caught later (or not at all) once the exchange has already run.
-  cx_expected="$(jq -r '.hooks[][]?.hooks[]?.command // empty' "$cx_plugin_root/hooks/hooks.json" 2>/dev/null | sed -n 's|.*/hooks/\([A-Za-z0-9._-]*\.sh\).*|\1|p')"
+  cx_expected="$(jq_lf -r '.hooks[][]?.hooks[]?.command // empty' "$cx_plugin_root/hooks/hooks.json" 2>/dev/null | sed -n 's|.*/hooks/\([A-Za-z0-9._-]*\.sh\).*|\1|p')"
   cx_reply=""
   # cx_hooks_list — starts `codex app-server`, sends exactly two JSON-RPC requests plus the
   # `initialized` notification through a background pipeline writer (initialize with clientInfo,
@@ -714,15 +721,15 @@ if [ "$provider" = codex ]; then
   cx_hooks_list() {
     local tmp req_init req_inited req_hooks pid n m have
     tmp="$(mktemp -d "${TMPDIR:-/tmp}/tbf-codex-hooks.XXXXXX" 2>/dev/null)" || return 1
-    req_init="$(jq -cn --arg version "$cx_client_version" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"check-harness","version":$version}}}')"
-    req_inited="$(jq -cn '{"jsonrpc":"2.0","method":"initialized","params":{}}')"
-    req_hooks="$(jq -cn --arg cwd "$root" '{"jsonrpc":"2.0","id":2,"method":"hooks/list","params":{"cwds":[$cwd]}}')"
+    req_init="$(jq_lf -cn --arg version "$cx_client_version" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"check-harness","version":$version}}}')"
+    req_inited="$(jq_lf -cn '{"jsonrpc":"2.0","method":"initialized","params":{}}')"
+    req_hooks="$(jq_lf -cn --arg cwd "$root" '{"jsonrpc":"2.0","id":2,"method":"hooks/list","params":{"cwds":[$cwd]}}')"
     (
       printf '%s\n%s\n%s\n' "$req_init" "$req_inited" "$req_hooks"
       n=0
       while [ "$n" -lt "$CODEX_HOOKS_LIST_WAIT" ]; do
         [ -f "$tmp/done" ] && break
-        have="$(jq -R -c 'fromjson? | select(type=="object" and .id==2)' "$tmp/out" 2>/dev/null | head -1)"
+        have="$(jq_lf -R -c 'fromjson? | select(type=="object" and .id==2)' "$tmp/out" 2>/dev/null | head -1)"
         [ -n "$have" ] && break
         sleep 1
         n=$((n+1))
@@ -738,7 +745,7 @@ if [ "$provider" = codex ]; then
     kill "$pid" 2>/dev/null
     : >"$tmp/done"
     wait 2>/dev/null
-    cx_reply="$(jq -R -c 'fromjson? | select(type=="object" and .id==2)' "$tmp/out" 2>/dev/null | head -1)"
+    cx_reply="$(jq_lf -R -c 'fromjson? | select(type=="object" and .id==2)' "$tmp/out" 2>/dev/null | head -1)"
     rm -rf "$tmp"
   }
 
@@ -754,15 +761,15 @@ if [ "$provider" = codex ]; then
     if [ -z "$cx_reply" ]; then
       bad "hook trust: no hooks/list reply$cx_hooks_fix"
     else
-      cx_has_error="$(printf '%s' "$cx_reply" | jq -r 'if .error then "true" else "false" end' 2>/dev/null)"
+      cx_has_error="$(printf '%s' "$cx_reply" | jq_lf -r 'if .error then "true" else "false" end' 2>/dev/null)"
       if [ "$cx_has_error" = "true" ]; then
         bad "hook trust: codex app-server rejected hooks/list$cx_hooks_fix"
       else
-        cx_has_cfg_errors="$(printf '%s' "$cx_reply" | jq -r 'if ([.result.data[]?.errors[]?] | length) > 0 then "true" else "false" end' 2>/dev/null)"
+        cx_has_cfg_errors="$(printf '%s' "$cx_reply" | jq_lf -r 'if ([.result.data[]?.errors[]?] | length) > 0 then "true" else "false" end' 2>/dev/null)"
         if [ "$cx_has_cfg_errors" = "true" ]; then
           bad "hook trust: Codex reported hook configuration error(s)$cx_hooks_fix"
         else
-          cx_loaded="$(printf '%s' "$cx_reply" | jq -r '.result.data[]?.hooks[]? | select(.source=="plugin" and .enabled!=false) | .command' 2>/dev/null)"
+          cx_loaded="$(printf '%s' "$cx_reply" | jq_lf -r '.result.data[]?.hooks[]? | select(.source=="plugin" and .enabled!=false) | .command' 2>/dev/null)"
           cx_missing=""
           while IFS= read -r cx_hook_name; do
             [ -n "$cx_hook_name" ] || continue
@@ -773,7 +780,7 @@ EOF
           if [ -n "$cx_missing" ]; then
             bad "hook trust: plugin hook(s) not loaded by Codex:$cx_missing$cx_hooks_fix"
           else
-            cx_untrusted="$(printf '%s' "$cx_reply" | jq -r '
+            cx_untrusted="$(printf '%s' "$cx_reply" | jq_lf -r '
               .result.data[]?.hooks[]? |
               select(.enabled!=false and (.trustStatus!="trusted" and .trustStatus!="managed")) |
               "\(.source):\(.key|gsub("[^A-Za-z0-9._:/@-]";"?")) (\(.trustStatus))"
@@ -867,14 +874,14 @@ if $jq_ready; then
       continue
     fi
     read_list="$read_list$settings_label, "
-    file_deny="$(jq -r '.permissions.deny[]? // empty' "$settings_file" 2>/dev/null)"
-    file_allow="$(jq -r '.permissions.allow[]? // empty' "$settings_file" 2>/dev/null)"
+    file_deny="$(jq_lf -r '.permissions.deny[]? // empty' "$settings_file" 2>/dev/null)"
+    file_allow="$(jq_lf -r '.permissions.allow[]? // empty' "$settings_file" 2>/dev/null)"
     entry_has "$file_deny" "Bash(gh pr merge" && merge_deny_src="$merge_deny_src$settings_label, "
     entry_has "$file_allow" "Bash(gh pr merge" && merge_allow_src="$merge_allow_src$settings_label, "
     allow_union="${allow_union}${file_allow}"$'\n'
-    file_disable="$(jq -r '.disableAllHooks? // empty' "$settings_file" 2>/dev/null)"
+    file_disable="$(jq_lf -r '.disableAllHooks? // empty' "$settings_file" 2>/dev/null)"
     [ "$file_disable" = "true" ] && disable_hooks_src="$disable_hooks_src$settings_label, "
-    file_default_mode="$(jq -r '.permissions.defaultMode? // empty' "$settings_file" 2>/dev/null)"
+    file_default_mode="$(jq_lf -r '.permissions.defaultMode? // empty' "$settings_file" 2>/dev/null)"
     if [ -z "$file_default_mode" ]; then
       dm_display="(unset)"
     else
@@ -924,8 +931,8 @@ elif ! $jq_ready; then
 elif ! jq -e . "$settings" >/dev/null 2>&1; then
   bad ".claude/settings.json does not parse as JSON — Claude Code cannot load these rules, so every grant and deny in the file is inoperative; fix the syntax (a trailing comma is the usual cause) and re-run"
 else
-  allow_raw="$(jq -r '.permissions.allow[]? // empty' "$settings" 2>/dev/null)"
-  deny_raw="$(jq -r '.permissions.deny[]? // empty' "$settings" 2>/dev/null)"
+  allow_raw="$(jq_lf -r '.permissions.allow[]? // empty' "$settings" 2>/dev/null)"
+  deny_raw="$(jq_lf -r '.permissions.deny[]? // empty' "$settings" 2>/dev/null)"
   allow_list_read=true
 
   # Capture-then-test (#255), not a `find` writer piped into `grep`'s quiet mode: that early-exit
@@ -1036,8 +1043,8 @@ EOF
   if [ ! -f "$tmpl" ] || ! jq -e . "$tmpl" >/dev/null 2>&1; then
     wrn "could not read the plugin's templates/repo-settings.json (expected at $tmpl) — skipping the permission drift check"
   else
-    tmpl_allow="$(jq -r '.permissions.allow[]? // empty' "$tmpl")"
-    tmpl_deny="$(jq -r '.permissions.deny[]? // empty' "$tmpl" | grep -vxF 'Bash(gh pr merge:*)')"
+    tmpl_allow="$(jq_lf -r '.permissions.allow[]? // empty' "$tmpl")"
+    tmpl_deny="$(jq_lf -r '.permissions.deny[]? // empty' "$tmpl" | grep -vxF 'Bash(gh pr merge:*)')"
     diff_side() {  # $1=template list  $2=already-extracted repo list -> sets n_missing/out_missing
       n_missing=0; out_missing=""
       while IFS= read -r e; do
@@ -1636,7 +1643,7 @@ if $gh_ready && [ -n "$default_branch" ]; then
   if [ -n "$repo_slug" ] && prot="$(gh api "repos/$repo_slug/branches/$default_branch/protection" 2>/dev/null)"; then
     prot_src=classic
   elif [ -n "$repo_slug" ] && $jq_ready && rules="$(gh api "repos/$repo_slug/rules/branches/$default_branch?per_page=100" 2>/dev/null)"; then
-    rules_n="$(printf '%s' "$rules" | jq -r '
+    rules_n="$(printf '%s' "$rules" | jq_lf -r '
       if type == "array" then
         [.[] | objects | select(
           .type == "pull_request" or
@@ -1651,7 +1658,7 @@ if $gh_ready && [ -n "$default_branch" ]; then
       ''|*[!0-9]*) rules_n=0 ;;
     esac
     if [ "$rules_n" -gt 0 ]; then
-      prot="$(printf '%s' "$rules" | jq -c '
+      prot="$(printf '%s' "$rules" | jq_lf -c '
         [.[] | objects | select(.type == "required_status_checks")] as $rsc
         | [.[] | objects | select(.type == "pull_request")] as $pr
         | (if ($rsc|length) > 0 then {required_status_checks: {strict: any($rsc[]; .parameters.strict_required_status_checks_policy == true), contexts: ([$rsc[] | .parameters.required_status_checks[]? | .context // empty] | unique)}} else {} end)
@@ -1675,13 +1682,13 @@ if $gh_ready && [ -n "$default_branch" ]; then
     # ruleset-derived $prot, since the normaliser above shapes it identically to the classic
     # document.
     if $merge_effective && $jq_ready; then
-      strict="$(printf '%s' "$prot" | jq -r 'if .required_status_checks.strict == true then "true" else "false" end' 2>/dev/null || true)"
+      strict="$(printf '%s' "$prot" | jq_lf -r 'if .required_status_checks.strict == true then "true" else "false" end' 2>/dev/null || true)"
       if [ "$strict" = "true" ]; then
         ok "branch protection: up-to-date branches are required before merge (required_status_checks.strict)"
       else
         wrn "$PROTECTION_STRICT_WARN_STEM — a PR can merge whose CI ran against a base the default branch has since moved past; the merge floor's own up-to-date rail mitigates this on the harness side, but GitHub itself won't enforce it"
       fi
-      ctx_count="$(printf '%s' "$prot" | jq -r '[((.required_status_checks.checks // []) | length), ((.required_status_checks.contexts // []) | length)] | max' 2>/dev/null || true)"
+      ctx_count="$(printf '%s' "$prot" | jq_lf -r '[((.required_status_checks.checks // []) | length), ((.required_status_checks.contexts // []) | length)] | max' 2>/dev/null || true)"
       case "$ctx_count" in
         ''|*[!0-9]*) ctx_count=0 ;;
       esac
@@ -1690,7 +1697,7 @@ if $gh_ready && [ -n "$default_branch" ]; then
       else
         wrn "$PROTECTION_CHECKS_WARN_STEM — a green mergeStateStatus proves nothing about CI when nothing is required to pass before merge"
       fi
-      reviews="$(printf '%s' "$prot" | jq -r 'if .required_pull_request_reviews then "configured" else "not configured" end' 2>/dev/null || true)"
+      reviews="$(printf '%s' "$prot" | jq_lf -r 'if .required_pull_request_reviews then "configured" else "not configured" end' 2>/dev/null || true)"
       case "$reviews" in
         configured) ok "branch protection: required PR reviews are configured" ;;
         *) ok "branch protection: required PR reviews are not configured" ;;

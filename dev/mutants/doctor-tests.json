@@ -922,7 +922,7 @@
       "filter": "codex-doctor-hooks-",
       "edits": [
         {
-          "from": "        cx_has_cfg_errors=\"$(printf '%s' \"$cx_reply\" | jq -r 'if ([.result.data[]?.errors[]?] | length) > 0 then \"true\" else \"false\" end' 2>/dev/null)\"\n        if [ \"$cx_has_cfg_errors\" = \"true\" ]; then",
+          "from": "        cx_has_cfg_errors=\"$(printf '%s' \"$cx_reply\" | jq_lf -r 'if ([.result.data[]?.errors[]?] | length) > 0 then \"true\" else \"false\" end' 2>/dev/null)\"\n        if [ \"$cx_has_cfg_errors\" = \"true\" ]; then",
           "to": "        cx_has_cfg_errors=\"false\"\n        if [ \"$cx_has_cfg_errors\" = \"true\" ]; then"
         }
       ],
@@ -969,8 +969,8 @@
       "filter": "codex-doctor-healthy",
       "edits": [
         {
-          "from": "    req_init=\"$(jq -cn --arg version \"$cx_client_version\" '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"check-harness\",\"version\":$version}}}')\"",
-          "to": "    req_init=\"$(jq -cn --arg version \"$cx_client_version\" '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}')\""
+          "from": "    req_init=\"$(jq_lf -cn --arg version \"$cx_client_version\" '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"check-harness\",\"version\":$version}}}')\"",
+          "to": "    req_init=\"$(jq_lf -cn --arg version \"$cx_client_version\" '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}')\""
         }
       ],
       "expect_fail": [
@@ -1051,6 +1051,7 @@
       ],
       "expect_fail": [
         "codex-doctor-protection-ruleset",
+        "crlf-jq-protection-ruleset",
         "protection-ruleset-healthy",
         "protection-ruleset-multi",
         "protection-ruleset-pr-only",
@@ -2681,6 +2682,58 @@
       ],
       "expect_fail": [
         "changelog-merge-submodule"
+      ]
+    },
+    {
+      "name": "674-jq-lf-no-strip",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "crlf-jq-",
+      "edits": [
+        {
+          "from": "jq \"$@\" | tr -d '\\r'",
+          "to": "jq \"$@\""
+        }
+      ],
+      "expect_fail": [
+        "crlf-jq-deny-filter",
+        "crlf-jq-drift-allow",
+        "crlf-jq-stale-c",
+        "crlf-jq-guard-coverage",
+        "crlf-jq-scalars",
+        "crlf-jq-protection",
+        "crlf-jq-protection-ruleset"
+      ]
+    },
+    {
+      "name": "674-tmpl-deny-bare-jq",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "crlf-jq-",
+      "edits": [
+        {
+          "from": "jq_lf -r '.permissions.deny[]? // empty' \"$tmpl\" | grep -vxF",
+          "to": "jq -r '.permissions.deny[]? // empty' \"$tmpl\" | grep -vxF"
+        }
+      ],
+      "expect_fail": [
+        "crlf-jq-deny-filter",
+        "crlf-jq-guard-coverage"
+      ]
+    },
+    {
+      "name": "674-disable-hooks-bare-jq",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "crlf-jq-",
+      "edits": [
+        {
+          "from": "jq_lf -r '.disableAllHooks? // empty'",
+          "to": "jq -r '.disableAllHooks? // empty'"
+        }
+      ],
+      "expect_fail": [
+        "crlf-jq-scalars"
       ]
     }
   ]
