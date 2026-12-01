@@ -100,7 +100,7 @@
 # "the scan" section) with a different emitter. A change to any of the following must be applied by hand to
 # BOTH files: segment breaking; normalize(); the empty-normalised-token skip (also in the subcommand
 # search); the repeat-until-exhausted PREFIX_WORDS skip (a once-only skip is a known regression
-# class); the command-word case fold; the CR strip; the #449 assignment-parity
+# class) and the repeat-count skip; the command-word case fold; the CR strip; the #449 assignment-parity
 # trigger; the #518 value context; the backslash-newline joiner (#556), the one-line awk program that opens the
 # scan statement, which must stay byte-identical in both files. The #537 interpreter-option rule is this
 # script's own: agent-boundary.sh reads interpreter options through its #518 value context instead (its
@@ -184,8 +184,9 @@ push_t0=$SECONDS
 PUSH_DEFAULT_BRANCH_FALLBACK="main master"
 # PREFIX_WORDS: byte-identical to hooks/agent-boundary.sh's, pinned by gate 4.40(c); that file holds the
 # reasoning. Words after which the next word is still in command position: interpreter-indirection words, the
-# shell reserved words that directly precede a command (if, then, do, while, !), and eval.
-PREFIX_WORDS="env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval"
+# shell reserved words that directly precede a command (if, then, do, while, !), eval and trap, and the zsh
+# modifiers noglob, nocorrect and repeat (which also consumes its count token); the zsh modifier - is left out.
+PREFIX_WORDS="env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval trap noglob nocorrect repeat"
 GIT_GLOBAL_OPTS_WITH_VALUE="-c -C --git-dir --work-tree --namespace --config-env --exec-path"
 # PATH_ERE (#269): byte-identical to hooks/git-c-guard.sh's, pinned by gate 4.42. is_c_target_path() uses it to
 # decide whether a push segment's `git -C <path>` value is trusted enough to resolve ("Repo resolution").
@@ -576,8 +577,9 @@ function ip_value_ok(w,    h, n) {
 # token, in order: an assignment (#292: a GIT_REPO_ENV_VARS name sets unres; #439: a GIT_CONFIG_* name sets
 # cmdcfg; #448: a relocation name sets reloc; #449: an odd quote count or trailing backslash is a trigger); a
 # token whose normalised, case-folded form is empty (skipped); then the #518 value-context trigger and the
-# #537 interpreter-option arm, each described at its code; a PREFIX_WORDS member (skipped, sets saw_prefix); a
-# dash token after a prefix word (skipped); otherwise the command word. After the walk: the cross-segment
+# #537 interpreter-option arm, each described at its code; a PREFIX_WORDS member (skipped, sets saw_prefix;
+# repeat also skips its count); a dash token
+# after a prefix word (skipped); otherwise the command word. After the walk: the cross-segment
 # detection (#433, #439). For git the tokens after the command word are walked again in the option slot (#292: a
 # GIT_REPO_OPTS option, an attached -C<path> or a second -C sets unres; #439: -c and --config-env set cmdcfg;
 # #449 as described there; -C and its value are consumed), then the subcommand is taken. A non-push
@@ -673,7 +675,7 @@ function emit_segment(seg,    ntok, toks, idx, tok, norm, saw_prefix, cmdword, j
     }
     if (norm in prefix_set) in_ip = (norm in ip_set)
     if (norm in prefix_set) { in_vp = (norm in vprefix_set) }
-    if (norm in prefix_set) { saw_prefix = 1; idx++; continue }
+    if (norm in prefix_set) { saw_prefix = 1; idx += (norm == "repeat") ? 2 : 1; continue }
     if (saw_prefix && substr(tok, 1, 1) == "-") { idx++; continue }
     cmdword = norm
     idx++
