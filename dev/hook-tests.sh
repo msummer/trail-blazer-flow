@@ -1086,8 +1086,9 @@ case_ab_cwrite_noop_main_session() {
 # Mutation proof lives in dev/mutants/hook-tests.json (suite dev/hook-tests.sh, filter "ab-kw-"),
 # re-run by dev/mutant-driver.sh — the #359 registry idiom, not a prose table.
 # mutant:398-ab-kw-vocab — drops only the shell-keyword words (if/then/elif/else/do/while/until/!/
-#   coproc) from PREFIX_WORDS, leaving eval in place, so every fixture below whose command relies
-#   on skipping a leading keyword no longer resolves git/gh as the command word.
+#   coproc) from PREFIX_WORDS, leaving the #403 eval/trap/zsh-modifier words in place, so every
+#   fixture below whose command relies on skipping a leading keyword no longer resolves git/gh as
+#   the command word.
 # mutant:398-ab-case-fold — removes emit_segment()'s tolower() around normalize(tok), so an
 #   upper/mixed-case command word no longer resolves to "git"/"gh"/a vocabulary member.
 # mutant:398-ab-fastpath-case — narrows fast path 2's widened `*[Gg][Ii][Tt]*|*[Gg][Hh]*`
@@ -1207,11 +1208,18 @@ case_ab_kw_noop_verifier_if_diff() {
   expect_no_opinion
 }
 
-# --- hooks/agent-boundary.sh: the #403 eval class -------------------------------------------------
+# --- hooks/agent-boundary.sh: the #403 eval/trap/zsh-precommand-modifier class -------------------
 # Mutation proof lives in dev/mutants/hook-tests.json (suite dev/hook-tests.sh, filter "ab-pc-"),
 # re-run by dev/mutant-driver.sh — the #359 registry idiom, not a prose table.
-# mutant:403-ab-pc-vocab — reverts PREFIX_WORDS to its pre-#403 (#398) value (drops eval), so every
-#   fixture below whose command relies on skipping eval no longer resolves git/gh as the command word.
+# mutant:403-ab-pc-vocab — reverts PREFIX_WORDS to its pre-#403 (#398) value (drops eval/trap/
+#   noglob/nocorrect/repeat), so every fixture below whose command relies on skipping one of
+#   those words no longer resolves git/gh as the command word.
+# mutant:403-ab-pc-repeat — removes the `repeat`-count skip, so a `repeat N` prefix leaves the
+#   count token itself as the resolved command word instead of the real command.
+# mutant:675-ab-pc-repeat-norm — matches the count skip against the raw token instead of the normalised
+#   one, so a `repeat` inside a quoted eval string is not skipped and its count becomes the command word.
+# mutant:675-ab-pc-dash — adds the zsh `-` modifier to PREFIX_WORDS, so the bullet control's `- ...`
+#   line resolves to git/gh and denies instead of staying allowed.
 # mutant:403-ab-pc-empty-tok — deletes the empty-normalised-token skip, so a token that normalises
 #   to empty (e.g. a lone `"` left by a leading space inside a quoted `eval` argument) ends the
 #   walk with an empty command word instead of being skipped.
@@ -1240,6 +1248,48 @@ case_ab_pc_deny_eval_lead_space() {
     *) __ok=0; __why="${__why}stderr does not contain '(blocked: gh)': '$boundary_err'\n" ;;
   esac
 }
+case_ab_pc_deny_trap_gh() {
+  run_boundary "$(mk_agent_cmd 'implementer' "trap 'gh issue close 5' EXIT")"
+  expect_deny
+  case "$boundary_err" in
+    *"(blocked: gh)"*) ;;
+    *) __ok=0; __why="${__why}stderr does not contain '(blocked: gh)': '$boundary_err'\n" ;;
+  esac
+}
+case_ab_pc_deny_noglob() {
+  run_boundary "$(mk_agent_cmd 'implementer' 'noglob git push')"
+  expect_deny
+  case "$boundary_err" in
+    *"(blocked: git push)"*) ;;
+    *) __ok=0; __why="${__why}stderr does not contain '(blocked: git push)': '$boundary_err'\n" ;;
+  esac
+}
+case_ab_pc_deny_nocorrect() {
+  run_boundary "$(mk_agent_cmd 'implementer' 'nocorrect gh pr merge 5')"
+  expect_deny
+  case "$boundary_err" in
+    *"(blocked: gh)"*) ;;
+    *) __ok=0; __why="${__why}stderr does not contain '(blocked: gh)': '$boundary_err'\n" ;;
+  esac
+}
+case_ab_pc_deny_repeat() {
+  run_boundary "$(mk_agent_cmd 'implementer' 'repeat 3 git push')"
+  expect_deny
+  case "$boundary_err" in
+    *"(blocked: git push)"*) ;;
+    *) __ok=0; __why="${__why}stderr does not contain '(blocked: git push)': '$boundary_err'\n" ;;
+  esac
+}
+case_ab_pc_deny_repeat_quoted() {
+  # The count skip matches the quote-stripped, normalised token: inside the quoted eval string the token is
+  # 'repeat' only after normalize().
+  run_boundary "$(mk_agent_cmd 'implementer' 'eval "repeat 2 gh pr merge 5"')"
+  expect_deny
+  case "$boundary_err" in
+    *"(blocked: gh)"*) ;;
+    *) __ok=0; __why="${__why}stderr does not contain '(blocked: gh)': '$boundary_err'\n" ;;
+  esac
+}
 case_ab_pc_deny_verifier_eval() {
   run_boundary "$(mk_agent_cmd 'verifier' 'eval git push')"
   expect_deny
@@ -1249,8 +1299,15 @@ case_ab_pc_deny_verifier_eval() {
   esac
 }
 case_ab_pc_noop_verifier_eval_status() {
-  # Release-blocker control: the eval skip must not narrow the verifier's read-only git allowance.
+  # Release-blocker control: the eval/trap/zsh-modifier skip must not narrow the verifier's read-only git
+  # allowance.
   run_boundary "$(mk_agent_cmd 'verifier' 'eval git status')"
+  expect_no_opinion
+}
+case_ab_pc_noop_dash_bullet() {
+  # Control: a Markdown bullet line in a heredoc body must stay allowed, so the zsh `-` modifier stays out
+  # of PREFIX_WORDS (a `- gh ...` line would otherwise resolve gh as the command word).
+  run_boundary "$(mk_agent_cmd 'implementer' $'cat > notes.md <<\'EOF\'\n- git push origin main\n- gh pr merge 5\nEOF')"
   expect_no_opinion
 }
 
@@ -5170,8 +5227,9 @@ case_push_reads_only() {
 # Mutation proof lives in dev/mutants/hook-tests.json (suite dev/hook-tests.sh, filter
 # "push-kw-"), re-run by dev/mutant-driver.sh — the #359 registry idiom, not a prose table.
 # mutant:398-pg-kw-vocab — drops only the shell-keyword words (if/then/elif/else/do/while/until/!/
-#   coproc) from PREFIX_WORDS, leaving eval in place, so a fixture below whose command relies on
-#   skipping a leading keyword no longer resolves git as the command word.
+#   coproc) from PREFIX_WORDS, leaving the #403 eval/trap/zsh-modifier words in place, so a fixture
+#   below whose command relies on skipping a leading keyword no longer resolves git as the command
+#   word.
 # mutant:398-pg-fastpath-case — narrows the widened `*[Gg][Ii][Tt]*` fast path back to the plain
 #   `*git*` (no case fold), isolating a fixture whose raw stdin carries no case-insensitive "git"
 #   substring at all. No `cwd` is passed for any fixture below: each carries n >= 2 refspec
@@ -5959,11 +6017,18 @@ case_push_include_deny_never_executes() {
   [ "$before_home" = "$after_home" ] || { __ok=0; __why="${__why}fixture HOME's file listing changed — push-guard.sh wrote to or altered a file it should only read (include route)\n"; }
 }
 
-# --- #403: the eval class -----------------------------------------------------------------------
+# --- #403: the eval/trap/zsh-precommand-modifier class ------------------------------------------
 # Mutation proof lives in dev/mutants/hook-tests.json (suite dev/hook-tests.sh, filter
 # "push-pc-"), re-run by dev/mutant-driver.sh — the #359 registry idiom, not a prose table.
-# mutant:403-pg-pc-vocab — reverts PREFIX_WORDS to its pre-#403 (#398) value (drops eval), so every
-#   fixture below whose command relies on skipping eval no longer resolves git as the command word.
+# mutant:403-pg-pc-vocab — reverts PREFIX_WORDS to its pre-#403 (#398) value (drops eval/trap/
+#   noglob/nocorrect/repeat), so every fixture below whose command relies on skipping one of
+#   those words no longer resolves git as the command word.
+# mutant:403-pg-pc-repeat — removes the `repeat`-count skip, so a `repeat N` prefix leaves the
+#   count token itself as the resolved command word instead of the real command.
+# mutant:675-pg-pc-repeat-norm — matches the count skip against the raw token instead of the normalised
+#   one, so a `repeat` inside a quoted eval string is not skipped and its count becomes the command word.
+# mutant:675-pg-pc-dash — adds the zsh `-` modifier to PREFIX_WORDS, so the bullet control's `- git push`
+#   line resolves to git and denies instead of staying allowed.
 # mutant:403-pg-pc-empty-tok — deletes the empty-normalised-token skip in the command-word walk,
 #   so a token that normalises to empty ends the walk with an empty command word instead of being
 #   skipped.
@@ -6006,8 +6071,58 @@ case_push_pc_deny_eval_split() {
     *) __ok=0; __why="${__why}stderr does not contain 'denies pushing to \"main\"': '$push_err'\n" ;;
   esac
 }
+case_push_pc_deny_trap() {
+  run_push_guard "$(mk_push_cmd "trap 'git push origin main' EXIT")"
+  expect_push_deny
+  case "$push_err" in
+    *'denies pushing to "main"'*) ;;
+    *) __ok=0; __why="${__why}stderr does not contain 'denies pushing to \"main\"': '$push_err'\n" ;;
+  esac
+}
+case_push_pc_deny_noglob() {
+  run_push_guard "$(mk_push_cmd 'noglob git push origin main')"
+  expect_push_deny
+  case "$push_err" in
+    *'denies pushing to "main"'*) ;;
+    *) __ok=0; __why="${__why}stderr does not contain 'denies pushing to \"main\"': '$push_err'\n" ;;
+  esac
+}
+case_push_pc_deny_nocorrect() {
+  run_push_guard "$(mk_push_cmd 'nocorrect git push origin main')"
+  expect_push_deny
+  case "$push_err" in
+    *'denies pushing to "main"'*) ;;
+    *) __ok=0; __why="${__why}stderr does not contain 'denies pushing to \"main\"': '$push_err'\n" ;;
+  esac
+}
+case_push_pc_deny_repeat() {
+  run_push_guard "$(mk_push_cmd 'repeat 2 git push origin main')"
+  expect_push_deny
+  case "$push_err" in
+    *'denies pushing to "main"'*) ;;
+    *) __ok=0; __why="${__why}stderr does not contain 'denies pushing to \"main\"': '$push_err'\n" ;;
+  esac
+}
+case_push_pc_deny_repeat_quoted() {
+  # The count skip matches the quote-stripped, normalised token: inside the quoted eval string the token is
+  # 'repeat' only after normalize().
+  run_push_guard "$(mk_push_cmd 'eval "repeat 2 git push origin main"')"
+  expect_push_deny
+  case "$push_err" in
+    *'denies pushing to "main"'*) ;;
+    *) __ok=0; __why="${__why}stderr does not contain 'denies pushing to \"main\"': '$push_err'\n" ;;
+  esac
+}
 case_push_pc_noop_eval_feature() {
   run_push_guard "$(mk_push_cmd 'eval git push origin feature/x')"
+  expect_push_no_opinion
+}
+case_push_pc_noop_dash_bullet() {
+  # Control: a Markdown bullet line holding a push, in a heredoc body and in a PR body argument, must stay
+  # allowed, so the zsh `-` modifier stays out of PREFIX_WORDS.
+  run_push_guard "$(mk_push_cmd $'cat > notes.md <<\'EOF\'\n- git push origin main\nEOF')"
+  expect_push_no_opinion
+  run_push_guard "$(mk_push_cmd $'gh pr create --title x --body "Steps:\n- git push origin main\ndone"')"
   expect_push_no_opinion
 }
 
@@ -7192,13 +7307,21 @@ case_cdg_bash_never_executes_no_inline_patch() {
   [ ! -e "$sentinel" ] || { __ok=0; __why="${__why}sentinel file present — claude-dir-guard.sh invoked something on the booby-trapped PATH\n"; }
 }
 
-# --- hooks/claude-dir-guard.sh: the #403 eval prefix-word class ---------------------------------
+# --- hooks/claude-dir-guard.sh: the #403 eval/noglob/repeat prefix-word class -----------------
 # Mutation proof lives in dev/mutants/hook-tests.json (suite dev/hook-tests.sh, filter "cdg-pc-"),
 # re-run by dev/mutant-driver.sh — the #359 registry idiom, not a prose table. This hook's own
-# PREFIX_WORDS copy gains the same eval word; the quote stripping #437 added is exercised separately
-# by the `cdg-dbq-*` fixtures right below — so only the unquoted forms are exercised here.
+# PREFIX_WORDS copy gains the same eval/trap/noglob/nocorrect/repeat vocabulary and the `repeat`
+# count skip; the quote stripping #437 added is exercised separately by the `cdg-dbq-*` fixtures
+# right below — so the forms here are unquoted, except the one quoted `repeat` fixture that pins the count
+# skip against the stripped token.
 # mutant:403-cdg-pc-vocab — reverts this hook's PREFIX_WORDS copy to its pre-#403 (#398) value, so
 #   every fixture below no longer resolves past its own prefix word to "apply_patch".
+# mutant:403-cdg-pc-repeat — removes the `repeat`-count skip from walk_window, so a `repeat N` prefix
+#   leaves the count token itself as the resolved word instead of "apply_patch".
+# mutant:675-cdg-pc-repeat-raw — matches the count skip against the raw token instead of the quote-stripped
+#   one, so a `repeat` inside a quoted eval string is not skipped and its count becomes the resolved word.
+# mutant:675-cdg-pc-dash — adds the zsh `-` modifier to this hook's PREFIX_WORDS copy, so the bullet
+#   control's `- apply_patch ...` line resolves to apply_patch and denies instead of staying allowed.
 case_cdg_pc_deny_eval_shim() {
   run_claude_guard "$(mk_codex_shell 'implementer' 'eval apply_patch < x.patch')"
   expect_cdg_deny_unparseable
@@ -7206,6 +7329,38 @@ case_cdg_pc_deny_eval_shim() {
     *"with no inline patch text"*) ;;
     *) __ok=0; __why="${__why}stderr does not contain 'with no inline patch text': '$cdg_err'\n" ;;
   esac
+}
+case_cdg_pc_deny_noglob_shim() {
+  run_claude_guard "$(mk_codex_shell 'implementer' 'noglob apply_patch < x.patch')"
+  expect_cdg_deny_unparseable
+  case "$cdg_err" in
+    *"with no inline patch text"*) ;;
+    *) __ok=0; __why="${__why}stderr does not contain 'with no inline patch text': '$cdg_err'\n" ;;
+  esac
+}
+case_cdg_pc_deny_repeat_shim() {
+  run_claude_guard "$(mk_codex_shell 'implementer' 'repeat 2 apply_patch < x.patch')"
+  expect_cdg_deny_unparseable
+  case "$cdg_err" in
+    *"with no inline patch text"*) ;;
+    *) __ok=0; __why="${__why}stderr does not contain 'with no inline patch text': '$cdg_err'\n" ;;
+  esac
+}
+case_cdg_pc_deny_repeat_quoted_shim() {
+  # The count skip matches the quote-stripped token: inside the quoted eval string the token is 'repeat'
+  # only after the quote strip.
+  run_claude_guard "$(mk_codex_shell 'implementer' 'eval "repeat 2 apply_patch < x.patch"')"
+  expect_cdg_deny_unparseable
+  case "$cdg_err" in
+    *"with no inline patch text"*) ;;
+    *) __ok=0; __why="${__why}stderr does not contain 'with no inline patch text': '$cdg_err'\n" ;;
+  esac
+}
+case_cdg_pc_noop_dash_bullet_shim() {
+  # Control: a Markdown bullet line in a heredoc body must stay allowed, so the zsh `-` modifier stays out
+  # of PREFIX_WORDS.
+  run_claude_guard "$(mk_codex_shell 'implementer' $'cat > notes.md <<\'EOF\'\n- apply_patch < x.patch\nEOF')"
+  expect_cdg_no_opinion
 }
 
 # --- hooks/claude-dir-guard.sh: the #437 quote-stripping class ----------------------------------
@@ -7246,6 +7401,14 @@ case_cdg_dbq_deny_eval_lead_space() {
     *) __ok=0; __why="${__why}stderr does not contain 'with no inline patch text': '$cdg_err'\n" ;;
   esac
 }
+case_cdg_dbq_deny_trap_sq() {
+  run_claude_guard "$(mk_codex_shell 'verifier' "trap 'apply_patch < x.patch' EXIT")"
+  expect_cdg_deny_unparseable
+  case "$cdg_err" in
+    *"with no inline patch text"*) ;;
+    *) __ok=0; __why="${__why}stderr does not contain 'with no inline patch text': '$cdg_err'\n" ;;
+  esac
+}
 case_cdg_dbq_deny_bash_c_dq() {
   run_claude_guard "$(mk_codex_shell 'implementer' 'bash -c "apply_patch < x.patch"')"
   expect_cdg_deny_unparseable
@@ -7263,9 +7426,9 @@ case_cdg_dbq_deny_quoted_name() {
   esac
 }
 case_cdg_dbq_deny_quoted_prefix() {
-  # The PREFIX_WORDS match itself uses the STRIPPED token: "'command" strips to "command", a genuine
+  # The PREFIX_WORDS match itself uses the STRIPPED token: "'noglob" strips to "noglob", a genuine
   # member, so the walk keeps going past it to "apply_patch".
-  run_claude_guard "$(mk_codex_shell 'implementer' "bash -c 'command apply_patch < x.patch'")"
+  run_claude_guard "$(mk_codex_shell 'implementer' "bash -c 'noglob apply_patch < x.patch'")"
   expect_cdg_deny_unparseable
   case "$cdg_err" in
     *"with no inline patch text"*) ;;
@@ -9315,7 +9478,13 @@ cases=(
   "ab-pc-deny-eval-git|case_ab_pc_deny_eval_git|eval deny: implementer, eval git push"
   "ab-pc-deny-eval-quoted-gh|case_ab_pc_deny_eval_quoted_gh|eval-quoted deny: trail-blazer-flow:implementer, eval \"gh issue close 5\" (the issue's own shape)"
   "ab-pc-deny-eval-lead-space|case_ab_pc_deny_eval_lead_space|eval-quoted deny with a leading space: implementer, eval \" gh issue close 5\""
+  "ab-pc-deny-trap-gh|case_ab_pc_deny_trap_gh|trap deny: implementer, trap 'gh issue close 5' EXIT"
+  "ab-pc-deny-noglob|case_ab_pc_deny_noglob|zsh precommand modifier deny: implementer, noglob git push"
+  "ab-pc-deny-nocorrect|case_ab_pc_deny_nocorrect|zsh precommand modifier deny: implementer, nocorrect gh pr merge 5"
+  "ab-pc-deny-repeat|case_ab_pc_deny_repeat|zsh repeat deny: implementer, repeat 3 git push"
+  "ab-pc-deny-repeat-quoted|case_ab_pc_deny_repeat_quoted|zsh repeat deny inside a quoted eval string: implementer, eval \"repeat 2 gh pr merge 5\""
   "ab-pc-deny-verifier-eval|case_ab_pc_deny_verifier_eval|eval deny: verifier, eval git push"
+  "ab-pc-noop-dash-bullet|case_ab_pc_noop_dash_bullet|no opinion: implementer, a heredoc body with - git push origin main and - gh pr merge 5 bullet lines (control: the zsh - modifier stays out of PREFIX_WORDS)"
   "ab-pc-noop-verifier-eval-status|case_ab_pc_noop_verifier_eval_status|eval no opinion: verifier, eval git status (release-blocker control: the new skip must not narrow the verifier's read-only git) -- control, not part of the mutation-proof registry"
   "ab-lost-deny-assign-dquote|case_ab_lost_deny_assign_dquote|an assignment with a double-quoted value holding a space before gh denies"
   "ab-lost-deny-assign-squote|case_ab_lost_deny_assign_squote|an assignment with a single-quoted or ANSI-C value holding a space before gh denies"
@@ -10550,6 +10719,12 @@ cases=(
   "push-pc-deny-eval-quoted|case_push_pc_deny_eval_quoted|eval-quoted deny: eval 'git push origin main'"
   "push-pc-deny-eval-lead-space|case_push_pc_deny_eval_lead_space|eval-quoted deny with a leading space: eval \" git push origin main\""
   "push-pc-deny-eval-split|case_push_pc_deny_eval_split|eval-quoted deny split across tokens: eval \"git \" push origin main"
+  "push-pc-deny-trap|case_push_pc_deny_trap|trap deny: trap 'git push origin main' EXIT"
+  "push-pc-deny-noglob|case_push_pc_deny_noglob|zsh precommand modifier deny: noglob git push origin main"
+  "push-pc-deny-nocorrect|case_push_pc_deny_nocorrect|zsh precommand modifier deny: nocorrect git push origin main"
+  "push-pc-deny-repeat|case_push_pc_deny_repeat|zsh repeat deny: repeat 2 git push origin main"
+  "push-pc-deny-repeat-quoted|case_push_pc_deny_repeat_quoted|zsh repeat deny inside a quoted eval string: eval \"repeat 2 git push origin main\""
+  "push-pc-noop-dash-bullet|case_push_pc_noop_dash_bullet|no opinion: a heredoc body, and a gh pr create --body argument, holding a - git push origin main bullet line (control: the zsh - modifier stays out of PREFIX_WORDS)"
   "push-pc-noop-eval-feature|case_push_pc_noop_eval_feature|eval no opinion: eval git push origin feature/x (control: a non-default-branch destination behind eval still gets no opinion) -- control, not part of the mutation-proof registry"
   "push-cmdcfg-deny-c-remote-push|case_push_cmdcfg_deny_c_remote_push|deny: git -c remote.origin.push=HEAD:main push (the issue's own row-1 shape) -- stderr echoes neither the key nor the value"
   "push-cmdcfg-deny-c-benign-key|case_push_cmdcfg_deny_c_benign_key|deny: git -c core.pager=cat push origin feature/x -- the deny doesn't depend on the key or the destination"
@@ -10911,12 +11086,17 @@ cases=(
   "cdg-bash-never-executes|case_cdg_bash_never_executes|deny, AND the Bash route never invokes git/gh/rm/dirname/tr/awk/grep/sed on the booby-trapped PATH — sentinel absent"
   "cdg-bash-never-executes-no-inline-patch|case_cdg_bash_never_executes_no_inline_patch|deny via the is_apply_patch_word \"no inline patch\" route specifically, AND it never invokes git/gh/rm/dirname/tr/awk/grep/sed on the booby-trapped PATH — sentinel absent"
   "cdg-pc-deny-eval-shim|case_cdg_pc_deny_eval_shim|eval deny: implementer, eval apply_patch < x.patch"
+  "cdg-pc-deny-noglob-shim|case_cdg_pc_deny_noglob_shim|zsh precommand modifier deny: implementer, noglob apply_patch < x.patch"
+  "cdg-pc-deny-repeat-shim|case_cdg_pc_deny_repeat_shim|zsh repeat deny: implementer, repeat 2 apply_patch < x.patch"
+  "cdg-pc-deny-repeat-quoted-shim|case_cdg_pc_deny_repeat_quoted_shim|zsh repeat deny inside a quoted eval string: implementer, eval \"repeat 2 apply_patch < x.patch\""
+  "cdg-pc-noop-dash-bullet-shim|case_cdg_pc_noop_dash_bullet_shim|no opinion: implementer, a heredoc body with a - apply_patch < x.patch bullet line (control: the zsh - modifier stays out of PREFIX_WORDS)"
   "cdg-dbq-deny-eval-sq|case_cdg_dbq_deny_eval_sq|unparseable deny (#437): eval 'apply_patch < x.patch' -- a single-quoted eval argument"
   "cdg-dbq-deny-eval-dq|case_cdg_dbq_deny_eval_dq|unparseable deny (#437): eval \"apply_patch < x.patch\" -- a double-quoted eval argument"
   "cdg-dbq-deny-eval-lead-space|case_cdg_dbq_deny_eval_lead_space|unparseable deny (#437): eval \" apply_patch < x.patch\" -- a lone quote token stripped to empty must be skipped, not resolved"
+  "cdg-dbq-deny-trap-sq|case_cdg_dbq_deny_trap_sq|unparseable deny (#437): verifier, trap 'apply_patch < x.patch' EXIT -- a single-quoted trap argument"
   "cdg-dbq-deny-bash-c-dq|case_cdg_dbq_deny_bash_c_dq|unparseable deny (#437): bash -c \"apply_patch < x.patch\" -- a double-quoted bash -c argument"
   "cdg-dbq-deny-quoted-name|case_cdg_dbq_deny_quoted_name|unparseable deny (#437): \"apply_patch\" < x.patch -- a quoted shim spelling as the command word itself"
-  "cdg-dbq-deny-quoted-prefix|case_cdg_dbq_deny_quoted_prefix|unparseable deny (#437): bash -c 'command apply_patch < x.patch' -- the PREFIX_WORDS match itself uses the stripped token"
+  "cdg-dbq-deny-quoted-prefix|case_cdg_dbq_deny_quoted_prefix|unparseable deny (#437): bash -c 'noglob apply_patch < x.patch' -- the PREFIX_WORDS match itself uses the stripped token"
   "cdg-dl-deny-budget-zero|case_cdg_dl_deny_budget_zero|deny (#457): implementer Bash echo apply_patch under budget knob 0 -- the first sample denies with the exact too-large line, and the budget override is cleared after the call"
   "cdg-dl-deny-budget-zero-patch|case_cdg_dl_deny_budget_zero_patch|deny (#457): verifier apply_patch with a benign patch under budget knob 0 -- exact too-large line naming verifier and apply_patch"
   "cdg-dl-never-executes|case_cdg_dl_never_executes|deny (#457): the budget-zero deny never invokes git/gh/rm/dirname/tr/awk/grep/sed on the booby-trapped PATH -- sentinel absent"

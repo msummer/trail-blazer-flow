@@ -374,8 +374,8 @@
       "filter": "ab-kw-",
       "edits": [
         {
-          "from": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval\"",
-          "to": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash eval\""
+          "from": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval trap noglob nocorrect repeat\"",
+          "to": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash eval trap noglob nocorrect repeat\""
         }
       ],
       "expect_fail": [
@@ -440,7 +440,7 @@
       "filter": "ab-pc-",
       "edits": [
         {
-          "from": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval\"",
+          "from": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval trap noglob nocorrect repeat\"",
           "to": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc\""
         }
       ],
@@ -448,7 +448,58 @@
         "ab-pc-deny-eval-git",
         "ab-pc-deny-eval-lead-space",
         "ab-pc-deny-eval-quoted-gh",
-        "ab-pc-deny-verifier-eval"
+        "ab-pc-deny-verifier-eval",
+        "ab-pc-deny-noglob",
+        "ab-pc-deny-nocorrect",
+        "ab-pc-deny-repeat",
+        "ab-pc-deny-repeat-quoted",
+        "ab-pc-deny-trap-gh"
+      ]
+    },
+    {
+      "name": "403-ab-pc-repeat",
+      "target": "hooks/agent-boundary.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "ab-pc-",
+      "edits": [
+        {
+          "from": "    if (norm in prefix_set) { saw_prefix = 1; idx += (norm == \"repeat\") ? 2 : 1; continue }\n",
+          "to": "    if (norm in prefix_set) { saw_prefix = 1; idx++; continue }\n"
+        }
+      ],
+      "expect_fail": [
+        "ab-pc-deny-repeat",
+        "ab-pc-deny-repeat-quoted"
+      ]
+    },
+    {
+      "name": "675-ab-pc-repeat-norm",
+      "target": "hooks/agent-boundary.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "ab-pc-",
+      "edits": [
+        {
+          "from": "    if (norm in prefix_set) { saw_prefix = 1; idx += (norm == \"repeat\") ? 2 : 1; continue }\n",
+          "to": "    if (norm in prefix_set) { saw_prefix = 1; idx += (tok == \"repeat\") ? 2 : 1; continue }\n"
+        }
+      ],
+      "expect_fail": [
+        "ab-pc-deny-repeat-quoted"
+      ]
+    },
+    {
+      "name": "675-ab-pc-dash",
+      "target": "hooks/agent-boundary.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "ab-pc-",
+      "edits": [
+        {
+          "from": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval trap noglob nocorrect repeat\"",
+          "to": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval trap noglob nocorrect repeat -\""
+        }
+      ],
+      "expect_fail": [
+        "ab-pc-noop-dash-bullet"
       ]
     },
     {
@@ -473,8 +524,8 @@
       "filter": "push-kw-",
       "edits": [
         {
-          "from": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval\"",
-          "to": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash eval\""
+          "from": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval trap noglob nocorrect repeat\"",
+          "to": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash eval trap noglob nocorrect repeat\""
         }
       ],
       "expect_fail": [
@@ -504,7 +555,7 @@
       "filter": "push-pc-",
       "edits": [
         {
-          "from": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval\"",
+          "from": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval trap noglob nocorrect repeat\"",
           "to": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc\""
         }
       ],
@@ -512,7 +563,58 @@
         "push-pc-deny-eval",
         "push-pc-deny-eval-lead-space",
         "push-pc-deny-eval-quoted",
-        "push-pc-deny-eval-split"
+        "push-pc-deny-eval-split",
+        "push-pc-deny-noglob",
+        "push-pc-deny-nocorrect",
+        "push-pc-deny-repeat",
+        "push-pc-deny-repeat-quoted",
+        "push-pc-deny-trap"
+      ]
+    },
+    {
+      "name": "403-pg-pc-repeat",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-pc-",
+      "edits": [
+        {
+          "from": "    if (norm in prefix_set) { saw_prefix = 1; idx += (norm == \"repeat\") ? 2 : 1; continue }\n",
+          "to": "    if (norm in prefix_set) { saw_prefix = 1; idx++; continue }\n"
+        }
+      ],
+      "expect_fail": [
+        "push-pc-deny-repeat",
+        "push-pc-deny-repeat-quoted"
+      ]
+    },
+    {
+      "name": "675-pg-pc-repeat-norm",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-pc-",
+      "edits": [
+        {
+          "from": "    if (norm in prefix_set) { saw_prefix = 1; idx += (norm == \"repeat\") ? 2 : 1; continue }\n",
+          "to": "    if (norm in prefix_set) { saw_prefix = 1; idx += (tok == \"repeat\") ? 2 : 1; continue }\n"
+        }
+      ],
+      "expect_fail": [
+        "push-pc-deny-repeat-quoted"
+      ]
+    },
+    {
+      "name": "675-pg-pc-dash",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-pc-",
+      "edits": [
+        {
+          "from": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval trap noglob nocorrect repeat\"",
+          "to": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval trap noglob nocorrect repeat -\""
+        }
+      ],
+      "expect_fail": [
+        "push-pc-noop-dash-bullet"
       ]
     },
     {
@@ -1831,12 +1933,61 @@
       "filter": "cdg-pc-",
       "edits": [
         {
-          "from": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval\"",
+          "from": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval trap noglob nocorrect repeat\"",
           "to": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc\""
         }
       ],
       "expect_fail": [
-        "cdg-pc-deny-eval-shim"
+        "cdg-pc-deny-eval-shim",
+        "cdg-pc-deny-noglob-shim",
+        "cdg-pc-deny-repeat-quoted-shim",
+        "cdg-pc-deny-repeat-shim"
+      ]
+    },
+    {
+      "name": "403-cdg-pc-repeat",
+      "target": "hooks/claude-dir-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "cdg-pc-",
+      "edits": [
+        {
+          "from": "        [ \"$tok\" = repeat ] && i=$((i + 1))\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "cdg-pc-deny-repeat-shim",
+        "cdg-pc-deny-repeat-quoted-shim"
+      ]
+    },
+    {
+      "name": "675-cdg-pc-repeat-raw",
+      "target": "hooks/claude-dir-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "cdg-pc-",
+      "edits": [
+        {
+          "from": "        [ \"$tok\" = repeat ] && i=$((i + 1))\n",
+          "to": "        [ \"${toks[$i]}\" = repeat ] && i=$((i + 1))\n"
+        }
+      ],
+      "expect_fail": [
+        "cdg-pc-deny-repeat-quoted-shim"
+      ]
+    },
+    {
+      "name": "675-cdg-pc-dash",
+      "target": "hooks/claude-dir-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "cdg-pc-",
+      "edits": [
+        {
+          "from": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval trap noglob nocorrect repeat\"",
+          "to": "PREFIX_WORDS=\"env command builtin exec sudo nohup time nice stdbuf xargs bash sh zsh ksh dash if then elif else do while until ! coproc eval trap noglob nocorrect repeat -\""
+        }
+      ],
+      "expect_fail": [
+        "cdg-pc-noop-dash-bullet-shim"
       ]
     },
     {
@@ -1852,7 +2003,8 @@
       ],
       "expect_fail": [
         "cdg-dbq-deny-eval-sq",
-        "cdg-dbq-deny-quoted-prefix"
+        "cdg-dbq-deny-quoted-prefix",
+        "cdg-dbq-deny-trap-sq"
       ]
     },
     {

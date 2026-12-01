@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #675: agent-boundary, push-guard and claude-dir-guard again resolve the command behind `trap`, `noglob`,
+  `nocorrect` and `repeat N` (reverses part of #579). The zsh `-` modifier and a `repeat` count with whitespace
+  are still not followed, so a `- git push …` bullet stays allowed. No consumer step.
 - #674: the doctor (`bin/check-harness.sh`) now strips carriage returns from every jq read, so a native Windows jq build no longer causes false "missing" permission WARNs or false branch-protection, guard-coverage and `disableAllHooks` verdicts. No consumer step.
 
 ## v3.8.0
