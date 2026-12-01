@@ -2682,6 +2682,58 @@
       "expect_fail": [
         "changelog-merge-submodule"
       ]
+    },
+    {
+      "name": "674-jq-lf-no-strip",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "crlf-jq-",
+      "edits": [
+        {
+          "from": "jq \"$@\" | tr -d '\\r'",
+          "to": "jq \"$@\""
+        }
+      ],
+      "expect_fail": [
+        "crlf-jq-deny-filter",
+        "crlf-jq-drift-allow",
+        "crlf-jq-stale-c",
+        "crlf-jq-guard-coverage",
+        "crlf-jq-scalars",
+        "crlf-jq-protection",
+        "crlf-jq-protection-ruleset"
+      ]
+    },
+    {
+      "name": "674-tmpl-deny-bare-jq",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "crlf-jq-",
+      "edits": [
+        {
+          "from": "jq_lf -r '.permissions.deny[]? // empty' \"$tmpl\" | grep -vxF",
+          "to": "jq -r '.permissions.deny[]? // empty' \"$tmpl\" | grep -vxF"
+        }
+      ],
+      "expect_fail": [
+        "crlf-jq-deny-filter",
+        "crlf-jq-guard-coverage"
+      ]
+    },
+    {
+      "name": "674-disable-hooks-bare-jq",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "crlf-jq-",
+      "edits": [
+        {
+          "from": "jq_lf -r '.disableAllHooks? // empty'",
+          "to": "jq -r '.disableAllHooks? // empty'"
+        }
+      ],
+      "expect_fail": [
+        "crlf-jq-scalars"
+      ]
     }
   ]
 }

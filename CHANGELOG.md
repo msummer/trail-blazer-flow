@@ -16,6 +16,10 @@ and fixture/case comments, or, for a migrated mutant, its `dev/mutants/*.json` r
 CLAUDE.md's Conventions). At release time, retitle the `##
 Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
+## Unreleased
+
+- #674: the doctor (`bin/check-harness.sh`) now strips carriage returns from every jq read, so a native Windows jq build no longer causes false "missing" permission WARNs or false branch-protection, guard-coverage and `disableAllHooks` verdicts. No consumer step.
+
 ## v3.8.0
 
 This release redesigns the live tracker page and adds an opt-in written summary that the cycle

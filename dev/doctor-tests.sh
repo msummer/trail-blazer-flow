@@ -222,7 +222,8 @@
 # ~/.claude/settings.json or gh session can never leak into a verdict. Every `--provider codex`
 # run also isolates CODEX_HOME into the fixture and puts a stub `codex` first on PATH (or, for
 # the tool-absence cases, uses a codex-free tool farm with no fallback to the real PATH at all),
-# so a developer's real Codex install can never leak into a verdict either.
+# so a developer's real Codex install can never leak into a verdict either. The `crlf-jq-*` cases
+# (#674) additionally put a CR-appending stub `jq` first on the fixture PATH.
 #
 # Prose coupling: the doctor has no verdict ids, so cases pin short, ASCII-only verdict STEMS
 # (stop before its em dashes) plus machine-derived payloads — settings.json is always derived
@@ -340,6 +341,9 @@ echo "== doctor-tests: $jobs jobs =="
 # Captured before any PATH is handed to a fixture run — this process's own PATH is never
 # mutated, only passed as an explicit PATHVAL to run_doctor's subprocess.
 bash_bin="$(command -v bash)"
+# The real jq, captured once for the CR-appending stub (#674); the jq-presence check above has
+# already exited if it is missing.
+real_jq="$(command -v jq)"
 
 pass=0; fail=0
 case_ok()  { echo "  PASS  $1 — $2"; pass=$((pass+1)); }
@@ -845,6 +849,21 @@ EOF
   esac
   } > "$dir/gh"
   chmod +x "$dir/gh"
+}
+
+# build_stub_crlf_jq DIR (#674) — writes DIR/jq, a stub that runs the real jq (absolute path
+# baked in) and appends a carriage return to every output line, the way a native Windows jq build
+# ends its lines. The stub's stdin flows into the real jq, and pipefail makes the stub exit with
+# the real jq's status. awk, not a sed replacement: BSD sed does not read a backslash-r escape there.
+build_stub_crlf_jq() {
+  local dir="$1"
+  mkdir -p "$dir"
+  {
+    printf '#!%s\n' "$bash_bin"
+    printf 'set -o pipefail\n'
+    printf '"%s" "$@" | awk %s\n' "$real_jq" "'{ printf \"%s\\r\\n\", \$0 }'"
+  } > "$dir/jq"
+  chmod +x "$dir/jq"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -2450,6 +2469,99 @@ case_protection_ruleset_update_only() {
   expect "branch protection: up-to-date branches are not required"
   expect "branch protection: zero required status check contexts"
   expect "branch protection: required PR reviews are not configured"
+}
+
+# --- CR-emitting jq (#674) ------------------------------------------------------------------
+# A native Windows jq build ends every output line with CRLF. These cases put a stub `jq` first on
+# the fixture PATH (build_stub_crlf_jq: the real jq, each output line extended with a CR) and pin
+# the verdicts that change when the doctor reads jq output with the CR left on. What this proves:
+# on a Unix userland, each pinned verdict is the same whether jq emits LF or CRLF. What it does
+# not prove: the reporter's exact Windows symptom (as reported, the comparison fails there because
+# the CR is stripped from one side only; here both sides carry it), native jq's real output format,
+# or anything about another bin/ script. No Windows host runs these.
+# mutant:674-jq-lf-no-strip — the jq_lf wrapper stops stripping the CR, so every scenario case
+#   below sees CR-ended jq output.
+# mutant:674-tmpl-deny-bare-jq — the template deny list is read with the bare jq, so its CR-ended
+#   entries slip past the merge-entry filter and the guard-coverage sed.
+# mutant:674-disable-hooks-bare-jq — the disableAllHooks scan reads with the bare jq, so
+#   `true` plus a CR no longer equals `true` and the hooks-off WARN goes missing.
+case_crlf_jq_stub_control() {
+  local got want
+  __ok=1; __why=""
+  want="x$(printf '\r')"
+  got="$(printf '%s' '{"a":"x"}' | "$stub_crlf_jq_dir/jq" -r .a; printf 'END')"
+  if [ "$got" != "${want}"$'\n'"END" ]; then
+    __ok=0; __why="${__why}stub jq did not emit x plus CR plus newline: '$got'\n"
+  fi
+  if printf 'not json' | "$stub_crlf_jq_dir/jq" -e . >/dev/null 2>&1; then
+    __ok=0; __why="${__why}stub jq swallowed the real jq's non-zero exit\n"
+  fi
+}
+
+case_crlf_jq_deny_filter() {
+  local dir; dir="$(mk_repo crlf-jq-deny-filter base merge-deny-lifted)"
+  run_doctor "$dir" "$stub_crlf_jq_dir:$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "permissions match the plugin's template"
+  expect_absent "deny-list missing"
+}
+
+case_crlf_jq_drift_allow() {
+  local dir; dir="$(mk_repo crlf-jq-drift-allow base drift)"
+  run_doctor "$dir" "$stub_crlf_jq_dir:$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "allow-list missing 1 template entries: Bash(git commit:*); re-copy"
+}
+
+case_crlf_jq_stale_c() {
+  local dir; dir="$(mk_repo crlf-jq-stale-c base stale-c-allow)"
+  run_doctor "$dir" "$stub_crlf_jq_dir:$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "Bash(git -C * push *), Bash(git -C * status *)"
+}
+
+case_crlf_jq_guard_coverage() {
+  local dir; dir="$(mk_repo crlf-jq-guard-coverage base verbatim)"
+  run_doctor "$dir" "$stub_crlf_jq_dir:$stub_gh_alt_dir:$PATH"
+  expect_rc 0
+  expect "default-branch guard coverage: '$alt_branch' is missing deny entries:"
+  expect_absent "has deny entries for every branch-scoped operation"
+  while IFS= read -r op; do
+    [ -n "$op" ] || continue
+    expect "Bash(git $op $alt_branch:*)"
+    expect "Bash(git -C * $op $alt_branch*)"
+  done <<EOF
+$tmpl_branch_ops
+EOF
+}
+
+case_crlf_jq_scalars() {
+  local dir; dir="$(mk_repo crlf-jq-scalars autonomy verbatim)"
+  printf '{"disableAllHooks": true, "permissions": {"defaultMode": "auto"}}' > "$dir/.claude/settings.local.json"
+  run_doctor "$dir" "$stub_crlf_jq_dir:$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "disableAllHooks: true in .claude/settings.local.json"
+  expect ".claude/settings.local.json: auto"
+}
+
+case_crlf_jq_protection() {
+  local dir; dir="$(mk_repo crlf-jq-protection merge verbatim)"
+  run_doctor "$dir" "$stub_crlf_jq_dir:$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "branch protection: up-to-date branches are required before merge"
+  expect "branch protection: 2 required status check context(s) configured"
+  expect "branch protection: required PR reviews are configured"
+  expect_absent "branch protection: up-to-date branches are not required"
+}
+
+case_crlf_jq_protection_ruleset() {
+  local dir; dir="$(mk_repo crlf-jq-protection-ruleset merge verbatim)"
+  local ghdir="$tmpbase/crlf-jq-protection-ruleset-gh"
+  build_stub_gh "$ghdir" main "" rules-healthy
+  run_doctor "$dir" "$stub_crlf_jq_dir:$ghdir:$PATH"
+  expect_rc 0
+  expect "branch protection enabled on main (via rulesets)"
+  expect_absent "no branch protection detected"
 }
 
 # --- autonomy mode (#311) -----------------------------------------------------------------------
@@ -5369,6 +5481,8 @@ case_codex_doctor_contract_symlink() {
 # ---------------------------------------------------------------------------------------------
 stub_gh_dir="$tmpbase/stub-gh"
 build_stub_gh "$stub_gh_dir"
+stub_crlf_jq_dir="$tmpbase/stub-crlf-jq"
+build_stub_crlf_jq "$stub_crlf_jq_dir"
 
 # Third stub gh that additionally reports the "scoped-autonomy" grant label as existing, for the
 # scoped-* cases above.
@@ -10032,6 +10146,14 @@ cases=(
   "protection-ruleset-empty|case_protection_ruleset_empty|branch protection (#418): rules endpoint returns [] -> no branch protection detected"
   "protection-ruleset-pr-only|case_protection_ruleset_pr_only|branch protection (#418): only a qualifying pull_request rule -> PASS (via rulesets), no-checks WARNs, reviews configured"
   "protection-ruleset-update-only|case_protection_ruleset_update_only|branch protection (#418): only a qualifying update rule -> PASS (via rulesets), no-checks WARNs, reviews not configured"
+  "crlf-jq-stub-control|case_crlf_jq_stub_control|CR-emitting jq stub (#674): appends a CR to every output line and keeps the real jq's non-zero exit"
+  "crlf-jq-deny-filter|case_crlf_jq_deny_filter|CR-emitting jq (#674): the template's merge deny entry is still filtered out, so a lifted merge deny is not reported missing"
+  "crlf-jq-drift-allow|case_crlf_jq_drift_allow|CR-emitting jq (#674): the allow-list drift WARN names the missing entry without a trailing CR"
+  "crlf-jq-stale-c|case_crlf_jq_stale_c|CR-emitting jq (#674): the stale 'git -C' list names its entries without a trailing CR"
+  "crlf-jq-guard-coverage|case_crlf_jq_guard_coverage|CR-emitting jq (#674): default-branch guard coverage is still computed, not vacuously passed"
+  "crlf-jq-scalars|case_crlf_jq_scalars|CR-emitting jq (#674): disableAllHooks and defaultMode scalars still compare as true and a bare word"
+  "crlf-jq-protection|case_crlf_jq_protection|CR-emitting jq (#674): branch-protection sub-checks read strict, context count and reviews correctly"
+  "crlf-jq-protection-ruleset|case_crlf_jq_protection_ruleset|CR-emitting jq (#674): the ruleset fallback counts qualifying rules correctly"
   "autonomy-mode-off|case_autonomy_mode_off|autonomy mode (#311): no 'Autonomy mode' section -> PASS off, no permissions.defaultMode line"
   "autonomy-mode-deny-in-place|case_autonomy_mode_deny_in_place|autonomy mode (#311): mode: autonomous with no Merge autonomy policy section and the deny still in place -> half-activated WARN and CI pinning WARN fire from the implied activation, post-merge verification stays silent"
   "autonomy-mode-active|case_autonomy_mode_active|autonomy mode (#311): mode: autonomous plus a lifted deny and allow entry -> merge autonomy: active"
