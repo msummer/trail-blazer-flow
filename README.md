@@ -677,7 +677,7 @@ check-harness.sh
 It lists what the new version needs that your repo is missing. Fix what it flags and you're done.
 
 <details>
-<summary>Per-version migration notes (v1.9.0 → v3.8.0)</summary>
+<summary>Per-version migration notes (v1.9.0 → v3.8.1)</summary>
 
 For older history, see `CHANGELOG.md`'s archive (the "README.md: per-repo migration notes, v1.9.0
 to v2.7.7" subsection).
@@ -806,6 +806,8 @@ account; Autonomy mode releases a Dependabot PR only when Dependabot itself open
 **v3.7.2 → v3.8.0**: nothing to re-copy. To get the redesigned tracker page, re-publish an existing
 tracker from the checkout that created it: run `tracker-sync.sh page` and publish the printed
 `page=` file to the tracker's URL.
+
+**v3.8.0 → v3.8.1**: nothing to re-copy.
 
 </details>
 
