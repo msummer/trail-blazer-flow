@@ -16,7 +16,10 @@ and fixture/case comments, or, for a migrated mutant, its `dev/mutants/*.json` r
 CLAUDE.md's Conventions). At release time, retitle the `##
 Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
-## Unreleased
+## v3.8.1
+
+This release fixes two bugs: the guard hooks again judge a command behind zsh's `trap`, `noglob`,
+`nocorrect` and `repeat N`, and the doctor no longer mis-reads a native Windows `jq`. No consumer step.
 
 - #675: agent-boundary, push-guard and claude-dir-guard again resolve the command behind `trap`, `noglob`,
   `nocorrect` and `repeat N` (reverses part of #579). The zsh `-` modifier and a `repeat` count with whitespace
