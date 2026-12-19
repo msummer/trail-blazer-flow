@@ -134,8 +134,8 @@
       "filter": "gov-",
       "edits": [
         {
-          "from": "diff_err=\"$(git diff --no-renames --name-only -z \"$base\" \"$head\" 2>&1 >\"$tmp\")\"",
-          "to": "diff_err=\"$(git diff --name-only -z \"$base\" \"$head\" 2>&1 >\"$tmp\")\""
+          "from": "diff_err=\"$(git diff --no-renames --name-only -z \"$from\" \"$head\" 2>&1 >\"$tmp\")\"",
+          "to": "diff_err=\"$(git diff --name-only -z \"$from\" \"$head\" 2>&1 >\"$tmp\")\""
         }
       ],
       "expect_fail": [
@@ -2734,6 +2734,52 @@
       ],
       "expect_fail": [
         "crlf-jq-scalars"
+      ]
+    },
+    {
+      "name": "680-gov-two-dot",
+      "target": "bin/governance-paths.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "governance-behind",
+      "edits": [
+        {
+          "from": "git diff --no-renames --name-only -z \"$from\" \"$head\"",
+          "to": "git diff --no-renames --name-only -z \"$base\" \"$head\""
+        }
+      ],
+      "expect_fail": [
+        "governance-behind-none",
+        "governance-behind-own-governance"
+      ]
+    },
+    {
+      "name": "680-gov-mb-first",
+      "target": "bin/governance-paths.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "governance-behind-no-single",
+      "edits": [
+        {
+          "from": "git merge-base --all \"$base\" \"$head\"",
+          "to": "git merge-base \"$base\" \"$head\""
+        }
+      ],
+      "expect_fail": [
+        "governance-behind-no-single-base"
+      ]
+    },
+    {
+      "name": "680-gov-mb-guard",
+      "target": "bin/governance-paths.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "governance-behind-no-single",
+      "edits": [
+        {
+          "from": "  is_hex \"$mb\" && from=\"$mb\"\n",
+          "to": "  from=\"$mb\"\n"
+        }
+      ],
+      "expect_fail": [
+        "governance-behind-no-single-base"
       ]
     }
   ]

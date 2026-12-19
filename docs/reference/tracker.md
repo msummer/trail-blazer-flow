@@ -404,8 +404,9 @@ read from the PR body, which anyone who can edit the PR can write, so it is a hi
 provenance (the merge floor's archive cross-check is). `soloMerge` uses latest reviews only. The
 governance-path read covers the newest 50 open PRs; a PR past them, one with a renamed file or a
 truncated file list reads `governance-path`. It reads the working-tree `CLAUDE.md`'s globs and
-GitHub's merge-base file list, where the floor reads the base tip and diffs base to head; they differ
-only for a PR behind the default branch, which the floor holds as `behind` anyway. A page published
+GitHub's merge-base file list, where the floor reads the base tip's globs and diffs from the same
+single merge base; they differ only for a PR behind the default branch with no single merge base,
+where the floor falls back to the base tip and holds the PR as `behind` anyway. A page published
 before this reason existed shows the raw token until it is re-published.
 
 ## The skill's procedures

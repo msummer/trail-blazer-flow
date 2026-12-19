@@ -12127,13 +12127,16 @@ case_floor_rail_default_branch() {
 }
 
 # floor-behind* — any non-zero merge-base exit holds, with the 12-character base tip in the reason;
-# a git error (not exit 1) also quotes git's first message line.
+# a git error (not exit 1) also quotes git's first message line. The case also pins that a behind
+# PR whose governance read is verdict=none gets fail=behind as its only fail= line, which is the
+# serial train's update-branch eligibility.
 case_floor_behind() {
   local dir; dir="$(mk_fixture floor-behind)"
   build_floor_env "$dir"
   printf '1' > "$dir/ancestry-rc"
   run_floor "$dir" 77
   expect_hold
+  expect_floor_count "fail=" 1
   expect_floor_line "fail=behind PR is behind main at 89abcdef0123 — update the branch and let CI re-run"
   expect_floor_line "ancestry-rc=1"
   expect_log_count "$dir/.git-calls" "merge-base" 1

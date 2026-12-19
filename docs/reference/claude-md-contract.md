@@ -461,7 +461,13 @@ generic subagents need:
     slash) — fail-closed, rather than silently matching nothing forever.
     The merge pass reads the **base tip's** CLAUDE.md only — never the PR head, never the working
     tree, so a PR can't loosen the rule it's held against by editing this section in the same PR;
-    the tracker's display-only read uses the working tree and never decides a merge. A
+    the tracker's display-only read uses the working tree and never decides a merge. When the PR
+    and the base tip have a single merge base, the paths classified are the PR's own: the diff
+    starts at that merge base (the base tip itself whenever the PR is up to date), so a
+    governance change that reached the default branch after the PR branched does not hold it.
+    With no single merge base (unrelated histories, or a criss-cross with several), the diff
+    starts at the base tip instead, so it also lists the base's own changes and can hold the PR
+    on them; the floor holds such a PR as `behind` anyway. A
     `CLAUDE.md` that is a symlink in that base tree (e.g. `CLAUDE.md -> AGENTS.md`, also written
     `./AGENTS.md`) is followed one hop, to a plain relative path inside the same tree (leading `./`
     segments are dropped); a link that is absolute, escapes, has an inner `.` segment, is missing,
