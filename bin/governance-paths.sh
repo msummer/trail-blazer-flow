@@ -6,7 +6,8 @@
 #
 #   governance-paths.sh <base-sha> <head-oid>
 #     "Floor mode" — bin/merge-floor.sh's governance-path read. Runs its own
-#     NUL-delimited, rename-free diff between <base-sha> and <head-oid> (each a 40- or 64-char
+#     NUL-delimited, rename-free diff from the comparison point (see "Comparison point" below) to
+#     <head-oid> (<base-sha> and <head-oid> are each a 40- or 64-char
 #     lowercase hex object id — 64 for a SHA-256 repo), classifies every changed path, and prints
 #     one line per path, in diff order:
 #       governance: <path>   — the path is governance (see the rules below), original case
@@ -115,6 +116,16 @@
 # the list with no error at all; cd'ing to the toplevel first makes cwd == the diff's own root, so
 # `diff.relative` has nothing left to narrow).
 #
+# Comparison point (#680): the diff starts at the single merge base of <base-sha> and <head-oid>
+# when `git merge-base --all` prints exactly one commit, and at <base-sha> itself otherwise (no
+# common ancestor, a criss-cross history with several merge bases, or any merge-base failure),
+# which is the wider list. When <base-sha> is an ancestor of <head-oid> the merge base is
+# <base-sha>, so the output is the same as a direct comparison. For a head behind the base the
+# list is the head's own changes since it branched, not an exact account of what a merge would
+# land (directory-rename detection and criss-cross virtual bases can differ); the merge floor
+# never passes such a head (its ancestry check holds it) and re-reads after the branch is
+# updated. The CLAUDE.md is still read at <base-sha>.
+#
 # Failure modes (floor mode), every one `verdict=error` on stdout, a one-line reason on stderr,
 # and NO governance:/changed: line ever printed for that run:
 #   - not exactly two arguments, or either one isn't 40 or 64 lowercase hex characters — exit 2,
@@ -127,7 +138,8 @@
 #     `no-fence`, `unterminated-fence`, `no-globs`, `negation`, `leading-slash`, `bracket`;
 #   - `git diff` itself fails (bad head object, or any other git error) — exit 1, quoting git's
 #     own stderr;
-#   - the diff prints zero paths, INCLUDING when the two arguments name the same commit — exit 1
+#   - the diff prints zero paths, INCLUDING when the two arguments name the same commit or the head
+#     has no changes of its own since the merge base (an ancestor of <base-sha>) — exit 1
 #     (a PR that changed nothing is not a "safe to merge" verdict, it's a hold-and-investigate);
 #   - any changed path contains a control character — exit 1 (a crafted path could otherwise
 #     smuggle a fake `verdict=` line into this script's own stdout).
@@ -522,8 +534,15 @@ run_floor() {
   tmp="$(mktemp)" || error_out "mktemp failed" 1
   trap 'rm -f "$tmp"' EXIT
 
+  # Comparison point (#680): the single merge base when --all prints exactly one commit (is_hex
+  # rejects empty and multi-line output), else $base itself. $base is never reassigned: the
+  # CLAUDE.md above was read there.
+  local from="$base" mb
+  mb="$(git merge-base --all "$base" "$head" 2>/dev/null)" || mb=""
+  is_hex "$mb" && from="$mb"
+
   local diff_err diff_rc
-  diff_err="$(git diff --no-renames --name-only -z "$base" "$head" 2>&1 >"$tmp")"
+  diff_err="$(git diff --no-renames --name-only -z "$from" "$head" 2>&1 >"$tmp")"
   diff_rc=$?
   [ "$diff_rc" -eq 0 ] || error_out "git diff failed: $diff_err" 1
 

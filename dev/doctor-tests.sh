@@ -75,7 +75,8 @@
 # the add-only OR of built-in and declared, the base-tip-only read, the lessons-only exact-set
 # compare, every malformed reason token, the base-tree read of a CLAUDE.md symlink (followed one
 # hop, or an error) and literal route-parameter brackets, and every fail-closed error path (bad
-# arguments before any git call, a git failure, an empty diff, a control-character path) — plus the doctor's own
+# arguments before any git call, a git failure, an empty diff, a control-character path) and the
+# diff from the single merge base for a head behind the base (base-tip fallback otherwise) — plus the doctor's own
 # validation-only wrapper around it (PASS none/declared <n>, WARN malformed/could not validate,
 # never FAIL), and (#552) bin/reserve-paths.sh — the Autonomy reserve's mechanical path matcher —
 # run directly in both its diff mode (base/head object ids) and its --check mode, pinning the
@@ -3551,6 +3552,131 @@ case_governance_paths_mode_errors() {
   run_gov_in "$dir" "$in" --paths "$dir/plain.md" extra
   expect_rc 2
   res_expect_exact "extra argument" "verdict=error" "$gov_out"
+}
+
+# --- governance paths: a head behind the base (#680) ---
+# Floor mode diffs from the single merge base of the two arguments, so a path only the base tip
+# changed after the head branched is never listed; with no single merge base it diffs from the base
+# tip. Case names start `governance-behind-`, never `gov-`, so the `gov-` registry filter never
+# selects them. res_expect_exact (defined below) is a whole-stream comparison.
+# governance-behind-none — the head adds one ordinary file; the base tip (same parent) edits
+# CLAUDE.md and adds an ADR. Row 1 lists only the head's own file and ends verdict=none; row 2, a
+# head that is an ancestor of the base tip, has no changes of its own and is verdict=error.
+# mutant:680-gov-two-dot — diffs the base tip against the head again, so the base-side CLAUDE.md
+# and ADR changes are listed as the head's.
+case_governance_behind_none() {
+  local dir a h t
+  dir="$(mk_gov_repo governance-behind-none)"
+  mkdir -p "$dir/src" "$dir/docs/adr"
+  printf '# CLAUDE.md\n\nPlain.\n' > "$dir/CLAUDE.md"
+  printf 'seed\n' > "$dir/src/seed.txt"
+  a="$(gov_commit "$dir")"
+  printf 'app\n' > "$dir/src/app.txt"
+  h="$(gov_commit "$dir")"
+  (cd "$dir" && git checkout -q -b base-line "$a") >/dev/null
+  printf '# CLAUDE.md\n\nPlain, edited on the base.\n' > "$dir/CLAUDE.md"
+  printf 'adr\n' > "$dir/docs/adr/0002-new.md"
+  t="$(gov_commit "$dir")"
+  run_gov "$dir" "$t" "$h"
+  expect_rc 0
+  res_expect_exact "behind head" "changed: src/app.txt
+verdict=none" "$gov_out"
+  res_expect_exact "behind head stderr" "" "$gov_err"
+  run_gov "$dir" "$t" "$a"
+  expect_rc 1
+  res_expect_exact "ancestor head" "verdict=error" "$gov_out"
+  expect_gov_err "no paths"
+}
+
+# governance-behind-own-governance — the same base-side change, but the head's own governance
+# change still counts: row 1 a CODEOWNERS file is verdict=hold with no base-side line; row 2 the
+# head's only governance change is a LESSONS.md append, so the verdict is lessons-only (a two-dot
+# diff would add the base's CLAUDE.md and make it hold).
+# mutant:680-gov-two-dot — as above: the base-side lines appear and lessons-only becomes hold.
+case_governance_behind_own_governance() {
+  local dir a h1 h2 t
+  dir="$(mk_gov_repo governance-behind-own-governance)"
+  mkdir -p "$dir/src" "$dir/docs/adr" "$dir/.claude" "$dir/.github"
+  printf '# CLAUDE.md\n\nPlain.\n' > "$dir/CLAUDE.md"
+  printf 'seed\n' > "$dir/src/seed.txt"
+  printf -- '- lesson one\n' > "$dir/.claude/LESSONS.md"
+  a="$(gov_commit "$dir")"
+  (cd "$dir" && git checkout -q -b head-one "$a") >/dev/null
+  printf 'owners\n' > "$dir/.github/CODEOWNERS"
+  printf 'app\n' > "$dir/src/app.txt"
+  h1="$(gov_commit "$dir")"
+  (cd "$dir" && git checkout -q -b head-two "$a") >/dev/null
+  printf -- '- lesson two\n' >> "$dir/.claude/LESSONS.md"
+  printf 'app\n' > "$dir/src/app.txt"
+  h2="$(gov_commit "$dir")"
+  (cd "$dir" && git checkout -q -b base-line "$a") >/dev/null
+  printf '# CLAUDE.md\n\nPlain, edited on the base.\n' > "$dir/CLAUDE.md"
+  printf 'adr\n' > "$dir/docs/adr/0002-new.md"
+  t="$(gov_commit "$dir")"
+  run_gov "$dir" "$t" "$h1"
+  expect_rc 0
+  res_expect_exact "own governance" "governance: .github/CODEOWNERS
+changed: src/app.txt
+verdict=hold" "$gov_out"
+  run_gov "$dir" "$t" "$h2"
+  expect_rc 0
+  res_expect_exact "lessons only" "governance: .claude/LESSONS.md
+changed: src/app.txt
+verdict=lessons-only" "$gov_out"
+}
+
+# governance-behind-no-single-base — two histories where the merge base is not one commit. Row 1 is
+# a criss-cross (two merge bases): the diff falls back to the base tip, so the base-only CLAUDE.md
+# edit is listed. Row 2 has no common ancestor: the fallback lists every path that differs.
+# mutant:680-gov-mb-first — drops --all, so one arbitrary merge base of the criss-cross is the
+# comparison point and the base-only CLAUDE.md edit is not listed.
+# mutant:680-gov-mb-guard — uses the merge-base output unguarded, so a two-line value (row 1) or an
+# empty value (row 2) reaches git diff instead of the base-tip fallback.
+case_governance_behind_no_single_base() {
+  local dir a b1 b2 x t0 h0 t h mb_lines
+  dir="$(mk_gov_repo governance-behind-no-single-base)"
+  mkdir -p "$dir/src"
+  printf '# CLAUDE.md\n\nPlain.\n' > "$dir/CLAUDE.md"
+  a="$(gov_commit "$dir")"
+  (cd "$dir" && git checkout -q -b side-one "$a") >/dev/null
+  printf 'one\n' > "$dir/b1.txt"
+  b1="$(gov_commit "$dir")"
+  (cd "$dir" && git checkout -q -b side-two "$a") >/dev/null
+  printf 'two\n' > "$dir/b2.txt"
+  b2="$(gov_commit "$dir")"
+  (cd "$dir" && git checkout -q -b both "$b1") >/dev/null
+  printf 'two\n' > "$dir/b2.txt"
+  x="$(gov_commit "$dir")"
+  t0="$(cd "$dir" && git commit-tree "${x}^{tree}" -p "$b1" -p "$b2" -m t0)"
+  h0="$(cd "$dir" && git commit-tree "${x}^{tree}" -p "$b2" -p "$b1" -m h0)"
+  (cd "$dir" && git checkout -q -b base-line "$t0") >/dev/null
+  printf '# CLAUDE.md\n\nPlain, edited on the base.\n' > "$dir/CLAUDE.md"
+  t="$(gov_commit "$dir")"
+  (cd "$dir" && git checkout -q -b head-line "$h0") >/dev/null
+  printf 'app\n' > "$dir/src/app.txt"
+  h="$(gov_commit "$dir")"
+  mb_lines="$(cd "$dir" && git merge-base --all "$t" "$h" | wc -l | tr -d ' ')"
+  res_expect_exact "criss-cross has two merge bases" "2" "$mb_lines"
+  run_gov "$dir" "$t" "$h"
+  expect_rc 0
+  res_expect_exact "criss-cross" "governance: CLAUDE.md
+changed: src/app.txt
+verdict=hold" "$gov_out"
+
+  local dir2 ba blob tree hu
+  dir2="$(mk_gov_repo governance-behind-unrelated)"
+  printf '# CLAUDE.md\n\nPlain.\n' > "$dir2/CLAUDE.md"
+  printf 'a\n' > "$dir2/a.txt"
+  ba="$(gov_commit "$dir2")"
+  blob="$(cd "$dir2" && printf 'app\n' | git hash-object -w --stdin)"
+  tree="$(cd "$dir2" && printf '100644 blob %s\tapp.txt\n' "$blob" | git mktree)"
+  hu="$(cd "$dir2" && git commit-tree "$tree" -m unrelated)"
+  run_gov "$dir2" "$ba" "$hu"
+  expect_rc 0
+  res_expect_exact "unrelated histories" "governance: CLAUDE.md
+changed: a.txt
+changed: app.txt
+verdict=hold" "$gov_out"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -10197,6 +10323,9 @@ cases=(
   "governance-bracket-sed-fails|case_governance_bracket_sed_fails|#595: governance-paths.sh: a sed that exits 2 while checking an entry's brackets, or while rewriting them as literals, makes the section malformed (bracket) in both modes, never declared"
   "governance-paths-mode-verdicts|case_governance_paths_mode_verdicts|#659: governance-paths.sh --paths: built-in and declared rules, input-order lines, lessons-only, a last path with no trailing newline, no git run, and stdout byte-identical to floor mode for the same paths"
   "governance-paths-mode-errors|case_governance_paths_mode_errors|#659: governance-paths.sh --paths: empty stdin, a blank line, a CR or TAB in a path and a malformed section exit 1, a missing FILE or wrong argument count exit 2, each with verdict=error alone on stdout"
+  "governance-behind-none|case_governance_behind_none|#680: governance-paths.sh floor mode: a head behind the base lists only its own changes (verdict=none despite base-side CLAUDE.md and ADR edits), and an ancestor head is verdict=error"
+  "governance-behind-own-governance|case_governance_behind_own_governance|#680: governance-paths.sh floor mode: a head behind the base still reports its own governance path (hold), and a LESSONS.md-only change stays lessons-only"
+  "governance-behind-no-single-base|case_governance_behind_no_single_base|#680: governance-paths.sh floor mode: with two merge bases or none the diff falls back to the base tip"
   "reserve-dialect|case_reserve_dialect|#552: reserve-paths.sh diff mode: one base section with every dialect clause (case fold, unanchored any-depth match, * crossing /, trailing-slash and **/ forms, segment alignment, literal route brackets, a not reserved: line ignored) and a head with one path per clause plus a rename out of a reserved directory -> exactly the reserved paths print, in diff order"
   "reserve-none|case_reserve_none|#552: reserve-paths.sh diff mode: a declared section that matches nothing that changed -> verdict=none alone, empty stderr"
   "reserve-absent|case_reserve_absent|#552: reserve-paths.sh: no section, or no CLAUDE.md, at the base -> verdict=absent alone, rc 0; --check on a section-less file prints absent"

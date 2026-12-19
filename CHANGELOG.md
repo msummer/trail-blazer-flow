@@ -16,6 +16,12 @@ and fixture/case comments, or, for a migrated mutant, its `dev/mutants/*.json` r
 CLAUDE.md's Conventions). At release time, retitle the `##
 Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
+## Unreleased
+
+- #680: the merge floor's governance read compares a PR that is behind the default branch from its
+  merge base, so a governance change on the default branch no longer adds a second `fail=` line and
+  the update-branch fallback applies. No consumer step.
+
 ## v3.8.1
 
 This release fixes two bugs: the guard hooks again judge a command behind zsh's `trap`, `noglob`,
