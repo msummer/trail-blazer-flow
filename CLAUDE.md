@@ -390,6 +390,46 @@ This repo deliberately does **not** aim to pass `bin/check-harness.sh` — that 
   values in that one file only; it does not check the id-allocation scheme (documented in the
   file's own header comment) or a bare `#c<n>` mention in prose.
 
+## Plan auto-approval policy
+
+Mark, 2026-12-19: auto-approve every plan, any size (S, M or L), including plans with data or
+schema impact, security-sensitive changes, and changes to CI and release configuration. This
+explicitly opts schema and security work in. The harness hard floor still applies (no unanswered
+BLOCKING question, not stale, no overlap, maintainer-authored issue, no `no-auto-approve` label).
+
+## Merge autonomy policy
+
+Mark, 2026-12-19: the cycle may merge any harness PR whose plan was approved (by Mark or the
+policy above), whose verifier verdict is pass, and whose CI is green on the head commit. The
+harness merge floor still applies. PRs touching `CLAUDE.md`, `.claude/`, `.github/` or an ADR
+always wait for Mark, and so does any PR touching a path in "Governance paths" below. Report
+every autonomous merge (PR link and one line of evidence) in the cycle summary.
+
+A merge here changes `main` only. A release is still cut by a person.
+
+## Governance paths
+
+The scripts and hooks that decide whether a PR may merge, whether a cycle may run, and what an
+agent may touch. A PR that changes one of them waits for Mark.
+
+```
+bin/merge-floor.sh
+bin/governance-paths.sh
+bin/harness-lock.sh
+bin/harness-stop.sh
+hooks/
+```
+
+## Autonomy mode
+
+```
+mode: autonomous
+kickback-budget: 2
+```
+
+Mark, 2026-12-19: on, so that a cycle updates a PR branch that fell behind `main` and merges more
+than one PR in a pass. The three sections above still apply in full.
+
 ## Tracker
 
 This repo's live tracker (see `docs/reference/tracker.md`).
