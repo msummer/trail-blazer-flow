@@ -218,6 +218,30 @@ tier) with one shell runner, and `glab` 1.140.0. The first run on an older insta
 Not probed yet: the format of the blocked-by line, an instance older than 19.x, and merge request
 pipelines (the probe project ran branch pipelines only).
 
+## Spike
+
+A draft pull request (#686, not for merge) put the layer under `bin/find-planning-work.sh` alone,
+to test decision 5 before any of it is built. What it showed amends the decisions above.
+
+- **Decision 5 holds for the commands.** All eight call sites issue the same `gh` argument lists
+  as before, retries included, and no fake `gh` changed. Every suite passed except one planning
+  case.
+- **Decision 5 needs a third allowed edit: fixture setup.** A test that copies one script into a
+  fixture directory has to copy the forge files with it. `find-implementation-work.sh` has a case
+  of the same kind.
+- **Suites that run outside a git checkout must set `HARNESS_FORGE`.** The mutant driver copies
+  the tree without `.git`, so the backend lookup fails closed there and every mutant survives.
+- **Decision 6 needs a change to assertion 2.4.** The assertion pairs each script with one allow
+  entry and cannot see verb-level entries. The spike used a blanket allow entry plus deny
+  entries, as `codex-scheduled-run.sh` does. The assertion changes before the write verbs move.
+- **Decision 3 gains a verb.** The author association cannot fold into `issue list` while the
+  commands stay identical, so it is `issue authors`. `issue label-events` has two output shapes.
+- **Decision 2: an unknown host must not look like an outage.** Callers discard stderr and retry,
+  so the layer checks the backend once, up front, with its own message. A GitHub Enterprise host
+  is unknown under the current rule; `HARNESS_FORGE=github` or the `## Forge` section covers it.
+- **The layer finds its backend in its own directory**, not on `PATH`, so an installed copy of
+  the plugin cannot shadow the checkout under test.
+
 ## Consequences
 
 - Every skill changes its commands. A consumer who copied `templates/repo-settings.json` has to
