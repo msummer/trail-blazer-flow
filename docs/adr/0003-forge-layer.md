@@ -242,6 +242,19 @@ to test decision 5 before any of it is built. What it showed amends the decision
 - **The layer finds its backend in its own directory**, not on `PATH`, so an installed copy of
   the plugin cannot shadow the checkout under test.
 
+A second draft (#687, not for merge) added a GitLab backend for the same read verbs and ran the
+planning script against a local GitLab. Twelve constructed cases gave the expected result and
+neither the verbs nor their arguments changed. It added three points.
+
+- **Who may add a label differs.** A Reporter can label an issue on GitLab and maps to `NONE`
+  here. The planning script reads label presence only, so stage 2 checks every place that treats
+  `plan-approved` as an approval against the label event's author, before the build path moves.
+- **A cycle makes more requests on GitLab.** The same planning pass took 11 `gh` commands and 29
+  `glab api` calls, 23 with a per-run cache of member roles. The cache needs a directory the
+  caller owns.
+- **Timestamps are normalized** to UTC whole seconds, and a comment's URL is built from the issue
+  URL, because a note carries none.
+
 ## Consequences
 
 - Every skill changes its commands. A consumer who copied `templates/repo-settings.json` has to
