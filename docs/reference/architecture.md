@@ -35,6 +35,8 @@
 │   ├── check-harness.sh           # mechanical preflight ("doctor"); safe to re-run any time
 │   ├── check-decision-record.sh   # scoped-autonomy: checks an issue body against a declared decision record
 │   ├── find-planning-work.sh
+│   ├── forge.sh                   # the one entry point for code-host calls: picks the backend from HARNESS_FORGE or the origin remote, fails closed on an unknown host (#684 spike: four read verbs)
+│   ├── forge-github.sh            # GitHub backend of forge.sh, run by forge.sh only: turns each verb into one gh command (#684 spike)
 │   ├── setup-labels.sh            # creates the workflow labels (run once per repo)
 │   ├── find-implementation-work.sh
 │   ├── harness-status.sh          # who acts next: harness queues vs. items waiting on the human
