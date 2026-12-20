@@ -10659,12 +10659,13 @@ EOF
 # mutant:312-d — swaps the plan-selection tie-break from `| last` to `| first`, so a same-second
 # tie between two plan revisions binds to the OLDER one instead of the newer.
 #
-# mutant:312-e — bypasses the events `gh api` call entirely (`if ! events=$(gh api ...); then`
-# collapsed to the unconditional `if ! events=""; then`), so a real plan-approved labeled/
+# mutant:312-e — bypasses the events read entirely (`if ! events=$("$forge" issue label-events
+# ...); then`, a `gh api` call until #684 moved it behind bin/forge.sh, collapsed to the unconditional `if ! events=""; then`), so a real plan-approved labeled/
 # unlabeled event never withholds anything — every has_feedback:false candidate with a plan url
 # is admitted regardless of its approval history.
 #
-# mutant:312-f — drops the `or .event == "unlabeled"` disjunct from the events jq filter, so an
+# mutant:312-f — drops the `or .event == "unlabeled"` disjunct from the events jq filter (in
+# bin/forge-github.sh since #684, like 312-h's clause below), so an
 # unlabeled plan-approved event alone can never withhold a candidate.
 #
 # mutant:312-h — drops the ` and .label.name == "plan-approved"` clause from the events jq
@@ -10674,7 +10675,7 @@ EOF
 # mutant:312-i — narrows the inclusive window to exclusive (drops the `|| "$evt" =
 # "$plan_created_at"` disjunct), so a same-second tie no longer withholds.
 #
-# mutant:312-j — flips the events-read `if`'s polarity (`if ! events=$(gh api ...); then` loses
+# mutant:312-j — flips the events-read `if`'s polarity (`if ! events=$("$forge" ...); then` loses
 # its `!`), so a REAL read failure takes the success/append branch (fail-OPEN) and a real success
 # takes the warn/skip branch instead.
 #

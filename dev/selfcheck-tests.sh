@@ -487,12 +487,13 @@ p_4_47() { edit "$1/bin/cleanup-after-merge.sh" 's/harness-orphan-notice/harness
 # declarations elsewhere), so the value the three scripts agree on is no longer among the labels
 # setup-labels.sh actually creates (clause b) — measured to ALSO trip 4.6's pre-existing label
 # bijection, since the same edit removes the doctor-required "needs-human" label from what
-# setup-labels.sh creates. p_4_48_missing_token deletes the ` -label:$ESCALATION_LABEL` token from
-# exactly ONE of the six discovery --search lines — a whole-line anchored match on the
-# needs_initial_plan query's FIRST (non-retry, two-space-indented) occurrence only, which
-# distinguishes it from the byte-identical four-space-indented retry duplicate immediately below
-# it — tripping clause (c)'s per-script count-agreement check without needing every line to lose
-# it. p_4_48_missing_token_masked (#309 kickback K1) applies the identical missing-token edit and
+# setup-labels.sh creates. p_4_48_missing_token deletes the label's exclusion from exactly ONE of
+# the six discovery query lines. Since #684 that line is a forge.sh call in
+# bin/find-planning-work.sh, so the token deleted is ` --without-label "$ESCALATION_LABEL"`, by a
+# whole-line anchored match on the needs_initial_plan query's FIRST occurrence only (it opens
+# with `if ! needs_initial_plan=`, which distinguishes it from the indented retry duplicate
+# below it, which opens with `  if needs_initial_plan=`). That trips clause (c)'s per-script
+# count-agreement check without needing every line to lose it. p_4_48_missing_token_masked (#309 kickback K1) applies the identical missing-token edit and
 # then appends one comment line, `# every query appends -label:$ESCALATION_LABEL`, to the end of
 # the SAME file — before the K1 fix, clause (c) counted the token against the whole file rather
 # than within the extracted `--search "` lines, so the appended comment's own occurrence of the
@@ -504,9 +505,9 @@ p_4_47() { edit "$1/bin/cleanup-after-merge.sh" 's/harness-orphan-notice/harness
 # appears anywhere in the one instruction surface clause (d) checks.
 p_4_48_disagree()      { edit "$1/bin/harness-status.sh" 's/^ESCALATION_LABEL="needs-human"$/ESCALATION_LABEL="needs-huamn"/'; }
 p_4_48_not_created()   { edit "$1/bin/setup-labels.sh" 's/create_or_update "needs-human"/create_or_update "needs-huamn"/'; }
-p_4_48_missing_token() { edit "$1/bin/find-planning-work.sh" 's/^  --search "is:open is:issue -label:plan-proposed -label:plan-approved -label:no-plan -label:\$ESCALATION_LABEL" \\$/  --search "is:open is:issue -label:plan-proposed -label:plan-approved -label:no-plan" \\/'; }
+p_4_48_missing_token() { edit "$1/bin/find-planning-work.sh" 's/^\(if ! needs_initial_plan=.* --without-label no-plan\) --without-label "\$ESCALATION_LABEL" \\$/\1 \\/'; }
 p_4_48_missing_token_masked() {
-  edit "$1/bin/find-planning-work.sh" 's/^  --search "is:open is:issue -label:plan-proposed -label:plan-approved -label:no-plan -label:\$ESCALATION_LABEL" \\$/  --search "is:open is:issue -label:plan-proposed -label:plan-approved -label:no-plan" \\/'
+  edit "$1/bin/find-planning-work.sh" 's/^\(if ! needs_initial_plan=.* --without-label no-plan\) --without-label "\$ESCALATION_LABEL" \\$/\1 \\/'
   printf '%s\n' '# every query appends -label:$ESCALATION_LABEL' | append "$1/bin/find-planning-work.sh"
 }
 p_4_48_no_skill_mention() { edit "$1/skills/issue-implementer/SKILL.md" 's/needs-human/needs-huamn/g'; }
@@ -1074,8 +1075,8 @@ cases=(
   "4.47|4.47|p_4_47|rename the orphan-notice marker in cleanup-after-merge.sh so the script and the docs disagree -- measured: \"4.47 '<!-- harness-orphan-notice: PR #' missing from: bin/cleanup-after-merge.sh\" (76 pass, 1 fail)"
   "4.48-disagree|4.48|p_4_48_disagree|alter one character inside bin/harness-status.sh's own ESCALATION_LABEL value (characters changed inside the token, not a suffix) so it no longer agrees with bin/find-planning-work.sh's and bin/find-implementation-work.sh's byte-identical declarations -- measured: \"4.48 ESCALATION_LABEL disagrees: bin/find-planning-work.sh='needs-human' bin/find-implementation-work.sh='needs-human' bin/harness-status.sh='needs-huamn'\" (74 pass, 1 fail)"
   "4.48-not-created|4.6 4.48|p_4_48_not_created|rename the label inside bin/setup-labels.sh's create_or_update call only (characters changed inside the token, not a suffix), so the value the three ESCALATION_LABEL declarations agree on is no longer among the labels setup-labels.sh creates -- measured: 4.6's pre-existing label bijection ALSO fails (the same edit removes 'needs-human' from what setup-labels.sh creates while bin/check-harness.sh's doctor loop still requires it) alongside \"4.48 ESCALATION_LABEL ('needs-human') is not among the labels bin/setup-labels.sh creates\" (73 pass, 2 fail)"
-  "4.48-missing-token|4.48|p_4_48_missing_token|delete the ' -label:\$ESCALATION_LABEL' token from exactly ONE of the six discovery --search lines (bin/find-planning-work.sh's needs_initial_plan query, the first/non-retry two-space-indented occurrence only, distinguished from its byte-identical four-space-indented retry duplicate by indentation) -- measured: \"4.48 1 of 6 discovery --search lines lack the -label:\$ESCALATION_LABEL token\" (74 pass, 1 fail)"
-  "4.48-missing-token-masked|4.48|p_4_48_missing_token_masked|the identical missing-token edit as 4.48-missing-token, PLUS one appended comment line carrying the token elsewhere in bin/find-planning-work.sh (non-vacuity proof: on the pre-K1-fix extraction, which counted the token against the whole file rather than within the --search \" lines, this exact mutation measured 75 pass, 0 fail -- PASS 4.48 -- a vacuous pass, since the appended comment's own occurrence silently replaced the deleted one in the file-wide count) -- measured on the fixed extraction: \"4.48 1 of 6 discovery --search lines lack the -label:\$ESCALATION_LABEL token\" (74 pass, 1 fail)"
+  "4.48-missing-token|4.48|p_4_48_missing_token|delete the ESCALATION_LABEL exclusion from exactly ONE of the six discovery query lines (bin/find-planning-work.sh's needs_initial_plan query, a forge.sh call since #684, the first/non-retry occurrence only, distinguished from its retry duplicate by the line's opening words) -- measured: \"4.48 1 of 6 discovery query lines (--search or forge issue list) lack the \$ESCALATION_LABEL exclusion\" (81 pass, 1 fail)"
+  "4.48-missing-token-masked|4.48|p_4_48_missing_token_masked|the identical missing-token edit as 4.48-missing-token, PLUS one appended comment line carrying the token elsewhere in bin/find-planning-work.sh (non-vacuity proof: on the pre-K1-fix extraction, which counted the token against the whole file rather than within the --search \" lines, this exact mutation measured 75 pass, 0 fail -- PASS 4.48 -- a vacuous pass, since the appended comment's own occurrence silently replaced the deleted one in the file-wide count) -- measured on the fixed extraction: \"4.48 1 of 6 discovery query lines (--search or forge issue list) lack the \$ESCALATION_LABEL exclusion\" (81 pass, 1 fail)"
   "4.48-no-skill-mention|4.48|p_4_48_no_skill_mention|replace every occurrence of 'needs-human' in skills/issue-implementer/SKILL.md with a near-miss spelling (characters changed inside the token, not a suffix) -- measured: \"4.48 ESCALATION_LABEL value ('needs-human') not found in skills/issue-implementer/SKILL.md\" (74 pass, 1 fail)"
   "4.49-drift|4.49|p_4_49_drift|alter one character inside bin/harness-stop.sh's own STOP_LABEL value (characters changed inside the token, not a suffix) so it is no longer among the labels bin/setup-labels.sh creates -- measured: \"4.49 STOP_LABEL ('harness-stpo') is not among the labels bin/setup-labels.sh creates\" (75 pass, 1 fail)"
   "4.49-extraction|4.49|p_4_49_extraction|rename STOP_LABEL to STOP_LBEL throughout bin/harness-stop.sh (both the declaration and its usage()-text use site) so the gate's anchored extraction comes back empty -- measured: \"4.49 bin/harness-stop.sh's STOP_LABEL=\\\"...\\\" line didn't match (structure changed) — extraction failed\" (75 pass, 1 fail)"

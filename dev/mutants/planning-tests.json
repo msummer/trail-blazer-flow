@@ -744,7 +744,7 @@
       "filter": "carry-over",
       "edits": [
         {
-          "from": "    if ! events=$(gh api \"repos/{owner}/{repo}/issues/$n/events?per_page=100\" --paginate --jq '\n        .[] | select((.event == \"labeled\" or .event == \"unlabeled\") and .label.name == \"plan-approved\")\n        | .created_at\n      ' 2>/dev/null); then",
+          "from": "    if ! events=$(\"$forge\" issue label-events \"$n\" --label plan-approved 2>/dev/null); then",
           "to": "    if ! events=\"\"; then"
         }
       ],
@@ -759,13 +759,13 @@
     },
     {
       "name": "312-f",
-      "target": "bin/find-planning-work.sh",
+      "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
       "filter": "carry-over",
       "edits": [
         {
-          "from": "(.event == \"labeled\" or .event == \"unlabeled\") and .label.name == \"plan-approved\")",
-          "to": "(.event == \"labeled\") and .label.name == \"plan-approved\")"
+          "from": "(.event == \"labeled\" or .event == \"unlabeled\") and .label.name == ",
+          "to": "(.event == \"labeled\") and .label.name == "
         }
       ],
       "expect_fail": [
@@ -774,12 +774,12 @@
     },
     {
       "name": "312-h",
-      "target": "bin/find-planning-work.sh",
+      "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
       "filter": "carry-over",
       "edits": [
         {
-          "from": " and .label.name == \"plan-approved\")",
+          "from": " and .label.name == \"'\"$label\"'\")",
           "to": ")"
         }
       ],
@@ -809,8 +809,8 @@
       "filter": "carry-over",
       "edits": [
         {
-          "from": "    if ! events=$(gh api \"repos/{owner}/{repo}/issues/$n/events?per_page=100\" --paginate --jq '\n        .[] | select((.event == \"labeled\" or .event == \"unlabeled\") and .label.name == \"plan-approved\")\n        | .created_at\n      ' 2>/dev/null); then",
-          "to": "    if events=$(gh api \"repos/{owner}/{repo}/issues/$n/events?per_page=100\" --paginate --jq '\n        .[] | select((.event == \"labeled\" or .event == \"unlabeled\") and .label.name == \"plan-approved\")\n        | .created_at\n      ' 2>/dev/null); then"
+          "from": "    if ! events=$(\"$forge\" issue label-events \"$n\" --label plan-approved 2>/dev/null); then",
+          "to": "    if events=$(\"$forge\" issue label-events \"$n\" --label plan-approved 2>/dev/null); then"
         }
       ],
       "expect_fail": [

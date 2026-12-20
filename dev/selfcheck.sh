@@ -1726,7 +1726,13 @@ fi
 # extracted into a variable first, then grep -cF counts the token WITHIN that extracted set only
 # (fed via a here-string, per assertion 1.7), never against the whole file, so a token appearing
 # elsewhere in the file (e.g. in a comment) can never mask a --search line that itself lacks it; the
-# two totals are summed across both scripts; (d) the literal label value appears (fixed-string) in
+# two totals are summed across both scripts. (#684) bin/find-planning-work.sh now reaches the code
+# host through bin/forge.sh and holds no `--search "` line: each of its discovery queries is a
+# `"$forge" issue list` call that carries all of its label flags on the line that opens the call,
+# and that line excludes the label as `--without-label "$ESCALATION_LABEL"`. Clause (c) therefore
+# counts a line holding `"$forge" issue list ` as a discovery line too, and accepts either
+# spelling of the exclusion on a discovery line, so the count stays six lines across the two
+# scripts; (d) the literal label value appears (fixed-string) in
 # skills/issue-implementer/SKILL.md, the one instruction surface that names it individually.
 # Proves only that the label vocabulary agrees end to end, not that any script's runtime behaviour
 # is correct — the same honest limit 4.33/4.34/4.35/4.45/4.46's comments state.
@@ -1741,9 +1747,9 @@ else
   setup_labels_created_448="$(sed -nE 's/^create_or_update "([^"]+)".*/\1/p' "$root/bin/setup-labels.sh")"
   search_total_448=0; search_with_label_448=0
   for f_448 in bin/find-planning-work.sh bin/find-implementation-work.sh; do
-    search_lines_448="$(grep -- '--search "' "$root/$f_448" || true)"
-    n_total_448="$(grep -c -- '--search "' "$root/$f_448" || true)"
-    n_with_448="$(grep -cF -- "-label:\$ESCALATION_LABEL" <<<"$search_lines_448" || true)"
+    search_lines_448="$(grep -E -- '--search "|"\$forge" issue list ' "$root/$f_448" || true)"
+    n_total_448="$(grep -cE -- '--search "|"\$forge" issue list ' "$root/$f_448" || true)"
+    n_with_448="$(grep -cE -- '-label:\$ESCALATION_LABEL|--without-label "\$ESCALATION_LABEL"' <<<"$search_lines_448" || true)"
     search_total_448=$((search_total_448 + n_total_448))
     search_with_label_448=$((search_with_label_448 + n_with_448))
   done
@@ -1752,13 +1758,13 @@ else
   elif ! grep -qx -- "$el_planning" <<<"$setup_labels_created_448"; then
     bad "4.48 ESCALATION_LABEL ('$el_planning') is not among the labels bin/setup-labels.sh creates"
   elif [ "$search_total_448" -eq 0 ]; then
-    bad "4.48 no --search \" lines found in bin/find-planning-work.sh or bin/find-implementation-work.sh (structure changed) — extraction failed"
+    bad "4.48 no --search \" or \"\$forge\" issue list lines found in bin/find-planning-work.sh or bin/find-implementation-work.sh (structure changed) — extraction failed"
   elif [ "$search_total_448" -ne "$search_with_label_448" ]; then
-    bad "4.48 $((search_total_448 - search_with_label_448)) of $search_total_448 discovery --search lines lack the -label:\$ESCALATION_LABEL token"
+    bad "4.48 $((search_total_448 - search_with_label_448)) of $search_total_448 discovery query lines (--search or forge issue list) lack the \$ESCALATION_LABEL exclusion"
   elif ! grep -qF -- "$el_planning" "$root/skills/issue-implementer/SKILL.md"; then
     bad "4.48 ESCALATION_LABEL value ('$el_planning') not found in skills/issue-implementer/SKILL.md"
   else
-    ok "4.48 ESCALATION_LABEL ('$el_planning') declared identically in all three scripts, created by setup-labels.sh, excluded by every discovery --search line, and named in skills/issue-implementer/SKILL.md"
+    ok "4.48 ESCALATION_LABEL ('$el_planning') declared identically in all three scripts, created by setup-labels.sh, excluded by every discovery query line, and named in skills/issue-implementer/SKILL.md"
   fi
 fi
 

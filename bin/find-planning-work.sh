@@ -195,9 +195,31 @@
 # To request a revision: a maintainer (OWNER/MEMBER/COLLABORATOR) comments on the issue. To
 # approve: add the plan-approved label.
 #
-# Requires: gh (authenticated), jq. Run from anywhere inside the repo.
+# Every read of the code host goes through bin/forge.sh (#684): this script holds no `gh` call of
+# its own. Where a comment below says "`gh` call" or names a `gh` subcommand, it means the command
+# the forge layer's GitHub backend (bin/forge-github.sh) issues for the forge.sh call at that
+# site, which is the same command, argument for argument, this script issued itself before.
+#
+# Requires: gh (authenticated), jq, and bin/forge.sh with its backend (found on the PATH first,
+# then next to this script, see resolve_sibling below). Run from anywhere inside the repo.
 set -euo pipefail
 export LC_ALL=C
+
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+
+# resolve_sibling NAME: PATH first (command -v), falling back to this script's own directory,
+# the same rule bin/harness-status.sh uses (#408). On Codex, bin/ is never on the shell PATH, but
+# this script is still invoked by its own absolute path, so $script_dir always resolves. Prints
+# the bare name (a PATH hit) or the sibling's absolute path (the fallback). Never runs anything.
+resolve_sibling() {
+  local name="$1"
+  if command -v "$name" >/dev/null 2>&1; then
+    printf '%s' "$name"
+  else
+    printf '%s' "$script_dir/$name"
+  fi
+}
+forge="$(resolve_sibling forge.sh)"
 # --carry-over (#312, ADR 0001 decision 6) — opt-in flag, off by default. With no argument the
 # script's behaviour and output are exactly what they were before this flag existed: no
 # awaiting_approval bucket, no new counts keys, and no extra `gh api` call. Any argument other
@@ -273,15 +295,11 @@ STALL_FIELDS_JQ_DEF='def stall_fields:
 # #202: gh has never exposed an issue-level authorAssociation `--json` field, so author
 # provenance is read from GitHub's REST issues endpoint into a number -> {author, association}
 # map, joined into both buckets below by issue number. read_issue_authors is the ONE copy of that
-# REST call (below, retried on failure) — the leading `.[] | ` in its --jq filter is load-bearing:
-# `gh api --paginate --jq` applies the filter to each page as ONE array document, not once per
-# element (the #196 lesson) — drop it and jq errors on the array, gh exits 1, and this branch
-# fail-closes for the wrong reason instead of building the map.
+# read (below, retried on failure): the forge layer's `issue authors` verb, which prints one
+# "<number> <association> <login>" line per open issue. The REST call and its --jq filter now
+# live in bin/forge-github.sh, with the #196 note about the filter's leading `.[] | `.
 read_issue_authors() {
-  gh api "repos/{owner}/{repo}/issues?state=open&per_page=100" --paginate --jq '
-    .[] | select(.pull_request == null)
-    | "\(.number) \(.author_association // "MISSING") \(.user.login // "unknown")"
-  ' 2>/dev/null
+  "$forge" issue authors --state open 2>/dev/null
 }
 
 # #246: one bounded retry of read_issue_authors before fail-closing the whole run — the common
@@ -321,14 +339,12 @@ initial_query_unavailable=false
 candidates_query_retried=false
 candidates_query_unavailable=false
 fetch_retries=0
-if ! needs_initial_plan=$(gh issue list \
-  --search "is:open is:issue -label:plan-proposed -label:plan-approved -label:no-plan -label:$ESCALATION_LABEL" \
+if ! needs_initial_plan=$("$forge" issue list --state open --without-label plan-proposed --without-label plan-approved --without-label no-plan --without-label "$ESCALATION_LABEL" \
   --json number,title,url,author,comments \
   --limit "$LIMIT"); then
   initial_query_retried=true
   sleep "$ASSOCIATION_RETRY_SLEEP" || true
-  if needs_initial_plan=$(gh issue list \
-    --search "is:open is:issue -label:plan-proposed -label:plan-approved -label:no-plan -label:$ESCALATION_LABEL" \
+  if needs_initial_plan=$("$forge" issue list --state open --without-label plan-proposed --without-label plan-approved --without-label no-plan --without-label "$ESCALATION_LABEL" \
     --json number,title,url,author,comments \
     --limit "$LIMIT"); then
     echo "warn: needs_initial_plan query failed once — retried after 30s and succeeded (transient API blip absorbed)" >&2
@@ -356,14 +372,12 @@ needs_initial_plan=$(printf '%s' "$needs_initial_plan" | jq --arg trusted "$TRUS
 ')
 
 # Candidates for revision: awaiting review, not yet approved, not opted out.
-if ! candidates=$(gh issue list \
-  --search "is:open is:issue label:plan-proposed -label:plan-approved -label:no-plan -label:$ESCALATION_LABEL" \
+if ! candidates=$("$forge" issue list --state open --label plan-proposed --without-label plan-approved --without-label no-plan --without-label "$ESCALATION_LABEL" \
   --json number \
   --limit "$LIMIT" --jq '.[].number' | tr -d '\r'); then
   candidates_query_retried=true
   sleep "$ASSOCIATION_RETRY_SLEEP" || true
-  if candidates=$(gh issue list \
-    --search "is:open is:issue label:plan-proposed -label:plan-approved -label:no-plan -label:$ESCALATION_LABEL" \
+  if candidates=$("$forge" issue list --state open --label plan-proposed --without-label plan-approved --without-label no-plan --without-label "$ESCALATION_LABEL" \
     --json number \
     --limit "$LIMIT" --jq '.[].number' | tr -d '\r'); then
     echo "warn: revision-candidates query failed once — retried after 30s and succeeded (transient API blip absorbed)" >&2
@@ -391,10 +405,10 @@ for n in $candidates; do
   # discovery run (matters for unattended/scheduled runs). #272: a first failure is retried once
   # after the same guarded ASSOCIATION_RETRY_SLEEP backoff used above; only if BOTH attempts fail
   # is the issue skipped — simply reconsidered next time.
-  if ! issue=$(gh issue view "$n" --json number,title,url,author,comments 2>/dev/null); then
+  if ! issue=$("$forge" issue view "$n" --json number,title,url,author,comments 2>/dev/null); then
     fetch_retries=$((fetch_retries+1))
     sleep "$ASSOCIATION_RETRY_SLEEP" || true
-    if issue=$(gh issue view "$n" --json number,title,url,author,comments 2>/dev/null); then
+    if issue=$("$forge" issue view "$n" --json number,title,url,author,comments 2>/dev/null); then
       echo "warn: issue #$n: fetch failed once — retried after 30s and succeeded (transient API blip absorbed)" >&2
     else
       echo "warn: could not fetch issue #$n — skipping it this run" >&2
@@ -547,10 +561,7 @@ for n in $candidates; do
     # withholds the candidate instead of risking a second audit comment. Not retried (unlike this
     # script's other `gh` call sites, which each get one bounded retry): one warn, fail closed for
     # this one issue, and the next run retries it naturally.
-    if ! events=$(gh api "repos/{owner}/{repo}/issues/$n/events?per_page=100" --paginate --jq '
-        .[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "plan-approved")
-        | .created_at
-      ' 2>/dev/null); then
+    if ! events=$("$forge" issue label-events "$n" --label plan-approved 2>/dev/null); then
       echo "warn: issue #$n: could not read plan-approved label events — not evaluated for carry-over auto-approval this run" >&2
       approval_events_unreadable=$((approval_events_unreadable+1))
     else
