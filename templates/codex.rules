@@ -35,6 +35,7 @@ prefix_rule(pattern = ["git", "push", "origin", "main"], decision = "forbidden",
 prefix_rule(pattern = ["codex-scheduled-run.sh"], decision = "forbidden", justification = "a scheduled Codex run is launched by launchd, never from inside a session")
 prefix_rule(pattern = ["forge.sh"], decision = "forbidden", justification = "the forge layer is called by harness scripts, never from inside a session (#684 spike)")
 prefix_rule(pattern = ["forge-github.sh"], decision = "forbidden", justification = "a forge backend is run by forge.sh only")
+prefix_rule(pattern = ["forge-gitlab.sh"], decision = "forbidden", justification = "a forge backend is run by forge.sh only")
 
 # --- gated: harness scripts that call gh or write .git, host_executable-pinned -----------------
 # Each pair below allows the script's bare name AND pins the match to this plugin install's own

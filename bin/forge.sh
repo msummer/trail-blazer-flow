@@ -8,9 +8,10 @@
 # verb and its filters) and this script hands the call to the backend for the host the repo lives
 # on. The backend, not the caller, knows the host's command line.
 #
-# SPIKE (#684): this file carries only the four read verbs bin/find-planning-work.sh needs, and
-# GitHub is the only backend. It exists to test whether the layer can be introduced with no change
-# in behavior. It is not the full verb set of ADR 0003.
+# SPIKE (#684): this file carries only the four read verbs bin/find-planning-work.sh needs. It
+# exists to test whether the layer can be introduced with no change in behavior, and whether its
+# interface can carry a second backend. It is not the full verb set of ADR 0003. There are two
+# backends: forge-github.sh and forge-gitlab.sh.
 #
 # Verbs:
 #   issue list --state open [--label L]... [--without-label L]... --json FIELDS --limit N [--jq EXPR]
@@ -22,10 +23,13 @@
 #   issue authors --state open
 #       One line per open issue: "<number> <association> <login>". The association is OWNER,
 #       MEMBER, COLLABORATOR or another value of GitHub's authorAssociation vocabulary, or the
-#       word MISSING when the host reports none.
+#       word MISSING when the host reports none. On GitLab it is the author's access level on
+#       the project, mapped to the same words (see forge-gitlab.sh).
 #   issue label-events <number> --label L
 #       One line per event that added or removed label L on the issue: the event's timestamp
 #       (ISO 8601, UTC), oldest first.
+# Every timestamp a verb prints is UTC with whole seconds and a Z (2026-01-31T12:00:00Z), on
+# every backend, because callers compare timestamps as strings.
 #
 # Backend choice, first match wins:
 #   1. HARNESS_FORGE in the environment: github or gitlab.
@@ -42,8 +46,9 @@
 #
 # Exit codes:
 #   2      usage error, unknown verb, or no backend could be chosen (message on stderr, no stdout)
-#   other  the backend's own exit status, which for the GitHub backend is gh's exit status.
-#          stdout and stderr are the backend tool's, untouched.
+#   other  the backend's own exit status. For the GitHub backend that is gh's exit status, and
+#          stdout and stderr are gh's, untouched. The GitLab backend exits 1 when an API call
+#          fails, with nothing on stdout.
 #
 # Requires: git (only when HARNESS_FORGE is unset), plus what the backend needs.
 set -uo pipefail
