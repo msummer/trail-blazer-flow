@@ -16,3 +16,4 @@ or superseded by a new ADR — never silently rewritten.
 |---|---|---|
 | [0001](0001-autonomy-mode.md) | Autonomy mode | Accepted 2026-09-16; amended 2026-09-25 |
 | [0002](0002-codex-compatibility.md) | Codex compatibility | Accepted 2026-09-16 (direction); amended 2026-09-26 (probe results, min Codex 0.156.1; S0 spike #406; v3.0.0 release gate #411; unattended-runs design #422 (2026-09-27); unattended-runs live gate #429 (2026-10-04)) |
+| [0003](0003-forge-layer.md) | Forge layer and GitLab support | Proposed 2026-12-20 |
