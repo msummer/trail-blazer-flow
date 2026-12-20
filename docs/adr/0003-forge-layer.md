@@ -169,13 +169,13 @@ the Free tier, GitLab 16.0 or later. It maps to the contract as follows.
 | Label and close events | Resource label events and resource state events, merged by time | Decided |
 | Numbers | `number` is the `iid`. Issues and changes are separate sequences, and `forge.sh` renders a reference (`#N` or `!N`). Branch names (`claude/<issue>-<slug>`) and the `(#<issue>)` title suffix stay. | Decided |
 | Closing an issue from a change | The same keyword in the description. The doctor checks that the project has not turned auto-close off. | Decided |
-| `stateReason` | Derived: closed by a merged change means `COMPLETED`, otherwise `NOT_PLANNED` | *Pending probe* |
-| `change merge` | The merge API with `squash=true` and `sha`. Never `glab mr merge` defaults. The doctor checks the project's squash and merge-method settings. | Decided; error mapping *pending probe* |
-| `change update-branch` | The orchestrator merges the default branch into the change's branch with git and pushes. The rule against rebasing stays. | *Pending probe* |
-| `change checks`, `ci runs`, `ci run-log` | Head pipeline, its jobs, failed jobs' traces. Job states map to the bucket vocabulary. No pipeline is `none`. | Decided; mapping table in the reference |
+| `stateReason` | Derived from the issue's last `closed` state event: one that names a merge request or a commit means `COMPLETED`, otherwise `NOT_PLANNED` | Decided (probe P3) |
+| `change merge` | The merge API with `squash=true` and `sha`. Never `glab mr merge` defaults. A refusal is explained from `detailed_merge_status`, because the API answers 405 for every reason except a moved head (409). The doctor requires the fast-forward merge method and a squash setting other than "do not allow", so a merge lands as one commit. | Decided (probe P2) |
+| `change update-branch` | The orchestrator merges the default branch into the change's branch with git and pushes. The rule against rebasing stays. After the push the merge status reads `unchecked` for a while, so the caller polls. | Decided (probe P4) |
+| `change checks`, `ci runs`, `ci run-log` | Head pipeline, its jobs, failed jobs' traces. Job states map to the bucket vocabulary. No pipeline is `none`. With "Pipelines must succeed" on, GitLab refuses to merge a change that has no pipeline, so the doctor checks that the project has a CI file. | Decided; mapping table in the reference |
 | `repo protection` | Protected branches (push and merge levels, force push) and "Pipelines must succeed". Paid rules are never required. | Decided |
 | `issue block` | Not blocking links. A line in the issue body that `forge.sh` writes and reads. | *Pending probe* of the format |
-| Marker comments | Notes, with the HTML comment markers unchanged | *Pending probe* that GitLab stores them verbatim |
+| Marker comments | Notes, with the HTML comment markers unchanged | Decided (probe P1) |
 | Governance paths | `.gitlab-ci.yml` and `.gitlab/` are added to the classifier, on every host | Decided |
 | Sign-in | `glab auth` or `GITLAB_TOKEN`. A token never enters the repo, a log or an issue. | Decided |
 
@@ -202,16 +202,21 @@ which a consumer sees any of it.
 
 ## Probes
 
-Each runs on a throwaway GitLab project before the code that depends on it is written.
+Each runs on a throwaway GitLab project before the code that depends on it is written. The
+results below are from 2026-12-20, on a local self-managed GitLab Community Edition 19.7.0 (Free
+tier) with one shell runner, and `glab` 1.140.0. The first run on an older instance repeats them.
 
-| # | Question |
-|---|---|
-| P1 | Does a note keep `<!-- ... -->` markers byte for byte through the API, including after an edit? |
-| P2 | What does the merge API return for a moved head, a failed pipeline, a draft, and a project that requires or forbids squash? |
-| P3 | Can closed-by-a-merged-change be told from closed-by-hand reliably, for `stateReason`? |
-| P4 | Does a local merge of the default branch plus a push leave the merge request mergeable, with a fresh pipeline? |
-| P5 | Does `members/all` show a member who has access only through a parent group or an invited group? |
-| P6 | Which `glab` commands print stable JSON, and where is `glab api` the safer call? |
+| # | Question | Result |
+|---|---|---|
+| P1 | Does a note keep `<!-- ... -->` markers byte for byte through the API, including after an edit? | Yes. A note with single-line, inline and multi-line markers came back identical after create and after edit, and so did a marker in an issue description. A note has `created_at` and `updated_at`. |
+| P2 | What does the merge API return for a moved head, a failed pipeline, a draft, and a project that requires or forbids squash? | A moved head is 409 with a message that names the real head. A failed pipeline, a running pipeline, no pipeline, a draft, a branch that needs a rebase and an already merged change are all 405 with no reason; the reason is in `detailed_merge_status` (`ci_must_pass`, `ci_still_running`, `draft_status`, `need_rebase`, `not_open`). The project's squash setting wins without an error: with squash forbidden, `squash=true` merges unsquashed, and with squash required, `squash=false` squashes. With the merge-commit method a squash merge adds two commits, the squash commit and a merge commit; with fast-forward it adds one. |
+| P3 | Can closed-by-a-merged-change be told from closed-by-hand reliably, for `stateReason`? | Yes. The `closed` state event carries `source_merge_request_id` when a merge closed the issue and nothing when a person did. `issues/:iid/closed_by` lists the merge request as well. |
+| P4 | Does a local merge of the default branch plus a push leave the merge request mergeable, with a fresh pipeline? | Yes, under both the merge-commit and the fast-forward method. A new pipeline ran on the pushed head, and the status went from `unchecked` to `mergeable` within seconds of the pipeline finishing. Under fast-forward, a change that was behind read `need_rebase` before the push and merged as one squashed commit after it. |
+| P5 | Does `members/all` show a member who has access only through a parent group or an invited group? | Yes to both. A member of the parent group and a member of an invited group each appear with their effective level (the invited group's level caps it). A user with no access is a 404. The plain `members` endpoint lists direct members only. A note's author object carries no role. |
+| P6 | Which `glab` commands print stable JSON, and where is `glab api` the safer call? | `glab api` returns the REST body unchanged, exits 1 on an HTTP error and pages with `--paginate`; the backend uses it for every read and for the merge. The wrapped commands print JSON under different flags (`-O json` on `issue list`, `-F json` on the rest), `glab ci status` has no JSON output and exits 1 for a failed pipeline, and `glab issue view --comments` adds a `Notes` key in a different case. `glab` assumes HTTPS unless `GLAB_API_PROTOCOL` or the host's `api_protocol` says otherwise. |
+
+Not probed yet: the format of the blocked-by line, an instance older than 19.x, and merge request
+pipelines (the probe project ran branch pipelines only).
 
 ## Consequences
 
