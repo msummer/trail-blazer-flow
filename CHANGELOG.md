@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #684: ADR 0003 proposes a forge layer (`bin/forge.sh` as the only caller of a code-host command)
+  and GitLab as a second backend, built in small pull requests to `main`. Proposed, not accepted;
+  no behavior changes. No consumer step.
 - #680: the merge floor's governance read compares a PR that is behind the default branch from its
   merge base, so a governance change on the default branch no longer adds a second `fail=` line and
   the update-branch fallback applies. No consumer step.

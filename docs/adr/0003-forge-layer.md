@@ -1,0 +1,245 @@
+# ADR 0003: Forge layer and GitLab support
+
+- **Status:** Proposed, 2026-12-20. Waits for the maintainer. Choices marked *pending probe* are
+  settled by a live probe on a GitLab project and recorded by amending this ADR.
+- **Verified against:** `main` at `b3a9599` (v3.8.1); `gh` call sites counted call by call and
+  checked by a second pass; GitLab's public documentation (docs.gitlab.com, fetched 2026-12-20,
+  which describes GitLab 19.x); `glab` 1.140.0 as installed.
+- **Tracking issue:** #684. Implementation issues are filed once this ADR is accepted.
+
+## Context
+
+The harness runs on GitHub only. A consumer whose code lives on GitLab, including a self-managed
+instance, cannot use it. This ADR decides how the harness gains a second code host without
+putting the GitHub path at risk.
+
+"Provider" already means the agent runtime in this repo (`check-harness.sh --provider
+claude|codex`, ADR 0002). The code host is called the **forge** here, and that word is free: no
+file in the repo uses it for anything else.
+
+### Coupling at `b3a9599`
+
+GitHub is reached only through the `gh` command. There is no direct REST call, no GraphQL, and no
+token variable. The coupling is wide and has no seam:
+
+| Where | What |
+|---|---|
+| `bin/` | 75 executable `gh` call sites in 11 of the 18 scripts: 57 read, 18 write. `cleanup-after-merge.sh` 21, `tracker-sync.sh` 13, `find-planning-work.sh` 8, `find-implementation-work.sh` 8, `check-harness.sh` 6, `harness-status.sh` 5, `merge-floor.sh` 5, `codex-scheduled-run.sh` 4, `setup-labels.sh` 3, `check-decision-record.sh` 1, `harness-stop.sh` 1. No script sources a shared library. |
+| `skills/`, `agents/` | 62 binding instructions that tell the agent to run `gh`. |
+| `templates/repo-settings.json` | 18 `Bash(gh ...)` allow entries and the `Bash(gh pr merge:*)` deny. `templates/codex.rules` mirrors both. |
+| `hooks/agent-boundary.sh` | Blocks the literal commands `git` and `gh` for the implementer and verifier. |
+| `bin/check-harness.sh` | Decides whether merge autonomy is on by finding the literal `Bash(gh pr merge` in the settings. |
+| `dev/` suites | A generated fake `gh` on PATH. The stubs reject unknown `--json` fields and, in places, check argument positions and argument counts. |
+| `dev/selfcheck.sh` | Assertions 1.9, 4.20, 4.48, 4.54, 5.11 and 5.12 match `gh` text in scripts and skills. 4.54 matches one line byte for byte. |
+
+GitHub semantics that callers depend on beyond the command itself:
+
+- Search syntax (`is:open is:issue label:X -label:Y`, `closed:>=DATE`) to find work.
+- `authorAssociation` (`OWNER`, `MEMBER`, `COLLABORATOR`) as the trust gate for marker comments.
+- The issue events feed, for who added or removed `plan-approved` and when.
+- Comment ids parsed out of `#issuecomment-<id>` urls, and the issue number parsed from the last
+  line `gh issue create` prints.
+- `gh pr checks` exit code 1 together with a stderr stem, read as "no checks"
+  (`bin/merge-floor.sh`), and gh's bucket vocabulary (`pass`, `fail`, `pending`, `skipping`,
+  `cancel`).
+- `statusCheckRollup`, `mergeStateStatus`, `stateReason`, `latestReviews`, `is_bot`.
+- `Closes #N` in the pull request body, squash merge with `--match-head-commit`, and
+  `gh pr update-branch` (merge update; the skills forbid a rebase).
+- `gh issue edit --add-blocked-by` for issue dependencies.
+- One number space for issues and pull requests, and `#N` for both.
+- `.github` as a hard-coded governance path.
+
+### What GitLab offers on the free tier
+
+Checked against GitLab's documentation on 2026-12-20. Tier means self-managed Free unless noted.
+
+| Need | GitLab | Tier | Difference that matters |
+|---|---|---|---|
+| Command line | `glab`, which takes the host from `GITLAB_HOST` or the git remote; `glab api` for REST | Free | JSON flag differs by command (`-O json` on `issue list`, `-F json` on `mr` commands). `glab api` switches to POST when fields are given. Supports GitLab 16.0 and later. |
+| Find issues with and without labels | Issues API, `labels` and `not[labels]` | Free | State is `opened`. Lists are paged. |
+| Label history | Resource label events per issue; resource state events for close and reopen | Free | Two endpoints in place of one feed. |
+| Author trust | Project members API (`members/all/:user_id`), access levels 30 Developer, 40 Maintainer, 50 Owner | Free | No field on the comment. One lookup per author, by numeric user id. |
+| Closing keywords | Same keywords in the merge request description, on merge to the default branch | Free | A project setting can turn this off. No documented equivalent of `stateReason`. |
+| Squash merge at a pinned commit | Merge API with `squash=true` and `sha` | Free | `glab mr merge` schedules an auto-merge by default while a pipeline runs. A project setting can override squash. |
+| Update a branch | Rebase API on the merge request | Free | Asynchronous, and it rewrites the branch. No documented call that merges the target into the source. |
+| CI state and failed logs | Head pipeline of the merge request, its jobs, each job's trace | Free | Three calls. "No pipeline" is its own state. |
+| Merge state | `detailed_merge_status` | Free | Different vocabulary (`ci_still_running`, `need_rebase`, `conflict`, `draft_status`, and more). |
+| Branch protection | Protected branches API; "Pipelines must succeed" project setting | Free | Push rules, approval rules, Code Owners and per-user permissions are Premium. |
+| Issue dependencies | Issue links API | Blocking links are Premium; `relates_to` is Free | The harness cannot rely on blocking links. |
+| Milestones | Milestones API | Free | Addressed by global id, not the number in the page. |
+| Numbering | `iid` per project; issues `#N`, merge requests `!N` | Free | Separate sequences. |
+| Marker comments | Notes API | Free | The docs neither say HTML comments are stripped nor promise they are kept. |
+| Tokens | Personal and project access tokens, scope `api` | Free on self-managed | Longest life 365 days. |
+
+## Decision
+
+### 1. One script owns every code-host call
+
+A new script, `bin/forge.sh`, is the only place in the harness that runs `gh` or `glab`. Every
+other script, every skill and every agent instruction goes through it. Each backend lives in one
+file that only `forge.sh` runs (`bin/forge-github.sh`, later `bin/forge-gitlab.sh`).
+
+A gate assertion fails when `gh` or `glab` appears at command position anywhere else in `bin/`,
+`skills/` or `agents/`. CLAUDE.md's default is no new assertion; this one is justified because the
+layer only holds while nothing bypasses it, and no existing check can see a bypass.
+
+### 2. The backend is chosen from the repo, and an unknown host fails closed
+
+`forge.sh` decides the backend in this order:
+
+1. `HARNESS_FORGE` in the environment (`github` or `gitlab`), for tests and probes.
+2. A `## Forge` section in the consumer's `CLAUDE.md` with `host: github` or `host: gitlab`. A
+   self-managed instance whose host name says nothing needs this.
+3. The host of the `origin` remote: `github.com` means GitHub, `gitlab.com` means GitLab.
+
+Anything else stops with a message that names the three ways to set it. The doctor reports the
+chosen backend.
+
+### 3. Verbs name what the harness does
+
+The 137 call sites fold into the verbs below. A pull or merge request is a **change**.
+
+| Group | Verbs |
+|---|---|
+| Repo and auth | `auth check`, `repo info`, `repo protection`, `repo create`, `repo list` |
+| Labels and milestones | `label list`, `label ensure`, `milestone list` |
+| Issues | `issue list`, `issue view`, `issue label-events`, `issue create`, `issue comment`, `issue label-add`, `issue label-remove`, `issue close`, `issue block` |
+| Changes | `change list`, `change view`, `change checks`, `change create`, `change edit`, `change update-branch`, `change merge` |
+| CI and content | `ci runs`, `ci run-log`, `snapshot` (branch head, commit checks, tree, blob, for the tracker) |
+
+Two reads that are separate calls today fold into existing verbs: the author association of open
+issues becomes a field of `issue list`, and a comment's `updatedAt` becomes a field of
+`issue view`.
+
+### 4. The contract is today's output, written down
+
+Each read verb prints JSON with the field names and value vocabularies the callers read today.
+That is GitHub's shape: camel-case names, `OPEN`/`CLOSED`/`MERGED`, `OWNER`/`MEMBER`/
+`COLLABORATOR`, the check buckets. The contract is recorded per verb in
+`docs/reference/forge.md`, and from then on it belongs to the harness, not to `gh`.
+
+Three places where callers read `gh`'s incidental behavior become explicit in the contract:
+
+- `change checks` prints `none` when there are no checks. No caller reads an exit code together
+  with stderr text.
+- `issue create` returns the number as a field. No caller parses a printed url.
+- A comment is named by an opaque reference that `forge.sh` hands out and takes back. No caller
+  parses `#issuecomment-<id>`.
+
+### 5. Stage 1 changes no behavior
+
+Stage 1 introduces the layer with GitHub as its only backend. The GitHub backend issues the same
+`gh` command lines as today, argument for argument, so the existing fake `gh` keeps testing it.
+
+Acceptance for every stage 1 pull request: the existing suites pass with their expectations
+unchanged. Two kinds of test edit are expected and allowed:
+
+- A mutant record whose text quotes a source line moves with that line.
+- A gate assertion that matches literal `gh` text in a skill or script is updated, in the same
+  pull request, to match the `forge.sh` text that replaces it.
+
+Any other edit to an expectation is a sign that behavior changed, and the pull request says why.
+
+### 6. The permission model carries over verb by verb
+
+- The settings template lists one allow entry per verb the skills use today
+  (`Bash(forge.sh issue view:*)` and so on). There is no blanket `Bash(forge.sh:*)` entry, so
+  `forge.sh` is a stated exception to assertion 2.4's one-entry-per-script rule.
+- `Bash(forge.sh change merge:*)` is denied by default, and `templates/codex.rules` forbids the
+  same prefix. Merge autonomy is granted by lifting that deny, as it is today for `gh pr merge`.
+  The doctor looks for the new literal.
+- `Bash(gh ...)` entries leave the template. A consumer's own settings may keep them.
+- `hooks/agent-boundary.sh` blocks `forge.sh` and `glab` for the implementer and verifier, next to
+  `git` and `gh`.
+- `bin/forge.sh` and the backend files join "Governance paths". They decide what a merge call
+  does.
+
+A script's own calls to `forge.sh` run under that script's allow entry, as its `gh` calls do
+today.
+
+### 7. The GitLab backend uses free-tier features only
+
+It reaches GitLab through `glab` and `glab api`, and it must work on a self-managed instance on
+the Free tier, GitLab 16.0 or later. It maps to the contract as follows.
+
+| Contract | GitLab backend | State |
+|---|---|---|
+| Find work by label | Issues API with `labels` and `not[labels]`, paged to the end | Decided |
+| `authorAssociation` | Access level from `members/all`: Owner is `OWNER`, Maintainer is `MEMBER`, Developer is `COLLABORATOR`, anything lower is `NONE`. Cached per run. | Proposed; the threshold is the maintainer's call |
+| Label and close events | Resource label events and resource state events, merged by time | Decided |
+| Numbers | `number` is the `iid`. Issues and changes are separate sequences, and `forge.sh` renders a reference (`#N` or `!N`). Branch names (`claude/<issue>-<slug>`) and the `(#<issue>)` title suffix stay. | Decided |
+| Closing an issue from a change | The same keyword in the description. The doctor checks that the project has not turned auto-close off. | Decided |
+| `stateReason` | Derived: closed by a merged change means `COMPLETED`, otherwise `NOT_PLANNED` | *Pending probe* |
+| `change merge` | The merge API with `squash=true` and `sha`. Never `glab mr merge` defaults. The doctor checks the project's squash and merge-method settings. | Decided; error mapping *pending probe* |
+| `change update-branch` | The orchestrator merges the default branch into the change's branch with git and pushes. The rule against rebasing stays. | *Pending probe* |
+| `change checks`, `ci runs`, `ci run-log` | Head pipeline, its jobs, failed jobs' traces. Job states map to the bucket vocabulary. No pipeline is `none`. | Decided; mapping table in the reference |
+| `repo protection` | Protected branches (push and merge levels, force push) and "Pipelines must succeed". Paid rules are never required. | Decided |
+| `issue block` | Not blocking links. A line in the issue body that `forge.sh` writes and reads. | *Pending probe* of the format |
+| Marker comments | Notes, with the HTML comment markers unchanged | *Pending probe* that GitLab stores them verbatim |
+| Governance paths | `.gitlab-ci.yml` and `.gitlab/` are added to the classifier, on every host | Decided |
+| Sign-in | `glab auth` or `GITLAB_TOKEN`. A token never enters the repo, a log or an issue. | Decided |
+
+### 8. Order of work
+
+Both stages go to `main` in small pull requests. There is no long-lived feature branch. Fixes and
+unrelated features keep going to `main` throughout, and a patch release can be cut between any two
+pull requests of this work, because each leaves `main` working. A release is the only point at
+which a consumer sees any of it.
+
+- **Stage 1, the layer.** Read verbs first, then writes, then the skills and the permission
+  files, then the bypass assertion. Released as a minor version.
+- **Stage 2, GitLab.** The probes, then the read and plan path, then build and merge, then setup
+  and docs. GitLab support is marked experimental until one issue has gone from open to merged on
+  a GitLab project with no manual step outside the normal approvals. The first run on a
+  self-managed instance is the release gate.
+
+### 9. Out of scope
+
+- The tracker on GitLab. `tracker-sync.sh` moves onto the layer in stage 1; its GitLab backend is
+  a later slice.
+- Codex together with GitLab. Each is supported on its own first.
+- Other hosts. The layer does not rule them out, and nothing is planned.
+
+## Probes
+
+Each runs on a throwaway GitLab project before the code that depends on it is written.
+
+| # | Question |
+|---|---|
+| P1 | Does a note keep `<!-- ... -->` markers byte for byte through the API, including after an edit? |
+| P2 | What does the merge API return for a moved head, a failed pipeline, a draft, and a project that requires or forbids squash? |
+| P3 | Can closed-by-a-merged-change be told from closed-by-hand reliably, for `stateReason`? |
+| P4 | Does a local merge of the default branch plus a push leave the merge request mergeable, with a fresh pipeline? |
+| P5 | Does `members/all` show a member who has access only through a parent group or an invited group? |
+| P6 | Which `glab` commands print stable JSON, and where is `glab api` the safer call? |
+
+## Consequences
+
+- Every skill changes its commands. A consumer who copied `templates/repo-settings.json` has to
+  take the new allow entries when upgrading to the stage 1 release. The doctor names the missing
+  entries.
+- The layer adds one process per call. Calls that bundle several reads on GitHub become several
+  requests on GitLab, so a cycle on GitLab makes more API calls.
+- The contract freezes GitHub's field names as the harness's own. A later rename is a separate
+  decision.
+- The test suites keep their fake `gh` for the GitHub backend and gain a fake `glab` for the
+  GitLab backend. Contract tests run each verb against both and compare shapes.
+- Two governance files change during stage 1 (`bin/merge-floor.sh`, `bin/harness-stop.sh`) and the
+  hooks change once, so those pull requests wait for the maintainer.
+
+## Alternatives
+
+- **A long-lived feature branch.** Stage 1 touches the same lines a fix would touch, so every fix
+  on `main` would conflict with the branch, and a cycle branches from and merges to `main`. The
+  one large merge at the end would be the riskiest moment for the GitHub path.
+- **A fake `gh` that translates to GitLab.** No script changes, but the harness would stay tied to
+  `gh`'s command line, and the real differences (two number spaces, access levels, pipelines)
+  would be hidden where the callers cannot handle them.
+- **A sourced shell library.** No script sources another today, and the skills cannot source a
+  library. One script serves scripts and skills alike.
+- **Calling GitLab's REST API with curl.** `glab` already handles hosts, sign-in and paging, and
+  it keeps the token out of command lines.
+
+## Implementation
+
+To be filled with the tracking issues once this ADR is accepted.
