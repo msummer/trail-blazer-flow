@@ -2890,6 +2890,82 @@
       "expect_fail": [
         "doctor-forge-decoy-not-run"
       ]
+    },
+    {
+      "name": "691-record-nocheck",
+      "target": "bin/check-decision-record.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "record-forge-",
+      "edits": [
+        {
+          "from": "if ! \"$FORGE\" backend >/dev/null; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "record-forge-decoy-not-run",
+        "record-forge-no-backend"
+      ]
+    },
+    {
+      "name": "691-record-path-first",
+      "target": "bin/check-decision-record.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "record-forge-",
+      "edits": [
+        {
+          "from": "FORGE=\"$(cd \"$(dirname \"$0\")\" && pwd)/forge.sh\"",
+          "to": "FORGE=\"$(command -v forge.sh || printf '%s' \"$(cd \"$(dirname \"$0\")\" && pwd)/forge.sh\")\""
+        }
+      ],
+      "expect_fail": [
+        "record-forge-decoy-not-run"
+      ]
+    },
+    {
+      "name": "691-record-field",
+      "target": "bin/check-decision-record.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "record-forge-",
+      "edits": [
+        {
+          "from": "issue view \"$issue\" --json body 2>/dev/null",
+          "to": "issue view \"$issue\" --json body,title 2>/dev/null"
+        }
+      ],
+      "expect_fail": [
+        "record-forge-argv"
+      ]
+    },
+    {
+      "name": "691-template-deny-dropped",
+      "target": "templates/repo-settings.json",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "template-forge-",
+      "edits": [
+        {
+          "from": "      \"Bash(forge.sh change merge:*)\",\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "template-forge-merge-denied"
+      ]
+    },
+    {
+      "name": "691-rules-forbid-dropped",
+      "target": "templates/codex.rules",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "template-forge-",
+      "edits": [
+        {
+          "from": "prefix_rule(pattern = [\"forge.sh\", \"change\", \"merge\"], decision = \"forbidden\", justification = \"merges stay a human or an explicit grant's decision\")\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "template-forge-merge-denied"
+      ]
     }
   ]
 }

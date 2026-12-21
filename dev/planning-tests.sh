@@ -8,7 +8,7 @@
 # gh call site — see build_stub_stop below), via Part 14 (run_status too, but behind
 # a canned stand-in for both discovery scripts — see build_stub_discovery below), and the merge
 # floor itself, bin/merge-floor.sh, via Part 16 (a copy of the script run beside canned stand-ins
-# for its three siblings, with a stub `gh`, `git` and `sleep` — see build_floor_env below), and the
+# for its siblings, with a stub `gh`, `git` and `sleep` — see build_floor_env below), and the
 # tracker projection, bin/tracker-sync.sh, via Part 17 (the real script, with a stub `gh`, `git`
 # and `date` — see build_tracker_env below) — not
 # this repo's own gate (that's dev/selfcheck.sh +
@@ -19,9 +19,10 @@
 # the unmodified script itself — see the field-list-validation paragraph below); and, since #689,
 # the forge layer itself, bin/forge.sh and bin/forge-github.sh, via Part 18 (a real git repo per
 # fixture and an argv-recording stub gh, see build_argv_gh) — bin/find-planning-work.sh,
-# bin/find-implementation-work.sh and bin/harness-status.sh reach gh only through that layer (the
-# last two are also run end to end behind build_recording_gh, which records the argument list of
-# every call and then runs the unchanged stub), and bin/forge-github.sh assembles the `issue list`
+# bin/find-implementation-work.sh, bin/harness-status.sh and bin/merge-floor.sh reach gh only through
+# that layer (the implementation script and harness-status.sh are also run end to end behind
+# build_recording_gh, and the merge floor behind floor_record_gh, each of which records the argument
+# list of every call and then runs the unchanged stub), and bin/forge-github.sh assembles the `issue list`
 # search strings from intent flags with the same bytes the scripts used to carry; the behaviour
 # pinned is described in CHANGELOG.md's archive and in each script's own header comment.
 #
@@ -11361,8 +11362,10 @@ EOF
 # ---------------------------------------------------------------------------------------------
 # Part 16 (#550), against bin/merge-floor.sh — the issue-cycle merge pass's mechanical floor for
 # one PR. Every fixture runs a COPY of the real script from DIR/floor, next to canned stand-ins for
-# its three siblings (harness-stop.sh via build_stub_stop, plus find-implementation-work.sh and
-# governance-paths.sh below), because the script resolves siblings from its own directory only.
+# three siblings (harness-stop.sh via build_stub_stop, plus find-implementation-work.sh and
+# governance-paths.sh below) and copies of the real forge.sh and forge-github.sh (run with
+# HARNESS_FORGE=github, because the stub git has no origin host to read), because the script
+# resolves siblings from its own directory only.
 # DIR/tbin is prepended to PATH and holds a stub `gh`, a stub `git`, a stub `sleep`, and a DECOY of
 # each sibling that logs to DIR/.decoy-calls and exits 99 — a PATH lookup of any sibling would run
 # the decoy, and the baseline asserts none ever ran. The stub `gh` validates the --json field list
@@ -11520,6 +11523,9 @@ build_floor_env() {
 exit 99'
   done
   cp "$root/bin/merge-floor.sh" "$dir/floor/merge-floor.sh"
+  cp "$root/bin/forge.sh" "$dir/floor/forge.sh"
+  cp "$root/bin/forge-github.sh" "$dir/floor/forge-github.sh"
+  chmod +x "$dir/floor/forge.sh" "$dir/floor/forge-github.sh"
   build_stub_stop "$dir/floor"
   floor_write_script "$dir" "$dir/floor/find-implementation-work.sh" 'printf "%s\n" "$*" >> "__DIR__/.impl-calls"
 if [ -f "__DIR__/impl-first.json" ] && [ "$(cat "__DIR__/impl-first.json")" != spent ]; then
@@ -11600,7 +11606,7 @@ floor_lessons() {
 run_floor_path() {
   local dir="$1" pathval="$2"
   shift 2
-  ( cd "$dir/work" && PATH="$pathval" "$bash_bin" "$dir/floor/merge-floor.sh" "$@" ) >"$dir/.stdout" 2>"$dir/.stderr"
+  ( cd "$dir/work" && HARNESS_FORGE="${floor_forge-github}" PATH="$pathval" "$bash_bin" "$dir/floor/merge-floor.sh" "$@" ) >"$dir/.stdout" 2>"$dir/.stderr"
   planning_rc=$?
   planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
   planning_err="$(cat "$dir/.stderr" 2>/dev/null || true)"
@@ -12025,6 +12031,9 @@ floor_no_checks() {
   printf "no checks reported on the 'claude/12-thing' branch\n" > "$1/checks-err.txt"
   printf '1' > "$1/checks-rc"
 }
+# floor-ci-no-checks — a PR with no checks holds unless the repo opted in, and records ci=none.
+# mutant:691-floor-none-ignored — drops the branch that reads forge.sh's `none` as no-checks, so the
+#   output falls through to the check-list parse and the read fails closed instead.
 case_floor_ci_no_checks() {
   local dir; dir="$(mk_fixture floor-ci-no-checks)"
   build_floor_env "$dir"
@@ -12072,6 +12081,50 @@ case_floor_ci_read_fails_closed() {
   expect_hold
   expect_floor_count "fail=read checks:" 1
   expect_log_count "$dir/.gh-calls" "pr checks 77" 2
+}
+
+# floor-read-checks-text — the printed evidence of a failed checks read names why: the exit status
+# when the forge answered non-zero, a missing usable list when it answered zero with no list.
+# mutant:691-floor-rc-branch-dropped — drops the non-zero-status branch of attempt_ci, so a failed
+#   read reports the no-usable-list phrase instead of the exit status.
+case_floor_read_checks_text() {
+  local dir; dir="$(mk_fixture floor-read-checks-text)"
+  build_floor_env "$dir"
+  floor_no_checks "$dir"
+  printf '4' > "$dir/checks-rc"
+  run_floor "$dir" --allow-no-ci 77
+  expect_hold
+  expect_floor_line "fail=read checks: could not read the CI result after one retry (gh pr checks exited 4)"
+  rm -f "$dir/.gh-calls" "$dir/tbin/.sleep-calls"
+  printf '' > "$dir/checks.json"
+  printf 'HTTP 502: Bad Gateway\n' > "$dir/checks-err.txt"
+  printf '1' > "$dir/checks-rc"
+  run_floor "$dir" 77
+  expect_hold
+  expect_floor_line "fail=read checks: could not read the CI result after one retry (gh pr checks exited 1)"
+  rm -f "$dir/.gh-calls" "$dir/tbin/.sleep-calls"
+  printf '[]\n' > "$dir/checks.json"
+  : > "$dir/checks-err.txt"
+  printf '0' > "$dir/checks-rc"
+  run_floor "$dir" 77
+  expect_hold
+  expect_floor_line "fail=read checks: could not read the CI result after one retry (gh pr checks printed no usable check list)"
+}
+
+# floor-read-checks-none-exact — only a stdout of exactly `none` is the no-checks answer; a line that
+# merely starts with none is an unreadable list, so --allow-no-ci does not pass it.
+# mutant:691-floor-none-prefix — loosens the `none` comparison to a prefix match, so `nonesuch`
+#   passes as ci=none-allowed under --allow-no-ci.
+case_floor_read_checks_none_exact() {
+  local dir; dir="$(mk_fixture floor-read-checks-none-exact)"
+  build_floor_env "$dir"
+  printf 'nonesuch\n' > "$dir/checks.json"
+  : > "$dir/checks-err.txt"
+  printf '0' > "$dir/checks-rc"
+  run_floor "$dir" --allow-no-ci 77
+  expect_hold
+  expect_floor_count "fail=read checks:" 1
+  expect_floor_no_line "ci=none-allowed"
 }
 
 # floor-default-branch-read-fails-closed — the default-branch read is retried once, then holds; the
@@ -12733,6 +12786,120 @@ exit 1'
     esac
   done < "$dir/.git-calls"
   [ -z "$bad" ] || { __ok=0; __why="${__why}non-read git call(s):$bad\n"; }
+}
+
+# floor_record_gh DIR — the Part 16 stub gh, left untouched as DIR/tbin/gh.stub, behind a DIR/tbin/gh
+# that first appends the call's argv to DIR/.argv-calls (one line per call, as <arg><arg>..., so an
+# argument boundary is visible) and then execs the stub. The stub's own answers, rejections and
+# call log are unchanged, so a case runs the floor end to end and still pins the exact argument
+# list gh received, whichever path reached it.
+floor_record_gh() {
+  local dir="$1"
+  mv "$dir/tbin/gh" "$dir/tbin/gh.stub"
+  printf '#!%s\n' "$bash_bin" > "$dir/tbin/gh"
+  printf 'log=%q\nstub=%q\n' "$dir/.argv-calls" "$dir/tbin/gh.stub" >> "$dir/tbin/gh"
+  cat >> "$dir/tbin/gh" <<'GHEOF'
+{ printf '<%s>' "$@"; printf '\n'; } >> "$log"
+exec "$stub" "$@"
+GHEOF
+  chmod +x "$dir/tbin/gh"
+}
+
+# floor-backend-bogus-exits-2 — merge-floor.sh checks the forge backend once, after the stop check
+# and before any query: with HARNESS_FORGE=bogus it exits 2 with empty stdout and forge.sh's own
+# message plus its own line on stderr, before a gh call, a sleep, a fetch or a sibling run. A set
+# stop switch still wins over the unusable backend (floor=stop, exit 3), because the check comes
+# after the stop block.
+# mutant:691-floor-nocheck — deletes the backend check, so the floor runs its queries and exits 1.
+# mutant:691-floor-check-before-stop — moves the check above the stop block, so a set stop switch
+#   reads as a backend failure (exit 2) instead of floor=stop.
+case_floor_backend_bogus_exits_2() {
+  local dir floor_forge=bogus
+  dir="$(mk_fixture floor-backend-bogus-exits-2)"
+  build_floor_env "$dir"
+  run_floor "$dir" 77
+  expect_rc 2
+  expect_empty_out
+  expect_err "HARNESS_FORGE"
+  expect_err "merge-floor.sh: no usable forge backend"
+  expect_no_log "$dir/.gh-calls"
+  expect_sleep_calls "$dir/tbin" 0
+  expect_stop_calls "$dir/floor" 1
+  expect_log_count "$dir/.git-calls" "fetch" 0
+  expect_no_log "$dir/.impl-calls"
+  expect_no_log "$dir/.gov-calls"
+  rm -f "$dir/floor/.stop-calls"
+  printf 'stop=true\n' > "$dir/floor/stop-stdout.txt"
+  build_stub_stop "$dir/floor" 3
+  run_floor "$dir" 77
+  expect_rc 3
+  expect_floor_first "floor=stop"
+  expect_floor_line "stop=true"
+  expect_no_log "$dir/.gh-calls"
+}
+
+# floor-backend-decoy-not-run — merge-floor.sh runs forge.sh from its own directory only: a copy
+# with no forge.sh beside it fails the up-front check (exit 2), and a decoy forge.sh earlier on
+# PATH, which would answer the check, never runs.
+# mutant:691-floor-path-first — looks forge.sh up on PATH before the script's own directory.
+case_floor_backend_decoy_not_run() {
+  local dir; dir="$(mk_fixture floor-backend-decoy-not-run)"
+  build_floor_env "$dir"
+  rm -f "$dir/floor/forge.sh"
+  printf '#!%s\ntouch %q\nexit 0\n' "$bash_bin" "$dir/.decoy-ran" > "$dir/tbin/forge.sh"
+  chmod +x "$dir/tbin/forge.sh"
+  run_floor "$dir" 77
+  expect_rc 2
+  expect_empty_out
+  expect_no_log "$dir/.gh-calls"
+  if [ -e "$dir/.decoy-ran" ]; then __ok=0; __why="${__why}the decoy forge.sh on PATH ran\n"; fi
+}
+
+# floor-argv-intent — the floor, run end to end on a lessons-only harness PR against the recording
+# gh, reaches gh with exactly the five calls it always made, in order: the default branch, the PR
+# read, the archive read, the checks read and the lessons file list.
+# mutant:691-floor-files-fields — the lessons file-list read asks for files alone.
+# mutant:691-gh-change-view-verb — `change view` runs `gh issue view`, so the PR reads change.
+# mutant:691-gh-change-checks-verb — `change checks` runs `gh pr view`, so the checks read changes.
+case_floor_argv_intent() {
+  local dir; dir="$(mk_fixture floor-argv-intent)"
+  build_floor_env "$dir"
+  floor_lessons "$dir"
+  floor_record_gh "$dir"
+  run_floor "$dir" 77
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  expect_argv_log "$dir" '<repo><view><--json><defaultBranchRef>
+<pr><view><77><--json><headRefName,baseRefName,body,headRefOid,mergeStateStatus,author>
+<issue><view><12><--json><comments>
+<pr><checks><77><--json><name,state,bucket>
+<pr><view><77><--json><changedFiles,files>'
+}
+
+# floor-argv-retry — each retried read repeats its argument list byte for byte on the second
+# attempt: the default branch, the PR read, the archive read and the checks read each fail once
+# and are asked again, back to back, with one sleep apiece; the lessons file list is asked once.
+case_floor_argv_retry() {
+  local dir site; dir="$(mk_fixture floor-argv-retry)"
+  build_floor_env "$dir"
+  floor_lessons "$dir"
+  floor_record_gh "$dir"
+  for site in repo pr issue checks; do
+    printf 'armed' > "$dir/reject-$site-once"
+  done
+  run_floor "$dir" 77
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  expect_sleep_calls "$dir/tbin" 4
+  expect_argv_log "$dir" '<repo><view><--json><defaultBranchRef>
+<repo><view><--json><defaultBranchRef>
+<pr><view><77><--json><headRefName,baseRefName,body,headRefOid,mergeStateStatus,author>
+<pr><view><77><--json><headRefName,baseRefName,body,headRefOid,mergeStateStatus,author>
+<issue><view><12><--json><comments>
+<issue><view><12><--json><comments>
+<pr><checks><77><--json><name,state,bucket>
+<pr><checks><77><--json><name,state,bucket>
+<pr><view><77><--json><changedFiles,files>'
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -15528,6 +15695,99 @@ case_forge_reject_part2() {
   forge_reject "$dir" issue label-events 7 plan-approved --bogus
 }
 
+# forge_fake_gh DIR RC STDOUT STDERR — an executable DIR/gh that prints STDOUT on stdout and STDERR
+# on stderr, byte for byte, and exits RC, whatever it is asked.
+forge_fake_gh() {
+  local dir="$1" rc="$2" out="$3" err="$4"
+  printf '#!%s\n' "$bash_bin" > "$dir/gh"
+  printf 'printf "%%s" %q\nprintf "%%s" %q >&2\nexit %s\n' "$out" "$err" "$rc" >> "$dir/gh"
+  chmod +x "$dir/gh"
+}
+
+# forge-change-view-argv — `change view <n> --json F` is `pr view <n> --json F`, the field list
+# passed through as given.
+# mutant:691-gh-change-view-verb — `change view` runs `gh issue view`.
+case_forge_change_view_argv() {
+  local dir; dir="$(mk_fixture forge-change-view-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" change view 77 --json headRefName,baseRefName
+  expect_rc 0
+  expect_argv "$dir" '<pr><view><77><--json><headRefName,baseRefName>'
+}
+
+# forge-change-checks-argv — `change checks <n> --json F` is `pr checks <n> --json F`, and gh's
+# stdout on success is the caller's stdout.
+# mutant:691-gh-change-checks-verb — `change checks` runs `gh pr view`.
+case_forge_change_checks_argv() {
+  local dir; dir="$(mk_fixture forge-change-checks-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" change checks 77 --json name,state,bucket
+  expect_rc 0
+  expect_argv "$dir" '<pr><checks><77><--json><name,state,bucket>'
+  [ "$planning_out" = "[]" ] || { __ok=0; __why="${__why}checks stdout: expected [], got $planning_out\n"; }
+}
+
+# forge-change-checks-none — `change checks` prints exactly `none` and exits 0 only for gh's
+# no-checks answer: exit 1 AND the output starting with "no checks reported on the". One fixture
+# per clause of that predicate: (i) exit 1 with the stem on stderr is `none`, stderr empty; (ii)
+# exit 1 with another message passes status 1 and the message through on stderr, stdout empty;
+# (iii) exit 4 with the stem is not `none`; (iv) exit 1 with the stem somewhere after the start is
+# not `none`; (v) exit 0 with a JSON array passes the array through.
+# mutant:691-gh-checks-stem-anywhere — the stem may appear anywhere in the output, not only at its start.
+# mutant:691-gh-checks-any-rc — `none` on any non-zero status, not only exit 1.
+# mutant:691-gh-checks-status-swallowed — a failure other than no-checks exits 0.
+case_forge_change_checks_none() {
+  local dir; dir="$(mk_fixture forge-change-checks-none)"
+  local stem="no checks reported on the 'claude/12-thing' branch"
+  forge_fake_gh "$dir" 1 "" "$stem"$'\n'
+  forge_run "$dir" "$dir" "set:github" change checks 77 --json name,state,bucket
+  expect_rc 0
+  [ "$planning_out" = "none" ] || { __ok=0; __why="${__why}(i) stdout: expected none, got $planning_out\n"; }
+  [ -z "$planning_err" ] || { __ok=0; __why="${__why}(i) stderr: expected empty, got $planning_err\n"; }
+  forge_fake_gh "$dir" 1 "" $'HTTP 502: Bad Gateway\n'
+  forge_run "$dir" "$dir" "set:github" change checks 77 --json name,state,bucket
+  expect_rc 1
+  expect_empty_out
+  expect_err "HTTP 502"
+  forge_fake_gh "$dir" 4 "" "$stem"$'\n'
+  forge_run "$dir" "$dir" "set:github" change checks 77 --json name,state,bucket
+  expect_rc 4
+  expect_empty_out
+  forge_fake_gh "$dir" 1 "" "error: $stem"$'\n'
+  forge_run "$dir" "$dir" "set:github" change checks 77 --json name,state,bucket
+  expect_rc 1
+  expect_empty_out
+  expect_err "error: no checks reported on the"
+  forge_fake_gh "$dir" 0 '[{"bucket":"pass","name":"a","state":"SUCCESS"}]'$'\n' ""
+  forge_run "$dir" "$dir" "set:github" change checks 77 --json name,state,bucket
+  expect_rc 0
+  [ "$planning_out" = '[{"bucket":"pass","name":"a","state":"SUCCESS"}]' ] \
+    || { __ok=0; __why="${__why}(v) stdout: expected the array, got $planning_out\n"; }
+}
+
+# forge-reject-part3 — every shape the part-3 verbs do not accept exits 2 from forge.sh itself,
+# empty stdout, no gh call: a non-numeric change number, a missing --json value, another flag in
+# place of --json, a field list with a space, a missing --json for checks, a non-numeric number
+# for checks, an extra argument, and `change merge` (both with a flag and in the view/checks shape),
+# which has no verb.
+# mutant:691-forge-change-number-unchecked — accepts any change number.
+# mutant:691-forge-change-json-unchecked — accepts any field list.
+# mutant:691-forge-merge-verb-added — lets `change merge` through the view/checks validation, so
+#   the five-argument shape reaches the backend, which refuses it instead of forge.sh.
+case_forge_reject_part3() {
+  local dir; dir="$(mk_fixture forge-reject-part3)"
+  build_argv_gh "$dir"
+  forge_reject "$dir" change view x --json a
+  forge_reject "$dir" change view 7 --json
+  forge_reject "$dir" change view 7 --jq a
+  forge_reject "$dir" change view 7 --json 'a b'
+  forge_reject "$dir" change checks 7
+  forge_reject "$dir" change checks 7x --json a
+  forge_reject "$dir" change checks 7 --json a extra
+  forge_reject "$dir" change merge 7 --squash
+  forge_reject "$dir" change merge 7 --json a
+}
+
 # forge-auth-check-missing-gh — with no gh on PATH at all, `auth check` exits 127 with a message
 # from the backend naming gh, and calls nothing.
 # mutant:690-gh-auth-guard-dropped — drops the not-installed guard, so the message is gone.
@@ -15880,6 +16140,8 @@ cases=(
   "floor-ci-no-checks|case_floor_ci_no_checks|#550: gh's no-checks answer holds without --allow-no-ci — one call, no sleep"
   "floor-ci-no-checks-allowed|case_floor_ci_no_checks_allowed|#550: --allow-no-ci lets the no-checks answer pass, recorded as ci=none-allowed"
   "floor-ci-read-fails-closed|case_floor_ci_read_fails_closed|#550: any other gh pr checks failure, or an empty list, is attempted twice with one sleep, then holds"
+  "floor-read-checks-text|case_floor_read_checks_text|#691: a failed checks read prints the exit status, or the no-usable-list phrase, unchanged"
+  "floor-read-checks-none-exact|case_floor_read_checks_none_exact|#691: only a stdout of exactly none is the no-checks answer"
   "floor-default-branch-read-fails-closed|case_floor_default_branch_read_fails_closed|#550: the default-branch read is attempted twice with one sleep, then holds; the checks that need it add no line"
   "floor-fetch-fails-closed|case_floor_fetch_fails_closed|#550: git fetch origin is attempted twice with one sleep 30, then holds; no rail, governance or base check runs"
   "floor-rail-unresolvable|case_floor_rail_unresolvable|#550: an unresolvable origin/<default> holds; no ancestry or governance read runs"
@@ -15909,6 +16171,10 @@ cases=(
   "floor-untrusted-text-fixed-prefix|case_floor_untrusted_text_fixed_prefix|#550: a newline or CR in a head branch, a check name or an added line never starts a line of its own — scalars are cleaned, check names JSON-escaped"
   "floor-positive-accounting|case_floor_positive_accounting|#550: pass needs both an empty fail list and a recorded pass for every required check, the lessons-only checks included"
   "floor-never-mutates|case_floor_never_mutates|#550: booby-trapped write commands never fire, the cwd listing is byte-identical, and only read-only gh and git calls are made"
+  "floor-backend-bogus-exits-2|case_floor_backend_bogus_exits_2|merge-floor.sh exits 2 before any query when the backend is unusable, and a set stop switch still wins"
+  "floor-backend-decoy-not-run|case_floor_backend_decoy_not_run|merge-floor.sh runs forge.sh from its own directory only, never a decoy on PATH"
+  "floor-argv-intent|case_floor_argv_intent|the floor reaches gh with exactly the five calls it always made, in order"
+  "floor-argv-retry|case_floor_argv_retry|each retried read repeats its argument list byte for byte"
   "tracker-absent|case_tracker_absent|#622: no Tracker section: exactly tracker=absent, exit 0, no gh call, nothing created"
   "tracker-no-claude-md|case_tracker_no_claude_md|#622: no CLAUDE.md at all: tracker=absent, exit 0, no gh call"
   "tracker-malformed-no-fence|case_tracker_malformed_no_fence|#622: a Tracker section with no fenced block: tracker=malformed reason=no-fence, exit 1, no gh call"
@@ -16030,6 +16296,10 @@ cases=(
   "forge-comment-updated-argv|case_forge_comment_updated_argv|issue comment-updated is one comment read printing updated_at or nothing"
   "forge-label-events-closed-argv|case_forge_label_events_closed_argv|issue label-events --added-and-closed filters to additions of the given label and close events"
   "forge-reject-part2|case_forge_reject_part2|every shape the part-2 verbs do not accept exits 2 from forge.sh itself with no gh call"
+  "forge-change-view-argv|case_forge_change_view_argv|change view is pr view with the number and the field list passed through"
+  "forge-change-checks-argv|case_forge_change_checks_argv|change checks is pr checks with the number and the field list passed through, gh's stdout the caller's"
+  "forge-change-checks-none|case_forge_change_checks_none|change checks prints none only for exit 1 with the no-checks stem at the start of the output"
+  "forge-reject-part3|case_forge_reject_part3|every shape the part-3 verbs do not accept exits 2 from forge.sh itself with no gh call"
   "forge-auth-check-missing-gh|case_forge_auth_check_missing_gh|auth check with no gh on PATH exits 127 and names gh on stderr"
   "forge-auth-check-status-passthrough|case_forge_auth_check_status_passthrough|auth check returns gh's own non-zero status"
   "forge-impl-bogus-exits-2|case_forge_impl_bogus_exits_2|find-implementation-work.sh exits 2 before any query when the backend is unusable"

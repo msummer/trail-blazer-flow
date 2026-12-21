@@ -12,7 +12,7 @@
 # <heading text> (optional, default "Binding decisions", first occurrence wins), and one or more
 # element: <heading text> lines (required, declaration order preserved); blank lines and
 # '#'-prefixed comment lines are ignored, unknown keys are ignored. It then fetches the named
-# issue's body (gh issue view --json body) and checks it for a heading matching the record
+# issue's body (forge.sh issue view --json body) and checks it for a heading matching the record
 # section (presence only — any '#' depth, matched literally with grep -qxF, never as a regex,
 # anywhere outside a fenced block), and for each declared element, a heading that is nested under
 # the record-section heading (strictly deeper, before the next same-or-shallower heading outside
@@ -49,9 +49,11 @@
 # Exit: 0 = the record section and every declared element were found (each element's heading also
 # nested under the section and non-empty); 1 = at least one was missing, found only outside the
 # record section, or present but empty; 2 = usage/input error (non-numeric issue, no CLAUDE.md, no
-# declaration, no grant-label:/element: lines, missing jq/gh, or a failed issue fetch).
+# declaration, no grant-label:/element: lines, missing jq/gh, no usable forge backend, or a failed
+# issue fetch).
 #
-# Requires: gh (authenticated), jq. Read-only — makes no mutating gh call, writes no file.
+# Requires: gh (authenticated), jq. Read-only — reaches the forge only through bin/forge.sh's
+# read verb `issue view`, resolved from this script's own directory, and writes no file.
 set -uo pipefail
 export LC_ALL=C
 usage() {
@@ -152,7 +154,16 @@ EOF
 [ -n "$grant_label" ] || { echo "check-decision-record.sh: 'Autonomy decision record' section has no 'grant-label:' line" >&2; exit 2; }
 [ -n "$elements" ] || { echo "check-decision-record.sh: 'Autonomy decision record' section has no 'element:' line (at least one required)" >&2; exit 2; }
 
-body="$(gh issue view "$issue" --json body 2>/dev/null | jq -r '.body' | tr -d '\r')" \
+# FORGE — every read from the code forge goes through bin/forge.sh (ADR 0003), resolved from THIS
+# script's own directory only, never from PATH. The backend is checked once, before the fetch, so
+# an unusable one ends the run with forge.sh's own message instead of reading as a failed fetch.
+FORGE="$(cd "$(dirname "$0")" && pwd)/forge.sh"
+if ! "$FORGE" backend >/dev/null; then
+  echo "check-decision-record.sh: no usable forge backend — see the forge.sh message above; nothing was queried" >&2
+  exit 2
+fi
+
+body="$("$FORGE" issue view "$issue" --json body 2>/dev/null | jq -r '.body' | tr -d '\r')" \
   || { echo "check-decision-record.sh: could not fetch issue #$issue's body (gh issue view failed — check the issue number and gh auth)" >&2; exit 2; }
 
 # body_headings — a single fence-aware, depth-aware awk pass over $body (same depth rule as
