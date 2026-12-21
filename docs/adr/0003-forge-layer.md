@@ -1,7 +1,7 @@
 # ADR 0003: Forge layer and GitLab support
 
-- **Status:** Proposed, 2026-12-20. Waits for the maintainer. Choices marked *pending probe* are
-  settled by a live probe on a GitLab project and recorded by amending this ADR.
+- **Status:** Accepted, 2026-12-20. Choices marked *pending probe* are settled by a live probe on
+  a GitLab project and recorded by amending this ADR.
 - **Verified against:** `main` at `b3a9599` (v3.8.1); `gh` call sites counted call by call and
   checked by a second pass; GitLab's public documentation (docs.gitlab.com, fetched 2026-12-20,
   which describes GitLab 19.x); `glab` 1.140.0 as installed.
