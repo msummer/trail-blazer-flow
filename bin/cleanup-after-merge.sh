@@ -5,21 +5,23 @@
 # implementer / cycle skills also run it as part of their pre-flight, so manual runs are
 # optional in the steady state.
 #
-# Every gh/git pre-flight lookup this script makes (the default branch via `gh repo view`, the
-# current branch via `git branch --show-current`, the PR list via `gh pr list`, issues labelled
-# pr-open via `gh issue list` (open, and, since #370, a second closed-issue query), the multi-PR
-# comment-marker lookup via `gh issue view --json comments`, follow-up candidates via `gh issue
-# list --search`, and each matched follow-up's own orphan-notice comments lookup via `gh issue
-# view --json comments`) is best-effort: a rate
+# Every forge/git pre-flight lookup this script makes (the default branch via `forge.sh repo
+# info`, the current branch via `git branch --show-current`, the PR list via `forge.sh change
+# list`, issues labelled pr-open via `forge.sh issue list --direct` (open, and, since #370, a
+# second closed-issue query), the multi-PR comment-marker lookup via `forge.sh issue view --json
+# comments`, follow-up candidates via `forge.sh issue list --without-label`, and each matched
+# follow-up's own orphan-notice comments lookup via `forge.sh issue view --json comments`) is
+# best-effort: a rate
 # limit, an auth problem, or a network blip on any one of them is reported (WARN) and only the
 # section(s) that depend on it are skipped. With --fix, every mutating write (posting a cleanup
 # or orphan-notice comment, closing an issue, adding or removing the pr-open/no-plan labels) is
 # best-effort too (#355): a failed write is reported (one WARN line naming the issue and which
 # write failed) and counted, and the remaining writes of that same issue's own arm are skipped —
-# the loop always continues with the next issue. The script never aborts before printing output,
-# and always reaches the "== follow-ups from rejected PRs ==" section and the closing reminder,
-# even when one or more writes failed; a run with at least one failed write prints one extra
-# summary WARN line just before the reminder. Exit status stays 0 regardless.
+# the loop always continues with the next issue. Once the forge backend is usable (checked first,
+# before any output; an unusable one exits 2) the script never aborts before printing output, and
+# always reaches the "== follow-ups from rejected PRs ==" section and the closing reminder, even
+# when one or more writes failed; a run with at least one failed write prints one extra summary
+# WARN line just before the reminder. Exit status stays 0 regardless, apart from that exit 2.
 #
 #   1. Best-effort fast-forward of the default branch (only if currently checked out, and only
 #      when the default-branch and current-branch lookups above both succeeded): a diverged
@@ -132,7 +134,8 @@
 #     comment never satisfies that gate, and --fix posts another notice (plus the untrusted-
 #     marker WARN naming its own comment) on every run.
 #
-# Requires: gh (authenticated), jq, git. Run from anywhere inside the repo.
+# Requires: the forge CLI behind bin/forge.sh (authenticated; bin/forge.sh and its backend beside
+# this script), jq, git. Run from anywhere inside the repo.
 set -euo pipefail
 export LC_ALL=C
 FIX=false
@@ -183,8 +186,16 @@ try_write() {
   return 1
 }
 
+# Every forge call goes through bin/forge.sh, found beside this script and never on PATH. An
+# unusable backend stops the run before any output, as the discovery scripts do.
+FORGE="$(cd "$(dirname "$0")" && pwd)/forge.sh"
+if ! "$FORGE" backend >/dev/null; then
+  echo "cleanup-after-merge.sh: no usable forge backend — see the forge.sh message above; nothing was synced, pruned or repaired" >&2
+  exit 2
+fi
+
 default_branch_known=true
-default_branch="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null | tr -d '\r' || true)"
+default_branch="$("$FORGE" repo info --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null | tr -d '\r' || true)"
 if [[ -z "$default_branch" ]]; then
   default_branch_known=false
   default_branch=main  # message text only — the sync step below is skipped regardless
@@ -221,7 +232,7 @@ if [[ -z "$branches" ]]; then
   echo "none"
 else
   for b in $branches; do
-    state=$(gh pr view "$b" --json state --jq .state 2>/dev/null | tr -d '\r' || echo "NO_PR")
+    state=$("$FORGE" change view --branch "$b" --json state --jq .state 2>/dev/null | tr -d '\r' || echo "NO_PR")
     if [[ "$state" == "MERGED" ]]; then
       if [[ "$b" == "$current" ]]; then
         echo "SKIP    $b — currently checked out; switch to ${default_branch} and re-run"
@@ -249,7 +260,7 @@ echo
 echo "== pr-open label hygiene =="
 prs=""
 prs_ok=true
-if ! prs="$(gh pr list --state all --limit 200 --json number,state,headRefName,body 2>/dev/null)" \
+if ! prs="$("$FORGE" change list --state all --limit 200 --json number,state,headRefName,body 2>/dev/null)" \
    || ! printf '%s' "$prs" | jq -e . >/dev/null 2>&1; then
   prs_ok=false
   echo "WARN    could not fetch the PR list (gh pr list failed — rate limit, auth, or network?) — skipping pr-open label hygiene and the follow-ups check below."
@@ -258,7 +269,7 @@ fi
 issues=""
 issues_ok=true
 if $prs_ok; then
-  if ! issues="$(gh issue list --label pr-open --state open --json number,title,labels,stateReason --limit 100 2>/dev/null)" \
+  if ! issues="$("$FORGE" issue list --direct --label pr-open --state open --json number,title,labels,stateReason --limit 100 2>/dev/null)" \
      || ! printf '%s' "$issues" | jq -e . >/dev/null 2>&1; then
     issues_ok=false
     echo "WARN    could not fetch issues labelled pr-open (gh issue list failed — rate limit, auth, or network?) — skipping pr-open label hygiene."
@@ -350,7 +361,7 @@ if $prs_ok && $issues_ok; then
             # (TRUSTED_ASSOCIATIONS, matching both discovery scripts); an untrusted marker
             # (including one with no authorAssociation at all — fail-closed) is ignored here but
             # WARNed below so the maintainer sees the attempt.
-            if ! issue_comments_doc="$(gh issue view "$n" --json comments 2>/dev/null)"; then
+            if ! issue_comments_doc="$("$FORGE" issue view "$n" --json comments 2>/dev/null)"; then
               comments_ok=false
               lookup_failure="gh issue view failed - rate limit, auth, or network?"
             elif ! printf '%s' "$issue_comments_doc" | jq -e . >/dev/null 2>&1; then
@@ -392,9 +403,9 @@ EOF
             echo "KEEP  #${n} (${title}): PR #${prnum} merged as part of a multi-PR issue (${keep_reason}); leaving the issue open"
             if $FIX; then
               if [[ "$open_siblings" -eq 0 ]]; then
-                if try_write "$n" "$title" "posting the cleanup comment" gh issue comment "$n" --body "${AUDIT_MARKER}
+                if try_write "$n" "$title" "posting the cleanup comment" "$FORGE" issue comment "$n" --body "${AUDIT_MARKER}
 🧹 Harness cleanup: PR #${prnum} for this issue merged, but this looks like one slice of a multi-PR issue (${keep_reason}), so it was left open. \`pr-open\` has been removed so it re-queues for its next slice — if this issue is actually finished, close it by hand." \
-                   && try_write "$n" "$title" "removing the pr-open label" gh issue edit "$n" --remove-label pr-open; then
+                   && try_write "$n" "$title" "removing the pr-open label" "$FORGE" issue label-remove "$n" pr-open; then
                   echo "        pr-open removed — re-queued for its next slice"
                 fi
               else
@@ -409,9 +420,9 @@ EOF
             # above, so this arm only ever runs when there are none).
             echo "KEEP  #${n} (${title}): PR #${prnum} merged, but the issue was reopened after being closed; leaving it open (not closing it again)"
             if $FIX; then
-              if try_write "$n" "$title" "posting the cleanup comment" gh issue comment "$n" --body "${AUDIT_MARKER}
+              if try_write "$n" "$title" "posting the cleanup comment" "$FORGE" issue comment "$n" --body "${AUDIT_MARKER}
 🧹 Harness cleanup: PR #${prnum} for this issue merged, but the issue was reopened after it was closed, so it was left open rather than closed again. \`pr-open\` has been removed since no \`claude/${n}-*\` PR is still open — close it by hand if the work is actually finished." \
-                 && try_write "$n" "$title" "removing the pr-open label" gh issue edit "$n" --remove-label pr-open; then
+                 && try_write "$n" "$title" "removing the pr-open label" "$FORGE" issue label-remove "$n" pr-open; then
                 echo "        pr-open removed — reopened issue left open"
               fi
             else
@@ -425,10 +436,10 @@ EOF
             # below, not nested inside it.
             echo "WARN  #${n} (${title}): PR #${prnum} merged, but the multi-PR comment-marker lookup failed (${lookup_failure}) — leaving the issue open with pr-open in place for the next run to re-examine"
           elif $FIX; then
-            if try_write "$n" "$title" "posting the cleanup comment" gh issue comment "$n" --body "${AUDIT_MARKER}
+            if try_write "$n" "$title" "posting the cleanup comment" "$FORGE" issue comment "$n" --body "${AUDIT_MARKER}
 🧹 Harness cleanup: PR #${prnum} for this issue links it with a closing keyword, but the issue didn't auto-close (e.g. it merged into a non-default branch). Closing it now." \
-               && try_write "$n" "$title" "closing the issue" gh issue close "$n" \
-               && try_write "$n" "$title" "removing the pr-open label" gh issue edit "$n" --remove-label pr-open; then
+               && try_write "$n" "$title" "closing the issue" "$FORGE" issue close "$n" \
+               && try_write "$n" "$title" "removing the pr-open label" "$FORGE" issue label-remove "$n" pr-open; then
               echo "FIXED #${n} (${title}): PR #${prnum} merged — commented, closed the issue, removed pr-open"
             fi
           else
@@ -437,9 +448,9 @@ EOF
           ;;
         CLOSED)
           if $FIX; then
-            if try_write "$n" "$title" "posting the cleanup comment" gh issue comment "$n" --body "${AUDIT_MARKER}
+            if try_write "$n" "$title" "posting the cleanup comment" "$FORGE" issue comment "$n" --body "${AUDIT_MARKER}
 🧹 Harness cleanup: PR #${prnum} was closed without merging, so this issue has been requeued for implementation (\`pr-open\` removed). The old \`claude/${n}-*\` branch was left in place — the next implementer run resets it if it only contains wip commits, and asks a human otherwise." \
-               && try_write "$n" "$title" "removing the pr-open label" gh issue edit "$n" --remove-label pr-open; then
+               && try_write "$n" "$title" "removing the pr-open label" "$FORGE" issue label-remove "$n" pr-open; then
               echo "FIXED #${n} (${title}): PR #${prnum} closed without merge — commented, removed pr-open (issue requeued)"
             fi
           else
@@ -461,7 +472,7 @@ if ! $prs_ok; then
 else
   closed_issues=""
   closed_issues_ok=true
-  if ! closed_issues="$(gh issue list --label pr-open --state closed --json number,title --limit 100 2>/dev/null)" \
+  if ! closed_issues="$("$FORGE" issue list --direct --label pr-open --state closed --json number,title --limit 100 2>/dev/null)" \
      || ! printf '%s' "$closed_issues" | jq -e . >/dev/null 2>&1; then
     closed_issues_ok=false
     echo "WARN    could not fetch closed issues labelled pr-open (gh issue list failed — rate limit, auth, or network?) — skipping the closed-issue pr-open sweep."
@@ -481,7 +492,7 @@ else
         if [[ -n "$open_pr" ]]; then
           echo "ok    #${n} (${title}): closed, but PR #${open_pr} (claude/${n}-*) is still open — pr-open kept"
         elif $FIX; then
-          if try_write "$n" "$title" "removing the pr-open label" gh issue edit "$n" --remove-label pr-open; then
+          if try_write "$n" "$title" "removing the pr-open label" "$FORGE" issue label-remove "$n" pr-open; then
             echo "FIXED #${n} (${title}): closed issue — removed stale pr-open"
           fi
         else
@@ -513,7 +524,7 @@ else
     # follow-up already in review under its own PR.
     candidates=""
     candidates_ok=true
-    if ! candidates="$(gh issue list --search "is:open is:issue -label:pr-open" --json number,title,body,labels --limit 200 2>/dev/null)" \
+    if ! candidates="$("$FORGE" issue list --state open --without-label pr-open --json number,title,body,labels --limit 200 2>/dev/null)" \
        || ! printf '%s' "$candidates" | jq -e . >/dev/null 2>&1; then
       candidates_ok=false
       echo "WARN    could not fetch follow-up candidate issues (gh issue list --search failed — rate limit, auth, or network?) — skipping follow-up quarantine."
@@ -544,7 +555,7 @@ else
           # route when it didn't.
           notice_ok=true
           notice_failure=""
-          if ! followup_comments_doc="$(gh issue view "$n" --json comments 2>/dev/null)"; then
+          if ! followup_comments_doc="$("$FORGE" issue view "$n" --json comments 2>/dev/null)"; then
             notice_ok=false
             notice_failure="gh issue view failed - rate limit, auth, or network?"
           elif ! printf '%s' "$followup_comments_doc" | jq -e . >/dev/null 2>&1; then
@@ -595,14 +606,14 @@ EOF
 
           if $FIX; then
             if [[ "$has_no_plan_label" != "true" ]]; then
-              if try_write "$n" "$title" "adding the no-plan label" gh issue edit "$n" --add-label no-plan \
-                 && try_write "$n" "$title" "posting the orphan notice" gh issue comment "$n" --body "${AUDIT_MARKER}
+              if try_write "$n" "$title" "adding the no-plan label" "$FORGE" issue label-add "$n" no-plan \
+                 && try_write "$n" "$title" "posting the orphan notice" "$FORGE" issue comment "$n" --body "${AUDIT_MARKER}
 ${orphan_marker}
 🧹 Harness cleanup: this issue was filed automatically as a follow-up from PR #${p}, which was closed without merging, so the work it defers may never have landed. It is held with \`no-plan\` so the planner skips it — remove \`no-plan\` to requeue it, or just close it."; then
                 echo "FIXED #${n} (${title}): follow-up from PR #${p}, closed without merge — commented, labelled no-plan"
               fi
             else
-              if try_write "$n" "$title" "posting the orphan notice" gh issue comment "$n" --body "${AUDIT_MARKER}
+              if try_write "$n" "$title" "posting the orphan notice" "$FORGE" issue comment "$n" --body "${AUDIT_MARKER}
 ${orphan_marker}
 🧹 Harness cleanup: this issue was filed automatically as a follow-up from PR #${p}, which was closed without merging, so the work it defers may never have landed. It is held with \`no-plan\` so the planner skips it — remove \`no-plan\` to requeue it, or just close it."; then
                 echo "FIXED #${n} (${title}): follow-up from PR #${p}, closed without merge — commented (no-plan already present)"

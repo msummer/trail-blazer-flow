@@ -147,7 +147,8 @@ whenever any of the five `hooks/*.sh` scripts changes.
 
 `dev/cleanup-tests.sh` is a separate negative-test harness for `bin/cleanup-after-merge.sh`: it
 builds throwaway fixture repos under `mktemp`, with a stub `gh` (and, where needed, a stub
-`git`) on `PATH`, and runs the real script against each, pinning the multi-PR KEEP
+`git`) on `PATH` and `HARNESS_FORGE=github` set, and runs the real script against each (it reaches
+the stub through `bin/forge.sh` and its GitHub backend), pinning the multi-PR KEEP
 behaviour, the best-effort treatment of both the script's pre-flight lookups and `--fix`'s own
 mutating writes, the orphaned-follow-up quarantine sweep, and the closed-issue `pr-open` sweep.
 The stub validates every `--json` field list the script sends against `gh`'s own live-probed
@@ -155,7 +156,7 @@ field sets, `GH_ISSUE_JSON_FIELDS` and `GH_PR_JSON_FIELDS` — its `repo)` arm s
 unvalidated, a third, unprobed field set. `GH_ISSUE_JSON_FIELDS` is a byte-identical copy shared by
 `dev/cleanup-tests.sh`, `dev/planning-tests.sh`, and `dev/stop-tests.sh`. It runs in CI as the
 fifth command, but it is not part of `dev/selfcheck.sh` itself; run it by hand whenever
-`bin/cleanup-after-merge.sh` changes.
+`bin/cleanup-after-merge.sh`, `bin/forge.sh` or `bin/forge-github.sh` changes.
 
 `dev/planning-tests.sh` is a separate negative-test harness for both of this repo's discovery
 scripts, `bin/find-planning-work.sh` and `bin/find-implementation-work.sh`, for their
@@ -324,9 +325,9 @@ This repo deliberately does **not** aim to pass `bin/check-harness.sh` — that 
   resolve their own sibling scripts with PATH first, falling back to their own directory (but
   `bin/harness-status.sh` never looks `bin/forge.sh` up on PATH), while
   `bin/merge-floor.sh` resolves its siblings from its own directory only, and
-  `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`, `bin/harness-status.sh` and
-  `bin/check-harness.sh` run `bin/forge.sh`, which runs its backend, from their own directory
-  only. Scripts
+  `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`, `bin/harness-status.sh`,
+  `bin/check-harness.sh` and `bin/cleanup-after-merge.sh` run `bin/forge.sh`, which runs its
+  backend, from their own directory only. Scripts
   meant only for developing this repo (not for consumers) go in `dev/` instead. `hooks/*.sh` is a
   third case: invoked by Claude Code itself (via `hooks/hooks.json`), never by the model issuing
   a Bash command, so a hook script takes no permission allow entry and stays out of the `bin/`

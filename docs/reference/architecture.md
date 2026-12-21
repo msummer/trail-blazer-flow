@@ -35,7 +35,7 @@
 │   ├── check-harness.sh           # mechanical preflight ("doctor"); safe to re-run any time
 │   ├── check-decision-record.sh   # scoped-autonomy: checks an issue body against a declared decision record
 │   ├── find-planning-work.sh
-│   ├── forge.sh                   # the forge layer's dispatcher: validates a read verb, chooses the backend, runs it (ADR 0003, #689) — see forge.md
+│   ├── forge.sh                   # the forge layer's dispatcher: validates a verb, chooses the backend, runs it (ADR 0003, #689) — see forge.md
 │   ├── forge-github.sh            # the GitHub backend, run only by forge.sh from its own directory; never granted or gated by itself (#689)
 │   ├── setup-labels.sh            # creates the workflow labels (run once per repo)
 │   ├── find-implementation-work.sh

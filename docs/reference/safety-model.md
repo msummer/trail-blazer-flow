@@ -10,7 +10,7 @@ just prompt convention (#235, review F3): a second plugin-shipped `PreToolUse` h
 `hooks/agent-boundary.sh` (its full contract is further down in this section), denies any Bash
 command whose command-position word resolves to `git`/`gh` for the implementer subagent. The
 **network** half remains a prompt-level rule, except that since #551 the same hook denies a deploy
-or cloud CLI (below), and the forge layer's read verbs (`forge.sh`, #689) are not denied until a
+or cloud CLI (below), and the forge layer's verbs (`forge.sh`, #689) are not denied until a
 later part of ADR 0003 (see "Known gaps"); blocking network access in general by command pattern is not
 enforceable without also breaking dependency installs during verification, so #235 left it out of
 scope. The verifier subagent writes nothing
@@ -761,7 +761,7 @@ that hook exists to stop.
 | `claude-dir-guard` (implementer) | A path whose `.claude` segment sits behind a symlink: the hook opens no path, so it sees only the spelled segments | Edit `file_path` `/repo/link/settings.json`, with `link` a symlink to a `.claude` directory | #327 |
 | `claude-dir-guard` (implementer) | A write tool outside `GUARDED_TOOLS` and the hook's matcher | `MultiEdit` `file_path` `/repo/.claude/settings.json` | #327 |
 | `planner-guard` (planner) | An allowlisted git read whose run is steered by the repo's own git config: a `diff=<driver>` textconv or external-diff driver, or a `core.fsmonitor` program | `git diff`; `git status` | #407 |
-| `agent-boundary` (implementer, verifier) | The forge layer's read verbs (#689): the hook denies `git` and `gh` command words, and `forge.sh` is neither, so an implementer or verifier whose allow-list inherits the four per-verb `forge.sh` entries can read issues through it (a network read; no write verb exists yet). Blocking `forge.sh` and `glab` is a later part of ADR 0003 | `forge.sh issue list --state open --json number` | #689 |
+| `agent-boundary` (implementer, verifier) | The forge layer's verbs (#689): the hook denies `git` and `gh` command words, and `forge.sh` is neither, so an implementer or verifier whose allow-list inherits the four per-verb `forge.sh` entries can read issues through it (a network read). The write verbs (#692) have no allow entry, so what stops that same subagent running one is that missing entry alone. Blocking `forge.sh` and `glab` is a later part of ADR 0003 | `forge.sh issue list --state open --json number` | #689 |
 
 **Known over-blocks.** Commands a hook denies (exit 2, one stderr line, empty stdout) although they do not do
 what that hook exists to stop. The usual remedy is to write file content through the Write/Edit tools instead

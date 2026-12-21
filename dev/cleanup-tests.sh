@@ -24,7 +24,8 @@
 # commit, so it matches the stub gh's claimed default branch regardless of the machine's
 # init.defaultBranch) with its own HOME/XDG_CONFIG_HOME so a developer's global gitconfig can
 # never change behaviour, and its own stub `gh` (offline, deterministic) prepended to PATH — no
-# real gh call, no network, ever. The "pull-ok" fixture additionally gets a local `--bare`
+# real gh call, no network, ever. The script reaches that stub through bin/forge.sh and its GitHub
+# backend, so every run sets HARNESS_FORGE=github (the fixtures have no github.com origin). The "pull-ok" fixture additionally gets a local `--bare`
 # origin pushed once at setup time, so its own fast-forward is exercised for real and stays
 # fully offline. The "pull-fail" fixtures have no remote at all, so `git pull --ff-only` fails
 # instantly and offline, with no timeout risk. The "current-branch-failure" fixture additionally
@@ -417,7 +418,7 @@ calls=""
 list_calls=""
 run_cleanup_at() {
   local dir="$1" script="$2"; shift 2
-  cleanup_out="$(cd "$dir" && HOME="$dir/home" XDG_CONFIG_HOME="$dir/xdgcfg" PATH="$dir:$PATH" "$bash_bin" "$script" "$@" 2>&1)"
+  cleanup_out="$(cd "$dir" && HOME="$dir/home" XDG_CONFIG_HOME="$dir/xdgcfg" HARNESS_FORGE="${cleanup_forge-github}" PATH="$dir:$PATH" "$bash_bin" "$script" "$@" 2>&1)"
   cleanup_rc=$?
   calls="$(cat "$dir/gh-calls.log" 2>/dev/null || true)"
   list_calls="$(cat "$dir/gh-list-calls.log" 2>/dev/null || true)"
@@ -884,6 +885,8 @@ EOF
 
 # close-normal (control) — Closes #7, no sibling, no marker anywhere: the issue IS closed. Pins
 # that the KEEP conditions didn't disable the legitimate, still-common close path.
+# mutant:692-cleanup-direct-dropped — the open pr-open query loses --direct, so the layer builds a
+#   search query the stub answers with no issues and the legitimate close never happens.
 case_close_normal() {
   local dir; dir="$(mk_repo close-normal)"
   cat > "$dir/prs.json" <<'EOF'
@@ -1267,6 +1270,8 @@ EOF
     return
   fi
   build_stub_gh "$dir"
+  # The copy runs from $dir, and the script finds forge.sh and its backend beside itself.
+  cp -p "$root/bin/forge.sh" "$root/bin/forge-github.sh" "$dir/"
   run_cleanup_at "$dir" "$dir/mutant.sh" --fix
   expect_rc 0
   expect_count "the multi-PR comment-marker lookup failed" 1
@@ -1888,7 +1893,7 @@ EOF
 # (M3), (M7), (M8).
 #
 # mutant:371-continuation-bare-close — strips try_write from the close arm's continuation-line
-#   `&& … gh issue close`, a bare write on a continuation line whose first word is `&&`: a shape
+#   `&& … "$FORGE" issue close`, a bare write on a continuation line whose first word is `&&`: a shape
 #   gate assertion 1.9 cannot see (1.9 anchors only on a line's first command word). The failed
 #   close short-circuits the `&&` condition list with no try_write wrapper, so the `if` is false
 #   and no WARN prints.
@@ -1920,7 +1925,7 @@ EOF
 # reaches its success branch). Mutation proof: (M2), (M8).
 #
 # mutant:371-same-line-bare-edit — joins the close arm's remove-label write onto the close
-#   write's own line as a bare `&& gh issue edit`, a second write chained after an already-
+#   write's own line as a bare `&& "$FORGE" issue label-remove`, a second write chained after an already-
 #   guarded write on the same physical line: a shape gate assertion 1.9 cannot see. The bare
 #   edit fails inside the `if` condition list with no try_write wrapper, so no WARN prints and
 #   this fixture's WARN expectation fails.
@@ -2103,7 +2108,7 @@ EOF
 # present, so the orphan notice is the only write, and `reject-comment` fails it — no FIXED line,
 # one WARN naming the failed write, rc 0.
 #
-# mutant:371-followup-noplan-bare-comment — strips try_write from that branch's `if gh issue
+# mutant:371-followup-noplan-bare-comment — strips try_write from that branch's `if "$FORGE" issue
 #   comment …`: the failed comment only makes the `if` false, so no WARN prints and this
 #   fixture's WARN expectation fails.
 case_write_failure_followup_noplan_comment() {
@@ -2283,6 +2288,8 @@ EOF
 # report-only split or a failed write, C9 needs an empty (or non-matching) claude/<n>-* PR set,
 # and C16 needs an OPEN PR for a DIFFERENT issue — none of which this fixture has (its one PR,
 # claude/7-x, is MERGED and matches issue #7's own prefix).
+# mutant:692-cleanup-closed-direct-dropped — the closed-issue query loses --direct, which forge.sh
+#   refuses for --state closed, so the sweep's query fails and no label is removed.
 case_closed_sweep_removes_label() {
   local dir; dir="$(mk_repo closed-sweep-removes-label)"
   cat > "$dir/prs.json" <<'EOF'
@@ -3696,7 +3703,7 @@ EOF
 # removed" sub-line, rc 0.
 #
 # mutant:371-reopened-bare-edit — strips try_write from the reopened arm's continuation-line
-#   `&& … gh issue edit … --remove-label pr-open`: the failed edit only makes the `if` false, so
+#   `&& … "$FORGE" issue label-remove … pr-open`: the failed edit only makes the `if` false, so
 #   no WARN prints and this fixture's WARN expectation fails.
 case_reopened_write_failure_edit() {
   local dir; dir="$(mk_repo reopened-write-failure-edit)"
@@ -3800,6 +3807,60 @@ EOF
   expect_no_call "issue close 7"
 }
 
+# forge-no-backend-stops (#692) — with HARNESS_FORGE naming no backend, bin/forge.sh cannot choose
+# one, and the script stops before any output: rc 2, one stderr line naming the missing backend
+# (merged into $cleanup_out), no section header printed and no forge write attempted. The fixture
+# leaves cleanup_forge set only for this one run.
+# mutant:692-cleanup-forge-check-dropped — deletes the up-front `"$FORGE" backend` check, so the
+#   run goes on and prints its sections (every forge call then fails and is only WARNed), exiting 0.
+case_forge_no_backend_stops() {
+  local dir; dir="$(mk_repo forge-no-backend-stops)"
+  cat > "$dir/prs.json" <<'EOF'
+[]
+EOF
+  cat > "$dir/issues.json" <<'EOF'
+[]
+EOF
+  cat > "$dir/comments.json" <<'EOF'
+{"comments":[]}
+EOF
+  build_stub_gh "$dir"
+  cleanup_forge=bogus
+  run_cleanup "$dir" --fix
+  unset cleanup_forge
+  expect_rc 2
+  expect "cleanup-after-merge.sh: no usable forge backend"
+  expect "HARNESS_FORGE is 'bogus'"
+  expect_absent "== sync"
+  expect_absent "== pr-open label hygiene =="
+  expect_calls_empty
+}
+
+# forge-decoy-on-path-never-runs (#692) — a forge.sh placed first on PATH is never run: the script
+# finds bin/forge.sh from its own directory, so the decoy's sentinel never appears and the run
+# completes as usual.
+# mutant:692-cleanup-forge-from-path — resolves forge.sh from PATH instead of the script's own
+#   directory, so the decoy (which prints nothing and exits 0) runs and leaves its sentinel.
+case_forge_decoy_on_path_never_runs() {
+  local dir; dir="$(mk_repo forge-decoy-on-path-never-runs)"
+  cat > "$dir/prs.json" <<'EOF'
+[]
+EOF
+  cat > "$dir/issues.json" <<'EOF'
+[]
+EOF
+  cat > "$dir/comments.json" <<'EOF'
+{"comments":[]}
+EOF
+  build_stub_gh "$dir"
+  printf '#!/bin/sh\ntouch "%s/decoy-ran"\nexit 0\n' "$dir" > "$dir/forge.sh"
+  chmod +x "$dir/forge.sh"
+  run_cleanup "$dir" --fix
+  expect_rc 0
+  expect "== pr-open label hygiene =="
+  [ ! -e "$dir/decoy-ran" ] || { __ok=0; __why="${__why}the decoy forge.sh on PATH ran\n"; }
+}
+
 # ---------------------------------------------------------------------------------------------
 # name|fn|desc
 cases=(
@@ -3882,6 +3943,8 @@ cases=(
   "reopened-short-circuits-view-failure|case_reopened_short_circuits_view_failure|#376: view arm failing: the reopened arm still wins, pr-open removed, no lookup-failure WARN"
   "reopened-trusted-marker-never-read|case_reopened_trusted_marker_never_read|#376: a reopened issue's comments are never read: a trusted harness-multi-pr marker cannot move it to the multi-PR KEEP arm"
   "reopened-then-ordinary-still-closes|case_reopened_then_ordinary_still_closes|#376: reopened is reset per issue: an ordinary issue after a reopened one in the same run is still closed"
+  "forge-no-backend-stops|case_forge_no_backend_stops|#692: no usable forge backend: rc 2 before any output, no section printed, no write attempted"
+  "forge-decoy-on-path-never-runs|case_forge_decoy_on_path_never_runs|#692: a forge.sh first on PATH never runs; the script uses bin/forge.sh from its own directory"
 )
 
 matched=0

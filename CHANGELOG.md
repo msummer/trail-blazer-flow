@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #692: forge layer part 4: `cleanup-after-merge.sh` calls `gh` only through `bin/forge.sh`, same
+  commands; new write verbs `issue comment`, `issue label-add`, `issue label-remove` and `issue
+  close` (no allow entry). A non-github.com `origin` now also stops it. No consumer step beyond #689's.
 - #691: forge layer part 3: `merge-floor.sh` and `check-decision-record.sh` call `gh` only through
   `bin/forge.sh`, same commands; new verbs `change view` and `change checks` (which prints `none`
   for a change with no checks). A non-github.com `origin` now also stops them. Re-copy the

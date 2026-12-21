@@ -2215,13 +2215,17 @@
         "forge-backend-missing-beside-copy",
         "forge-change-checks-argv",
         "forge-change-checks-none",
+        "forge-change-list-all-argv",
         "forge-change-list-argv",
         "forge-change-view-argv",
+        "forge-change-view-branch-argv",
         "forge-comment-updated-argv",
         "forge-gh-failure-passes-through",
         "forge-impl-intent-argv",
         "forge-impl-retry-argv",
         "forge-impl-single-issue-argv",
+        "forge-issue-list-direct-argv",
+        "forge-issue-write-argv",
         "forge-label-events-argv",
         "forge-label-events-closed-argv",
         "forge-label-list-argv",
@@ -2438,6 +2442,7 @@
       ],
       "expect_fail": [
         "forge-list-rejects-labels",
+        "forge-reject-part4",
         "forge-reject-usage"
       ]
     },
@@ -2478,12 +2483,13 @@
       "filter": "forge-",
       "edits": [
         {
-          "from": "[ \"$val\" = \"open\" ] || usage_err \"issue list: --state must be open\"",
-          "to": ":"
+          "from": "  case \"$state_val\" in\n    open) ;;\n    closed) [ \"$seen_direct\" -eq 1 ] || usage_err \"issue list: --state must be open, or closed with --direct\" ;;\n    *) usage_err \"issue list: --state must be open, or closed with --direct\" ;;\n  esac\n",
+          "to": "  case \"$state_val\" in\n    *) ;;\n  esac\n"
         }
       ],
       "expect_fail": [
-        "forge-list-rejects-state"
+        "forge-list-rejects-state",
+        "forge-reject-part4"
       ]
     },
     {
@@ -2650,6 +2656,7 @@
         }
       ],
       "expect_fail": [
+        "forge-issue-list-direct-argv",
         "forge-list-candidates-argv",
         "forge-planning-intent-argv"
       ]
@@ -2968,8 +2975,8 @@
       "filter": "forge-",
       "edits": [
         {
-          "from": "    set -- pr list --state \"$state\" --json \"$json\"\n    if [ -n \"$limit\" ]; then set -- \"$@\" --limit \"$limit\"; fi\n",
-          "to": "    set -- pr list --state \"$state\"\n    if [ -n \"$limit\" ]; then set -- \"$@\" --limit \"$limit\"; fi\n    set -- \"$@\" --json \"$json\"\n"
+          "from": "      set -- pr list --state \"$state\" --json \"$json\"\n      if [ -n \"$limit\" ]; then set -- \"$@\" --limit \"$limit\"; fi\n    fi\n",
+          "to": "      set -- pr list --state \"$state\"\n      if [ -n \"$limit\" ]; then set -- \"$@\" --limit \"$limit\"; fi\n      set -- \"$@\" --json \"$json\"\n    fi\n"
         }
       ],
       "expect_fail": [
@@ -3020,7 +3027,8 @@
         }
       ],
       "expect_fail": [
-        "forge-reject-part2"
+        "forge-reject-part2",
+        "forge-reject-part4"
       ]
     },
     {
@@ -3060,12 +3068,13 @@
       "filter": "forge-",
       "edits": [
         {
-          "from": "--state) [ \"$val\" = \"open\" ] || usage_err \"$name: --state must be open\" ;;",
-          "to": "--state) ;;"
+          "from": "          *) usage_err \"$name: --state must be one of${states% }\" ;;",
+          "to": "          *) ;;"
         }
       ],
       "expect_fail": [
-        "forge-reject-part2"
+        "forge-reject-part2",
+        "forge-reject-part4"
       ]
     },
     {
@@ -3413,6 +3422,486 @@
       ],
       "expect_fail": [
         "forge-reject-part3"
+      ]
+    },
+    {
+      "name": "692-forge-direct-twice-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "[ \"$seen_direct\" -eq 0 ] || usage_err \"issue list: --direct given more than once\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-direct-without-label-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "if [ \"$seen_direct\" -eq 1 ] && [ \"$seen_without\" -eq 1 ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-direct-value-taken",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "      seen_direct=1\n      shift 1\n      continue",
+          "to": "      seen_direct=1\n      shift 2\n      continue"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-closed-needs-direct-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "closed) [ \"$seen_direct\" -eq 1 ] || usage_err \"issue list: --state must be open, or closed with --direct\" ;;",
+          "to": "closed) ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-state-unknown-accepted",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "    *) usage_err \"issue list: --state must be open, or closed with --direct\" ;;",
+          "to": "    *) ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-change-state-closed-accepted",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "\" open all \"",
+          "to": "\" open all closed \""
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-branch-digits-accepted",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "          valid_number \"$4\" && usage_err \"change view: '$4' is all digits, which names a change number, not a branch\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-branch-json-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "[ \"$5\" = \"--json\" ] || usage_err \"change view: expected --json after the branch\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-branch-jq-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "if [ \"$#\" -eq 8 ] && [ \"$7\" != \"--jq\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-branch-argc-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 6 ] || [ \"$#\" -eq 8 ] || usage_err \"change view --branch <branch> --json <fields> [--jq <filter>]\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-checks-branch-accepted",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "if [ \"$2\" = \"view\" ] && [ \"$#\" -ge 3 ] && [ \"$3\" = \"--branch\" ]; then",
+          "to": "if [ \"$#\" -ge 3 ] && [ \"$3\" = \"--branch\" ]; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-comment-body-empty-accepted",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "[ -n \"$5\" ] || usage_err \"issue comment: the comment body is empty\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-comment-flag-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "[ \"$4\" = \"--body\" ] || usage_err \"issue comment: expected --body after the number\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-comment-number-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "valid_number \"$3\" || usage_err \"issue comment: '$3' is not an issue number\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-comment-argc-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 5 ] || usage_err \"issue comment <number> --body <text>\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-label-write-name-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "valid_name \"$4\" || usage_err \"issue $verb: '$4' is not a label name ([A-Za-z0-9][A-Za-z0-9._-]*)\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-label-write-number-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "valid_number \"$3\" || usage_err \"issue $verb: '$3' is not an issue number\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-label-write-argc-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 4 ] || usage_err \"issue $verb <number> <label>\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-close-number-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "valid_number \"$3\" || usage_err \"issue close: '$3' is not an issue number\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-forge-close-argc-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part4",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 3 ] || usage_err \"issue close <number>\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part4"
+      ]
+    },
+    {
+      "name": "692-gh-direct-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-list-direct-argv",
+      "edits": [
+        {
+          "from": "if [ \"$direct\" -eq 1 ]; then\n      set -- issue list\n",
+          "to": "if false; then\n      set -- issue list\n"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-list-direct-argv"
+      ]
+    },
+    {
+      "name": "692-gh-direct-labels-reversed",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-list-direct-argv",
+      "edits": [
+        {
+          "from": "if [ \"$1\" = \"--label\" ]; then dl=\"$dl $2\"; fi",
+          "to": "if [ \"$1\" = \"--label\" ]; then dl=\" $2$dl\"; fi"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-list-direct-argv"
+      ]
+    },
+    {
+      "name": "692-gh-direct-state-first",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-list-direct-argv",
+      "edits": [
+        {
+          "from": "      set -- issue list\n      for l in $dl; do set -- \"$@\" --label \"$l\"; done\n      set -- \"$@\" --state \"$state\" --json \"$json\"\n",
+          "to": "      set -- issue list --state \"$state\"\n      for l in $dl; do set -- \"$@\" --label \"$l\"; done\n      set -- \"$@\" --json \"$json\"\n"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-list-direct-argv"
+      ]
+    },
+    {
+      "name": "692-gh-all-open-order",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-list-all-argv",
+      "edits": [
+        {
+          "from": "if [ \"$state\" = \"all\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-list-all-argv"
+      ]
+    },
+    {
+      "name": "692-gh-branch-flag-passed",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-view-branch-argv",
+      "edits": [
+        {
+          "from": "exec gh pr view \"$branch\" \"$@\"",
+          "to": "exec gh pr view --branch \"$branch\" \"$@\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-view-branch-argv"
+      ]
+    },
+    {
+      "name": "692-gh-comment-body-unquoted",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-write-argv",
+      "edits": [
+        {
+          "from": "exec gh issue comment \"$3\" --body \"$5\"",
+          "to": "exec gh issue comment \"$3\" --body $5"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-write-argv"
+      ]
+    },
+    {
+      "name": "692-gh-label-add-removes",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-write-argv",
+      "edits": [
+        {
+          "from": "--add-label \"$4\"",
+          "to": "--remove-label \"$4\""
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-write-argv"
+      ]
+    },
+    {
+      "name": "692-gh-label-remove-adds",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-write-argv",
+      "edits": [
+        {
+          "from": "--remove-label \"$4\"",
+          "to": "--add-label \"$4\""
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-write-argv"
+      ]
+    },
+    {
+      "name": "692-gh-close-verb",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-write-argv",
+      "edits": [
+        {
+          "from": "exec gh issue close \"$3\"",
+          "to": "exec gh issue edit \"$3\""
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-write-argv"
+      ]
+    },
+    {
+      "name": "692-gh-comment-exec-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-write-argv",
+      "edits": [
+        {
+          "from": "exec gh issue comment \"$3\" --body \"$5\"",
+          "to": "gh issue comment \"$3\" --body \"$5\" || true"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-write-argv"
+      ]
+    },
+    {
+      "name": "692-gh-comment-stdout-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-write-argv",
+      "edits": [
+        {
+          "from": "exec gh issue comment \"$3\" --body \"$5\"",
+          "to": "exec gh issue comment \"$3\" --body \"$5\" >/dev/null"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-write-argv"
+      ]
+    },
+    {
+      "name": "692-gh-comment-stderr-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-write-argv",
+      "edits": [
+        {
+          "from": "exec gh issue comment \"$3\" --body \"$5\"",
+          "to": "exec gh issue comment \"$3\" --body \"$5\" 2>/dev/null"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-write-argv"
       ]
     }
   ]

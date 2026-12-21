@@ -310,7 +310,8 @@ lookup, the follow-up-candidate issue search, and each matched follow-up's own o
 comments lookup) are best-effort too — a failure on any of them is reported
 (`WARN`) and the run continues, degrading gracefully (skipping just the sync, or just the
 label/follow-up/closed-sweep steps that depend on it) rather than aborting before producing any
-output. Since
+output. The one exception is an unusable forge backend (see [forge.md](forge.md)), which stops the run
+before any output with exit 2. Since
 #355, `--fix`'s own mutating writes (posting a comment, closing an issue, adding or removing a
 label) are best-effort in the same way: a failed write is reported (`WARN`, naming the issue and
 which write failed) and the rest of that one issue's own repair is skipped, but the run always

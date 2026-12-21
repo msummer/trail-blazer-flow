@@ -62,8 +62,8 @@
       "filter": "write-failure-close",
       "edits": [
         {
-          "from": "gh issue close \"$n\" \\\n               && try_write \"$n\" \"$title\" \"removing the pr-open label\" gh issue edit \"$n\" --remove-label pr-open; then",
-          "to": "gh issue close \"$n\" && gh issue edit \"$n\" --remove-label pr-open >/dev/null; then"
+          "from": "\"$FORGE\" issue close \"$n\" \\\n               && try_write \"$n\" \"$title\" \"removing the pr-open label\" \"$FORGE\" issue label-remove \"$n\" pr-open; then",
+          "to": "\"$FORGE\" issue close \"$n\" && \"$FORGE\" issue label-remove \"$n\" pr-open >/dev/null; then"
         }
       ],
       "expect_fail": [
@@ -77,8 +77,8 @@
       "filter": "write-failure-close",
       "edits": [
         {
-          "from": "try_write \"$n\" \"$title\" \"closing the issue\" gh issue close \"$n\"",
-          "to": "gh issue close \"$n\" >/dev/null"
+          "from": "try_write \"$n\" \"$title\" \"closing the issue\" \"$FORGE\" issue close \"$n\"",
+          "to": "\"$FORGE\" issue close \"$n\" >/dev/null"
         }
       ],
       "expect_fail": [
@@ -92,8 +92,8 @@
       "filter": "reopened-write-failure",
       "edits": [
         {
-          "from": "                 && try_write \"$n\" \"$title\" \"removing the pr-open label\" gh issue edit \"$n\" --remove-label pr-open; then\n                echo \"        pr-open removed — reopened issue left open\"",
-          "to": "                 && gh issue edit \"$n\" --remove-label pr-open >/dev/null; then\n                echo \"        pr-open removed — reopened issue left open\""
+          "from": "                 && try_write \"$n\" \"$title\" \"removing the pr-open label\" \"$FORGE\" issue label-remove \"$n\" pr-open; then\n                echo \"        pr-open removed — reopened issue left open\"",
+          "to": "                 && \"$FORGE\" issue label-remove \"$n\" pr-open >/dev/null; then\n                echo \"        pr-open removed — reopened issue left open\""
         }
       ],
       "expect_fail": [
@@ -107,12 +107,72 @@
       "filter": "write-failure-followup",
       "edits": [
         {
-          "from": "              if try_write \"$n\" \"$title\" \"posting the orphan notice\" gh issue comment \"$n\" --body \"${AUDIT_MARKER}",
-          "to": "              if gh issue comment \"$n\" --body \"${AUDIT_MARKER}"
+          "from": "              if try_write \"$n\" \"$title\" \"posting the orphan notice\" \"$FORGE\" issue comment \"$n\" --body \"${AUDIT_MARKER}",
+          "to": "              if \"$FORGE\" issue comment \"$n\" --body \"${AUDIT_MARKER}"
         }
       ],
       "expect_fail": [
         "write-failure-followup-noplan-comment"
+      ]
+    },
+    {
+      "name": "692-cleanup-forge-check-dropped",
+      "target": "bin/cleanup-after-merge.sh",
+      "suite": "dev/cleanup-tests.sh",
+      "filter": "forge-no-backend",
+      "edits": [
+        {
+          "from": "if ! \"$FORGE\" backend >/dev/null; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-no-backend-stops"
+      ]
+    },
+    {
+      "name": "692-cleanup-forge-from-path",
+      "target": "bin/cleanup-after-merge.sh",
+      "suite": "dev/cleanup-tests.sh",
+      "filter": "forge-decoy",
+      "edits": [
+        {
+          "from": "FORGE=\"$(cd \"$(dirname \"$0\")\" && pwd)/forge.sh\"",
+          "to": "FORGE=forge.sh"
+        }
+      ],
+      "expect_fail": [
+        "forge-decoy-on-path-never-runs"
+      ]
+    },
+    {
+      "name": "692-cleanup-direct-dropped",
+      "target": "bin/cleanup-after-merge.sh",
+      "suite": "dev/cleanup-tests.sh",
+      "filter": "close-normal",
+      "edits": [
+        {
+          "from": "issue list --direct --label pr-open --state open",
+          "to": "issue list --label pr-open --state open"
+        }
+      ],
+      "expect_fail": [
+        "close-normal"
+      ]
+    },
+    {
+      "name": "692-cleanup-closed-direct-dropped",
+      "target": "bin/cleanup-after-merge.sh",
+      "suite": "dev/cleanup-tests.sh",
+      "filter": "closed-sweep-removes-label",
+      "edits": [
+        {
+          "from": "issue list --direct --label pr-open --state closed",
+          "to": "issue list --label pr-open --state closed"
+        }
+      ],
+      "expect_fail": [
+        "closed-sweep-removes-label"
       ]
     }
   ]

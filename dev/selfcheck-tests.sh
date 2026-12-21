@@ -269,6 +269,13 @@ p_1_5_guarded()        { printf 'git branch -D "$stale" || true\n' | append "$1/
 p_1_8()               { edit "$1/bin/setup-labels.sh" 's/^create_or_update "multi-pr"        "C5DEF5" "Multi-PR issue: /create_or_update "multi-pr"        "C5DEF5" "Multi-PR issue (this description is deliberately padded well past the one-hundred-character limit): /'; }
 p_1_9()                { printf 'gh issue close "$n" >/dev/null\n' | append "$1/bin/harness-status.sh"; }
 p_1_9_guarded()         { printf 'gh issue close "$n" || true\n' | append "$1/bin/harness-status.sh"; }
+# p_1_9_forge_* (#692) — the forge layer's spelling of the same writes: a bare "$FORGE" issue
+# comment|close|label-add|label-remove at command position. The guarded control carries a '||'.
+p_1_9_forge_comment()      { printf '"$FORGE" issue comment "$n" --body hi >/dev/null\n' | append "$1/bin/harness-status.sh"; }
+p_1_9_forge_close()        { printf '"$FORGE" issue close "$n" >/dev/null\n' | append "$1/bin/harness-status.sh"; }
+p_1_9_forge_label_add()    { printf '"$FORGE" issue label-add "$n" no-plan >/dev/null\n' | append "$1/bin/harness-status.sh"; }
+p_1_9_forge_label_remove() { printf '"$FORGE" issue label-remove "$n" pr-open >/dev/null\n' | append "$1/bin/harness-status.sh"; }
+p_1_9_forge_guarded()      { printf '"$FORGE" issue close "$n" || true\n' | append "$1/bin/harness-status.sh"; }
 # p_1_10* (#669) — pin assertion 1.10, the top-level `export LC_ALL=C` ahead of a script's first
 # bracket range or POSIX class. p_1_10 removes the export from a script that has ranges; p_1_10_late
 # appends a range to a script's own set line, ahead of its export, so the export exists but comes
@@ -949,6 +956,11 @@ cases=(
   "1.8|1.8|p_1_8|pad one create_or_update description in bin/setup-labels.sh past GitHub's 100-character limit (characters inserted inside the quoted field) -- measured: \"1.8 label description(s) in bin/setup-labels.sh exceed GitHub's 100-character limit — gh label create/edit returns HTTP 422 and setup-labels.sh aborts there: multi-pr(147)\" (79 pass, 1 fail)"
   "1.9|1.9|p_1_9|append a bare, unchecked 'gh issue close' to bin/harness-status.sh (#355)"
   "1.9-guarded||p_1_9_guarded|control: the same write with a '|| true' fallback is not flagged"
+  "1.9-forge-comment|1.9|p_1_9_forge_comment|append a bare '\"\$FORGE\" issue comment' to bin/harness-status.sh (#692)"
+  "1.9-forge-close|1.9|p_1_9_forge_close|append a bare '\"\$FORGE\" issue close' to bin/harness-status.sh (#692)"
+  "1.9-forge-label-add|1.9|p_1_9_forge_label_add|append a bare '\"\$FORGE\" issue label-add' to bin/harness-status.sh (#692)"
+  "1.9-forge-label-remove|1.9|p_1_9_forge_label_remove|append a bare '\"\$FORGE\" issue label-remove' to bin/harness-status.sh (#692)"
+  "1.9-forge-guarded||p_1_9_forge_guarded|control: the same forge write with a '|| true' fallback is not flagged"
   "1.10|1.10|p_1_10|remove the top-level export LC_ALL=C line from bin/tracker-sync.sh (#669)"
   "1.10-hook|1.10|p_1_10_hook|remove the top-level export LC_ALL=C line from hooks/claude-dir-guard.sh (the hooks/ scan)"
   "1.10-late|1.10|p_1_10_late|append a bracket range to bin/merge-floor.sh's set line, ahead of its export LC_ALL=C"

@@ -48,8 +48,11 @@ dev/planning-tests.sh       bin/tracker-sync.sh
 dev/planning-tests.sh       bin/governance-paths.sh
 dev/planning-tests.sh       templates/tracker/*
 
-# cleanup-tests.sh runs bin/cleanup-after-merge.sh only.
+# cleanup-tests.sh runs bin/cleanup-after-merge.sh, which reaches its stub gh through bin/forge.sh
+# and its GitHub backend.
 dev/cleanup-tests.sh        bin/cleanup-after-merge.sh
+dev/cleanup-tests.sh        bin/forge.sh
+dev/cleanup-tests.sh        bin/forge-*.sh
 
 # lock-tests.sh runs bin/harness-lock.sh, which itself reads .claude-plugin/plugin.json; the
 # test also reads plugin.json directly.

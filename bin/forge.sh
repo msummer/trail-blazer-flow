@@ -1,21 +1,29 @@
 #!/usr/bin/env bash
 #
 # forge.sh — the forge layer's dispatcher (ADR 0003, docs/reference/forge.md): the one command a
-# harness script runs to read from the code forge, instead of calling a forge CLI itself.
+# harness script runs to read from, and write to, the code forge, instead of calling a forge CLI
+# itself.
 #
 # Usage:
 #   forge.sh issue list --state open [--label <name>]... [--without-label <name>]...
+#                       --json <fields> [--limit <n>] [--jq <filter>]
+#   forge.sh issue list --direct --state open|closed [--label <name>]...
 #                       --json <fields> [--limit <n>] [--jq <filter>]
 #   forge.sh issue view <number> --json <fields>
 #   forge.sh issue authors
 #   forge.sh issue label-events <number> <label> [--added-and-closed]
 #   forge.sh issue comment-updated <comment-id>
+#   forge.sh issue comment <number> --body <text>
+#   forge.sh issue label-add <number> <label>
+#   forge.sh issue label-remove <number> <label>
+#   forge.sh issue close <number>
 #   forge.sh auth check
 #   forge.sh repo info --json <fields> [--jq <filter>]
 #   forge.sh repo protection <owner/name> <branch> [--rules]
 #   forge.sh label list --json <fields> [--limit <n>] [--jq <filter>]
-#   forge.sh change list --state open --json <fields> [--limit <n>]
+#   forge.sh change list --state open|all --json <fields> [--limit <n>]
 #   forge.sh change view <number> --json <fields>
+#   forge.sh change view --branch <branch> --json <fields> [--jq <filter>]
 #   forge.sh change checks <number> --json <fields>
 #   forge.sh backend
 #
@@ -45,7 +53,7 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 
 usage_err() {
   echo "forge.sh: $1" >&2
-  echo "forge.sh: usage: forge.sh issue list|view|authors|label-events|comment-updated ... | auth check | repo info|protection ... | label list ... | change list|view|checks ... | backend (see docs/reference/forge.md)" >&2
+  echo "forge.sh: usage: forge.sh issue list|view|authors|label-events|comment-updated|comment|label-add|label-remove|close ... | auth check | repo info|protection ... | label list ... | change list|view|checks ... | backend (see docs/reference/forge.md)" >&2
   exit 2
 }
 
@@ -99,12 +107,13 @@ valid_branch() {
   return 0
 }
 
-# validate_read NAME ALLOWED NEED_STATE ARGS... — the flags after a `repo info`, `label list` or
-# `change list` verb. ALLOWED is a space-padded flag list; each flag takes one value and may be
-# given once, in any order; --json is always required, --state (open only) when NEED_STATE is 1.
+# validate_read NAME ALLOWED NEED_STATE STATES ARGS... — the flags after a `repo info`, `label list`
+# or `change list` verb. ALLOWED is a space-padded flag list; each flag takes one value and may be
+# given once, in any order; --json is always required, --state (one of the space-padded STATES)
+# when NEED_STATE is 1.
 validate_read() {
-  local name="$1" allowed="$2" need_state="$3" seen=" " flag val
-  shift 3
+  local name="$1" allowed="$2" need_state="$3" states="$4" seen=" " flag val
+  shift 4
   while [ "$#" -gt 0 ]; do
     flag="$1"
     case "$allowed" in
@@ -118,7 +127,12 @@ validate_read() {
     esac
     seen="$seen$flag "
     case "$flag" in
-      --state) [ "$val" = "open" ] || usage_err "$name: --state must be open" ;;
+      --state)
+        case "$states" in
+          *" $val "*) ;;
+          *) usage_err "$name: --state must be one of${states% }" ;;
+        esac
+        ;;
       --json) valid_fields "$val" || usage_err "$name: --json value '$val' is not a comma-separated field list" ;;
       --limit) valid_number "$val" || usage_err "$name: --limit value '$val' is not a number" ;;
     esac
@@ -131,16 +145,24 @@ validate_read() {
   if [ "$need_state" -eq 1 ]; then
     case "$seen" in
       *" --state "*) ;;
-      *) usage_err "$name: --state open is required" ;;
+      *) usage_err "$name: --state is required" ;;
     esac
   fi
 }
 
-# validate_list ARGS... — the arguments after `issue list`.
+# validate_list ARGS... — the arguments after `issue list`. --direct is the one valueless flag: it
+# asks for the host's own state and label filters instead of a search query, and is the only form
+# that accepts --state closed; it cannot be combined with --without-label.
 validate_list() {
-  local flag val seen_state=0 seen_json=0 seen_limit=0 seen_jq=0
+  local flag val seen_state=0 seen_json=0 seen_limit=0 seen_jq=0 seen_direct=0 seen_without=0 state_val=""
   while [ "$#" -gt 0 ]; do
     flag="$1"
+    if [ "$flag" = "--direct" ]; then
+      [ "$seen_direct" -eq 0 ] || usage_err "issue list: --direct given more than once"
+      seen_direct=1
+      shift 1
+      continue
+    fi
     case "$flag" in
       --state|--label|--without-label|--json|--limit|--jq) ;;
       *) usage_err "issue list: unknown argument '$flag'" ;;
@@ -151,9 +173,10 @@ validate_list() {
       --state)
         [ "$seen_state" -eq 0 ] || usage_err "issue list: --state given more than once"
         seen_state=1
-        [ "$val" = "open" ] || usage_err "issue list: --state must be open"
+        state_val="$val"
         ;;
       --label|--without-label)
+        [ "$flag" != "--without-label" ] || seen_without=1
         valid_name "$val" || usage_err "issue list: $flag value '$val' is not a label name ([A-Za-z0-9][A-Za-z0-9._-]*)"
         ;;
       --json)
@@ -173,7 +196,15 @@ validate_list() {
     esac
     shift 2
   done
-  [ "$seen_state" -eq 1 ] || usage_err "issue list: --state open is required"
+  [ "$seen_state" -eq 1 ] || usage_err "issue list: --state is required"
+  case "$state_val" in
+    open) ;;
+    closed) [ "$seen_direct" -eq 1 ] || usage_err "issue list: --state must be open, or closed with --direct" ;;
+    *) usage_err "issue list: --state must be open, or closed with --direct" ;;
+  esac
+  if [ "$seen_direct" -eq 1 ] && [ "$seen_without" -eq 1 ]; then
+    usage_err "issue list: --without-label cannot be combined with --direct"
+  fi
   [ "$seen_json" -eq 1 ] || usage_err "issue list: --json is required"
 }
 
@@ -217,6 +248,21 @@ case "$group" in
         [ "$#" -eq 3 ] || usage_err "issue comment-updated <comment-id>"
         valid_number "$3" || usage_err "issue comment-updated: '$3' is not a comment id"
         ;;
+      comment)
+        [ "$#" -eq 5 ] || usage_err "issue comment <number> --body <text>"
+        valid_number "$3" || usage_err "issue comment: '$3' is not an issue number"
+        [ "$4" = "--body" ] || usage_err "issue comment: expected --body after the number"
+        [ -n "$5" ] || usage_err "issue comment: the comment body is empty"
+        ;;
+      label-add|label-remove)
+        [ "$#" -eq 4 ] || usage_err "issue $verb <number> <label>"
+        valid_number "$3" || usage_err "issue $verb: '$3' is not an issue number"
+        valid_name "$4" || usage_err "issue $verb: '$4' is not a label name ([A-Za-z0-9][A-Za-z0-9._-]*)"
+        ;;
+      close)
+        [ "$#" -eq 3 ] || usage_err "issue close <number>"
+        valid_number "$3" || usage_err "issue close: '$3' is not an issue number"
+        ;;
       *) usage_err "unknown issue verb '$verb'" ;;
     esac
     ;;
@@ -226,7 +272,7 @@ case "$group" in
   repo)
     [ "$#" -ge 2 ] || usage_err "repo needs a verb"
     case "$2" in
-      info) validate_read "repo info" " --json --jq " 0 "${@:3}" ;;
+      info) validate_read "repo info" " --json --jq " 0 "" "${@:3}" ;;
       protection)
         [ "$#" -eq 4 ] || [ "$#" -eq 5 ] || usage_err "repo protection <owner/name> <branch> [--rules]"
         valid_slug "$3" || usage_err "repo protection: '$3' is not an owner/name slug"
@@ -241,19 +287,30 @@ case "$group" in
   label)
     [ "$#" -ge 2 ] || usage_err "label needs a verb"
     case "$2" in
-      list) validate_read "label list" " --json --limit --jq " 0 "${@:3}" ;;
+      list) validate_read "label list" " --json --limit --jq " 0 "" "${@:3}" ;;
       *) usage_err "unknown label verb '$2'" ;;
     esac
     ;;
   change)
     [ "$#" -ge 2 ] || usage_err "change needs a verb"
     case "$2" in
-      list) validate_read "change list" " --state --json --limit " 1 "${@:3}" ;;
+      list) validate_read "change list" " --state --json --limit " 1 " open all " "${@:3}" ;;
       view|checks)
-        [ "$#" -eq 5 ] || usage_err "change $2 <number> --json <fields>"
-        valid_number "$3" || usage_err "change $2: '$3' is not a change number"
-        [ "$4" = "--json" ] || usage_err "change $2: expected --json after the number"
-        valid_fields "$5" || usage_err "change $2: --json value '$5' is not a comma-separated field list"
+        if [ "$2" = "view" ] && [ "$#" -ge 3 ] && [ "$3" = "--branch" ]; then
+          [ "$#" -eq 6 ] || [ "$#" -eq 8 ] || usage_err "change view --branch <branch> --json <fields> [--jq <filter>]"
+          valid_branch "$4" || usage_err "change view: '$4' is not an acceptable branch name"
+          valid_number "$4" && usage_err "change view: '$4' is all digits, which names a change number, not a branch"
+          [ "$5" = "--json" ] || usage_err "change view: expected --json after the branch"
+          valid_fields "$6" || usage_err "change view: --json value '$6' is not a comma-separated field list"
+          if [ "$#" -eq 8 ] && [ "$7" != "--jq" ]; then
+            usage_err "change view: '$7' is not --jq"
+          fi
+        else
+          [ "$#" -eq 5 ] || usage_err "change $2 <number> --json <fields>"
+          valid_number "$3" || usage_err "change $2: '$3' is not a change number"
+          [ "$4" = "--json" ] || usage_err "change $2: expected --json after the number"
+          valid_fields "$5" || usage_err "change $2: --json value '$5' is not a comma-separated field list"
+        fi
         ;;
       *) usage_err "unknown change verb '$2'" ;;
     esac

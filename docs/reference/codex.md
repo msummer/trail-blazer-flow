@@ -739,8 +739,8 @@ nothing but this repo's own files.
   `issue authors`, `issue label-events`) plus a `host_executable` pin; the live gate (G10) covered
   one-token rules only, so whether Codex matches a multi-token prefix beside a pinned executable
   is unconfirmed. No skill calls `forge.sh` itself yet, and `find-planning-work.sh`,
-  `find-implementation-work.sh`, `harness-status.sh`, `check-harness.sh`, `merge-floor.sh` and
-  `check-decision-record.sh` reach it from inside their own gated runs.
+  `find-implementation-work.sh`, `harness-status.sh`, `check-harness.sh`, `merge-floor.sh`,
+  `check-decision-record.sh` and `cleanup-after-merge.sh` reach it from inside their own gated runs.
 - **No merge autonomy.** Per [ADR 0002](../adr/0002-codex-compatibility.md) decision 4, Codex
   support ships without merge autonomy or Autonomy mode: interactive sessions are supervised, and
   scheduled unattended `codex exec` runs (since the #429 gate) plan, implement, verify and open
