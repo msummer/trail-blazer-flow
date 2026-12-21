@@ -591,8 +591,9 @@ generic subagents need:
     `multiple-hosts`, `bad-host` or `no-fence`), which stops every forge call with exit 3 and never
     falls through to the `origin` host. No section means the `origin` host decides, and the
     `HARNESS_FORGE` environment variable, when set to `github` or `gitlab`, wins over both. It is
-    read by `bin/forge.sh` only (see [forge.md](forge.md)), and the doctor does not validate it
-    yet. This repo's own `CLAUDE.md` needs none: its `origin` is on github.com.
+    read by `bin/forge.sh` only (see [forge.md](forge.md)); the doctor reaches it through
+    `forge.sh backend`, so a malformed section or an unrecognised `origin` host is a doctor
+    `FAIL` naming the cause. This repo's own `CLAUDE.md` needs none: its `origin` is on github.com.
 
 The subagents read `CLAUDE.md` at the start of every task — it is the real input that makes
 the harness work well in a given repo. Too little and they're guessing; too much and the

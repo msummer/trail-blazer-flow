@@ -87,8 +87,8 @@ Skills are invoked with the plugin namespace (`/trail-blazer-flow:issue-planner`
 language ("plan issue 14"). On Claude Code, the `bin/` scripts are plain commands on the
 session's PATH — that is why the per-repo permission entries are portable bare names
 (`Bash(check-harness.sh:*)`) rather than machine-specific plugin-cache paths. Codex has no such
-PATH (#408, ADR 0002 P5): `bin/codex-setup.sh` gates each script that calls `gh` (directly, or
-through `harness-status.sh`) or writes `.git` by its absolute install path instead — `forge.sh`
+PATH (#408, ADR 0002 P5): `bin/codex-setup.sh` gates each script that calls `gh` (directly, through
+`forge.sh`, or through `harness-status.sh`) or writes `.git` by its absolute install path instead — `forge.sh`
 per read verb, and never a `forge-*.sh` backend, which only `forge.sh` runs, from its own
 directory — except
 `bin/codex-scheduled-run.sh` (#427), which the installed rules file `forbidden`s outright rather

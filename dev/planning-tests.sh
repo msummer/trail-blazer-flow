@@ -18,9 +18,11 @@
 # discovery script, and two run a deliberately `--json`-mutated COPY of a real script rather than
 # the unmodified script itself — see the field-list-validation paragraph below); and, since #689,
 # the forge layer itself, bin/forge.sh and bin/forge-github.sh, via Part 18 (a real git repo per
-# fixture and an argv-recording stub gh, see build_argv_gh) — bin/find-planning-work.sh reaches gh
-# only through that layer, and bin/forge-github.sh assembles the two `issue list` search strings
-# from intent flags with the same bytes the script used to carry; the behaviour
+# fixture and an argv-recording stub gh, see build_argv_gh) — bin/find-planning-work.sh,
+# bin/find-implementation-work.sh and bin/harness-status.sh reach gh only through that layer (the
+# last two are also run end to end behind build_recording_gh, which records the argument list of
+# every call and then runs the unchanged stub), and bin/forge-github.sh assembles the `issue list`
+# search strings from intent flags with the same bytes the scripts used to carry; the behaviour
 # pinned is described in CHANGELOG.md's archive and in each script's own header comment.
 #
 # Per-PR history of what this harness pins: CHANGELOG.md (archive, #363). Each script's own
@@ -6059,7 +6061,9 @@ case_plan_script_unknown_json_field_fails_closed() {
 # stderr on the ready query's one list-arm attempt (retried once, so the line is emitted twice,
 # but expect_err is presence-only). ready.json is `[]` (the run would otherwise succeed, and
 # produce real content, absent the mutation) so only the validator's rejection can explain the
-# fail-closed flag. Measured mutants: (a) and (e) — see the MEASURED MUTANTS (#284/#285)
+# fail-closed flag. The copy sits in the fixture directory beside copies of bin/forge.sh and
+# bin/forge-github.sh, because the script resolves forge.sh from its own directory. Measured
+# mutants: (a) and (e) — see the MEASURED MUTANTS (#284/#285)
 # block below the case table.
 case_impl_script_unknown_json_field_fails_closed() {
   local dir; dir="$(mk_fixture impl-script-unknown-json-field-fails-closed)"
@@ -6069,6 +6073,8 @@ case_impl_script_unknown_json_field_fails_closed() {
     __why="${__why}mutation did not apply — the script's --json invocation shape changed\n"
     return
   fi
+  cp "$root/bin/forge.sh" "$root/bin/forge-github.sh" "$dir/"
+  chmod +x "$dir/forge.sh" "$dir/forge-github.sh"
   printf '[]\n' > "$dir/ready.json"
   build_stub_gh "$dir"
   run_script_at "$dir" "$dir/mutant.sh"
@@ -8888,8 +8894,9 @@ EOF
 # status-siblings-via-script-dir (#408) — bin/harness-status.sh resolves find-planning-work.sh,
 # find-implementation-work.sh and harness-stop.sh with PATH first, falling back to its own
 # directory (Codex never puts bin/ on the shell PATH, ADR 0002 P5). This fixture runs a COPY of
-# harness-status.sh from its own "selfbin" directory, alongside build_stub_discovery/
-# build_stub_stop's own stand-ins placed in that SAME directory — never on $dir, the only
+# harness-status.sh from its own "selfbin" directory, alongside copies of bin/forge.sh and
+# bin/forge-github.sh (the script resolves forge.sh from its own directory only) and
+# build_stub_discovery/build_stub_stop's own stand-ins placed in that SAME directory — never on $dir, the only
 # directory this fixture puts on PATH (via run_script_at) besides the ambient PATH, which carries
 # none of the three sibling scripts on this or any CI host. A `command -v` lookup for any of the
 # three therefore fails, so this fixture is non-vacuous only if the fallback to $script_dir
@@ -8904,6 +8911,8 @@ case_status_siblings_via_script_dir() {
   mkdir -p "$selfbin"
   cp "$root/bin/harness-status.sh" "$selfbin/harness-status.sh"
   chmod +x "$selfbin/harness-status.sh"
+  cp "$root/bin/forge.sh" "$root/bin/forge-github.sh" "$selfbin/"
+  chmod +x "$selfbin/forge.sh" "$selfbin/forge-github.sh"
   build_stub_discovery "$selfbin"
   build_stub_stop "$selfbin"
   cat > "$dir/proposed.json" <<'EOF'
@@ -11328,7 +11337,8 @@ EOF
 # bash dev/mutant-driver.sh 375-. Each edits bin/find-implementation-work.sh's closed-event
 # handling, reached only via run_implementation (filter "impl-reopened").
 #
-# mutant:375-a — drops ` or .event == "closed"` from the events jq filter, so no closed event is
+# mutant:375-a — drops ` or .event == "closed"` from bin/forge-github.sh's --added-and-closed events
+# filter (the one `issue label-events` shape the implementation script reads), so no closed event is
 # ever returned and no issue can reach the closed-after-approval branch.
 #
 # mutant:375-c — flips the tie-boundary comparison so a closed event whose created_at exactly
@@ -15206,6 +15216,427 @@ case_forge_planning_decoy_forge_not_run() {
   if [ -e "$dir/.decoy-ran" ]; then __ok=0; __why="${__why}the decoy forge.sh on PATH ran\n"; fi
 }
 
+# build_recording_gh DIR — build_stub_gh's stub, left untouched as DIR/gh.stub, behind a DIR/gh that
+# first appends the call's argv to DIR/.argv-calls (one line per call, as <arg><arg>..., so a
+# search string or a multi-line jq filter is visible as ONE <...> group) and then execs the stub.
+# The stub's own answers, rejections and call logs are unchanged, so a case can run a script end to
+# end against the fixtures it already knows and still pin the exact argument list gh received.
+build_recording_gh() {
+  local dir="$1"
+  build_stub_gh "$dir"
+  mv "$dir/gh" "$dir/gh.stub"
+  printf '#!%s\n' "$bash_bin" > "$dir/gh"
+  printf 'log=%q\nstub=%q\n' "$dir/.argv-calls" "$dir/gh.stub" >> "$dir/gh"
+  cat >> "$dir/gh" <<'GHEOF'
+{ printf '<%s>' "$@"; printf '\n'; } >> "$log"
+exec "$stub" "$@"
+GHEOF
+  chmod +x "$dir/gh"
+}
+
+# impl_events_filter — the exact --jq filter the implementation script's plan-approved events
+# lookup has always passed (a leading newline, 8 spaces, the select, a newline, 8 spaces, the
+# formatter, a newline, 6 spaces).
+impl_events_filter() {
+  printf '\n        .[] | select((.event == "labeled" and .label.name == "plan-approved") or .event == "closed")\n        | "\\(.event) \\(.created_at) \\(.actor.login // "unknown")"\n      '
+}
+
+# impl_ready_search / impl_view_fields — the ready query's search string and the per-issue view's
+# field list, as recorded.
+impl_ready_line='<issue><list><--search><is:open is:issue label:plan-approved -label:pr-open -label:impl-blocked -label:needs-human><--json><number,title,url><--limit><100>'
+impl_view_line() { printf '<issue><view><%s><--json><number,title,url,comments,labels>' "$1"; }
+
+# mk_impl_argv_fixture DIR — one ready issue whose plan comment (5007) and covered decision comment
+# (7034) carry no includesCreatedEdit, so both comment lookups run.
+mk_impl_argv_fixture() {
+  local dir="$1"
+  cat > "$dir/ready.json" <<'EOF2'
+[{"number":1,"title":"Issue one","url":"https://example.invalid/1"}]
+EOF2
+  cat > "$dir/issue-1.json" <<'EOF2'
+{"number":1,"title":"Issue one","url":"https://example.invalid/1","comments":[
+  {"body":"<!-- planner-plan -->\nplan v1","createdAt":"2026-01-01T00:00:00Z","author":{"login":"owner"},"authorAssociation":"OWNER","url":"https://example.invalid/1#issuecomment-5007"},
+  {"body":"please also handle the edge case","createdAt":"2026-01-02T00:00:00Z","author":{"login":"teammate"},"authorAssociation":"MEMBER","url":"https://example.invalid/1#issuecomment-7034"}
+],"labels":[{"name":"plan-approved"}]}
+EOF2
+  cat > "$dir/events-1.json" <<'EOF2'
+[{"event":"labeled","label":{"name":"plan-approved"},"created_at":"2026-01-03T00:00:00Z","actor":{"login":"msummer"}}]
+EOF2
+  cat > "$dir/comment-5007.json" <<'EOF2'
+{"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}
+EOF2
+  cat > "$dir/comment-7034.json" <<'EOF2'
+{"created_at":"2026-01-02T00:00:00Z","updated_at":"2026-01-02T00:00:00Z"}
+EOF2
+}
+
+# expect_argv_log DIR EXPECTED — DIR/.argv-calls equals EXPECTED byte for byte (a multi-line filter
+# spans lines, so the whole file is compared, not line counts).
+expect_argv_log() {
+  local actual
+  actual="$(cat "$1/.argv-calls" 2>/dev/null || true)"
+  [ "$actual" = "$2" ] || { __ok=0; __why="${__why}argv log differs:\n--- expected\n$2\n--- actual\n$actual\n"; }
+}
+
+# forge-impl-intent-argv — the implementation script's batch pass, run end to end against the
+# recording gh, reaches gh with exactly the calls it always made, in order: the ready search, the
+# per-issue view, the plan-approved events lookup with its exact filter, then the plan comment's and
+# the covered decision comment's updated_at lookups.
+# mutant:690-impl-ready-label — drops --without-label impl-blocked from the ready intent.
+# mutant:690-events-labeled — the --added-and-closed filter reads "unlabeled" for "labeled".
+# mutant:690-comment-empty — the comment lookup's filter drops "// empty".
+case_forge_impl_intent_argv() {
+  local dir; dir="$(mk_fixture forge-impl-intent-argv)"
+  mk_impl_argv_fixture "$dir"
+  build_recording_gh "$dir"
+  HARNESS_FORGE=github run_implementation "$dir"
+  expect_rc 0
+  expect_argv_log "$dir" "$impl_ready_line
+$(impl_view_line 1)
+<api><repos/{owner}/{repo}/issues/1/events?per_page=100><--paginate><--jq><$(impl_events_filter)>
+<api><repos/{owner}/{repo}/issues/comments/5007><--jq><.updated_at // empty>
+<api><repos/{owner}/{repo}/issues/comments/7034><--jq><.updated_at // empty>"
+}
+
+# forge-impl-single-issue-argv — --issue 1 makes the one issue view first and no issue list, then the
+# same events and comment lookups.
+# mutant:690-impl-single-view — the --issue prefetch asks for a different field list.
+case_forge_impl_single_issue_argv() {
+  local dir; dir="$(mk_fixture forge-impl-single-issue-argv)"
+  mk_impl_argv_fixture "$dir"
+  build_recording_gh "$dir"
+  HARNESS_FORGE=github run_implementation_args "$dir" --issue 1
+  expect_rc 0
+  expect_argv_log "$dir" "$(impl_view_line 1)
+<api><repos/{owner}/{repo}/issues/1/events?per_page=100><--paginate><--jq><$(impl_events_filter)>
+<api><repos/{owner}/{repo}/issues/comments/5007><--jq><.updated_at // empty>
+<api><repos/{owner}/{repo}/issues/comments/7034><--jq><.updated_at // empty>"
+}
+
+# forge-impl-retry-argv — a ready query and a per-issue view that each fail once are retried with an
+# identical argument list: the first two calls appear twice, byte for byte.
+# mutant:690-impl-retry-args — the ready query's retry drops --without-label impl-blocked.
+case_forge_impl_retry_argv() {
+  local dir; dir="$(mk_fixture forge-impl-retry-argv)"
+  mk_impl_argv_fixture "$dir"
+  : > "$dir/reject-ready-once"
+  : > "$dir/reject-view-1-once"
+  build_recording_gh "$dir"
+  HARNESS_FORGE=github run_implementation "$dir"
+  expect_rc 0
+  expect_argv_log "$dir" "$impl_ready_line
+$impl_ready_line
+$(impl_view_line 1)
+$(impl_view_line 1)
+<api><repos/{owner}/{repo}/issues/1/events?per_page=100><--paginate><--jq><$(impl_events_filter)>
+<api><repos/{owner}/{repo}/issues/comments/5007><--jq><.updated_at // empty>
+<api><repos/{owner}/{repo}/issues/comments/7034><--jq><.updated_at // empty>"
+  expect_sleep_calls "$dir" 2
+}
+
+# status_argv_expected [PROPOSED_TIMES] [PRS_TIMES] — the five queries harness-status.sh makes, in
+# order; the first and third are repeated when a retry is expected.
+status_argv_expected() {
+  local p="${1:-1}" r="${2:-1}" i
+  for i in $(seq 1 "$p"); do
+    echo '<issue><list><--search><is:open is:issue label:plan-proposed -label:plan-approved -label:no-plan><--json><number,title,url><--limit><100>'
+  done
+  echo '<issue><list><--search><is:open is:issue label:impl-blocked><--json><number,title,url><--limit><100>'
+  for i in $(seq 1 "$r"); do
+    echo '<pr><list><--state><open><--json><number,title,url,headRefName,statusCheckRollup><--limit><100>'
+  done
+  echo '<issue><list><--search><is:open is:issue label:no-plan -label:triaged-held><--json><number,title,url,body><--limit><100>'
+  printf '%s' '<issue><list><--search><is:open is:issue label:needs-human><--json><number,title,url><--limit><100>'
+}
+
+# forge-status-intent-argv — harness-status.sh's five queries (discovery and the stop check stood in
+# for), recorded in order with their exact search strings, field lists and limit.
+# mutant:690-status-prs-limit — the open-PR query drops --limit.
+# mutant:690-status-followups-held — the held-follow-up query drops --without-label triaged-held.
+case_forge_status_intent_argv() {
+  local dir; dir="$(mk_fixture forge-status-intent-argv)"
+  build_stub_discovery "$dir"
+  build_stub_stop "$dir"
+  build_recording_gh "$dir"
+  HARNESS_FORGE=github run_status "$dir"
+  expect_rc 0
+  expect_argv_log "$dir" "$(status_argv_expected 1 1)"
+}
+
+# forge-status-retry-argv — a plan-proposed query and an open-PR query that each fail once are
+# retried with an identical argument list.
+# mutant:690-status-retry-args — the open-PR query's retry runs the blocked-issues query instead.
+case_forge_status_retry_argv() {
+  local dir; dir="$(mk_fixture forge-status-retry-argv)"
+  build_stub_discovery "$dir"
+  build_stub_stop "$dir"
+  : > "$dir/reject-proposed-once"
+  : > "$dir/reject-prs-once"
+  build_recording_gh "$dir"
+  HARNESS_FORGE=github run_status "$dir"
+  expect_rc 0
+  expect_argv_log "$dir" "$(status_argv_expected 2 2)"
+  expect_sleep_calls "$dir" 2
+}
+
+# --- #690 verb-level cases: the part-2 verbs reach gh with exactly the argument lists the inline
+# calls always carried, and forge.sh refuses every other shape itself. These use the argv recorder
+# (build_argv_gh), so each argument boundary is visible.
+
+# forge-auth-check-argv — `auth check` is one `gh auth status` call, nothing more.
+# mutant:690-gh-auth-args — asks for the token as well.
+case_forge_auth_check_argv() {
+  local dir; dir="$(mk_fixture forge-auth-check-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" auth check
+  expect_rc 0
+  expect_argv "$dir" '<auth><status>'
+}
+
+# forge-repo-info-argv — `repo info` hands `gh repo view` --json first and --jq last, whatever
+# order the caller gave, and nothing else.
+# mutant:690-gh-repo-info-verb — maps to `gh repo list`.
+# mutant:690-gh-repo-info-passthrough — hands the caller's arguments through in the order given.
+case_forge_repo_info_argv() {
+  local dir; dir="$(mk_fixture forge-repo-info-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" repo info --json nameWithOwner --jq .nameWithOwner
+  expect_rc 0
+  expect_argv "$dir" '<repo><view><--json><nameWithOwner><--jq><.nameWithOwner>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" repo info --json defaultBranchRef
+  expect_rc 0
+  expect_argv "$dir" '<repo><view><--json><defaultBranchRef>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" repo info --jq .nameWithOwner --json nameWithOwner
+  expect_rc 0
+  expect_argv "$dir" '<repo><view><--json><nameWithOwner><--jq><.nameWithOwner>'
+}
+
+# forge-repo-protection-argv — `repo protection <slug> <branch>` is the classic protection path;
+# with --rules it is the effective-rules path with its per_page query.
+# mutant:690-gh-protection-rules-ignored — --rules is accepted but the classic path is always read.
+# mutant:690-gh-protection-swap — the slug and the branch trade places in the classic path.
+case_forge_repo_protection_argv() {
+  local dir; dir="$(mk_fixture forge-repo-protection-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" repo protection acme/demo main
+  expect_rc 0
+  expect_argv "$dir" '<api><repos/acme/demo/branches/main/protection>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" repo protection acme/demo release/1.x --rules
+  expect_rc 0
+  expect_argv "$dir" '<api><repos/acme/demo/rules/branches/release/1.x?per_page=100>'
+}
+
+# forge-label-list-argv — `label list` puts --limit before --json, and --jq last, whatever order
+# the caller gave; with no --limit there is none.
+# mutant:690-gh-label-limit-after-json — --json comes before --limit.
+case_forge_label_list_argv() {
+  local dir; dir="$(mk_fixture forge-label-list-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" label list --jq '.[].name' --json name --limit 200
+  expect_rc 0
+  expect_argv "$dir" '<label><list><--limit><200><--json><name><--jq><.[].name>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" label list --json name
+  expect_rc 0
+  expect_argv "$dir" '<label><list><--json><name>'
+}
+
+# forge-change-list-argv — `change list` is `pr list --state open --json F [--limit N]`.
+# mutant:690-gh-change-limit-first — --limit comes before --json.
+case_forge_change_list_argv() {
+  local dir; dir="$(mk_fixture forge-change-list-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" change list --state open --limit 100 --json number,title
+  expect_rc 0
+  expect_argv "$dir" '<pr><list><--state><open><--json><number,title><--limit><100>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" change list --state open --json number
+  expect_rc 0
+  expect_argv "$dir" '<pr><list><--state><open><--json><number>'
+}
+
+# forge-comment-updated-argv — `issue comment-updated <id>` is one REST read of that comment with
+# the filter that prints updated_at or nothing.
+# mutant:690-comment-empty — the filter drops "// empty".
+case_forge_comment_updated_argv() {
+  local dir; dir="$(mk_fixture forge-comment-updated-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" issue comment-updated 12345
+  expect_rc 0
+  expect_argv "$dir" '<api><repos/{owner}/{repo}/issues/comments/12345><--jq><.updated_at // empty>'
+}
+
+# forge-label-events-closed-argv — `issue label-events <n> <label> --added-and-closed` filters to
+# additions of the GIVEN label and close events, printing "<event> <created_at> <actor>".
+# mutant:690-events-label-hardcoded — hard-codes plan-approved into the filter.
+case_forge_label_events_closed_argv() {
+  local dir; dir="$(mk_fixture forge-label-events-closed-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" issue label-events 42 other-label --added-and-closed
+  expect_rc 0
+  cat > "$dir/expected" <<'EOF'
+<api><repos/{owner}/{repo}/issues/42/events?per_page=100><--paginate><--jq><
+        .[] | select((.event == "labeled" and .label.name == "other-label") or .event == "closed")
+        | "\(.event) \(.created_at) \(.actor.login // "unknown")"
+      >
+EOF
+  cmp -s "$dir/expected" "$dir/.argv-calls" || { __ok=0; __why="${__why}label-events --added-and-closed argv differs from the recorded one\n"; }
+}
+
+# forge-reject-part2 — every shape the part-2 verbs do not accept exits 2 from forge.sh itself,
+# empty stdout, no gh call: an argument after `auth check`, `repo info` without --json or with
+# --jq twice, a slug with a space or three parts or a dot part, a branch with a leading dash, `..`,
+# `?`, a space, `@{` or nothing at all, an unknown `repo protection` flag, a non-numeric label-list
+# limit, a change list that is not open or has no state, a non-numeric comment id, and an unknown
+# label-events flag.
+# mutant:690-forge-slug-unchecked — accepts any slug.
+# mutant:690-forge-branch-unchecked — accepts any branch name but the empty one.
+# mutant:690-forge-comment-id-unchecked — accepts any comment id.
+# mutant:690-forge-shape-flag-unchecked — accepts any fifth label-events argument.
+# mutant:690-forge-change-state-unchecked — accepts any change list state.
+case_forge_reject_part2() {
+  local dir; dir="$(mk_fixture forge-reject-part2)"
+  build_argv_gh "$dir"
+  forge_reject "$dir" auth check x
+  forge_reject "$dir" auth status
+  forge_reject "$dir" repo info
+  forge_reject "$dir" repo info --json number --jq . --jq .
+  forge_reject "$dir" repo info --bogus x --json number
+  forge_reject "$dir" repo protection 'a b/c' main
+  forge_reject "$dir" repo protection a/b/c main
+  forge_reject "$dir" repo protection ../b main
+  forge_reject "$dir" repo protection ab main
+  forge_reject "$dir" repo protection a/b -x
+  forge_reject "$dir" repo protection a/b a..b
+  forge_reject "$dir" repo protection a/b 'a?b'
+  forge_reject "$dir" repo protection a/b 'a b'
+  forge_reject "$dir" repo protection a/b 'a@{b'
+  forge_reject "$dir" repo protection a/b ''
+  forge_reject "$dir" repo protection a/b main --bogus
+  forge_reject "$dir" repo view
+  forge_reject "$dir" label list --limit abc --json name
+  forge_reject "$dir" label list --limit 5
+  forge_reject "$dir" label create x
+  forge_reject "$dir" change list --state closed --json number
+  forge_reject "$dir" change list --json number
+  forge_reject "$dir" change view 7
+  forge_reject "$dir" issue comment-updated 12x
+  forge_reject "$dir" issue comment-updated
+  forge_reject "$dir" issue label-events 7 plan-approved --bogus
+}
+
+# forge-auth-check-missing-gh — with no gh on PATH at all, `auth check` exits 127 with a message
+# from the backend naming gh, and calls nothing.
+# mutant:690-gh-auth-guard-dropped — drops the not-installed guard, so the message is gone.
+case_forge_auth_check_missing_gh() {
+  local dir; dir="$(mk_fixture forge-auth-check-missing-gh)"
+  mkdir -p "$dir/farm" "$dir/home"
+  ln -s "$bash_bin" "$dir/farm/bash"
+  ln -s "$(command -v dirname)" "$dir/farm/dirname"
+  ln -s "$(command -v env)" "$dir/farm/env"
+  (
+    cd "$dir" || exit 97
+    export HOME="$dir/home" HARNESS_FORGE=github
+    PATH="$dir/farm" exec "$bash_bin" "$root/bin/forge.sh" auth check
+  ) >"$dir/.stdout" 2>"$dir/.stderr"
+  planning_rc=$?
+  planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
+  planning_err="$(cat "$dir/.stderr" 2>/dev/null || true)"
+  expect_rc 127
+  expect_empty_out
+  expect_err "gh (GitHub CLI) is not installed"
+}
+
+# forge-auth-check-status-passthrough — gh's own non-zero status from `auth status` is the
+# caller's: a gh that exits 1 makes `auth check` exit 1, not 0 and not 127.
+# mutant:690-gh-auth-exec-dropped — runs gh without exec and swallows its status.
+case_forge_auth_check_status_passthrough() {
+  local dir; dir="$(mk_fixture forge-auth-check-status-passthrough)"
+  printf '#!%s\nexit 1\n' "$bash_bin" > "$dir/gh"
+  chmod +x "$dir/gh"
+  forge_run "$dir" "$dir" "set:github" auth check
+  expect_rc 1
+}
+
+# forge-impl-bogus-exits-2 — find-implementation-work.sh checks the backend once, up front: with
+# HARNESS_FORGE=bogus it exits 2 with empty stdout and its own line after forge.sh's message,
+# before a single query — no call to gh and no sleep (an unusable backend is not mistaken for an
+# outage the retry would absorb).
+# mutant:690-impl-nocheck — deletes the up-front check.
+case_forge_impl_bogus_exits_2() {
+  local dir; dir="$(mk_fixture forge-impl-bogus-exits-2)"
+  build_stub_gh "$dir"
+  HARNESS_FORGE=bogus run_implementation "$dir"
+  expect_rc 2
+  expect_empty_out
+  expect_err "HARNESS_FORGE"
+  expect_err "find-implementation-work.sh: no usable forge backend"
+  expect_issue_calls "$dir" "issue" 0
+  expect_api_calls "$dir" 0
+  expect_sleep_calls "$dir" 0
+}
+
+# forge-status-bogus-exits-2 — the same for harness-status.sh, which also never reaches the
+# discovery scripts or the stop check.
+# mutant:690-status-nocheck — deletes the up-front check.
+# mutant:690-status-check-after-discovery — runs the up-front check after the discovery scripts.
+case_forge_status_bogus_exits_2() {
+  local dir; dir="$(mk_fixture forge-status-bogus-exits-2)"
+  build_stub_gh "$dir"
+  build_stub_discovery "$dir"
+  printf 'touch %q\n' "$dir/.discovery-ran" >> "$dir/find-planning-work.sh"
+  printf 'touch %q\n' "$dir/.discovery-ran" >> "$dir/find-implementation-work.sh"
+  build_stub_stop "$dir"
+  HARNESS_FORGE=bogus run_status "$dir"
+  expect_rc 2
+  expect_empty_out
+  expect_err "HARNESS_FORGE"
+  expect_err "harness-status.sh: no usable forge backend"
+  expect_issue_calls "$dir" "issue" 0
+  expect_pr_calls "$dir" 0
+  expect_sleep_calls "$dir" 0
+  if [ -e "$dir/.stop-calls" ]; then __ok=0; __why="${__why}the stop check ran\n"; fi
+  if [ -e "$dir/.discovery-ran" ]; then __ok=0; __why="${__why}a discovery script ran\n"; fi
+}
+
+# forge-impl-decoy-forge-not-run — find-implementation-work.sh runs forge.sh from its own
+# directory only: a copy with no forge.sh beside it fails the up-front check (exit 2), and a decoy
+# forge.sh earlier on PATH, which would answer the check, never runs.
+# mutant:690-impl-path-first — looks forge.sh up on PATH before the script's own directory.
+case_forge_impl_decoy_forge_not_run() {
+  local dir; dir="$(mk_fixture forge-impl-decoy-forge-not-run)"
+  build_stub_gh "$dir"
+  mkdir -p "$dir/copy"
+  cp "$root/bin/find-implementation-work.sh" "$dir/copy/find-implementation-work.sh"
+  printf '#!%s\ntouch %q\nexit 0\n' "$bash_bin" "$dir/.decoy-ran" > "$dir/forge.sh"
+  chmod +x "$dir/forge.sh"
+  run_script_at "$dir" "$dir/copy/find-implementation-work.sh"
+  expect_rc 2
+  expect_empty_out
+  if [ -e "$dir/.decoy-ran" ]; then __ok=0; __why="${__why}the decoy forge.sh on PATH ran\n"; fi
+}
+
+# forge-status-decoy-forge-not-run — the same for harness-status.sh, whose sibling lookup is
+# PATH-first for the discovery scripts but never for forge.sh.
+# mutant:690-status-path-first — resolves forge.sh through resolve_sibling (PATH first).
+case_forge_status_decoy_forge_not_run() {
+  local dir; dir="$(mk_fixture forge-status-decoy-forge-not-run)"
+  build_stub_gh "$dir"
+  build_stub_discovery "$dir"
+  build_stub_stop "$dir"
+  mkdir -p "$dir/copy"
+  cp "$root/bin/harness-status.sh" "$dir/copy/harness-status.sh"
+  printf '#!%s\ntouch %q\nexit 0\n' "$bash_bin" "$dir/.decoy-ran" > "$dir/forge.sh"
+  chmod +x "$dir/forge.sh"
+  run_script_at "$dir" "$dir/copy/harness-status.sh"
+  expect_rc 2
+  expect_empty_out
+  if [ -e "$dir/.decoy-ran" ]; then __ok=0; __why="${__why}the decoy forge.sh on PATH ran\n"; fi
+}
+
 # ---------------------------------------------------------------------------------------------
 # name|fn|desc
 cases=(
@@ -15586,6 +16017,25 @@ cases=(
   "forge-planning-bogus-exits-2|case_forge_planning_bogus_exits_2|find-planning-work.sh exits 2 before any query when the backend is unusable"
   "forge-planning-intent-argv|case_forge_planning_intent_argv|find-planning-work.sh's two list queries reach gh with exactly the search strings, field lists, limit and jq they always carried"
   "forge-planning-decoy-forge-not-run|case_forge_planning_decoy_forge_not_run|find-planning-work.sh runs forge.sh from its own directory only, never a decoy on PATH"
+  "forge-impl-intent-argv|case_forge_impl_intent_argv|find-implementation-work.sh's batch pass reaches gh with exactly the ready search, view, events filter and comment lookups it always made"
+  "forge-impl-single-issue-argv|case_forge_impl_single_issue_argv|--issue N makes one issue view and no issue list, then the same events and comment lookups"
+  "forge-impl-retry-argv|case_forge_impl_retry_argv|a retried ready query and a retried issue view repeat their argument lists byte for byte"
+  "forge-status-intent-argv|case_forge_status_intent_argv|harness-status.sh's five queries reach gh in order with their exact search strings, field lists and limit"
+  "forge-status-retry-argv|case_forge_status_retry_argv|a retried plan-proposed query and a retried open-PR query repeat their argument lists byte for byte"
+  "forge-auth-check-argv|case_forge_auth_check_argv|auth check is one auth status call"
+  "forge-repo-info-argv|case_forge_repo_info_argv|repo info hands --json and --jq to repo view in order, and nothing else"
+  "forge-repo-protection-argv|case_forge_repo_protection_argv|repo protection maps to the classic protection path, and to the effective-rules path with --rules"
+  "forge-label-list-argv|case_forge_label_list_argv|label list puts --limit before --json and --jq last, whatever order it was given"
+  "forge-change-list-argv|case_forge_change_list_argv|change list is pr list --state open --json F with --limit last"
+  "forge-comment-updated-argv|case_forge_comment_updated_argv|issue comment-updated is one comment read printing updated_at or nothing"
+  "forge-label-events-closed-argv|case_forge_label_events_closed_argv|issue label-events --added-and-closed filters to additions of the given label and close events"
+  "forge-reject-part2|case_forge_reject_part2|every shape the part-2 verbs do not accept exits 2 from forge.sh itself with no gh call"
+  "forge-auth-check-missing-gh|case_forge_auth_check_missing_gh|auth check with no gh on PATH exits 127 and names gh on stderr"
+  "forge-auth-check-status-passthrough|case_forge_auth_check_status_passthrough|auth check returns gh's own non-zero status"
+  "forge-impl-bogus-exits-2|case_forge_impl_bogus_exits_2|find-implementation-work.sh exits 2 before any query when the backend is unusable"
+  "forge-status-bogus-exits-2|case_forge_status_bogus_exits_2|harness-status.sh exits 2 before any query, discovery or stop check when the backend is unusable"
+  "forge-impl-decoy-forge-not-run|case_forge_impl_decoy_forge_not_run|find-implementation-work.sh runs forge.sh from its own directory only, never a decoy on PATH"
+  "forge-status-decoy-forge-not-run|case_forge_status_decoy_forge_not_run|harness-status.sh runs forge.sh from its own directory only, never a decoy on PATH"
 )
 
 # MEASURED MUTANTS (#275/#281) — #281 replaced #275's exclusion-based $planC test

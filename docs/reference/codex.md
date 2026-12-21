@@ -107,7 +107,7 @@ rule, and otherwise leaves it to the sandbox. `templates/codex.rules` has three 
   (and `-f`, `--force-with-lease`), `git reset --hard`, `git clean`, `rm -rf`, `git branch -D
   main`, `git push origin main`, and `codex-scheduled-run.sh` — a scheduled Codex run is launched
   by launchd, never from inside a session (see "Scheduling unattended runs (macOS)" below).
-- **Gated** — the harness scripts that call `gh` (directly, or through `harness-status.sh`)
+- **Gated** — the harness scripts that call `gh` (directly, through `forge.sh`, or through `harness-status.sh`)
   or write inside `.git` (`changelog-merge.sh`, `check-decision-record.sh`, `check-harness.sh`, `cleanup-after-merge.sh`,
   `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh`, `harness-lock.sh`, `harness-status.sh`,
   `harness-stop.sh`, `merge-floor.sh`, `reconcile-ledger.sh`, `setup-labels.sh`, `tracker-sync.sh`) each get an `allow` rule on their
@@ -737,8 +737,9 @@ nothing but this repo's own files.
   `forge.sh` through four three-token `prefix_rule`s (`forge.sh issue list`, `issue view`,
   `issue authors`, `issue label-events`) plus a `host_executable` pin; the live gate (G10) covered
   one-token rules only, so whether Codex matches a multi-token prefix beside a pinned executable
-  is unconfirmed. No skill calls `forge.sh` itself yet, and `find-planning-work.sh` reaches it
-  from inside its own gated run.
+  is unconfirmed. No skill calls `forge.sh` itself yet, and `find-planning-work.sh`,
+  `find-implementation-work.sh`, `harness-status.sh` and `check-harness.sh` reach it from inside
+  their own gated runs.
 - **No merge autonomy.** Per [ADR 0002](../adr/0002-codex-compatibility.md) decision 4, Codex
   support ships without merge autonomy or Autonomy mode: interactive sessions are supervised, and
   scheduled unattended `codex exec` runs (since the #429 gate) plan, implement, verify and open

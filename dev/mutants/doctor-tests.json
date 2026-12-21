@@ -1060,7 +1060,7 @@
       "filter": "protection-ruleset",
       "edits": [
         {
-          "from": "  elif [ -n \"$repo_slug\" ] && $jq_ready && rules=\"$(gh api \"repos/$repo_slug/rules/branches/$default_branch?per_page=100\" 2>/dev/null)\"; then",
+          "from": "  elif [ -n \"$repo_slug\" ] && $jq_ready && rules=\"$(\"$FORGE\" repo protection \"$repo_slug\" \"$default_branch\" --rules 2>/dev/null)\"; then",
           "to": "  elif false; then"
         }
       ],
@@ -1080,8 +1080,8 @@
       "filter": "protection-ruleset",
       "edits": [
         {
-          "from": "  elif [ -n \"$repo_slug\" ] && $jq_ready && rules=\"$(gh api \"repos/$repo_slug/rules/branches/$default_branch?per_page=100\" 2>/dev/null)\"; then",
-          "to": "  elif [ -n \"$repo_slug\" ] && $jq_ready && rules=\"$(gh api \"repos/$repo_slug/rules/branches/$default_branch?per_page=100\" 2>/dev/null)\" || true; then"
+          "from": "  elif [ -n \"$repo_slug\" ] && $jq_ready && rules=\"$(\"$FORGE\" repo protection \"$repo_slug\" \"$default_branch\" --rules 2>/dev/null)\"; then",
+          "to": "  elif [ -n \"$repo_slug\" ] && $jq_ready && rules=\"$(\"$FORGE\" repo protection \"$repo_slug\" \"$default_branch\" --rules 2>/dev/null)\" || true; then"
         }
       ],
       "expect_fail": [
@@ -2795,6 +2795,100 @@
       ],
       "expect_fail": [
         "governance-behind-no-single-base"
+      ]
+    },
+    {
+      "name": "690-doctor-label-limit",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-forge-argv",
+      "edits": [
+        {
+          "from": "label list --limit 200 --json name",
+          "to": "label list --json name"
+        }
+      ],
+      "expect_fail": [
+        "doctor-forge-argv-healthy",
+        "doctor-forge-argv-rules"
+      ]
+    },
+    {
+      "name": "690-doctor-protection-swap",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-forge-argv",
+      "edits": [
+        {
+          "from": "prot=\"$(\"$FORGE\" repo protection \"$repo_slug\" \"$default_branch\" 2>/dev/null)\"",
+          "to": "prot=\"$(\"$FORGE\" repo protection \"$default_branch\" \"$repo_slug\" 2>/dev/null)\""
+        }
+      ],
+      "expect_fail": [
+        "doctor-forge-argv-healthy",
+        "doctor-forge-argv-rules"
+      ]
+    },
+    {
+      "name": "690-doctor-rules-ignored",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-forge-argv",
+      "edits": [
+        {
+          "from": "repo protection \"$repo_slug\" \"$default_branch\" --rules 2>/dev/null)\"; then\n    rules_n",
+          "to": "repo protection \"$repo_slug\" \"$default_branch\" 2>/dev/null)\"; then\n    rules_n"
+        }
+      ],
+      "expect_fail": [
+        "doctor-forge-argv-rules"
+      ]
+    },
+    {
+      "name": "690-doctor-nocheck",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-forge-",
+      "edits": [
+        {
+          "from": "if [ \"$forge_rc\" -ne 0 ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "doctor-forge-decoy-not-run",
+        "doctor-forge-no-backend"
+      ]
+    },
+    {
+      "name": "690-doctor-auth-arms-swapped",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gh-",
+      "edits": [
+        {
+          "from": "    127) bad \"gh (GitHub CLI) not installed\" ;;\n    *) bad \"gh installed but not authenticated \u2014 run: gh auth login\" ;;",
+          "to": "    127) bad \"gh installed but not authenticated \u2014 run: gh auth login\" ;;\n    *) bad \"gh (GitHub CLI) not installed\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gh-not-authenticated",
+        "doctor-gh-not-installed"
+      ]
+    },
+    {
+      "name": "690-doctor-path-first",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-forge-",
+      "edits": [
+        {
+          "from": "FORGE=\"$(cd \"$(dirname \"$0\")\" && pwd)/forge.sh\"",
+          "to": "FORGE=\"$(command -v forge.sh || printf '%s' \"$(cd \"$(dirname \"$0\")\" && pwd)/forge.sh\")\""
+        }
+      ],
+      "expect_fail": [
+        "doctor-forge-decoy-not-run"
       ]
     }
   ]

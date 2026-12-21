@@ -3,7 +3,10 @@
 # doctor-tests.sh — fixture-based negative-test harness for the CONSUMER doctor
 # (bin/check-harness.sh), its scoped-autonomy companion script (bin/check-decision-record.sh),
 # (#408) the Codex compatibility installer (bin/codex-setup.sh), and (#427) the launchd-driven
-# unattended `codex exec` wrapper (bin/codex-scheduled-run.sh) — not this repo's own gate (that's
+# unattended `codex exec` wrapper (bin/codex-scheduled-run.sh) — and, since #690, the argument
+# lists the doctor's copy sends to gh through bin/forge.sh and its backend (recorded behind a
+# wrapper around the unchanged stub) and the doctor's backend, gh-installed and gh-authenticated
+# verdicts — not this repo's own gate (that's
 # dev/selfcheck.sh + dev/selfcheck-tests.sh). Builds throwaway
 # git repos under mktemp, runs a COPY of the real scripts against each, and pins verdicts that
 # were previously only hand-verified: the settings.json block, the template-diff scenarios, the
@@ -428,6 +431,10 @@ mk_repo() {
   chmod +x "$dir/bin/governance-paths.sh"
   cp "$root/bin/reserve-paths.sh" "$dir/bin/reserve-paths.sh"
   chmod +x "$dir/bin/reserve-paths.sh"
+  cp "$root/bin/forge.sh" "$dir/bin/forge.sh"
+  chmod +x "$dir/bin/forge.sh"
+  cp "$root/bin/forge-github.sh" "$dir/bin/forge-github.sh"
+  chmod +x "$dir/bin/forge-github.sh"
   mkdir -p "$dir/.claude-plugin"
   cp "$root/.claude-plugin/plugin.json" "$dir/.claude-plugin/plugin.json"
   cp "$root/templates/repo-settings.json" "$dir/templates/repo-settings.json"
@@ -871,14 +878,16 @@ build_stub_crlf_jq() {
 # Runner + assertion helpers.
 
 # run_doctor DIR PATHVAL — runs the fixture's OWN copy of the doctor with HOME/CLAUDE_CONFIG_DIR
-# pointed into the fixture and PATH set to PATHVAL, leaving $doctor_out/$doctor_rc set as
+# pointed into the fixture, HARNESS_FORGE=github (every fixture's origin is example.invalid, which
+# forge.sh would refuse; a case sets $doctor_forge, possibly empty, to run with another value) and
+# PATH set to PATHVAL, leaving $doctor_out/$doctor_rc set as
 # globals. Deliberately NOT invoked via command substitution itself (same idiom as
 # dev/selfcheck-tests.sh's run_gate) — call as a plain statement and read the globals after.
 doctor_out=""
 doctor_rc=0
 run_doctor() {
   local dir="$1" pathval="$2"
-  doctor_out="$(cd "$dir" && HOME="$dir/home" CLAUDE_CONFIG_DIR="$dir/claudecfg" PATH="$pathval" "$bash_bin" "$dir/bin/check-harness.sh" 2>&1)"
+  doctor_out="$(cd "$dir" && HOME="$dir/home" CLAUDE_CONFIG_DIR="$dir/claudecfg" HARNESS_FORGE="${doctor_forge-github}" PATH="$pathval" "$bash_bin" "$dir/bin/check-harness.sh" 2>&1)"
   doctor_rc=$?
 }
 
@@ -9583,7 +9592,7 @@ mk_farm() {
 run_doctor_at() {
   local plugin="$1" repo="$2" pathval="$3"
   shift 3
-  doctor_out="$(cd "$repo" && HOME="$repo/home" XDG_CONFIG_HOME="$repo/home/.config" CLAUDE_CONFIG_DIR="$repo/claudecfg" CODEX_HOME="$repo/home/.codex" GIT_CONFIG_NOSYSTEM=1 PATH="$pathval" "$bash_bin" "$plugin/bin/check-harness.sh" "$@" 2>&1)"
+  doctor_out="$(cd "$repo" && HOME="$repo/home" XDG_CONFIG_HOME="$repo/home/.config" CLAUDE_CONFIG_DIR="$repo/claudecfg" CODEX_HOME="$repo/home/.codex" GIT_CONFIG_NOSYSTEM=1 HARNESS_FORGE="${doctor_forge-github}" PATH="$pathval" "$bash_bin" "$plugin/bin/check-harness.sh" "$@" 2>&1)"
   doctor_rc=$?
 }
 
@@ -10208,6 +10217,129 @@ case_codex_doctor_usage() {
   expect_absent "codex version"
 }
 
+# build_recording_wrapper WRAPDIR GHDIR — an executable WRAPDIR/gh that appends each call's argv to
+# WRAPDIR/.argv-calls (one line per call, as <arg><arg>..., so an argument boundary is visible) and
+# then execs GHDIR/gh, the unchanged stub build_stub_gh wrote. Put WRAPDIR ahead of GHDIR on PATH.
+build_recording_wrapper() {
+  local wrap="$1" ghdir="$2"
+  mkdir -p "$wrap"
+  printf '#!%s\n' "$bash_bin" > "$wrap/gh"
+  printf 'log=%q\nstub=%q\n' "$wrap/.argv-calls" "$ghdir/gh" >> "$wrap/gh"
+  cat >> "$wrap/gh" <<'GHEOF'
+{ printf '<%s>' "$@"; printf '\n'; } >> "$log"
+exec "$stub" "$@"
+GHEOF
+  chmod +x "$wrap/gh"
+}
+
+# expect_argv_log WRAPDIR EXPECTED — WRAPDIR/.argv-calls equals EXPECTED byte for byte.
+expect_argv_log() {
+  local actual
+  actual="$(cat "$1/.argv-calls" 2>/dev/null || true)"
+  [ "$actual" = "$2" ] || { __ok=0; __why="${__why}argv log differs:\n--- expected\n$2\n--- actual\n$actual\n"; }
+}
+
+# doctor-forge-argv-healthy — a healthy GitHub repo run through the doctor reaches gh with exactly
+# the five calls it always made, in order: auth status, the default branch, the label list, the
+# repo slug, and the classic branch-protection document.
+# mutant:690-doctor-label-limit — the label list drops --limit 200.
+# mutant:690-doctor-protection-swap — the protection path swaps the slug and the branch.
+case_doctor_forge_argv_healthy() {
+  local dir; dir="$(mk_repo doctor-forge-argv-healthy merge verbatim)"
+  local ghdir="$tmpbase/doctor-forge-argv-healthy-gh" wrap="$tmpbase/doctor-forge-argv-healthy-wrap"
+  build_stub_gh "$ghdir" main "" healthy
+  build_recording_wrapper "$wrap" "$ghdir"
+  run_doctor "$dir" "$wrap:$ghdir:$PATH"
+  expect_rc 0
+  expect_argv_log "$wrap" '<auth><status>
+<repo><view><--json><defaultBranchRef><--jq><.defaultBranchRef.name>
+<label><list><--limit><200><--json><name><--jq><.[].name>
+<repo><view><--json><nameWithOwner><--jq><.nameWithOwner>
+<api><repos/acme/demo/branches/main/protection>'
+}
+
+# doctor-forge-argv-rules — when the classic protection call fails, the doctor falls back to the
+# branch's effective rules: the same four calls, the failed classic call, then the rules path.
+# mutant:690-doctor-rules-ignored — the rules lookup asks for the classic path again.
+case_doctor_forge_argv_rules() {
+  local dir; dir="$(mk_repo doctor-forge-argv-rules merge verbatim)"
+  local ghdir="$tmpbase/doctor-forge-argv-rules-gh" wrap="$tmpbase/doctor-forge-argv-rules-wrap"
+  build_stub_gh "$ghdir" main "" rules-healthy
+  build_recording_wrapper "$wrap" "$ghdir"
+  run_doctor "$dir" "$wrap:$ghdir:$PATH"
+  expect_rc 0
+  expect_argv_log "$wrap" '<auth><status>
+<repo><view><--json><defaultBranchRef><--jq><.defaultBranchRef.name>
+<label><list><--limit><200><--json><name><--jq><.[].name>
+<repo><view><--json><nameWithOwner><--jq><.nameWithOwner>
+<api><repos/acme/demo/branches/main/protection>
+<api><repos/acme/demo/rules/branches/main?per_page=100>'
+}
+
+# doctor-forge-no-backend — with no HARNESS_FORGE and an origin forge.sh does not recognise
+# (every fixture's is example.invalid), the doctor prints one FAIL naming the cause and the fix,
+# none of the three gh auth lines, and every gh-dependent check takes its "gh not ready" branch.
+# mutant:690-doctor-nocheck — skips the backend check, so the doctor reaches gh anyway.
+case_doctor_forge_no_backend() {
+  local dir; dir="$(mk_repo doctor-forge-no-backend merge verbatim)"
+  doctor_forge=""
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 1
+  expect "FAIL  no usable forge backend"
+  expect "origin host is not github.com or gitlab.com"
+  expect_absent "gh installed and authenticated"
+  expect_absent "gh installed but not authenticated"
+  expect_absent "gh (GitHub CLI) not installed"
+  expect "skipped label check (gh not ready)"
+}
+
+# doctor-gh-not-installed — a PATH holding no gh at all: the auth check exits 127 and the doctor
+# prints its not-installed FAIL, not the not-authenticated one.
+# mutant:690-doctor-auth-arms-swapped — the 127 arm and the default arm trade messages.
+case_doctor_gh_not_installed() {
+  local dir; dir="$(mk_repo doctor-gh-not-installed merge verbatim)"
+  local farm; farm="$(mk_farm "$tmpbase/doctor-gh-not-installed-farm")"
+  run_doctor "$dir" "$farm"
+  expect_rc 1
+  expect "FAIL  gh (GitHub CLI) not installed"
+  expect_absent "gh installed but not authenticated"
+  expect_absent "gh installed and authenticated"
+}
+
+# doctor-gh-not-authenticated — a gh whose `auth status` exits 1: the doctor prints the
+# not-authenticated FAIL naming the fix, and skips the gh-dependent checks.
+# mutant:690-doctor-auth-arms-swapped — the same swap, seen from the other arm.
+case_doctor_gh_not_authenticated() {
+  local dir; dir="$(mk_repo doctor-gh-not-authenticated merge verbatim)"
+  local ghdir="$tmpbase/doctor-gh-not-authenticated-gh"
+  mkdir -p "$ghdir"
+  printf '#!%s\ncase "$1" in auth) exit 1 ;; *) exit 1 ;; esac\n' "$bash_bin" > "$ghdir/gh"
+  chmod +x "$ghdir/gh"
+  run_doctor "$dir" "$ghdir:$PATH"
+  expect_rc 1
+  expect "FAIL  gh installed but not authenticated — run: gh auth login"
+  expect_absent "gh (GitHub CLI) not installed"
+  expect "skipped label check (gh not ready)"
+}
+
+# doctor-forge-decoy-not-run — the doctor runs forge.sh from its own directory only: a copy with no
+# forge.sh beside it FAILs the backend check, and a decoy forge.sh earlier on PATH, which would
+# answer it, never runs.
+# mutant:690-doctor-path-first — looks forge.sh up on PATH before the script's own directory.
+case_doctor_forge_decoy_not_run() {
+  local dir; dir="$(mk_repo doctor-forge-decoy-not-run merge verbatim)"
+  local decoy="$tmpbase/doctor-forge-decoy-not-run-decoy"
+  mkdir -p "$decoy"
+  rm -f "$dir/bin/forge.sh"
+  printf '#!%s\ntouch %q\nexit 0\n' "$bash_bin" "$decoy/.ran" > "$decoy/forge.sh"
+  chmod +x "$decoy/forge.sh"
+  run_doctor "$dir" "$decoy:$stub_gh_dir:$PATH"
+  expect_rc 1
+  expect "FAIL  no usable forge backend"
+  expect_absent "gh installed and authenticated"
+  expect_no_file "$decoy/.ran"
+}
+
 # name|fn|desc
 cases=(
   "settings-missing|case_settings_missing|settings block: file missing"
@@ -10286,6 +10418,12 @@ cases=(
   "protection-ruleset-empty|case_protection_ruleset_empty|branch protection (#418): rules endpoint returns [] -> no branch protection detected"
   "protection-ruleset-pr-only|case_protection_ruleset_pr_only|branch protection (#418): only a qualifying pull_request rule -> PASS (via rulesets), no-checks WARNs, reviews configured"
   "protection-ruleset-update-only|case_protection_ruleset_update_only|branch protection (#418): only a qualifying update rule -> PASS (via rulesets), no-checks WARNs, reviews not configured"
+  "doctor-forge-argv-healthy|case_doctor_forge_argv_healthy|a healthy GitHub repo reaches gh with exactly the five calls the doctor always made, in order"
+  "doctor-forge-argv-rules|case_doctor_forge_argv_rules|a failed classic protection call is followed by the rules-path call, after the same four calls"
+  "doctor-forge-no-backend|case_doctor_forge_no_backend|an unusable forge backend is one FAIL naming the cause, no gh auth line, and gh-dependent checks skipped"
+  "doctor-gh-not-installed|case_doctor_gh_not_installed|no gh on PATH prints the not-installed FAIL"
+  "doctor-gh-not-authenticated|case_doctor_gh_not_authenticated|a gh whose auth status fails prints the not-authenticated FAIL naming gh auth login"
+  "doctor-forge-decoy-not-run|case_doctor_forge_decoy_not_run|the doctor runs forge.sh from its own directory only, never a decoy on PATH"
   "crlf-jq-stub-control|case_crlf_jq_stub_control|CR-emitting jq stub (#674): appends a CR to every output line and keeps the real jq's non-zero exit"
   "crlf-jq-deny-filter|case_crlf_jq_deny_filter|CR-emitting jq (#674): the template's merge deny entry is still filtered out, so a lifted merge deny is not reported missing"
   "crlf-jq-drift-allow|case_crlf_jq_drift_allow|CR-emitting jq (#674): the allow-list drift WARN names the missing entry without a trailing CR"

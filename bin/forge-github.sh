@@ -13,19 +13,32 @@
 #   issue view N --json F        gh issue view N --json F
 #   issue authors                gh api issues?state=open&per_page=100 --paginate --jq <filter>
 #   issue label-events N LABEL   gh api issues/N/events?per_page=100 --paginate --jq <filter>
+#   issue label-events N LABEL --added-and-closed
+#       the same endpoint, filtered to the lines "<event> <created_at> <actor>" for LABEL being
+#       added (event `labeled`) and for the issue being closed (event `closed`)
+#   issue comment-updated ID     gh api issues/comments/ID --jq '.updated_at // empty'
+#   auth check                   gh auth status (exit 127 when gh is not installed)
+#   repo info --json F [--jq J]  gh repo view --json F [--jq J]
+#   repo protection S B          gh api repos/S/branches/B/protection
+#   repo protection S B --rules  gh api repos/S/rules/branches/B?per_page=100
+#   label list [--limit N] --json F [--jq J]
+#                                gh label list [--limit N] --json F [--jq J]
+#   change list --state open --json F [--limit N]
+#                                gh pr list --state open --json F [--limit N]
 #
 # No error output is suppressed here: a caller that wants a quiet failure redirects it itself.
 set -euo pipefail
 export LC_ALL=C
 
-if [ "$#" -lt 2 ] || [ "$1" != "issue" ]; then
+if [ "$#" -lt 2 ]; then
   echo "forge-github.sh: unsupported command '${1:-}' (run through forge.sh)" >&2
   exit 2
 fi
 
+group="$1"
 verb="$2"
-case "$verb" in
-  list)
+case "$group:$verb" in
+  issue:list)
     shift 2
     q=""
     json=""
@@ -57,11 +70,11 @@ case "$verb" in
     if [ -n "$jqf" ]; then set -- "$@" --jq "$jqf"; fi
     exec gh "$@"
     ;;
-  view)
+  issue:view)
     shift 2
     exec gh issue view "$@"
     ;;
-  authors)
+  issue:authors)
     # #202/#196: gh has never exposed an issue-level authorAssociation `--json` field, so author
     # provenance comes from GitHub's REST issues endpoint, one line per open issue: "<number>
     # <author_association> <login>". The leading `.[] | ` in the filter is load-bearing: `gh api
@@ -75,21 +88,97 @@ case "$verb" in
   '
     exec gh api "repos/{owner}/{repo}/issues?state=open&per_page=100" --paginate --jq "$filter"
     ;;
-  label-events)
+  issue:label-events)
     # One line per labeled or unlabeled event naming LABEL, each its created_at timestamp (the
     # REST events endpoint's UTC whole-second form, YYYY-MM-DDTHH:MM:SSZ). LABEL has passed
     # forge.sh's label-name rule ([A-Za-z0-9][A-Za-z0-9._-]*), so splicing it into the filter
-    # cannot break out of the jq string.
+    # cannot break out of the jq string. With a fifth argument, --added-and-closed, the lines are
+    # instead "<event> <created_at> <actor>": event `labeled` for an addition of LABEL (never a
+    # removal) or `closed`, actor `unknown` when the event carries none. The leading `.[] | `
+    # is load-bearing for the same reason as in `authors` above (#196).
     n="$3"
     label="$4"
+    if [ "$#" -eq 5 ]; then
+      filter='
+        .[] | select((.event == "labeled" and .label.name == "'"$label"'") or .event == "closed")
+        | "\(.event) \(.created_at) \(.actor.login // "unknown")"
+      '
+      exec gh api "repos/{owner}/{repo}/issues/$n/events?per_page=100" --paginate --jq "$filter"
+    fi
     filter='
         .[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "'"$label"'")
         | .created_at
       '
     exec gh api "repos/{owner}/{repo}/issues/$n/events?per_page=100" --paginate --jq "$filter"
     ;;
+  issue:comment-updated)
+    # The comment's last-edit time, or nothing when the field is absent: the empty output is what
+    # lets a caller tell "never edited / unreadable" from a timestamp.
+    exec gh api "repos/{owner}/{repo}/issues/comments/$3" --jq '.updated_at // empty'
+    ;;
+  auth:check)
+    command -v gh >/dev/null 2>&1 || { echo "forge-github.sh: gh (GitHub CLI) is not installed" >&2; exit 127; }
+    exec gh auth status
+    ;;
+  repo:info)
+    shift 2
+    json=""
+    jqf=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --json) json="$2" ;;
+        --jq) jqf="$2" ;;
+      esac
+      shift 2
+    done
+    set -- repo view --json "$json"
+    if [ -n "$jqf" ]; then set -- "$@" --jq "$jqf"; fi
+    exec gh "$@"
+    ;;
+  repo:protection)
+    if [ "$#" -eq 5 ]; then
+      exec gh api "repos/$3/rules/branches/$4?per_page=100"
+    fi
+    exec gh api "repos/$3/branches/$4/protection"
+    ;;
+  label:list)
+    shift 2
+    limit=""
+    json=""
+    jqf=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --limit) limit="$2" ;;
+        --json) json="$2" ;;
+        --jq) jqf="$2" ;;
+      esac
+      shift 2
+    done
+    set -- label list
+    if [ -n "$limit" ]; then set -- "$@" --limit "$limit"; fi
+    set -- "$@" --json "$json"
+    if [ -n "$jqf" ]; then set -- "$@" --jq "$jqf"; fi
+    exec gh "$@"
+    ;;
+  change:list)
+    shift 2
+    state=""
+    limit=""
+    json=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --state) state="$2" ;;
+        --limit) limit="$2" ;;
+        --json) json="$2" ;;
+      esac
+      shift 2
+    done
+    set -- pr list --state "$state" --json "$json"
+    if [ -n "$limit" ]; then set -- "$@" --limit "$limit"; fi
+    exec gh "$@"
+    ;;
   *)
-    echo "forge-github.sh: unsupported verb 'issue $verb' (run through forge.sh)" >&2
+    echo "forge-github.sh: unsupported verb '$group $verb' (run through forge.sh)" >&2
     exit 2
     ;;
 esac

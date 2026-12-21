@@ -40,7 +40,7 @@
 #                         "true" and "unknown" identically — both halt dispatch at the next stage
 #                         boundary — see skills/issue-cycle/SKILL.md's "Stop switch" section.
 #   degraded            : boolean (#284/#285, #297, #333, #309, #353) — true iff degraded_reasons is
-#                         non-empty; a discovery query, one of this script's OWN five gh call sites
+#                         non-empty; a discovery query, one of this script's OWN five forge call sites
 #                         below, or its stop check, failed closed this run, so a bucket above may
 #                         under-report the true queue rather than reflect it
 #   degraded_reasons    : array of "planning.<key>" / "implementation.<key>" / "status.<key>"
@@ -126,12 +126,12 @@
 # already performs its own one bounded retry around its GitHub-route query (see that script's own
 # header), so a second retry here would only double the wait, not the confidence.
 #
-# Wall clock (#297, #333, #309): this script's own five gh call sites below (plan-proposed,
+# Wall clock (#297, #333, #309): this script's own five forge call sites below (plan-proposed,
 # impl-blocked, open PRs, held follow-ups, escalations) each get one guarded 30s backoff and one
 # retry, the same RETRY_SLEEP-driven shape find-implementation-work.sh already uses — worst case,
 # when all five fail twice, 5 × 30s = 150s added to this script's own run. (#353) The stop check
-# below is a SIXTH check but not a sixth gh call site — it shells out to harness-stop.sh, never
-# calls gh itself — and is never retried at this layer; harness-stop.sh's own single bounded retry
+# below is a SIXTH check but not a sixth forge call site — it shells out to harness-stop.sh, never
+# calls forge.sh itself — and is never retried at this layer; harness-stop.sh's own single bounded retry
 # can add up to 30s more on top of the 150s above. In a broad outage where every list query
 # anywhere fails twice, the total across one harness-status.sh invocation is about 300s: the
 # planning script's up to 3 retries (needs_initial_plan, revision-candidates, the
@@ -141,12 +141,21 @@
 # either discovery script are unchanged by this addition.
 #
 # Read-only. Used by the issue-cycle skill's closing report, and handy standalone:
-# "what is waiting on me?" Requires: gh (authenticated), jq, harness-stop.sh, and the other harness
+# "what is waiting on me?" Requires: bin/forge.sh next to this script (never found on the PATH) and
+# the forge CLI it drives (authenticated), jq, harness-stop.sh, and the other harness
 # scripts either on the PATH or next to this script (#408 — on Codex, bin/ is not on the PATH,
 # ADR 0002 P5; see resolve_sibling below). Run from anywhere inside the repo.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "$0")" && pwd)"
+
+# FORGE — every read from the code forge goes through bin/forge.sh (ADR 0003), resolved from THIS
+# script's own directory only, never from PATH and never through resolve_sibling below. The
+# up-front check just before the discovery scripts run stops an unusable backend (an origin host
+# forge.sh does not recognise, a bad HARNESS_FORGE value) once, with forge.sh's own message,
+# instead of letting it be mistaken for an outage that the retry blocks below would absorb, sleep
+# on, and report as empty buckets.
+FORGE="$script_dir/forge.sh"
 
 # resolve_sibling NAME (#408) — PATH first (command -v), falling back to this script's own
 # directory: on Codex, bin/ is never on the shell PATH, but this script is still invoked by its
@@ -163,8 +172,8 @@ resolve_sibling() {
 
 LIMIT=100
 # RETRY_SLEEP (#297): mirrors find-implementation-work.sh's own RETRY_SLEEP — same value (30s),
-# guarding this script's own five gh call sites below (proposed, blocked, prs, (#333) followups,
-# and (#309) escalations). (#353) The stop check further below is NOT one of these five gh sites —
+# guarding this script's own five forge call sites below (proposed, blocked, prs, (#333) followups,
+# and (#309) escalations). (#353) The stop check further below is NOT one of these five sites —
 # it is never retried at this layer (see the header's own Wall clock paragraph) — so it does not
 # use RETRY_SLEEP.
 RETRY_SLEEP=30
@@ -197,6 +206,11 @@ STOP_STATE_UNKNOWN="unknown"
 # stop=<state> first line at all.
 STOP_STATE_UNAVAILABLE="unavailable"
 
+if ! "$FORGE" backend >/dev/null; then
+  echo "harness-status.sh: no usable forge backend — see the forge.sh message above; nothing was queried" >&2
+  exit 2
+fi
+
 planning=$("$(resolve_sibling find-planning-work.sh)")
 implementation=$("$(resolve_sibling find-implementation-work.sh)")
 
@@ -215,20 +229,20 @@ in_revision=$(jq .needs_revision <<<"$planning")
 ready=$(jq .ready <<<"$implementation")
 
 # list_proposed / list_blocked / list_prs / list_followups / list_escalations (#297, #333, #309) —
-# each call's last command is the gh call itself, with no pipe inside, so a retry can re-run just
+# each call's last command is the forge.sh call itself, with no pipe inside, so a retry can re-run just
 # the call without repeating the whole invocation+transform.
 list_proposed() {
-  gh issue list \
-    --search "is:open is:issue label:plan-proposed -label:plan-approved -label:no-plan" \
+  "$FORGE" issue list \
+    --state open --label plan-proposed --without-label plan-approved --without-label no-plan \
     --json number,title,url --limit "$LIMIT"
 }
 list_blocked() {
-  gh issue list \
-    --search "is:open is:issue label:impl-blocked" \
+  "$FORGE" issue list \
+    --state open --label impl-blocked \
     --json number,title,url --limit "$LIMIT"
 }
 list_prs() {
-  gh pr list --state open \
+  "$FORGE" change list --state open \
     --json number,title,url,headRefName,statusCheckRollup --limit "$LIMIT"
 }
 # (#333, #346) open + no-plan + not triaged-held + body opens with the harness-filed follow-up
@@ -238,16 +252,16 @@ list_prs() {
 # requires both. No --jq argument (a --jq would be claimed by dev/planning-tests.sh's stub *"--jq"*
 # arm and silently served the wrong fixture document).
 list_followups() {
-  gh issue list \
-    --search "is:open is:issue label:no-plan -label:$TRIAGED_HELD_LABEL" \
+  "$FORGE" issue list \
+    --state open --label no-plan --without-label "$TRIAGED_HELD_LABEL" \
     --json number,title,url,body --limit "$LIMIT"
 }
 # (#309) open + needs-human — a durable escalation from a skill's "ask the human, then move on"
 # stop (see skills/issue-implementer/SKILL.md's "Durable escalation" subsection). No --jq argument,
 # for the identical reason list_followups() above states.
 list_escalations() {
-  gh issue list \
-    --search "is:open is:issue label:$ESCALATION_LABEL" \
+  "$FORGE" issue list \
+    --state open --label "$ESCALATION_LABEL" \
     --json number,title,url --limit "$LIMIT"
 }
 
@@ -285,8 +299,8 @@ fi
 
 # Open claude/* PRs with a coarse CI state derived from statusCheckRollup.
 # Rollup items are CheckRuns (status/conclusion) or StatusContexts (state); normalise
-# via (conclusion // state // "PENDING"). (#297) The gh call and the jq transform are split so
-# only the gh call itself is retried; the transform always runs once, on whatever prs_raw ends up
+# via (conclusion // state // "PENDING"). (#297) The forge call and the jq transform are split so
+# only the forge call itself is retried; the transform always runs once, on whatever prs_raw ends up
 # holding (real content or the fail-closed '[]').
 prs_query_retried=false; prs_query_unavailable=false
 if ! prs_raw=$(list_prs); then
@@ -342,10 +356,10 @@ if ! escalations=$(list_escalations); then
   fi
 fi
 
-# (#353) one bin/harness-stop.sh invocation — never a second gh query (see the STOP_* constants
+# (#353) one bin/harness-stop.sh invocation — never a second forge query (see the STOP_* constants
 # above and the header's own "stop" paragraph): harness-stop.sh already performs its own one
 # bounded retry around its GitHub-route query, so this site adds no second retry of its own, unlike
-# the five gh call sites above.
+# the five forge call sites above.
 stop_rc=0
 stop_out="$("$(resolve_sibling harness-stop.sh)")" || stop_rc=$?
 # Never pipe this through `head -1` (CLAUDE.md's grep-quiet-mode class, #255, the same SIGPIPE

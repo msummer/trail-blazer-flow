@@ -8,7 +8,13 @@
 #                       --json <fields> [--limit <n>] [--jq <filter>]
 #   forge.sh issue view <number> --json <fields>
 #   forge.sh issue authors
-#   forge.sh issue label-events <number> <label>
+#   forge.sh issue label-events <number> <label> [--added-and-closed]
+#   forge.sh issue comment-updated <comment-id>
+#   forge.sh auth check
+#   forge.sh repo info --json <fields> [--jq <filter>]
+#   forge.sh repo protection <owner/name> <branch> [--rules]
+#   forge.sh label list --json <fields> [--limit <n>] [--jq <filter>]
+#   forge.sh change list --state open --json <fields> [--limit <n>]
 #   forge.sh backend
 #
 # This script validates the verb and its arguments (anything else exits 2 with a reason on stderr
@@ -18,7 +24,7 @@
 #
 # Exit codes: 0 success; 2 usage error; 3 no usable backend (a bad HARNESS_FORGE value, a malformed
 # `## Forge` section, an unknown or absent origin host, or a backend file that is not installed);
-# any other status is the backend's own.
+# any other status is the backend's own (`auth check` adds 127: the forge CLI is not installed).
 #
 # Backend choice, first rung that answers wins:
 #   1. HARNESS_FORGE — exactly `github` or `gitlab`; empty counts as unset.
@@ -37,7 +43,7 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 
 usage_err() {
   echo "forge.sh: $1" >&2
-  echo "forge.sh: usage: forge.sh issue list|view|authors|label-events ... | forge.sh backend (see docs/reference/forge.md)" >&2
+  echo "forge.sh: usage: forge.sh issue list|view|authors|label-events|comment-updated ... | auth check | repo info|protection ... | label list ... | change list ... | backend (see docs/reference/forge.md)" >&2
   exit 2
 }
 
@@ -62,6 +68,70 @@ valid_fields() {
     ""|*[!A-Za-z0-9_,]*) return 1 ;;
   esac
   return 0
+}
+
+# valid_slug VALUE — an <owner>/<name> repository slug: exactly two parts of [A-Za-z0-9._-]
+# joined by one slash, neither part empty, `.` or `..`, so it cannot widen or redirect the API path
+# it is spliced into.
+valid_slug() {
+  case "$1" in
+    */*/*|/*|*/|*[!A-Za-z0-9._/-]*) return 1 ;;
+    */*) ;;
+    *) return 1 ;;
+  esac
+  case "/$1/" in
+    */./*|*/../*) return 1 ;;
+  esac
+  return 0
+}
+
+# valid_branch VALUE — a branch name as git itself accepts one, minus what could alter the API path
+# it is spliced into: not empty, no leading dash, no whitespace or control character, none of
+# ~ ^ : ? * [ and backslash, no `..` and no `@{`.
+valid_branch() {
+  case "$1" in
+    ""|-*|*..*|*"@{"*) return 1 ;;
+    *[[:space:][:cntrl:]]*) return 1 ;;
+    *"~"*|*"^"*|*":"*|*"?"*|*"*"*|*"["*|*"\\"*) return 1 ;;
+  esac
+  return 0
+}
+
+# validate_read NAME ALLOWED NEED_STATE ARGS... — the flags after a `repo info`, `label list` or
+# `change list` verb. ALLOWED is a space-padded flag list; each flag takes one value and may be
+# given once, in any order; --json is always required, --state (open only) when NEED_STATE is 1.
+validate_read() {
+  local name="$1" allowed="$2" need_state="$3" seen=" " flag val
+  shift 3
+  while [ "$#" -gt 0 ]; do
+    flag="$1"
+    case "$allowed" in
+      *" $flag "*) ;;
+      *) usage_err "$name: unknown argument '$flag'" ;;
+    esac
+    [ "$#" -ge 2 ] || usage_err "$name: $flag needs a value"
+    val="$2"
+    case "$seen" in
+      *" $flag "*) usage_err "$name: $flag given more than once" ;;
+    esac
+    seen="$seen$flag "
+    case "$flag" in
+      --state) [ "$val" = "open" ] || usage_err "$name: --state must be open" ;;
+      --json) valid_fields "$val" || usage_err "$name: --json value '$val' is not a comma-separated field list" ;;
+      --limit) valid_number "$val" || usage_err "$name: --limit value '$val' is not a number" ;;
+    esac
+    shift 2
+  done
+  case "$seen" in
+    *" --json "*) ;;
+    *) usage_err "$name: --json is required" ;;
+  esac
+  if [ "$need_state" -eq 1 ]; then
+    case "$seen" in
+      *" --state "*) ;;
+      *) usage_err "$name: --state open is required" ;;
+    esac
+  fi
 }
 
 # validate_list ARGS... — the arguments after `issue list`.
@@ -134,11 +204,50 @@ case "$group" in
         [ "$#" -eq 2 ] || usage_err "issue authors takes no arguments"
         ;;
       label-events)
-        [ "$#" -eq 4 ] || usage_err "issue label-events <number> <label>"
+        [ "$#" -eq 4 ] || [ "$#" -eq 5 ] || usage_err "issue label-events <number> <label> [--added-and-closed]"
         valid_number "$3" || usage_err "issue label-events: '$3' is not an issue number"
         valid_name "$4" || usage_err "issue label-events: '$4' is not a label name ([A-Za-z0-9][A-Za-z0-9._-]*)"
+        if [ "$#" -eq 5 ] && [ "$5" != "--added-and-closed" ]; then
+          usage_err "issue label-events: '$5' is not --added-and-closed"
+        fi
+        ;;
+      comment-updated)
+        [ "$#" -eq 3 ] || usage_err "issue comment-updated <comment-id>"
+        valid_number "$3" || usage_err "issue comment-updated: '$3' is not a comment id"
         ;;
       *) usage_err "unknown issue verb '$verb'" ;;
+    esac
+    ;;
+  auth)
+    [ "$#" -eq 2 ] && [ "$2" = "check" ] || usage_err "auth check takes no further arguments"
+    ;;
+  repo)
+    [ "$#" -ge 2 ] || usage_err "repo needs a verb"
+    case "$2" in
+      info) validate_read "repo info" " --json --jq " 0 "${@:3}" ;;
+      protection)
+        [ "$#" -eq 4 ] || [ "$#" -eq 5 ] || usage_err "repo protection <owner/name> <branch> [--rules]"
+        valid_slug "$3" || usage_err "repo protection: '$3' is not an owner/name slug"
+        valid_branch "$4" || usage_err "repo protection: '$4' is not an acceptable branch name"
+        if [ "$#" -eq 5 ] && [ "$5" != "--rules" ]; then
+          usage_err "repo protection: '$5' is not --rules"
+        fi
+        ;;
+      *) usage_err "unknown repo verb '$2'" ;;
+    esac
+    ;;
+  label)
+    [ "$#" -ge 2 ] || usage_err "label needs a verb"
+    case "$2" in
+      list) validate_read "label list" " --json --limit --jq " 0 "${@:3}" ;;
+      *) usage_err "unknown label verb '$2'" ;;
+    esac
+    ;;
+  change)
+    [ "$#" -ge 2 ] || usage_err "change needs a verb"
+    case "$2" in
+      list) validate_read "change list" " --state --json --limit " 1 "${@:3}" ;;
+      *) usage_err "unknown change verb '$2'" ;;
     esac
     ;;
   *) usage_err "unknown command '$group'" ;;

@@ -77,10 +77,10 @@
 # #375 close check, and the #192 plan-edit check below all pass), the script looks up every trusted_post_plan entry
 # whose covered_by_approval workstream B computed as true AND whose own gh-reported
 # includesCreatedEdit is not exactly false (#240, see below) — via one read-only
-# `gh api repos/{owner}/{repo}/issues/comments/<id> --jq '.updated_at // empty'` call per such
+# `forge.sh issue comment-updated <id>` call per such
 # entry, <id> parsed from that entry's url with the same #issuecomment-<id> two-clause idiom
 # plan_comment_id uses below (outer presence gate, inner digits-only guard — this id is
-# interpolated into a `gh api` path). A covered comment's updated_at strictly later than
+# interpolated into an API path). A covered comment's updated_at strictly later than
 # approval.approved_at means the maintainer's decision text was edited after the plan-approved
 # label was applied — nobody approved the edited text — so that entry's covered_by_approval flips
 # to false, covered_by_approval_reason to "decision-edited-after-approval", and the ISSUE-LEVEL
@@ -172,7 +172,7 @@
 # state unreadable" / "was edited … after the plan-approved label") fire once per AFFECTED
 # trusted_post_plan COMMENT, since one issue can have more than one covered decision comment.
 #
-# --issue <n> (new): skip the `ready` query and evaluate exactly one issue via `gh issue view`,
+# --issue <n> (new): skip the `ready` query and evaluate exactly one issue via `forge.sh issue view`,
 # regardless of its labels — this fetch still happens no matter what labels the issue carries —
 # used by the issue-implementer skill for a fresh, per-issue revalidation immediately before
 # dispatch and again before push. Output shape is identical to the no-argument form, with `ready`
@@ -193,8 +193,8 @@
 #
 # #284 adds a bounded-retry-then-fail-closed shape — the SAME shape #272/#273 gave
 # bin/find-planning-work.sh, one guarded 30-second backoff (RETRY_SLEEP, below) then one
-# re-attempt — to the two batch-mode `gh` call sites this script makes: the `ready` query itself,
-# and the per-issue `gh issue view` inside the `for n in $ready_numbers` loop.
+# re-attempt — to the two batch-mode forge call sites this script makes: the `ready` query itself,
+# and the per-issue `forge.sh issue view` inside the `for n in $ready_numbers` loop.
 #   - The `ready` query: a first-attempt failure retries once; if the retry succeeds,
 #     counts.ready_query_retried is true and `ready` is built from the SECOND attempt's output
 #     (one warn: "ready query failed once — retried after 30s and succeeded"); if BOTH attempts
@@ -280,7 +280,8 @@
 # counted by BOTH escalation_records_skipped and harness_marker_quoters, the same double-counting
 # the pre-existing per-marker counters already have with harness_marker_quoters.
 #
-# Requires: gh (authenticated), jq. Run from anywhere inside the repo.
+# Requires: bin/forge.sh next to this script and the forge CLI it drives (authenticated), jq. Run
+# from anywhere inside the repo.
 set -euo pipefail
 export LC_ALL=C
 LIMIT=100
@@ -343,6 +344,17 @@ if [ "$#" -gt 0 ]; then
   esac
 fi
 
+# FORGE — every read from the code forge goes through bin/forge.sh (ADR 0003), resolved from THIS
+# script's own directory only, never from PATH. The up-front check below runs before any query so
+# an unusable backend (an origin host forge.sh does not recognise, a bad HARNESS_FORGE value) stops
+# the run once, with forge.sh's own message, instead of being mistaken for an outage that the retry
+# blocks below would absorb, sleep on, and report as an empty ready bucket.
+FORGE="$(cd "$(dirname "$0")" && pwd)/forge.sh"
+if ! "$FORGE" backend >/dev/null; then
+  echo "find-implementation-work.sh: no usable forge backend — see the forge.sh message above; nothing was queried" >&2
+  exit 2
+fi
+
 fetch_failures=0
 ready_query_retried=false
 ready_query_unavailable=false
@@ -350,7 +362,7 @@ fetch_retries=0
 prefetched_issue=""
 if [ -n "$single_issue" ]; then
   # #284 — deliberately NOT retried; see the script header's own paragraph on this narrowing.
-  if ! prefetched_issue=$(gh issue view "$single_issue" --json number,title,url,comments,labels 2>/dev/null); then
+  if ! prefetched_issue=$("$FORGE" issue view "$single_issue" --json number,title,url,comments,labels 2>/dev/null); then
     echo "warn: could not fetch issue #$single_issue — skipping it this run" >&2
     fetch_failures=1
     ready="[]"
@@ -363,14 +375,14 @@ if [ -n "$single_issue" ]; then
 else
   # #284 — bounded retry: one guarded backoff, one re-attempt, then fail closed to an empty
   # `ready` bucket rather than letting one blip abort the whole run under set -euo pipefail.
-  if ! ready=$(gh issue list \
-    --search "is:open is:issue label:plan-approved -label:pr-open -label:impl-blocked -label:$ESCALATION_LABEL" \
+  if ! ready=$("$FORGE" issue list \
+    --state open --label plan-approved --without-label pr-open --without-label impl-blocked --without-label "$ESCALATION_LABEL" \
     --json number,title,url \
     --limit "$LIMIT"); then
     ready_query_retried=true
     sleep "$RETRY_SLEEP" || true
-    if ready=$(gh issue list \
-      --search "is:open is:issue label:plan-approved -label:pr-open -label:impl-blocked -label:$ESCALATION_LABEL" \
+    if ready=$("$FORGE" issue list \
+      --state open --label plan-approved --without-label pr-open --without-label impl-blocked --without-label "$ESCALATION_LABEL" \
       --json number,title,url \
       --limit "$LIMIT"); then
       echo "warn: ready query failed once — retried after 30s and succeeded (transient API blip absorbed)" >&2
@@ -413,10 +425,10 @@ for n in $ready_numbers; do
   # above — reuse it rather than fetching it twice (and never enter this retry at all).
   if [ -n "$prefetched_issue" ]; then
     issue="$prefetched_issue"
-  elif ! issue=$(gh issue view "$n" --json number,title,url,comments,labels 2>/dev/null); then
+  elif ! issue=$("$FORGE" issue view "$n" --json number,title,url,comments,labels 2>/dev/null); then
     fetch_retries=$((fetch_retries+1))
     sleep "$RETRY_SLEEP" || true
-    if issue=$(gh issue view "$n" --json number,title,url,comments,labels 2>/dev/null); then
+    if issue=$("$FORGE" issue view "$n" --json number,title,url,comments,labels 2>/dev/null); then
       echo "warn: issue #$n: fetch failed once — retried after 30s and succeeded (transient API blip absorbed)" >&2
     else
       echo "warn: could not fetch issue #$n — skipping it this run" >&2
@@ -583,12 +595,13 @@ for n in $ready_numbers; do
   # whole branch, and its events/plan-edit lookups below, at zero extra API cost, when it isn't).
   # #375 — the same call also returns `closed` events (still one call per issue, no extra API
   # cost), so a close at or after the newest plan-approved labeling can be detected below.
-  # #196 — the --jq filter below MUST open with `.[] | `: `gh api --paginate --jq 'EXPR'` applies
-  # EXPR once to each page's response document AS-IS (a JSON array of event objects), not once per
-  # element — gh never prepends its own `.[] | `. Without the leading `.[] | `, `select(...)` runs
-  # against the whole array, jq errors ("expected an object but got: array"), gh exits 1, the
-  # `2>/dev/null` below swallows it, and this issue silently fails closed to approval-unreadable
-  # on every real run (live-verified against this repo's own issue #194, 2026-09-01).
+  # #196 — the events filter (bin/forge-github.sh's `issue label-events --added-and-closed` arm)
+  # MUST open with `.[] | `: a paginated REST call applies its filter once to each page's response
+  # document AS-IS (a JSON array of event objects), not once per element. Without the leading
+  # `.[] | `, `select(...)` runs against the whole array, jq errors ("expected an object but got:
+  # array"), the call exits 1, the `2>/dev/null` below swallows it, and this issue silently fails
+  # closed to approval-unreadable on every real run (live-verified against this repo's own issue
+  # #194, 2026-09-01).
   approved_at=""
   approved_by=""
   covers_plan="false"
@@ -619,7 +632,7 @@ for n in $ready_numbers; do
     # #192 — parse the REST comment id (the `#issuecomment-<id>` suffix of plan_url) up front so
     # the content-binding check below (inside the branch that would otherwise conclude "covered")
     # has it ready; digits-only validated here, the same idiom the --issue argument parser above
-    # uses, since this id is interpolated into a `gh api` path.
+    # uses, since this id is interpolated into an API path.
     plan_comment_id=""
     case "$plan_url" in
       *"#issuecomment-"*)
@@ -632,10 +645,7 @@ for n in $ready_numbers; do
     if [ -z "$plan_url" ]; then
       reason="plan-url-missing"
       echo "warn: issue #$n: plan comment has no url — cannot bind approval to it" >&2
-    elif ! events=$(gh api "repos/{owner}/{repo}/issues/$n/events?per_page=100" --paginate --jq '
-        .[] | select((.event == "labeled" and .label.name == "plan-approved") or .event == "closed")
-        | "\(.event) \(.created_at) \(.actor.login // "unknown")"
-      ' 2>/dev/null); then
+    elif ! events=$("$FORGE" issue label-events "$n" plan-approved --added-and-closed 2>/dev/null); then
       covers_plan="null"
       reason="approval-unreadable"
       echo "warn: issue #$n: could not read plan-approved label events — approval unreadable" >&2
@@ -721,7 +731,7 @@ for n in $ready_numbers; do
             reason="plan-edit-unreadable"
             echo "warn: issue #$n: plan comment url ($plan_url) carries no #issuecomment-<id> — plan edit state unreadable" >&2
             plan_edit_unreadable=$((plan_edit_unreadable+1))
-          elif ! plan_updated=$(gh api "repos/{owner}/{repo}/issues/comments/$plan_comment_id" --jq '.updated_at // empty' 2>/dev/null); then
+          elif ! plan_updated=$("$FORGE" issue comment-updated "$plan_comment_id" 2>/dev/null); then
             covers_plan="null"
             reason="plan-edit-unreadable"
             echo "warn: issue #$n: could not read the plan comment's updated_at — plan edit state unreadable" >&2
@@ -788,7 +798,7 @@ for n in $ready_numbers; do
         # index ranges over.
         d_edit_flag=$(printf '%s' "$result" | jq -r --argjson i "$i" '.trusted_post_plan_edit_flags[$i]')
         # Same two-clause idiom as plan_comment_id above: outer #issuecomment- presence gate,
-        # inner digits-only guard — this id is interpolated into a `gh api` path.
+        # inner digits-only guard — this id is interpolated into an API path.
         d_id=""
         case "$d_url" in
           *"#issuecomment-"*)
@@ -800,14 +810,14 @@ for n in $ready_numbers; do
         esac
         d_verdict=""
         # #240 — pre-filter checked FIRST: gh's own flag already told us this comment was never
-        # edited, so the id and the lookup below are moot — no gh api call, no warn. Same "tripwire,
+        # edited, so the id and the lookup below are moot — no comment lookup, no warn. Same "tripwire,
         # not a control" honest limit as the plan-comment pre-filter above.
         if [ "$d_edit_flag" = "false" ]; then
           : # never edited ⇒ stays covered
         elif [ -z "$d_id" ]; then
           d_verdict="unreadable"
           echo "warn: issue #$n: trusted decision comment by $d_author (${d_url:-no url}) carries no #issuecomment-<id> — decision edit state unreadable" >&2
-        elif ! d_updated=$(gh api "repos/{owner}/{repo}/issues/comments/$d_id" --jq '.updated_at // empty' 2>/dev/null); then
+        elif ! d_updated=$("$FORGE" issue comment-updated "$d_id" 2>/dev/null); then
           d_verdict="unreadable"
           echo "warn: issue #$n: could not read the decision comment's updated_at ($d_url) — decision edit state unreadable" >&2
         elif [ -z "$d_updated" ]; then

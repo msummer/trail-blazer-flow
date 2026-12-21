@@ -1735,12 +1735,12 @@ fi
 # three FAILs loudly ("structure changed") rather than passing vacuously; (b) that value is one of
 # the labels bin/setup-labels.sh actually creates — the same create_or_update "…" extraction 4.6/
 # 4.35 already use; (c) every discovery query line in the two DISCOVERY scripts (not
-# bin/harness-status.sh — its own three pre-existing `--search`-bearing functions, list_proposed,
-# list_blocked, and list_followups, are deliberately untouched, see that script's header) carries
+# bin/harness-status.sh — its own query functions, list_proposed, list_blocked and list_followups,
+# are deliberately untouched, see that script's header) carries
 # the escalation exclusion. Two kinds of line count, each within its own extracted set: a
-# `--search "` line (bin/find-implementation-work.sh still builds its own search strings) must
+# `--search "` line (a script that builds its own search string, none today) must
 # carry the literal `-label:$ESCALATION_LABEL` token, and a forge intent line (a line that begins,
-# after indentation, with `--state `, as in bin/find-planning-work.sh's calls to bin/forge.sh) must
+# after indentation, with `--state `, as in both discovery scripts' calls to bin/forge.sh) must
 # carry the literal `--without-label "$ESCALATION_LABEL"`. Each kind is extracted into a variable
 # first, then grep -cF counts the token WITHIN that extracted set only (fed via a here-string, per
 # assertion 1.7), never against the whole file, so a token appearing elsewhere in the file (e.g. in
@@ -1832,10 +1832,13 @@ fi
 # sed -nE idiom (an empty extraction FAILs loudly, "structure changed", rather than passing
 # vacuously) and (b) its value is a member of the labels bin/setup-labels.sh creates (the same
 # create_or_update "…" extraction 4.6/4.35/4.48/4.49 already use, itself FAILing loudly if empty);
-# (c) every `--search "` line in bin/harness-status.sh containing the literal "is:issue
-# label:no-plan" also contains the literal "-label:$TRIAGED_HELD_LABEL" (FAILing loudly when zero
-# such lines are found — "structure changed" — and when the two counts differ), the counts fed via
-# a here-string, never a pipeline into grep's quiet mode (CLAUDE.md / assertion 1.7); (d) no
+# (c) every query line in bin/harness-status.sh that selects the held-follow-up bucket also
+# excludes the label, in whichever of the two shapes it takes: a `--search "` line containing the
+# literal "is:issue label:no-plan" must also contain the literal "-label:$TRIAGED_HELD_LABEL", and
+# a forge intent line (begins, after indentation, with `--state `) containing the literal
+# "--label no-plan" must also contain the literal --without-label "$TRIAGED_HELD_LABEL" (FAILing
+# loudly when zero such lines of either shape are found — "structure changed" — and when the
+# anchor and token counts differ), the counts fed via a here-string, never a pipeline into grep's quiet mode (CLAUDE.md / assertion 1.7); (d) no
 # --label/--add-label/--remove-label argument whose value is that label appears anywhere in
 # skills/*/SKILL.md, skills/*/references/*.md, agents/*.md, or bin/*.sh — the 4.44/4.49 ERE idiom,
 # scanned line by line, listing every hit. README.md is deliberately out of scope for clause (d):
@@ -1858,10 +1861,15 @@ else
     search_lines_450="$(grep -- '--search "' "$root/bin/harness-status.sh" || true)"
     anchor_lines_450="$(awk -v a="is:issue label:no-plan" 'index($0, a) { n++ } END { print n+0 }' <<<"$search_lines_450")"
     with_token_450="$(awk -v a="is:issue label:no-plan" -v b="-label:\$TRIAGED_HELD_LABEL" 'index($0, a) && index($0, b) { n++ } END { print n+0 }' <<<"$search_lines_450")"
+    forge_lines_450="$(grep -E -- '^[[:space:]]+--state ' "$root/bin/harness-status.sh" || true)"
+    f_anchor_450="$(awk -v a="--label no-plan" 'index($0, a) { n++ } END { print n+0 }' <<<"$forge_lines_450")"
+    f_token_450="$(awk -v a="--label no-plan" -v b="--without-label \"\$TRIAGED_HELD_LABEL\"" 'index($0, a) && index($0, b) { n++ } END { print n+0 }' <<<"$forge_lines_450")"
+    anchor_lines_450=$((anchor_lines_450 + f_anchor_450))
+    with_token_450=$((with_token_450 + f_token_450))
     if [ "$anchor_lines_450" -eq 0 ]; then
-      bad "4.50 no --search \" line in bin/harness-status.sh contains 'is:issue label:no-plan' (structure changed) — extraction failed"
+      bad "4.50 no query line in bin/harness-status.sh selects the held-follow-up bucket (a --search \" line containing 'is:issue label:no-plan', or a forge --state line containing '--label no-plan') (structure changed) — extraction failed"
     elif [ "$anchor_lines_450" -ne "$with_token_450" ]; then
-      bad "4.50 $((anchor_lines_450 - with_token_450)) of $anchor_lines_450 'is:issue label:no-plan' --search lines in bin/harness-status.sh lack the -label:\$TRIAGED_HELD_LABEL token"
+      bad "4.50 $((anchor_lines_450 - with_token_450)) of $anchor_lines_450 held-follow-up query lines in bin/harness-status.sh lack the triaged-held exclusion (-label:\$TRIAGED_HELD_LABEL on a --search line, --without-label \"\$TRIAGED_HELD_LABEL\" on a forge --state line)"
     else
       th_ere='(^|[[:space:]])--(add-|remove-)?label[[:space:]=]+["'"'"']?'"$th_label"
       bad_list_450=""
@@ -1875,7 +1883,7 @@ else
       if [ -n "$bad_list_450" ]; then
         bad "4.50 a --label/--add-label/--remove-label argument names the triaged-held label ('$th_label') — a harness-applied instance would silently shrink the maintainer's own human_actions queue:$bad_list_450"
       else
-        ok "4.50 bin/harness-status.sh's TRIAGED_HELD_LABEL ('$th_label') is created by bin/setup-labels.sh, excluded by its held-follow-up --search line, and no --label/--add-label/--remove-label argument naming it appears in skills/*/SKILL.md, skills/*/references/*.md, agents/*.md, or bin/*.sh"
+        ok "4.50 bin/harness-status.sh's TRIAGED_HELD_LABEL ('$th_label') is created by bin/setup-labels.sh, excluded by its held-follow-up query line, and no --label/--add-label/--remove-label argument naming it appears in skills/*/SKILL.md, skills/*/references/*.md, agents/*.md, or bin/*.sh"
       fi
     fi
   fi

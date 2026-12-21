@@ -129,7 +129,7 @@ entry_has() { printf '%s\n' "$1" | awk -v p="$2" 'index($0, p) == 1 { hit = 1 } 
 # jq_lf ARGS... — jq with carriage returns stripped from its output. A native Windows jq build
 # ends every output line with CRLF, and a stray CR breaks exact-match greps, string compares,
 # integer guards and `$`-anchored seds on that output; the same `| tr -d '\r'` convention as the
-# gh reads below. Under this script's `set -uo pipefail` the function's exit status is jq's, not
+# forge reads below. Under this script's `set -uo pipefail` the function's exit status is jq's, not
 # tr's. Exit-status-only probes (`jq -e . FILE >/dev/null`) read no output and stay on bare jq.
 jq_lf() { jq "$@" | tr -d '\r'; }
 
@@ -288,16 +288,27 @@ else
 fi
 
 # --- gh -----------------------------------------------------------------------
+# Every read from the code forge below goes through bin/forge.sh (ADR 0003), resolved from this
+# script's own directory only, never from PATH. The backend is checked once, first: an unusable one
+# (an origin host forge.sh does not recognise, a bad HARNESS_FORGE value) is one FAIL naming the
+# fix, and every forge-dependent check below takes its existing "gh not ready" branch.
+FORGE="$(cd "$(dirname "$0")" && pwd)/forge.sh"
 gh_ready=false
-if command -v gh >/dev/null 2>&1; then
-  if gh auth status >/dev/null 2>&1; then
-    ok "gh installed and authenticated"
-    gh_ready=true
-  else
-    bad "gh installed but not authenticated — run: gh auth login"
-  fi
+forge_err="$("$FORGE" backend 2>&1 >/dev/null)" && forge_rc=0 || forge_rc=$?
+if [ "$forge_rc" -ne 0 ]; then
+  forge_why="${forge_err%%$'\n'*}"
+  forge_why="${forge_why#forge.sh: no usable forge backend — }"
+  bad "no usable forge backend — ${forge_why:-forge.sh could not choose one}; see docs/reference/forge.md"
 else
-  bad "gh (GitHub CLI) not installed"
+  "$FORGE" auth check >/dev/null 2>&1 && auth_rc=0 || auth_rc=$?
+  case "$auth_rc" in
+    0)
+      ok "gh installed and authenticated"
+      gh_ready=true
+      ;;
+    127) bad "gh (GitHub CLI) not installed" ;;
+    *) bad "gh installed but not authenticated — run: gh auth login" ;;
+  esac
 fi
 
 # --- jq -----------------------------------------------------------------------
@@ -314,12 +325,12 @@ else
 fi
 
 # --- default branch -----------------------------------------------------------
-# tr -d '\r' on gh outputs used in comparisons/paths: gh itself emits LF, but a
-# CRLF-translating layer between gh and Bash (some Windows/WSL interop setups) would
+# tr -d '\r' on forge outputs used in comparisons/paths: the forge CLI itself emits LF, but a
+# CRLF-translating layer between it and Bash (some Windows/WSL interop setups) would
 # otherwise poison exact-match greps and command arguments.
 default_branch=""
 if $gh_ready; then
-  default_branch="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null | tr -d '\r' || true)"
+  default_branch="$("$FORGE" repo info --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null | tr -d '\r' || true)"
 fi
 if [ -n "$default_branch" ]; then
   ok "default branch: $default_branch"
@@ -330,7 +341,7 @@ fi
 # --- lifecycle labels ---------------------------------------------------------
 existing=""
 if $gh_ready; then
-  existing="$(gh label list --limit 200 --json name --jq '.[].name' 2>/dev/null | tr -d '\r' || true)"
+  existing="$("$FORGE" label list --limit 200 --json name --jq '.[].name' 2>/dev/null | tr -d '\r' || true)"
   missing=""
   for l in plan-proposed plan-approved pr-open impl-blocked no-plan no-auto-approve test-ratchet multi-pr needs-human harness-stop triaged-held building; do
     # Here-string, not an `echo` writer piped into `grep`'s quiet mode (#255): that early-exit
@@ -1638,11 +1649,11 @@ fi
 # are configured". $rules and $prot are read through jq only — never grep/sed/awk — and nothing
 # from $rules is echoed except the integer contexts count.
 if $gh_ready && [ -n "$default_branch" ]; then
-  repo_slug="$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null | tr -d '\r' || true)"
+  repo_slug="$("$FORGE" repo info --json nameWithOwner --jq .nameWithOwner 2>/dev/null | tr -d '\r' || true)"
   prot_src=""
-  if [ -n "$repo_slug" ] && prot="$(gh api "repos/$repo_slug/branches/$default_branch/protection" 2>/dev/null)"; then
+  if [ -n "$repo_slug" ] && prot="$("$FORGE" repo protection "$repo_slug" "$default_branch" 2>/dev/null)"; then
     prot_src=classic
-  elif [ -n "$repo_slug" ] && $jq_ready && rules="$(gh api "repos/$repo_slug/rules/branches/$default_branch?per_page=100" 2>/dev/null)"; then
+  elif [ -n "$repo_slug" ] && $jq_ready && rules="$("$FORGE" repo protection "$repo_slug" "$default_branch" --rules 2>/dev/null)"; then
     rules_n="$(printf '%s' "$rules" | jq_lf -r '
       if type == "array" then
         [.[] | objects | select(
