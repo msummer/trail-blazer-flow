@@ -18,6 +18,10 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #691: forge layer part 3: `merge-floor.sh` and `check-decision-record.sh` call `gh` only through
+  `bin/forge.sh`, same commands; new verbs `change view` and `change checks` (which prints `none`
+  for a change with no checks). A non-github.com `origin` now also stops them. Re-copy the
+  permissions (a new `forge.sh change merge` deny); on Codex re-run `codex-setup.sh`.
 - #690: forge layer part 2: implementation discovery, `harness-status.sh` and the doctor call `gh`
   only through `bin/forge.sh`, same commands. A non-github.com `origin` now also stops them, and
   the doctor FAILs naming the fix (`HARNESS_FORGE` or a `## Forge` section). No new permission

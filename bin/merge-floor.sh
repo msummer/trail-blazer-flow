@@ -15,7 +15,8 @@
 #                  the PR's author to be Dependabot itself (the author check).
 #
 # EXIT CODES: 0 = floor=pass; 1 = floor=hold; 3 = floor=stop; 2 = usage/environment error (a bad
-# argument, jq/gh/git missing, not inside a git repository) with a stderr reason and no stdout.
+# argument, jq/gh/git missing, not inside a git repository, no usable forge backend) with a stderr
+# reason and no stdout.
 # Any other status is a crash, and a crash is a hold.
 #
 # STDOUT, printed once at the end (line 1 is always the verdict):
@@ -39,13 +40,15 @@
 #
 # CHECKS, in this order. A check whose prerequisite failed is skipped (the prerequisite's own fail=
 # line is the reason); every independent check still runs, so one run reports every hold.
-#   stop           harness-stop.sh first, before any gh or git remote read. Exit 0 passes; exit 2 or
-#                  127 (an install fault) passes and adds stop-check=install-fault; any other
-#                  status (3, 4, 126, ...) is floor=stop. harness-stop.sh retries its own query.
-#   default branch gh repo view --json defaultBranchRef (retried)                  fail=read
+#   stop           harness-stop.sh first, before the forge backend check and any forge or git remote
+#                  read. Exit 0 passes; exit 2 or 127 (an install fault) passes and adds
+#                  stop-check=install-fault; any other status (3, 4, 126, ...) is floor=stop.
+#                  harness-stop.sh retries its own query. Then forge.sh backend runs once; an
+#                  unusable backend exits 2 (no stdout), before any query.
+#   default branch forge.sh repo info --json defaultBranchRef (retried)            fail=read
 #   fetch          git fetch origin (retried; never fetches pull refs)             fail=fetch
 #   rail           git rev-parse origin/<default> -> base-tip=                     fail=rail
-#   PR read        one gh pr view (retried): head branch/OID, base, body, merge state, author
+#   PR read        one forge.sh change view (retried): head branch/OID, base, body, merge state, author
 #                                                                                   fail=read
 #   branch         the head branch is claude/<n>-<rest>, <rest> only [A-Za-z0-9._/-] with no "..",
 #                  "//" or "/." and no trailing "/", "." or ".lock" (valid_branch, the same rule
@@ -65,10 +68,10 @@
 #                                                                                   fail=binding
 #   post-approval  every trusted_post_plan entry is covered_by_approval == true, read from the same
 #                  final discovery run as binding                                   fail=post-approval
-#   ci             gh pr checks <pr> --json name,state,bucket (retried): fail/cancel is failing;
-#                  else pending; else green iff every bucket is pass or skipping and at least one is
-#                  pass; any other bucket value, or all-skipped, holds. Exit 1 with "no checks
-#                  reported on the ..." is no-checks: a hold unless --allow-no-ci   fail=ci
+#   ci             forge.sh change checks <pr> --json name,state,bucket (retried): fail/cancel is
+#                  failing; else pending; else green iff every bucket is pass or skipping and at
+#                  least one is pass; any other bucket value, or all-skipped, holds. A stdout of
+#                  exactly `none` is no-checks: a hold unless --allow-no-ci          fail=ci
 #   ancestry       git merge-base --is-ancestor <base-tip> <head-oid>; any non-zero exit holds, and
 #                  ancestry-rc= records which                                       fail=behind
 #   merge-state    mergeStateStatus DIRTY or BLOCKED holds                          fail=merge-state
@@ -91,13 +94,13 @@
 # commenter's comment (CONTRIBUTOR, NONE, ...) or a trusted user's verdict on someone else's PR
 # releases nothing. The PR author is therefore a trusted account whenever archive passes.
 #
-# READ-ONLY: the only gh calls are pr view, pr checks, issue view and repo view; the only git calls
-# are rev-parse, fetch origin (the remote-tracking update the floor always made), merge-base
+# READ-ONLY: the only forge reads (through forge.sh) are change view, change checks, issue view and
+# repo info; the only git calls are rev-parse, fetch origin (the remote-tracking update the floor always made), merge-base
 # --is-ancestor and diff. It writes no file and never merges or edits a label or comment: the merge
 # stays the model-issued, head-pinned call in the skill's guard (b), gated by the human's deny.
 #
-# SIBLINGS (harness-stop.sh, find-implementation-work.sh, governance-paths.sh) are resolved from
-# this script's own directory only, never by PATH lookup, so a planted copy earlier on PATH cannot
+# SIBLINGS (harness-stop.sh, find-implementation-work.sh, governance-paths.sh, forge.sh) are resolved
+# from this script's own directory only, never by PATH lookup, so a planted copy earlier on PATH cannot
 # forge a pass.
 #
 # WALL CLOCK: worst case is about seven 30-second backoffs (default branch, fetch, PR read, archive,
@@ -105,8 +108,9 @@
 # a hold in the skill, so this fails closed.
 #
 # HONEST LIMITS:
-#   - No-checks is recognised by the stem NO_CHECKS_STEM on exit 1 (measured on gh 2.102.0). If gh
-#     rewords it, an --allow-no-ci repo holds every PR: fail closed, and loud.
+#   - No-checks is the contract value `none` that forge.sh change checks prints; the GitHub backend
+#     (bin/forge-github.sh, NO_CHECKS_STEM) owns recognising gh's own wording. If gh rewords it, an
+#     --allow-no-ci repo holds every PR: fail closed, and loud.
 #   - The end-of-file check leaves GIT_DIFF_OPTS alone. A width-0 value renders no leading context
 #     line, so even a genuine append holds.
 #   - A fork PR reusing a harness branch name is held only because git fetch origin does not fetch
@@ -120,7 +124,6 @@ set -uo pipefail
 export LC_ALL=C
 
 RETRY_SLEEP=30
-NO_CHECKS_STEM='no checks reported on the'
 # The comment authorAssociation values the archive check trusts — the same set as the two discovery
 # scripts and cleanup-after-merge.sh (gate assertion 4.26 pins all four together).
 TRUSTED_ASSOCIATIONS="OWNER MEMBER COLLABORATOR"
@@ -135,6 +138,9 @@ POST_APPROVAL_JQ='.plan_selection[0].trusted_post_plan[] | select(.covered_by_ap
 
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 [ -n "$script_dir" ] || { echo "merge-floor.sh: could not resolve its own directory" >&2; exit 2; }
+# FORGE — every read from the code forge goes through bin/forge.sh (ADR 0003), resolved from THIS
+# script's own directory only, never from PATH.
+FORGE="$script_dir/forge.sh"
 usage_line="usage: merge-floor.sh <pr> [--allow-no-ci] [--dependabot]"
 
 die_usage() {
@@ -232,7 +238,7 @@ retry_read() {
 
 attempt_default() {
   local out name
-  if ! out="$(gh repo view --json defaultBranchRef)"; then ATTEMPT_ERR="gh repo view failed"; return 1; fi
+  if ! out="$("$FORGE" repo info --json defaultBranchRef)"; then ATTEMPT_ERR="gh repo view failed"; return 1; fi
   name="$(printf '%s' "$out" | jq -r 'if (.defaultBranchRef.name | type) == "string" then .defaultBranchRef.name else "" end' 2>/dev/null | tr -d '\r')"
   case "$name" in
     ''|*[[:space:]]*|*[[:cntrl:]]*) ATTEMPT_ERR="no usable default branch name"; return 1 ;;
@@ -248,7 +254,7 @@ attempt_fetch() {
 
 attempt_pr() {
   local out oid login
-  if ! out="$(gh pr view "$pr" --json headRefName,baseRefName,body,headRefOid,mergeStateStatus,author)"; then
+  if ! out="$("$FORGE" change view "$pr" --json headRefName,baseRefName,body,headRefOid,mergeStateStatus,author)"; then
     ATTEMPT_ERR="gh pr view failed"; return 1
   fi
   if ! printf '%s' "$out" | jq -e 'type == "object" and (.headRefName | type) == "string" and (.baseRefName | type) == "string" and (.mergeStateStatus | type) == "string" and ((.body | type) == "string" or .body == null) and (.headRefOid | type) == "string" and (.author | type) == "object" and (.author.login | type) == "string"' >/dev/null 2>&1; then
@@ -272,7 +278,7 @@ attempt_pr() {
 
 attempt_archive() {
   local out res
-  if ! out="$(gh issue view "$issue_n" --json comments)"; then ATTEMPT_ERR="gh issue view failed"; return 1; fi
+  if ! out="$("$FORGE" issue view "$issue_n" --json comments)"; then ATTEMPT_ERR="gh issue view failed"; return 1; fi
   if ! printf '%s' "$out" | jq -e 'type == "object" and (.comments | type) == "array"' >/dev/null 2>&1; then
     ATTEMPT_ERR="unexpected response shape"; return 1
   fi
@@ -307,29 +313,28 @@ attempt_binding() {
   return 1
 }
 
-# attempt_ci — success means gh answered; ci_kind is green|pending|failing|skipped|none. A determinate
-# answer is a success, so it is never retried.
+# attempt_ci — success means the forge answered; ci_kind is green|pending|failing|skipped|none. A
+# determinate answer is a success, so it is never retried. forge.sh prints exactly `none` for a
+# change with no checks; any other non-zero status is an unread answer.
 attempt_ci() {
   local out rc kind
-  out="$(gh pr checks "$pr" --json name,state,bucket 2>&1)"; rc=$?
+  out="$("$FORGE" change checks "$pr" --json name,state,bucket 2>/dev/null)"; rc=$?
   out="$(printf '%s' "$out" | tr -d '\r')"
-  if [ "$rc" -eq 0 ]; then
-    kind="$(printf '%s' "$out" | jq -r "$CI_JQ" 2>/dev/null)"
-    case "$kind" in
-      green|pending|failing|skipped)
-        ci_kind="$kind"
-        ci_lines="$(printf '%s' "$out" | jq -r '.[] | "check| " + ([.name, .state, .bucket] | @json)' 2>/dev/null)"
-        return 0
-        ;;
-    esac
-    ATTEMPT_ERR="gh pr checks printed no usable check list"; return 1
+  if [ "$rc" -ne 0 ]; then
+    ATTEMPT_ERR="gh pr checks exited $rc"; return 1
   fi
-  if [ "$rc" -eq 1 ]; then
-    case "$out" in
-      "$NO_CHECKS_STEM"*) ci_kind="none"; ci_lines=""; return 0 ;;
-    esac
+  if [ "$out" = "none" ]; then
+    ci_kind="none"; ci_lines=""; return 0
   fi
-  ATTEMPT_ERR="gh pr checks exited $rc"; return 1
+  kind="$(printf '%s' "$out" | jq -r "$CI_JQ" 2>/dev/null)"
+  case "$kind" in
+    green|pending|failing|skipped)
+      ci_kind="$kind"
+      ci_lines="$(printf '%s' "$out" | jq -r '.[] | "check| " + ([.name, .state, .bucket] | @json)' 2>/dev/null)"
+      return 0
+      ;;
+  esac
+  ATTEMPT_ERR="gh pr checks printed no usable check list"; return 1
 }
 
 # lessons_eof — the end-of-file check over the LESSONS.md diff, one awk state machine. Lines before
@@ -403,6 +408,14 @@ case "$stop_rc" in
     exit 3
     ;;
 esac
+
+# The forge backend is checked once, after the stop check (a set stop switch still reads as
+# floor=stop) and before the first query, so an unusable backend ends the run with forge.sh's own
+# message instead of being absorbed by the retry blocks below and reported as a failed read.
+if ! "$FORGE" backend >/dev/null; then
+  echo "merge-floor.sh: no usable forge backend — see the forge.sh message above; nothing was queried" >&2
+  exit 2
+fi
 
 # ---- 2-5. default branch, fetch, rail, PR read ---------------------------------------------------
 
@@ -659,7 +672,7 @@ fi
 lessons_files_ev=""
 added_lines=""
 if [ "$governance" = "lessons-only" ] && $harness_ok; then
-  lf_out="$(gh pr view "$pr" --json changedFiles,files)"; lf_rc=$?
+  lf_out="$("$FORGE" change view "$pr" --json changedFiles,files)"; lf_rc=$?
   lf_token=""
   if [ "$lf_rc" -eq 0 ]; then
     lf_token="$(printf '%s' "$lf_out" | jq -r "$LESSONS_FILES_JQ" 2>/dev/null | tr -d '\r')"

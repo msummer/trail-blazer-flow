@@ -103,7 +103,8 @@ rule, and otherwise leaves it to the sandbox. `templates/codex.rules` has three 
   too; a restore issued from inside a script or a compound command matches nothing and fails on
   `.git/index.lock`.
 - **Forbidden** — a port of `templates/repo-settings.json`'s bare deny entries (the ones with no
-  `git -C` prefix, which Codex's rules can't express at all): `gh pr merge`, `git push --force`
+  `git -C` prefix, which Codex's rules can't express at all): `gh pr merge`, `forge.sh change merge`
+  (the merge verb the forge layer does not have yet, denied in advance), `git push --force`
   (and `-f`, `--force-with-lease`), `git reset --hard`, `git clean`, `rm -rf`, `git branch -D
   main`, `git push origin main`, and `codex-scheduled-run.sh` — a scheduled Codex run is launched
   by launchd, never from inside a session (see "Scheduling unattended runs (macOS)" below).
@@ -738,8 +739,8 @@ nothing but this repo's own files.
   `issue authors`, `issue label-events`) plus a `host_executable` pin; the live gate (G10) covered
   one-token rules only, so whether Codex matches a multi-token prefix beside a pinned executable
   is unconfirmed. No skill calls `forge.sh` itself yet, and `find-planning-work.sh`,
-  `find-implementation-work.sh`, `harness-status.sh` and `check-harness.sh` reach it from inside
-  their own gated runs.
+  `find-implementation-work.sh`, `harness-status.sh`, `check-harness.sh`, `merge-floor.sh` and
+  `check-decision-record.sh` reach it from inside their own gated runs.
 - **No merge autonomy.** Per [ADR 0002](../adr/0002-codex-compatibility.md) decision 4, Codex
   support ships without merge autonomy or Autonomy mode: interactive sessions are supervised, and
   scheduled unattended `codex exec` runs (since the #429 gate) plan, implement, verify and open

@@ -12,6 +12,8 @@ blanket `Bash(forge.sh:*)` entry, and no entry for a `forge-*.sh` backend — se
 Edit/Write, the build/test runners, and carries the deny-list (no merge, no force-push, no
 `reset --hard`). The `gh pr merge` deny is the merge-autonomy off-switch: it ships on, and
 lifting it is a human edit reserved for repos that define a CLAUDE.md merge autonomy policy.
+`Bash(forge.sh change merge:*)` sits beside it in the deny list: `forge.sh` has no merge verb yet,
+and the entry keeps one a later part adds from being a default.
 `Bash(codex-scheduled-run.sh:*)` (#427) sits in both lists: the allow entry exists only for the
 `bin/` bijection, and the deny, which takes precedence (see "Safety model"), keeps any Claude Code
 session from launching a scheduled Codex run.

@@ -2213,7 +2213,10 @@
         "forge-backend-env-github-outside-repo",
         "forge-backend-found-in-own-dir",
         "forge-backend-missing-beside-copy",
+        "forge-change-checks-argv",
+        "forge-change-checks-none",
         "forge-change-list-argv",
+        "forge-change-view-argv",
         "forge-comment-updated-argv",
         "forge-gh-failure-passes-through",
         "forge-impl-intent-argv",
@@ -3170,6 +3173,246 @@
       ],
       "expect_fail": [
         "forge-status-decoy-forge-not-run"
+      ]
+    },
+    {
+      "name": "691-floor-nocheck",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-backend-",
+      "edits": [
+        {
+          "from": "if ! \"$FORGE\" backend >/dev/null; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "floor-backend-bogus-exits-2",
+        "floor-backend-decoy-not-run"
+      ]
+    },
+    {
+      "name": "691-floor-check-before-stop",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-backend-",
+      "edits": [
+        {
+          "from": "# The forge backend is checked once, after the stop check (a set stop switch still reads as\n# floor=stop) and before the first query, so an unusable backend ends the run with forge.sh's own\n# message instead of being absorbed by the retry blocks below and reported as a failed read.\nif ! \"$FORGE\" backend >/dev/null; then\n  echo \"merge-floor.sh: no usable forge backend — see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n\n",
+          "to": ""
+        },
+        {
+          "from": "stop_check=\"\"\n",
+          "to": "if ! \"$FORGE\" backend >/dev/null; then\n  echo \"merge-floor.sh: no usable forge backend — see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\nstop_check=\"\"\n"
+        }
+      ],
+      "expect_fail": [
+        "floor-backend-bogus-exits-2"
+      ]
+    },
+    {
+      "name": "691-floor-path-first",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-backend-",
+      "edits": [
+        {
+          "from": "FORGE=\"$script_dir/forge.sh\"",
+          "to": "FORGE=\"$(command -v forge.sh || printf '%s' \"$script_dir/forge.sh\")\""
+        }
+      ],
+      "expect_fail": [
+        "floor-backend-decoy-not-run"
+      ]
+    },
+    {
+      "name": "691-floor-none-ignored",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-ci-",
+      "edits": [
+        {
+          "from": "if [ \"$out\" = \"none\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "floor-ci-no-checks",
+        "floor-ci-no-checks-allowed"
+      ]
+    },
+    {
+      "name": "691-floor-rc-branch-dropped",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-read-checks-",
+      "edits": [
+        {
+          "from": "if [ \"$rc\" -ne 0 ]; then\n    ATTEMPT_ERR=\"gh pr checks exited $rc\"; return 1",
+          "to": "if false; then\n    ATTEMPT_ERR=\"gh pr checks exited $rc\"; return 1"
+        }
+      ],
+      "expect_fail": [
+        "floor-read-checks-text"
+      ]
+    },
+    {
+      "name": "691-floor-none-prefix",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-read-checks-",
+      "edits": [
+        {
+          "from": "if [ \"$out\" = \"none\" ]; then",
+          "to": "if [ \"${out#none}\" != \"$out\" ]; then"
+        }
+      ],
+      "expect_fail": [
+        "floor-read-checks-none-exact"
+      ]
+    },
+    {
+      "name": "691-floor-files-fields",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-",
+      "edits": [
+        {
+          "from": "change view \"$pr\" --json changedFiles,files",
+          "to": "change view \"$pr\" --json files"
+        }
+      ],
+      "expect_fail": [
+        "floor-argv-intent",
+        "floor-argv-retry",
+        "floor-lessons-append-passes",
+        "floor-lessons-diff-fails-closed",
+        "floor-lessons-files-fail",
+        "floor-lessons-files-read-fails",
+        "floor-lessons-midfile-insert",
+        "floor-lessons-new-file-passes",
+        "floor-never-mutates",
+        "floor-untrusted-text-fixed-prefix"
+      ]
+    },
+    {
+      "name": "691-gh-change-view-verb",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-",
+      "edits": [
+        {
+          "from": "exec gh pr view \"$@\"",
+          "to": "exec gh issue view \"$@\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-view-argv"
+      ]
+    },
+    {
+      "name": "691-gh-change-checks-verb",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-",
+      "edits": [
+        {
+          "from": "gh pr checks \"$3\" --json \"$5\" 2>&1",
+          "to": "gh pr view \"$3\" --json \"$5\" 2>&1"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-checks-argv"
+      ]
+    },
+    {
+      "name": "691-gh-checks-stem-anywhere",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-",
+      "edits": [
+        {
+          "from": "        \"$NO_CHECKS_STEM\"*)",
+          "to": "        *\"$NO_CHECKS_STEM\"*)"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-checks-none"
+      ]
+    },
+    {
+      "name": "691-gh-checks-any-rc",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-",
+      "edits": [
+        {
+          "from": "if [ \"$rc\" -eq 1 ]; then",
+          "to": "if [ \"$rc\" -ne 0 ]; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-checks-none"
+      ]
+    },
+    {
+      "name": "691-gh-checks-status-swallowed",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-",
+      "edits": [
+        {
+          "from": "    exit \"$rc\"\n",
+          "to": "    exit 0\n"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-checks-none"
+      ]
+    },
+    {
+      "name": "691-forge-change-number-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part3",
+      "edits": [
+        {
+          "from": "valid_number \"$3\" || usage_err \"change $2: '$3' is not a change number\"",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part3"
+      ]
+    },
+    {
+      "name": "691-forge-change-json-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part3",
+      "edits": [
+        {
+          "from": "valid_fields \"$5\" || usage_err \"change $2: --json value '$5' is not a comma-separated field list\"",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part3"
+      ]
+    },
+    {
+      "name": "691-forge-merge-verb-added",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part3",
+      "edits": [
+        {
+          "from": "      view|checks)",
+          "to": "      view|checks|merge)"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part3"
       ]
     }
   ]

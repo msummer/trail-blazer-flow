@@ -25,10 +25,20 @@
 #                                gh label list [--limit N] --json F [--jq J]
 #   change list --state open --json F [--limit N]
 #                                gh pr list --state open --json F [--limit N]
+#   change view N --json F       gh pr view N --json F
+#   change checks N --json F     gh pr checks N --json F, its stdout and stderr read together; when gh
+#                                exits 1 with output starting "no checks reported on the", this prints
+#                                exactly `none` and exits 0 (the contract value for a change with no
+#                                checks); any other non-zero status is gh's own, its output on stderr
 #
 # No error output is suppressed here: a caller that wants a quiet failure redirects it itself.
 set -euo pipefail
 export LC_ALL=C
+
+# The text gh prints, on exit 1, for a change whose head commit has no checks at all (measured on
+# gh 2.102.0). `change checks` recognises it only as the START of the output. If gh rewords it, a
+# caller that opts a no-CI repo in holds every change: fail closed, and loud.
+NO_CHECKS_STEM='no checks reported on the'
 
 if [ "$#" -lt 2 ]; then
   echo "forge-github.sh: unsupported command '${1:-}' (run through forge.sh)" >&2
@@ -176,6 +186,30 @@ case "$group:$verb" in
     set -- pr list --state "$state" --json "$json"
     if [ -n "$limit" ]; then set -- "$@" --limit "$limit"; fi
     exec gh "$@"
+    ;;
+  change:view)
+    shift 2
+    exec gh pr view "$@"
+    ;;
+  change:checks)
+    # The streams are read together, as the merge floor's own call always did: a gh that prints
+    # text on stderr while exiting 0 yields output a caller's JSON parse rejects, not a clean list.
+    rc=0
+    out="$(gh pr checks "$3" --json "$5" 2>&1)" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+      printf '%s\n' "$out"
+      exit 0
+    fi
+    if [ "$rc" -eq 1 ]; then
+      case "$out" in
+        "$NO_CHECKS_STEM"*)
+          printf 'none\n'
+          exit 0
+          ;;
+      esac
+    fi
+    printf '%s\n' "$out" >&2
+    exit "$rc"
     ;;
   *)
     echo "forge-github.sh: unsupported verb '$group $verb' (run through forge.sh)" >&2

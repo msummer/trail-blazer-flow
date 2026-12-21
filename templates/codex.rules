@@ -24,6 +24,7 @@ prefix_rule(pattern = ["gh"], decision = "allow", justification = "harness reads
 
 # --- forbidden: ports of templates/repo-settings.json's bare deny entries ----------------------
 prefix_rule(pattern = ["gh", "pr", "merge"], decision = "forbidden", justification = "merges stay a human or an explicit grant's decision")
+prefix_rule(pattern = ["forge.sh", "change", "merge"], decision = "forbidden", justification = "merges stay a human or an explicit grant's decision")
 prefix_rule(pattern = ["git", "push", "--force"], decision = "forbidden", justification = "force-push can discard remote history")
 prefix_rule(pattern = ["git", "push", "-f"], decision = "forbidden", justification = "force-push can discard remote history")
 prefix_rule(pattern = ["git", "push", "--force-with-lease"], decision = "forbidden", justification = "force-push can discard remote history")

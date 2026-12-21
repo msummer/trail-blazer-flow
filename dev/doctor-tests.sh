@@ -4,7 +4,8 @@
 # (bin/check-harness.sh), its scoped-autonomy companion script (bin/check-decision-record.sh),
 # (#408) the Codex compatibility installer (bin/codex-setup.sh), and (#427) the launchd-driven
 # unattended `codex exec` wrapper (bin/codex-scheduled-run.sh) — and, since #690, the argument
-# lists the doctor's copy sends to gh through bin/forge.sh and its backend (recorded behind a
+# lists the doctor's copy (and, since #691, check-decision-record.sh's copy) sends to gh through
+# bin/forge.sh and its backend (recorded behind a
 # wrapper around the unchanged stub) and the doctor's backend, gh-installed and gh-authenticated
 # verdicts — not this repo's own gate (that's
 # dev/selfcheck.sh + dev/selfcheck-tests.sh). Builds throwaway
@@ -893,11 +894,12 @@ run_doctor() {
 
 # run_record_check DIR PATHVAL ISSUE — same idiom as run_doctor (a plain statement, never a
 # command substitution), running the fixture's own copy of bin/check-decision-record.sh against
-# ISSUE; leaves $doctor_out/$doctor_rc set, so the same expect/expect_rc/expect_absent helpers
+# ISSUE with HARNESS_FORGE=github (a case sets $doctor_forge, possibly empty, to run with another
+# value); leaves $doctor_out/$doctor_rc set, so the same expect/expect_rc/expect_absent helpers
 # apply unchanged.
 run_record_check() {
   local dir="$1" pathval="$2" issue="$3"
-  doctor_out="$(cd "$dir" && HOME="$dir/home" CLAUDE_CONFIG_DIR="$dir/claudecfg" PATH="$pathval" "$bash_bin" "$dir/bin/check-decision-record.sh" "$issue" 2>&1)"
+  doctor_out="$(cd "$dir" && HOME="$dir/home" CLAUDE_CONFIG_DIR="$dir/claudecfg" HARNESS_FORGE="${doctor_forge-github}" PATH="$pathval" "$bash_bin" "$dir/bin/check-decision-record.sh" "$issue" 2>&1)"
   doctor_rc=$?
 }
 
@@ -10340,6 +10342,83 @@ case_doctor_forge_decoy_not_run() {
   expect_no_file "$decoy/.ran"
 }
 
+# record-forge-argv — check-decision-record.sh, run end to end against the recording wrapper, reaches
+# gh with exactly the one body read it always made, through forge.sh and its backend.
+# mutant:691-record-field — the body read asks for more fields than the body.
+case_record_forge_argv() {
+  local dir; dir="$(mk_repo record-forge-argv scoped verbatim)"
+  local ghdir="$tmpbase/record-forge-argv-gh" wrap="$tmpbase/record-forge-argv-wrap"
+  build_stub_gh "$ghdir"
+  build_recording_wrapper "$wrap" "$ghdir"
+  write_record_body "$ghdir" '## Binding decisions
+
+### Escalation triggers
+text
+
+### Migration posture
+text
+
+### Worked example
+text'
+  run_record_check "$dir" "$wrap:$ghdir:$PATH" 42
+  expect_rc 0
+  expect "PASS  section: Binding decisions"
+  expect_argv_log "$wrap" '<issue><view><42><--json><body>'
+}
+
+# record-forge-no-backend — with no HARNESS_FORGE and an origin forge.sh does not recognise, the
+# checker exits 2 before it fetches anything: forge.sh's own message and the checker's own line,
+# no report, and no gh call. The runner merges stdout and stderr, so no stream is claimed.
+# mutant:691-record-nocheck — deletes the up-front check, so the fetch runs against the unusable backend.
+case_record_forge_no_backend() {
+  local dir; dir="$(mk_repo record-forge-no-backend scoped verbatim)"
+  local ghdir="$tmpbase/record-forge-no-backend-gh" wrap="$tmpbase/record-forge-no-backend-wrap"
+  local doctor_forge=""
+  build_stub_gh "$ghdir"
+  build_recording_wrapper "$wrap" "$ghdir"
+  write_record_body "$ghdir" '## Binding decisions
+
+### Escalation triggers
+text'
+  run_record_check "$dir" "$wrap:$ghdir:$PATH" 42
+  expect_rc 2
+  expect "check-decision-record.sh: no usable forge backend"
+  expect "origin host is not github.com or gitlab.com"
+  expect_absent "== decision record"
+  expect_no_file "$wrap/.argv-calls"
+}
+
+# record-forge-decoy-not-run — check-decision-record.sh runs forge.sh from its own directory only: a
+# copy with no forge.sh beside it exits 2, and a decoy forge.sh earlier on PATH, which would answer
+# the check, never runs.
+# mutant:691-record-path-first — looks forge.sh up on PATH before the script's own directory.
+case_record_forge_decoy_not_run() {
+  local dir; dir="$(mk_repo record-forge-decoy-not-run scoped verbatim)"
+  local ghdir="$tmpbase/record-forge-decoy-not-run-gh" decoy="$tmpbase/record-forge-decoy-not-run-decoy"
+  build_stub_gh "$ghdir"
+  mkdir -p "$decoy"
+  rm -f "$dir/bin/forge.sh"
+  printf '#!%s\ntouch %q\nexit 0\n' "$bash_bin" "$decoy/.ran" > "$decoy/forge.sh"
+  chmod +x "$decoy/forge.sh"
+  run_record_check "$dir" "$decoy:$ghdir:$PATH" 42
+  expect_rc 2
+  expect "check-decision-record.sh: no usable forge backend"
+  expect_no_file "$decoy/.ran"
+}
+
+# template-forge-merge-denied — the merge verb stays denied under the forge layer as it is under the
+# forge CLI: the permission template's deny list carries the forge.sh change merge entry, and the
+# Codex rules template forbids the same three-word prefix.
+# mutant:691-template-deny-dropped — drops the entry from the permission template's deny list.
+# mutant:691-rules-forbid-dropped — drops the forbidden rule from the Codex rules template.
+case_template_forge_merge_denied() {
+  local hits
+  hits="$(jq -r '.permissions.deny[] | select(. == "Bash(forge.sh change merge:*)")' "$root/templates/repo-settings.json")"
+  [ "$hits" = "Bash(forge.sh change merge:*)" ] || { __ok=0; __why="${__why}the deny entry is missing from the permission template\n"; }
+  grep -qF -- 'prefix_rule(pattern = ["forge.sh", "change", "merge"], decision = "forbidden"' "$root/templates/codex.rules" \
+    || { __ok=0; __why="${__why}the forbidden rule is missing from the Codex rules template\n"; }
+}
+
 # name|fn|desc
 cases=(
   "settings-missing|case_settings_missing|settings block: file missing"
@@ -10424,6 +10503,10 @@ cases=(
   "doctor-gh-not-installed|case_doctor_gh_not_installed|no gh on PATH prints the not-installed FAIL"
   "doctor-gh-not-authenticated|case_doctor_gh_not_authenticated|a gh whose auth status fails prints the not-authenticated FAIL naming gh auth login"
   "doctor-forge-decoy-not-run|case_doctor_forge_decoy_not_run|the doctor runs forge.sh from its own directory only, never a decoy on PATH"
+  "record-forge-argv|case_record_forge_argv|check-decision-record.sh reaches gh with exactly the one issue body read it always made"
+  "record-forge-no-backend|case_record_forge_no_backend|check-decision-record.sh exits 2 before any fetch when the backend is unusable"
+  "record-forge-decoy-not-run|case_record_forge_decoy_not_run|check-decision-record.sh runs forge.sh from its own directory only, never a decoy on PATH"
+  "template-forge-merge-denied|case_template_forge_merge_denied|the permission template denies forge.sh change merge and the Codex rules template forbids it"
   "crlf-jq-stub-control|case_crlf_jq_stub_control|CR-emitting jq stub (#674): appends a CR to every output line and keeps the real jq's non-zero exit"
   "crlf-jq-deny-filter|case_crlf_jq_deny_filter|CR-emitting jq (#674): the template's merge deny entry is still filtered out, so a lifted merge deny is not reported missing"
   "crlf-jq-drift-allow|case_crlf_jq_drift_allow|CR-emitting jq (#674): the allow-list drift WARN names the missing entry without a trailing CR"

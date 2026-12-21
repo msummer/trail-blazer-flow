@@ -15,6 +15,8 @@
 #   forge.sh repo protection <owner/name> <branch> [--rules]
 #   forge.sh label list --json <fields> [--limit <n>] [--jq <filter>]
 #   forge.sh change list --state open --json <fields> [--limit <n>]
+#   forge.sh change view <number> --json <fields>
+#   forge.sh change checks <number> --json <fields>
 #   forge.sh backend
 #
 # This script validates the verb and its arguments (anything else exits 2 with a reason on stderr
@@ -43,7 +45,7 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 
 usage_err() {
   echo "forge.sh: $1" >&2
-  echo "forge.sh: usage: forge.sh issue list|view|authors|label-events|comment-updated ... | auth check | repo info|protection ... | label list ... | change list ... | backend (see docs/reference/forge.md)" >&2
+  echo "forge.sh: usage: forge.sh issue list|view|authors|label-events|comment-updated ... | auth check | repo info|protection ... | label list ... | change list|view|checks ... | backend (see docs/reference/forge.md)" >&2
   exit 2
 }
 
@@ -247,6 +249,12 @@ case "$group" in
     [ "$#" -ge 2 ] || usage_err "change needs a verb"
     case "$2" in
       list) validate_read "change list" " --state --json --limit " 1 "${@:3}" ;;
+      view|checks)
+        [ "$#" -eq 5 ] || usage_err "change $2 <number> --json <fields>"
+        valid_number "$3" || usage_err "change $2: '$3' is not a change number"
+        [ "$4" = "--json" ] || usage_err "change $2: expected --json after the number"
+        valid_fields "$5" || usage_err "change $2: --json value '$5' is not a comma-separated field list"
+        ;;
       *) usage_err "unknown change verb '$2'" ;;
     esac
     ;;
