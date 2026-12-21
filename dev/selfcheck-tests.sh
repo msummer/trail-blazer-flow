@@ -517,12 +517,13 @@ p_4_47() { edit "$1/bin/cleanup-after-merge.sh" 's/harness-orphan-notice/harness
 # within the extracted query lines only, never the whole file, so the appended comment's own
 # occurrence cannot stand in for the one deleted from the real line; this case pins that the
 # extraction still fails it, identically to p_4_48_missing_token's own message.
-# p_4_48_missing_search_token is the --search kind of the same edit: it deletes
-# ` -label:$ESCALATION_LABEL` from the FIRST (four-space-indented) --search line of
-# bin/find-implementation-work.sh, the one discovery script that still builds its own search
-# strings. p_4_48_forge_extraction misspells `--state` in bin/find-planning-work.sh's intent lines
-# so the script yields no query line of either kind: without the per-script floor the implementer
-# script's own --search lines alone would let the check pass.
+# p_4_48_missing_impl_token is the same edit on bin/find-implementation-work.sh's first
+# (four-space-indented) forge intent line, the ready query. p_4_48_missing_search_token is the
+# --search kind of the check: no discovery script builds its own search string any more, so it
+# appends a `--search "` line lacking ` -label:$ESCALATION_LABEL` to bin/find-implementation-work.sh,
+# which clause (c) must count and fail. p_4_48_forge_extraction misspells `--state` in
+# bin/find-planning-work.sh's intent lines so the script yields no query line of either kind:
+# without the per-script floor the other script's intent lines alone would let the check pass.
 # p_4_48_no_skill_mention replaces every occurrence of "needs-human" in
 # skills/issue-implementer/SKILL.md with a near-miss spelling, so the literal value no longer
 # appears anywhere in the one instruction surface clause (d) checks.
@@ -533,7 +534,8 @@ p_4_48_missing_token_masked() {
   edit "$1/bin/find-planning-work.sh" 's/^  --state open --without-label plan-proposed --without-label plan-approved --without-label no-plan --without-label "\$ESCALATION_LABEL" \\$/  --state open --without-label plan-proposed --without-label plan-approved --without-label no-plan \\/'
   printf '%s\n' '# every query passes --without-label "$ESCALATION_LABEL"' | append "$1/bin/find-planning-work.sh"
 }
-p_4_48_missing_search_token() { edit "$1/bin/find-implementation-work.sh" 's/^    --search "is:open is:issue label:plan-approved -label:pr-open -label:impl-blocked -label:\$ESCALATION_LABEL" \\$/    --search "is:open is:issue label:plan-approved -label:pr-open -label:impl-blocked" \\/'; }
+p_4_48_missing_impl_token() { edit "$1/bin/find-implementation-work.sh" 's/^    --state open --label plan-approved --without-label pr-open --without-label impl-blocked --without-label "\$ESCALATION_LABEL" \\$/    --state open --label plan-approved --without-label pr-open --without-label impl-blocked \\/'; }
+p_4_48_missing_search_token() { printf '    --search "is:open is:issue label:plan-approved -label:pr-open" \\\n' | append "$1/bin/find-implementation-work.sh"; }
 p_4_48_forge_extraction() { edit "$1/bin/find-planning-work.sh" 's/--state open/--sate open/g'; }
 p_4_48_no_skill_mention() { edit "$1/skills/issue-implementer/SKILL.md" 's/needs-human/needs-huamn/g'; }
 # p_4_49_* (#310) — rename/alter characters INSIDE the identifier/value, never append a suffix
@@ -557,8 +559,10 @@ p_4_49_applied()    { printf 'gh issue edit 1 --add-label harness-stop\n' | appe
 # empty (clause a). p_4_50_drift alters bin/harness-status.sh's own TRIAGED_HELD_LABEL value
 # (characters changed inside the token, not a suffix) so it is no longer among the labels
 # bin/setup-labels.sh creates (clause b). p_4_50_missing_token deletes the
-# ' -label:$TRIAGED_HELD_LABEL' token from list_followups()'s own --search line, leaving it the
-# only 'is:issue label:no-plan' line lacking the token (clause c). p_4_50_applied appends a line
+# ' --without-label "$TRIAGED_HELD_LABEL"' token from list_followups()'s own forge intent line,
+# leaving it the only '--label no-plan' line lacking the token (clause c, forge kind).
+# p_4_50_missing_search_token is the --search kind of clause (c): it appends a `--search "` line
+# naming 'is:issue label:no-plan' without the token to bin/harness-status.sh. p_4_50_applied appends a line
 # applying the triaged-held label via --add-label to bin/harness-status.sh (the same append target
 # p_4_44/p_1_1/p_1_7/p_4_49_applied already prove trips nothing ELSE besides what each is meant
 # to), so clause (d)'s ERE scan finds a match in bin/*.sh — since #355, that same bare 'gh issue
@@ -566,7 +570,8 @@ p_4_49_applied()    { printf 'gh issue edit 1 --add-label harness-stop\n' | appe
 # expected set below is {1.9 4.50}, not {4.50} alone.
 p_4_50_extraction()     { edit "$1/bin/harness-status.sh" 's/TRIAGED_HELD_LABEL/TRIAGED_HELD_LBEL/g'; }
 p_4_50_drift()          { edit "$1/bin/harness-status.sh" 's/^TRIAGED_HELD_LABEL="triaged-held"$/TRIAGED_HELD_LABEL="triaged-hled"/'; }
-p_4_50_missing_token()  { edit "$1/bin/harness-status.sh" 's/^    --search "is:open is:issue label:no-plan -label:\$TRIAGED_HELD_LABEL" \\$/    --search "is:open is:issue label:no-plan" \\/'; }
+p_4_50_missing_token()  { edit "$1/bin/harness-status.sh" 's/^    --state open --label no-plan --without-label "\$TRIAGED_HELD_LABEL" \\$/    --state open --label no-plan \\/'; }
+p_4_50_missing_search_token() { printf '    --search "is:open is:issue label:no-plan" \\\n' | append "$1/bin/harness-status.sh"; }
 p_4_50_applied()        { printf 'gh issue edit 1 --add-label triaged-held\n' | append "$1/bin/harness-status.sh"; }
 # p_4_51_* (#353) — rename/alter characters INSIDE the identifier/value, never append a suffix
 # (LESSON 2026-09-04b). Both mutate bin/harness-status.sh (the extraction source for both of
@@ -1107,15 +1112,17 @@ cases=(
   "4.48-not-created|4.6 4.48|p_4_48_not_created|rename the label inside bin/setup-labels.sh's create_or_update call only (characters changed inside the token, not a suffix), so the value the three ESCALATION_LABEL declarations agree on is no longer among the labels setup-labels.sh creates -- measured: 4.6's pre-existing label bijection ALSO fails (the same edit removes 'needs-human' from what setup-labels.sh creates while bin/check-harness.sh's doctor loop still requires it) alongside \"4.48 ESCALATION_LABEL ('needs-human') is not among the labels bin/setup-labels.sh creates\" (73 pass, 2 fail)"
   "4.48-missing-token|4.48|p_4_48_missing_token|delete the --without-label \"\$ESCALATION_LABEL\" token from exactly ONE of the forge intent lines in bin/find-planning-work.sh (the needs_initial_plan query, the first/non-retry two-space-indented occurrence only, distinguished from its byte-identical four-space-indented retry duplicate by indentation) -- measured: \"4.48 1 of N discovery query lines lack the escalation exclusion\""
   "4.48-missing-token-masked|4.48|p_4_48_missing_token_masked|the identical missing-token edit as 4.48-missing-token, PLUS one appended comment line carrying the token elsewhere in bin/find-planning-work.sh (non-vacuity: the extraction counts the token within the extracted query lines only, so the comment cannot stand in for the deleted occurrence) -- measured: the same \"discovery query lines lack the escalation exclusion\" message"
-  "4.48-missing-search-token|4.48|p_4_48_missing_search_token|delete the -label:\$ESCALATION_LABEL token from the first (four-space-indented) --search line of bin/find-implementation-work.sh, the --search kind of the same check -- measured: the same \"discovery query lines lack the escalation exclusion\" message"
-  "4.48-forge-extraction|4.48|p_4_48_forge_extraction|misspell --state in bin/find-planning-work.sh's intent lines so it yields no query line of either kind (the per-script floor: the implementer script's own --search lines alone must not let the check pass) -- measured: \"no discovery query lines ... found in: bin/find-planning-work.sh (structure changed)\""
+  "4.48-missing-impl-token|4.48|p_4_48_missing_impl_token|delete the --without-label \"\$ESCALATION_LABEL\" token from the first (four-space-indented) forge intent line of bin/find-implementation-work.sh, the ready query -- the same \"discovery query lines lack the escalation exclusion\" message"
+  "4.48-missing-search-token|4.48|p_4_48_missing_search_token|append a --search \" line lacking the -label:\$ESCALATION_LABEL token to bin/find-implementation-work.sh, the --search kind of the same check -- the same \"discovery query lines lack the escalation exclusion\" message"
+  "4.48-forge-extraction|4.48|p_4_48_forge_extraction|misspell --state in bin/find-planning-work.sh's intent lines so it yields no query line of either kind (the per-script floor: the other script's intent lines alone must not let the check pass) -- \"no discovery query lines ... found in: bin/find-planning-work.sh (structure changed)\""
   "4.48-no-skill-mention|4.48|p_4_48_no_skill_mention|replace every occurrence of 'needs-human' in skills/issue-implementer/SKILL.md with a near-miss spelling (characters changed inside the token, not a suffix) -- measured: \"4.48 ESCALATION_LABEL value ('needs-human') not found in skills/issue-implementer/SKILL.md\" (74 pass, 1 fail)"
   "4.49-drift|4.49|p_4_49_drift|alter one character inside bin/harness-stop.sh's own STOP_LABEL value (characters changed inside the token, not a suffix) so it is no longer among the labels bin/setup-labels.sh creates -- measured: \"4.49 STOP_LABEL ('harness-stpo') is not among the labels bin/setup-labels.sh creates\" (75 pass, 1 fail)"
   "4.49-extraction|4.49|p_4_49_extraction|rename STOP_LABEL to STOP_LBEL throughout bin/harness-stop.sh (both the declaration and its usage()-text use site) so the gate's anchored extraction comes back empty -- measured: \"4.49 bin/harness-stop.sh's STOP_LABEL=\\\"...\\\" line didn't match (structure changed) — extraction failed\" (75 pass, 1 fail)"
   "4.49-applied|1.9 4.49|p_4_49_applied|append 'gh issue edit 1 --add-label harness-stop' to bin/harness-status.sh — since #355 (assertion 1.9), this same bare unguarded write also trips the new gh-issue-write scan -- measured failing set: {1.9 4.49} (79 pass, 2 fail)"
   "4.50-extraction|4.50|p_4_50_extraction|rename TRIAGED_HELD_LABEL to TRIAGED_HELD_LBEL throughout bin/harness-status.sh (both the declaration and its list_followups() use site) so the gate's anchored extraction comes back empty -- measured: \"4.50 bin/harness-status.sh's TRIAGED_HELD_LABEL=\\\"...\\\" line didn't match (structure changed) — extraction failed\" (77 pass, 1 fail)"
   "4.50-drift|4.50|p_4_50_drift|alter one character inside bin/harness-status.sh's own TRIAGED_HELD_LABEL value (characters changed inside the token, not a suffix) so it is no longer among the labels bin/setup-labels.sh creates -- measured: \"4.50 TRIAGED_HELD_LABEL ('triaged-hled') is not among the labels bin/setup-labels.sh creates\" (77 pass, 1 fail)"
-  "4.50-missing-token|4.50|p_4_50_missing_token|delete the ' -label:\$TRIAGED_HELD_LABEL' token from list_followups()'s own --search line in bin/harness-status.sh, the only 'is:issue label:no-plan' --search line in that script -- measured: \"4.50 1 of 1 'is:issue label:no-plan' --search lines in bin/harness-status.sh lack the -label:\$TRIAGED_HELD_LABEL token\" (77 pass, 1 fail)"
+  "4.50-missing-token|4.50|p_4_50_missing_token|delete the --without-label \"\$TRIAGED_HELD_LABEL\" token from list_followups()'s own forge intent line in bin/harness-status.sh, the only '--label no-plan' intent line in that script -- \"4.50 1 of 1 held-follow-up query lines in bin/harness-status.sh lack the triaged-held exclusion\""
+  "4.50-missing-search-token|4.50|p_4_50_missing_search_token|append a --search \" line naming 'is:issue label:no-plan' without the -label:\$TRIAGED_HELD_LABEL token to bin/harness-status.sh, the --search kind of clause (c) -- \"4.50 1 of 2 held-follow-up query lines in bin/harness-status.sh lack the triaged-held exclusion\""
   "4.50-applied|1.9 4.50|p_4_50_applied|append 'gh issue edit 1 --add-label triaged-held' to bin/harness-status.sh — since #355 (assertion 1.9), this same bare unguarded write also trips the new gh-issue-write scan -- measured failing set: {1.9 4.50} (79 pass, 2 fail)"
   "4.51-extraction|4.51|p_4_51_extraction|rename STOP_ROUTE_PREFIX to STOP_ROUTE_PREFX throughout bin/harness-status.sh (both the declaration and its jq --arg use site) so the gate's anchored extraction comes back empty -- measured: \"4.51 a STOP_*_PREFIX or STOP_STATE_{SET,CLEAR,UNKNOWN} declaration didn't match (structure changed) in bin/harness-status.sh — extraction failed\" (78 pass, 1 fail)"
   "4.51-drift|4.51|p_4_51_drift|alter one character inside bin/harness-status.sh's own STOP_STATE_UNKNOWN value (characters removed inside the token, not a suffix) so the stop=<state> concatenation no longer appears as a fixed string in bin/harness-stop.sh -- measured: \"4.51 bin/harness-stop.sh is missing one or more of bin/harness-status.sh's own stop-grammar tokens as fixed strings: 'stop=unkown'\" (78 pass, 1 fail)"

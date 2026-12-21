@@ -18,6 +18,10 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #690: forge layer part 2: implementation discovery, `harness-status.sh` and the doctor call `gh`
+  only through `bin/forge.sh`, same commands. A non-github.com `origin` now also stops them, and
+  the doctor FAILs naming the fix (`HARNESS_FORGE` or a `## Forge` section). No new permission
+  entries; no consumer step beyond #689's.
 - #689: forge layer part 1: planning calls `gh` only through `bin/forge.sh`, same commands; a
   non-github.com `origin` now stops planning. Re-copy the permissions (four `forge.sh` entries);
   add `## Forge` (`host: github`) on GitHub Enterprise or an SSH alias; re-run `codex-setup.sh`.

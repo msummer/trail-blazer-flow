@@ -8,7 +8,8 @@ The forge layer is the one place the harness talks to the code host
 ([ADR 0003](../adr/0003-forge-layer.md)). A harness script runs `bin/forge.sh <group> <verb> …`
 instead of calling `gh` itself; `forge.sh` validates the call, chooses the backend, and runs that
 backend, `bin/forge-<name>.sh`, which turns the verb into the host's own command. Today there is one
-backend, GitHub (`bin/forge-github.sh`), and one script on the layer, `bin/find-planning-work.sh`.
+backend, GitHub (`bin/forge-github.sh`), and four scripts on the layer: `bin/find-planning-work.sh`,
+`bin/find-implementation-work.sh`, `bin/harness-status.sh` and the doctor, `bin/check-harness.sh`.
 The GitHub backend issues the same `gh` argument lists the script used to issue inline, retries
 included (the retries stay in the caller). A new verb, argument value or output shape is recorded
 here in the same pull request that adds it.
@@ -20,7 +21,13 @@ forge.sh issue list --state open [--label <name>]... [--without-label <name>]...
                     --json <fields> [--limit <n>] [--jq <filter>]
 forge.sh issue view <number> --json <fields>
 forge.sh issue authors
-forge.sh issue label-events <number> <label>
+forge.sh issue label-events <number> <label> [--added-and-closed]
+forge.sh issue comment-updated <comment-id>
+forge.sh auth check
+forge.sh repo info --json <fields> [--jq <filter>]
+forge.sh repo protection <owner/name> <branch> [--rules]
+forge.sh label list --json <fields> [--limit <n>] [--jq <filter>]
+forge.sh change list --state open --json <fields> [--limit <n>]
 forge.sh backend
 ```
 
@@ -36,6 +43,13 @@ the PATH (see "Own-directory resolution").
 | `issue view` | `<number>` then `--json <fields>` | one JSON object with the requested fields |
 | `issue authors` | none | one line per open issue, pull requests excluded: `<number> <association> <login>` (association `MISSING`, login `unknown` when the forge omits it) |
 | `issue label-events` | `<number> <label>` | one line per label event (the label added or removed) naming `<label>` on that issue: its timestamp |
+| `issue label-events` | `<number> <label> --added-and-closed` | one line per event that is either an addition of `<label>` (never a removal) or a close of the issue: `<event> <timestamp> <actor>`, event `labeled` or `closed`, actor `unknown` when the event carries none |
+| `issue comment-updated` | `<comment-id>` | the comment's last-edit timestamp, one line, or nothing at all when the host reports none |
+| `auth check` | none | whatever the forge CLI's own status command prints (for GitHub, gh's account and token-scope report, passed through unchanged; discard it and never log it); the exit status says whether the forge CLI is installed and authenticated |
+| `repo info` | `--json <fields>` (required, once); `--jq <filter>` (at most once) | the repository's requested fields as JSON; with `--jq`, whatever the filter prints |
+| `repo protection` | `<owner/name> <branch>`, then optionally `--rules` | the branch's protection document as JSON; with `--rules`, the JSON array of rules in force on the branch. The call fails when there is no such document |
+| `label list` | `--json <fields>` (required, once); `--limit <n>`, `--jq <filter>` (each at most once) | the repository's labels as JSON with the requested fields; with `--jq`, whatever the filter prints |
+| `change list` | `--state open` (required, once); `--json <fields>` (required, once); `--limit <n>` (at most once) | JSON array of open changes (pull requests) with the requested fields |
 | `backend` | none | the chosen backend's name, one line |
 
 Argument rules, all checked by `forge.sh` before any backend runs:
@@ -50,13 +64,20 @@ Argument rules, all checked by `forge.sh` before any backend runs:
   label flags is the order they are applied in.
 - `--search` is not an argument. A caller states intent (a state and labels); the backend builds
   whatever query language its host needs.
+- `<owner/name>` is exactly two parts of `[A-Za-z0-9._-]` joined by one `/`, neither part empty,
+  `.` or `..`. `<branch>` is not empty, does not start with `-`, and holds no whitespace, control
+  character, `~ ^ : ? * [` or backslash, no `..` and no `@{` (the version-control tool refuses every
+  one of those in a branch name too). Both are spliced into a request path, so a value that could
+  widen or redirect it is refused. `<comment-id>` is digits only. The fifth argument of
+  `issue label-events`, when present, is exactly `--added-and-closed`, and the last argument of
+  `repo protection`, when present, is exactly `--rules`.
 - A flag with no value, an unknown flag, a repeated single-use flag, and an unknown group or verb
   are refused.
 
 **Output shapes.** `issue list` and `issue view` print JSON, with the field names and value shapes
 the host's own command prints for the same `--json` list. `issue list --jq`, `issue authors` and
-`issue label-events` print text lines, because they hand a filter's output through unchanged. The
-line formats are the ones in the table. **Timestamps** in a `label-events` line are UTC and
+`issue label-events` print text lines, because they hand a filter's output through unchanged, and so
+do `issue comment-updated` and any verb given `--jq`. The line formats are the ones in the table. **Timestamps** in a `label-events` line are UTC and
 whole-second, `YYYY-MM-DDTHH:MM:SSZ`; the harness compares them as strings.
 
 **Streams.** stdout carries the verb's output only; diagnostics go to stderr. `forge.sh` writes no
@@ -70,6 +91,7 @@ stderr itself.
 | 0 | Success. `forge.sh backend` exits 0 only when a backend is chosen and installed |
 | 2 | Usage error: an unaccepted shape (a reason on stderr, nothing on stdout, no backend run). Also the status of a backend that refuses a verb it does not implement |
 | 3 | No usable backend: a bad `HARNESS_FORGE` value, a malformed `## Forge` section, an unknown or absent `origin` host, or a backend that is not installed. One stderr message names the three ways to fix it (`HARNESS_FORGE`, the `## Forge` section of `CLAUDE.md`, the `origin` host) |
+| 127 | `auth check` only: the forge CLI is not installed (the backend says so on stderr). Every other verb leaves 127 to the backend's own status |
 | anything else | The backend's own status — for GitHub, `gh`'s (1, 2 and 4 are all possible), so a caller treats any non-zero status of a verb as a failure and uses `forge.sh backend` to tell a missing backend from an outage |
 
 ## Backend choice
@@ -97,13 +119,19 @@ with `host: github`, or sets `HARNESS_FORGE=github`.
 **The up-front check.** A script that moves onto the layer runs `forge.sh backend` once before any
 query. Callers discard stderr and retry a failed query after a backoff, so an unusable backend that
 only surfaced inside a query would be read as an outage and reported as an empty result.
-`find-planning-work.sh` exits 2 when the check fails, printing forge.sh's message and its own line,
-and queries nothing.
+`find-planning-work.sh`, `find-implementation-work.sh` and `harness-status.sh` exit 2 when the check
+fails, printing forge.sh's message and their own line, and query nothing (`harness-status.sh` runs
+neither discovery script nor the stop check either). The doctor runs the check before its first
+forge read and, when it fails, prints one `FAIL` line, `no usable forge backend — <reason>`, none
+of its three `gh` auth lines, and takes the "gh not ready" branch of every check that needs the
+forge; a doctor run against a repository the layer can serve prints nothing extra.
 
 ## Own-directory resolution
 
-`forge.sh` runs `forge-<name>.sh` from its own directory only, and `find-planning-work.sh` runs
-`forge.sh` from its own directory only: a same-named file earlier on the PATH, such as one a
+`forge.sh` runs `forge-<name>.sh` from its own directory only, and `find-planning-work.sh`,
+`find-implementation-work.sh`, `harness-status.sh` and `check-harness.sh` each run `forge.sh` from
+their own directory only (`harness-status.sh` finds its other siblings on the PATH first, never
+`forge.sh`): a same-named file earlier on the PATH, such as one a
 subagent wrote into the workspace, is never run. A fixture that copies a script copies the forge
 files beside it.
 
@@ -115,10 +143,19 @@ files beside it.
 | `issue view` | `gh issue view <number> --json <fields>` |
 | `issue authors` | `gh api "repos/{owner}/{repo}/issues?state=open&per_page=100" --paginate --jq <filter>`, the filter dropping pull requests and printing the three fields above |
 | `issue label-events` | `gh api "repos/{owner}/{repo}/issues/<number>/events?per_page=100" --paginate --jq <filter>`, the filter keeping the `labeled` and `unlabeled` events whose label is `<label>` and printing `.created_at` |
+| `issue label-events … --added-and-closed` | the same call with a filter keeping the `labeled` events whose label is `<label>` and the `closed` events, printing `"\(.event) \(.created_at) \(.actor.login // "unknown")"` |
+| `issue comment-updated` | `gh api "repos/{owner}/{repo}/issues/comments/<comment-id>" --jq '.updated_at // empty'` |
+| `auth check` | `gh auth status`; exit 127 with a stderr message, without calling `gh`, when `gh` is not on the PATH |
+| `repo info` | `gh repo view --json <fields>`, then `--jq <filter>` if given |
+| `repo protection` | `gh api "repos/<owner/name>/branches/<branch>/protection"`; with `--rules`, `gh api "repos/<owner/name>/rules/branches/<branch>?per_page=100"` |
+| `label list` | `gh label list`, then `--limit <n>` if given, then `--json <fields>`, then `--jq <filter>` if given |
+| `change list` | `gh pr list --state open --json <fields>`, then `--limit <n>` if given |
 
 `<q>` is `is:open is:issue` followed by ` label:<name>` for each `--label` and ` -label:<name>` for
 each `--without-label`, in the order the flags were given, passed as one argument. Both `--paginate`
-filters run once per page (as one array document), so each starts with `.[] | `. Limits such as the
+filters run once per page (as one array document), so each starts with `.[] | `. A
+`comment-updated` call prints nothing, with exit 0, when the comment has no `updated_at`, which is
+how a caller tells that from a failed read. Limits such as the
 number of comments `issue list --json comments` returns per issue are `gh`'s own.
 
 ## Permissions
@@ -130,6 +167,11 @@ not granted by default. A backend takes no entry: only `forge.sh` runs it. The C
 mirrors this with four three-token `prefix_rule`s and a `host_executable` pin for `forge.sh`, and
 never gates a backend. The gate's `bin/` bijection (assertion 2.4) accepts either entry form,
 exempts `bin/forge-*.sh`, and fails a script that has both a blanket and per-verb entries.
+
+The verbs added by the second move onto the layer (`issue comment-updated`, `issue label-events
+--added-and-closed`, `auth check`, `repo info`, `repo protection`, `label list`, `change list`) have
+no allow entry and no Codex rule: only the harness scripts above run them, under each script's own
+entry, and no skill does.
 
 `hooks/agent-boundary.sh` does not yet deny `forge.sh`, so the implementer and verifier subagents,
 which inherit the allow list, can run the read verbs; see "Known gaps" in

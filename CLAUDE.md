@@ -115,7 +115,7 @@ rolling pool `dev/selfcheck-tests.sh` uses — one child per case, sized from th
 finish in, a child that dies before reporting counting as a FAIL naming the case; its time-bound
 rows run in that pool like every other row. The suite runs in CI as the third command, but
 it is not part of `dev/selfcheck.sh` itself; run it by hand whenever `bin/check-harness.sh`,
-`bin/check-decision-record.sh`, `bin/governance-paths.sh`, `bin/reserve-paths.sh`,
+`bin/forge.sh`, `bin/forge-github.sh`, `bin/check-decision-record.sh`, `bin/governance-paths.sh`, `bin/reserve-paths.sh`,
 `bin/changelog-merge.sh`, `bin/codex-setup.sh`, or `bin/codex-scheduled-run.sh` changes.
 
 `dev/hook-tests.sh` is a separate negative-test harness for all five plugin-shipped `PreToolUse`
@@ -161,7 +161,8 @@ fifth command, but it is not part of `dev/selfcheck.sh` itself; run it by hand w
 scripts, `bin/find-planning-work.sh` and `bin/find-implementation-work.sh`, for their
 consumer, `bin/harness-status.sh`, for the merge floor, `bin/merge-floor.sh`, for the tracker
 projection, `bin/tracker-sync.sh`, and for the forge layer, `bin/forge.sh` and `bin/forge-github.sh`
-(the planning script's only route to `gh`): it builds
+(the route to `gh` of the planning script, the implementation script, `bin/harness-status.sh` and
+the doctor): it builds
 throwaway fixture directories under `mktemp`, with a stub `gh` on `PATH`, and runs the real
 script(s) against each, pinning the comment-
 and issue-author trust gate, plan selection, plan-binding approval provenance,
@@ -314,15 +315,17 @@ This repo deliberately does **not** aim to pass `bin/check-harness.sh` — that 
   like `bin/forge.sh` that must never be granted whole (the gate's bijection assertion checks
   this, and fails a script that has both forms). On Codex,
   `bin/` is never on the shell PATH (ADR 0002 P5) — `bin/codex-setup.sh` (#408) installs a rules
-  file that gates each script that calls `gh` (directly, or through `harness-status.sh`) or
-  writes `.git`, by its absolute install path instead (see `docs/reference/codex.md`; `forge.sh`
+  file that gates each script that calls `gh` (directly, through `forge.sh`, or through
+  `harness-status.sh`) or writes `.git`, by its absolute install path instead (see `docs/reference/codex.md`; `forge.sh`
   is gated per read verb, and its backends never) — except
   `bin/codex-scheduled-run.sh` (#427), which the rules file forbids outright, never gates: a
   scheduled Codex run must never be launched from inside a session — and
   `bin/harness-status.sh` and `bin/reconcile-ledger.sh`
-  resolve their own sibling scripts with PATH first, falling back to their own directory, while
+  resolve their own sibling scripts with PATH first, falling back to their own directory (but
+  `bin/harness-status.sh` never looks `bin/forge.sh` up on PATH), while
   `bin/merge-floor.sh` resolves its siblings from its own directory only, and
-  `bin/find-planning-work.sh` runs `bin/forge.sh`, which runs its backend, from its own directory
+  `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`, `bin/harness-status.sh` and
+  `bin/check-harness.sh` run `bin/forge.sh`, which runs its backend, from their own directory
   only. Scripts
   meant only for developing this repo (not for consumers) go in `dev/` instead. `hooks/*.sh` is a
   third case: invoked by Claude Code itself (via `hooks/hooks.json`), never by the model issuing
