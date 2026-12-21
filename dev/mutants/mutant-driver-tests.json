@@ -58,6 +58,7 @@
         "shard-partition",
         "shard-precedence",
         "shard-unset-unchanged",
+        "suite-forge-env",
         "suite-no-summary",
         "suite-runs-from-copy",
         "total-mismatch",
@@ -130,6 +131,21 @@
       ],
       "expect_fail": [
         "suite-no-summary"
+      ]
+    },
+    {
+      "name": "drv-forge",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "",
+      "edits": [
+        {
+          "from": "&& HARNESS_FORGE=github bash \"$copy/$suite\"",
+          "to": "&& bash \"$copy/$suite\""
+        }
+      ],
+      "expect_fail": [
+        "suite-forge-env"
       ]
     },
     {

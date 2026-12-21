@@ -159,8 +159,9 @@ fifth command, but it is not part of `dev/selfcheck.sh` itself; run it by hand w
 
 `dev/planning-tests.sh` is a separate negative-test harness for both of this repo's discovery
 scripts, `bin/find-planning-work.sh` and `bin/find-implementation-work.sh`, for their
-consumer, `bin/harness-status.sh`, for the merge floor, `bin/merge-floor.sh`, and for the tracker
-projection, `bin/tracker-sync.sh`: it builds
+consumer, `bin/harness-status.sh`, for the merge floor, `bin/merge-floor.sh`, for the tracker
+projection, `bin/tracker-sync.sh`, and for the forge layer, `bin/forge.sh` and `bin/forge-github.sh`
+(the planning script's only route to `gh`): it builds
 throwaway fixture directories under `mktemp`, with a stub `gh` on `PATH`, and runs the real
 script(s) against each, pinning the comment-
 and issue-author trust gate, plan selection, plan-binding approval provenance,
@@ -176,7 +177,11 @@ check (passing, failing, failing closed), the retry-once rule, and a never-mutat
 runs the real `bin/tracker-sync.sh` against a stub `gh`, `git` and `date`: the "Tracker" section's
 absent and malformed tokens, the snapshot's state precedence and schema, every query site failing
 closed (a stale `state.json` removed), the size cap, and that it never writes to GitHub or the
-tracked tree. The stub
+tracked tree. Part 18 runs the real `bin/forge.sh` against small real git repos (with `HOME` and the
+global git config isolated) and an argv-recording `gh` that shows argument boundaries: the backend
+choice (`HARNESS_FORGE`, the `## Forge` section's malformed tokens, the `origin` host), the exact
+`gh` argument list each verb maps to, every rejected shape, and that a decoy `forge.sh` or backend
+on `PATH` never runs. The stub
 validates every `--json` field list a call
 sends against `gh`'s own documented field set, a family of `reject-<site>(-once)` fixture
 markers pins a bounded-retry-then-fail-closed shape at each script's batch `gh` call sites (the
@@ -185,8 +190,10 @@ fixture), `bin/tracker-sync.sh` retries none of its queries (Part 17's `reject-<
 a fail-closed skip on the first failure), and a stub `sleep` keeps the suite's wall clock free of the real backoff wait. It runs
 in CI as the sixth command, but it is not part of `dev/selfcheck.sh` itself; run it by hand
 whenever `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`,
-`bin/harness-status.sh`, `bin/merge-floor.sh`, `bin/tracker-sync.sh`, or
-`templates/tracker/index.html` changes.
+`bin/harness-status.sh`, `bin/merge-floor.sh`, `bin/tracker-sync.sh`, `bin/forge.sh`,
+`bin/forge-github.sh`, or `templates/tracker/index.html` changes. It reads the repository's own
+`origin` host unless `HARNESS_FORGE` is set, so run it from a checkout whose origin is on
+github.com, or with `HARNESS_FORGE=github` (the mutant driver sets it for every suite run).
 
 `dev/lock-tests.sh` is a separate negative-test harness for `bin/harness-lock.sh`, the
 single-flight lock that guards against two harness cycles running concurrently in one checkout:
@@ -222,7 +229,9 @@ that copy, and judges the observed failing-case set against the record's `expect
 upper bound (#582): a mutant passes when its failing set is non-empty and every failing case is
 named in `expect_fail`. An exact match prints the plain `PASS` line, a strict subset prints it
 plus a `    recorded <set>` line, and a survivor (nothing fails) or a failing case outside the
-recorded set is a `FAIL` with an `    expected <set>` line. A baseline run (no edits) proves each
+recorded set is a `FAIL` with an `    expected <set>` line. Every suite run, baseline and mutant alike,
+sets `HARNESS_FORGE=github`, because the scratch copy has no `.git` for `bin/forge.sh` to read an
+origin host from. A baseline run (no edits) proves each
 distinct `(suite, filter)` pair is clean before any dependent
 mutant is trusted; a red baseline short-circuits every mutant that depends on it. It runs mutants
 through a rolling pool of concurrent jobs — a new job starts whenever a running one finishes, and
@@ -278,7 +287,8 @@ validation, its composition with selection, and its no-op default), the verdict 
 and a non-empty strict subset of `expect_fail` pass, the latter with its `recorded` line; a
 survivor and a failing case outside `expect_fail` fail), `MUTANT_DRIVER_SKIP_SELF` (which records
 the skip drops and its count line, the exit 0 when nothing is left, its composition with the
-shard, its no-op when unset, empty or under change-based selection, and the value check), and the
+shard, its no-op when unset, empty or under change-based selection, and the value check), that a
+suite run sees `HARNESS_FORGE=github` even when the driver's own environment leaves it unset, and the
 CLI (`-j <n>`/`--serial`/`MUTANT_DRIVER_JOBS`/an
 unknown filter). It runs in CI as the last command in both the `selfcheck` and `selfcheck-macos` jobs
 (neither driver job runs it) — but since `selfcheck-macos`'s job-level `if:` (#365, #581) keeps
@@ -298,16 +308,22 @@ This repo deliberately does **not** aim to pass `bin/check-harness.sh` — that 
 - **Plugin/consumer boundary**: nothing project-specific belongs in `agents/` or `skills/` —
   that content belongs in a *consumer* repo's `CLAUDE.md`/`LESSONS.md` instead. See
   `docs/reference/architecture.md`'s "Distribution".
-- `bin/` is on consumers' Bash PATH **on Claude Code**; every `bin/*.sh` needs a matching allow
-  entry in `templates/repo-settings.json` (the gate's bijection assertion checks this). On Codex,
+- `bin/` is on consumers' Bash PATH **on Claude Code**; every `bin/*.sh` except a forge backend
+  (`bin/forge-*.sh`, ADR 0003) needs a matching allow entry in `templates/repo-settings.json` — a
+  blanket `Bash(<name>.sh:*)`, or per-verb `Bash(<name>.sh <verb words>:*)` entries for a script
+  like `bin/forge.sh` that must never be granted whole (the gate's bijection assertion checks
+  this, and fails a script that has both forms). On Codex,
   `bin/` is never on the shell PATH (ADR 0002 P5) — `bin/codex-setup.sh` (#408) installs a rules
   file that gates each script that calls `gh` (directly, or through `harness-status.sh`) or
-  writes `.git`, by its absolute install path instead (see `docs/reference/codex.md`) — except
+  writes `.git`, by its absolute install path instead (see `docs/reference/codex.md`; `forge.sh`
+  is gated per read verb, and its backends never) — except
   `bin/codex-scheduled-run.sh` (#427), which the rules file forbids outright, never gates: a
   scheduled Codex run must never be launched from inside a session — and
   `bin/harness-status.sh` and `bin/reconcile-ledger.sh`
   resolve their own sibling scripts with PATH first, falling back to their own directory, while
-  `bin/merge-floor.sh` resolves its siblings from its own directory only. Scripts
+  `bin/merge-floor.sh` resolves its siblings from its own directory only, and
+  `bin/find-planning-work.sh` runs `bin/forge.sh`, which runs its backend, from its own directory
+  only. Scripts
   meant only for developing this repo (not for consumers) go in `dev/` instead. `hooks/*.sh` is a
   third case: invoked by Claude Code itself (via `hooks/hooks.json`), never by the model issuing
   a Bash command, so a hook script takes no permission allow entry and stays out of the `bin/`
@@ -417,6 +433,8 @@ bin/merge-floor.sh
 bin/governance-paths.sh
 bin/harness-lock.sh
 bin/harness-stop.sh
+bin/forge.sh
+bin/forge-*.sh
 hooks/
 ```
 

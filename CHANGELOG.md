@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #689: forge layer part 1: planning calls `gh` only through `bin/forge.sh`, same commands; a
+  non-github.com `origin` now stops planning. Re-copy the permissions (four `forge.sh` entries);
+  add `## Forge` (`host: github`) on GitHub Enterprise or an SSH alias; re-run `codex-setup.sh`.
 - #684: ADR 0003 records a forge layer (`bin/forge.sh` as the only caller of a code-host command)
   and GitLab as a second backend, built in small pull requests to `main`. Accepted 2026-12-20;
   no behavior changes yet. No consumer step.

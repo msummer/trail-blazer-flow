@@ -56,7 +56,7 @@
 # trusted_author is false for this run (fail-closed) rather than dying or silently trusting; a
 # retry that succeeds sets counts.author_association_retried: true but never
 # author_association_unavailable, and the map is built from the SECOND attempt's output. #272/#273
-# extend the identical one-retry-then-fail-closed shape to the script's other three `gh` calls — the
+# extend the identical one-retry-then-fail-closed shape to the script's other three forge calls — the
 # needs_initial_plan query, the revision-candidates query, and the per-candidate issue fetch inside
 # the loop below — each with its own pair of counts flags/counter (see "counts gains" below); all
 # four sites share the single ASSOCIATION_RETRY_SLEEP backoff constant (see its own comment ahead
@@ -88,7 +88,7 @@
 # query below), candidates_query_retried / candidates_query_unavailable (the revision-candidates
 # query below), and fetch_retries (how many per-candidate issue fetches inside the loop needed a
 # retry, regardless of whether that retry succeeded) — the same *_retried / *_unavailable boolean
-# pair #246 established, applied to the two `gh issue list` calls: *_retried is true iff that
+# pair #246 established, applied to the two `forge.sh issue list` calls: *_retried is true iff that
 # query's FIRST attempt failed; *_unavailable is true only if BOTH attempts failed, in which case
 # that query's bucket (needs_initial_plan or needs_revision respectively) is reported empty for
 # this run instead of aborting the script — every fail-closed and retry path still exits 0 with one
@@ -131,7 +131,7 @@
 # and API-call count are exactly what they were before this flag existed. With the flag, a THIRD
 # bucket, awaiting_approval, is added: every needs_revision-candidate issue that has a latest
 # trusted plan, has NO newer trusted feedback (has_feedback false), whose selected plan comment
-# has a non-null url, and whose /issues/<n>/events read (one extra `gh api` call per such
+# has a non-null url, and whose label-events read (one extra `forge.sh issue label-events` call per such
 # candidate, not retried) shows no labeled or unlabeled plan-approved event at or after that
 # plan's createdAt. That last, inclusive (>=) window is what honours a label WITHDRAWAL — whether
 # a human removed plan-approved after adding it, or an earlier auto-approval was reverted — and
@@ -164,9 +164,9 @@
 # it out of has_feedback and out of plan selection. Honest limits: a stall record posted under a
 # harness identity that is not itself OWNER/MEMBER/COLLABORATOR never counts, so that issue retries
 # forever but is still reported every run (never silently dropped). Revision candidates are read
-# with `gh issue view`, which returns every comment, so their count is exact. The
-# needs_initial_plan query (`gh issue list --json comments`) sees only each issue's OLDEST 100
-# comments, so on an initial-plan issue with more comments than that the count can be off either
+# with `forge.sh issue view`, which returns every comment, so their count is exact. The
+# needs_initial_plan query (`forge.sh issue list --json comments`) sees only each issue's OLDEST 100
+# comments (GitHub's own page limit, applied by the backend), so on an initial-plan issue with more comments than that the count can be off either
 # way: stall records past the window are missed (the issue keeps retrying), and a trusted plan past
 # the window is missed too, so older stall records still count and a stall can escalate early —
 # the pre-#395 outcome, a needs-human escalation the maintainer clears.
@@ -195,12 +195,13 @@
 # To request a revision: a maintainer (OWNER/MEMBER/COLLABORATOR) comments on the issue. To
 # approve: add the plan-approved label.
 #
-# Requires: gh (authenticated), jq. Run from anywhere inside the repo.
+# Requires: the forge layer's backend for this repository (bin/forge.sh and its backend, run from
+# this script's own directory; for GitHub, gh authenticated), jq. Run from anywhere inside the repo.
 set -euo pipefail
 export LC_ALL=C
 # --carry-over (#312, ADR 0001 decision 6) — opt-in flag, off by default. With no argument the
 # script's behaviour and output are exactly what they were before this flag existed: no
-# awaiting_approval bucket, no new counts keys, and no extra `gh api` call. Any argument other
+# awaiting_approval bucket, no new counts keys, and no extra label-events call. Any argument other
 # than exactly `--carry-over` (including a second argument) is a usage error.
 carry_over=false
 case "$#" in
@@ -213,6 +214,16 @@ case "$#" in
     ;;
   *) echo "usage: find-planning-work.sh [--carry-over]" >&2; exit 2 ;;
 esac
+# FORGE — every read from the code forge goes through bin/forge.sh (ADR 0003), resolved from THIS
+# script's own directory only, never from PATH. The up-front check below runs before any query so
+# an unusable backend (an origin host forge.sh does not recognise, a bad HARNESS_FORGE value) stops
+# the run once, with forge.sh's own message, instead of being mistaken for an outage that the retry
+# blocks below would absorb, sleep on, and report as empty buckets.
+FORGE="$(cd "$(dirname "$0")" && pwd)/forge.sh"
+if ! "$FORGE" backend >/dev/null; then
+  echo "find-planning-work.sh: no usable forge backend — see the forge.sh message above; nothing was queried" >&2
+  exit 2
+fi
 awaiting_approval="[]"
 prior_approval_withheld=0
 approval_events_unreadable=0
@@ -271,17 +282,13 @@ STALL_FIELDS_JQ_DEF='def stall_fields:
 '
 
 # #202: gh has never exposed an issue-level authorAssociation `--json` field, so author
-# provenance is read from GitHub's REST issues endpoint into a number -> {author, association}
-# map, joined into both buckets below by issue number. read_issue_authors is the ONE copy of that
-# REST call (below, retried on failure) — the leading `.[] | ` in its --jq filter is load-bearing:
-# `gh api --paginate --jq` applies the filter to each page as ONE array document, not once per
-# element (the #196 lesson) — drop it and jq errors on the array, gh exits 1, and this branch
-# fail-closes for the wrong reason instead of building the map.
+# provenance is read through the forge layer's `issue authors` verb into a number ->
+# {author, association} map, joined into both buckets below by issue number. read_issue_authors is
+# the ONE copy of that call (below, retried on failure); the verb's output is one
+# "<number> <association> <login>" line per open issue, and the REST call and its --jq filter
+# (including the load-bearing leading `.[] | `, the #196 lesson) live in bin/forge-github.sh.
 read_issue_authors() {
-  gh api "repos/{owner}/{repo}/issues?state=open&per_page=100" --paginate --jq '
-    .[] | select(.pull_request == null)
-    | "\(.number) \(.author_association // "MISSING") \(.user.login // "unknown")"
-  ' 2>/dev/null
+  "$FORGE" issue authors 2>/dev/null
 }
 
 # #246: one bounded retry of read_issue_authors before fail-closing the whole run — the common
@@ -321,14 +328,14 @@ initial_query_unavailable=false
 candidates_query_retried=false
 candidates_query_unavailable=false
 fetch_retries=0
-if ! needs_initial_plan=$(gh issue list \
-  --search "is:open is:issue -label:plan-proposed -label:plan-approved -label:no-plan -label:$ESCALATION_LABEL" \
+if ! needs_initial_plan=$("$FORGE" issue list \
+  --state open --without-label plan-proposed --without-label plan-approved --without-label no-plan --without-label "$ESCALATION_LABEL" \
   --json number,title,url,author,comments \
   --limit "$LIMIT"); then
   initial_query_retried=true
   sleep "$ASSOCIATION_RETRY_SLEEP" || true
-  if needs_initial_plan=$(gh issue list \
-    --search "is:open is:issue -label:plan-proposed -label:plan-approved -label:no-plan -label:$ESCALATION_LABEL" \
+  if needs_initial_plan=$("$FORGE" issue list \
+    --state open --without-label plan-proposed --without-label plan-approved --without-label no-plan --without-label "$ESCALATION_LABEL" \
     --json number,title,url,author,comments \
     --limit "$LIMIT"); then
     echo "warn: needs_initial_plan query failed once — retried after 30s and succeeded (transient API blip absorbed)" >&2
@@ -356,14 +363,14 @@ needs_initial_plan=$(printf '%s' "$needs_initial_plan" | jq --arg trusted "$TRUS
 ')
 
 # Candidates for revision: awaiting review, not yet approved, not opted out.
-if ! candidates=$(gh issue list \
-  --search "is:open is:issue label:plan-proposed -label:plan-approved -label:no-plan -label:$ESCALATION_LABEL" \
+if ! candidates=$("$FORGE" issue list \
+  --state open --label plan-proposed --without-label plan-approved --without-label no-plan --without-label "$ESCALATION_LABEL" \
   --json number \
   --limit "$LIMIT" --jq '.[].number' | tr -d '\r'); then
   candidates_query_retried=true
   sleep "$ASSOCIATION_RETRY_SLEEP" || true
-  if candidates=$(gh issue list \
-    --search "is:open is:issue label:plan-proposed -label:plan-approved -label:no-plan -label:$ESCALATION_LABEL" \
+  if candidates=$("$FORGE" issue list \
+    --state open --label plan-proposed --without-label plan-approved --without-label no-plan --without-label "$ESCALATION_LABEL" \
     --json number \
     --limit "$LIMIT" --jq '.[].number' | tr -d '\r'); then
     echo "warn: revision-candidates query failed once — retried after 30s and succeeded (transient API blip absorbed)" >&2
@@ -391,10 +398,10 @@ for n in $candidates; do
   # discovery run (matters for unattended/scheduled runs). #272: a first failure is retried once
   # after the same guarded ASSOCIATION_RETRY_SLEEP backoff used above; only if BOTH attempts fail
   # is the issue skipped — simply reconsidered next time.
-  if ! issue=$(gh issue view "$n" --json number,title,url,author,comments 2>/dev/null); then
+  if ! issue=$("$FORGE" issue view "$n" --json number,title,url,author,comments 2>/dev/null); then
     fetch_retries=$((fetch_retries+1))
     sleep "$ASSOCIATION_RETRY_SLEEP" || true
-    if issue=$(gh issue view "$n" --json number,title,url,author,comments 2>/dev/null); then
+    if issue=$("$FORGE" issue view "$n" --json number,title,url,author,comments 2>/dev/null); then
       echo "warn: issue #$n: fetch failed once — retried after 30s and succeeded (transient API blip absorbed)" >&2
     else
       echo "warn: could not fetch issue #$n — skipping it this run" >&2
@@ -534,23 +541,21 @@ for n in $candidates; do
 
   # #312 (ADR 0001 decision 6) — carry-over auto-approval candidates: only computed under
   # --carry-over, only for an issue with a latest trusted plan (plan_url non-empty) and no newer
-  # trusted feedback. One extra `gh api` call per such candidate, made ONLY here — never for an
+  # trusted feedback. One extra label-events call per such candidate, made ONLY here — never for an
   # issue already in needs_revision (has_feedback excludes it above) or with no trusted plan at
   # all (plan_url is empty).
   plan_url=$(printf '%s' "$result" | jq -r '.plan_url // empty')
   plan_created_at=$(printf '%s' "$result" | jq -r '.plan_created_at // empty')
   if [ "$carry_over" = true ] && [ "$has_feedback" = "false" ] && [ -n "$plan_url" ]; then
-    # #312 — mirrors bin/find-implementation-work.sh's own events lookup shape (lines 627-630),
-    # widened to both labeled AND unlabeled plan-approved events so a label WITHDRAWAL (added
+    # #312 — mirrors bin/find-implementation-work.sh's own events lookup shape, whose filter now
+    # lives in bin/forge-github.sh for this script, widened to both labeled AND unlabeled
+    # plan-approved events so a label WITHDRAWAL (added
     # then removed, by a human or a prior auto-approval) is honoured too, and so a plan-approved
     # label whose addition simply hasn't reached GitHub's search index yet (search lag) still
     # withholds the candidate instead of risking a second audit comment. Not retried (unlike this
-    # script's other `gh` call sites, which each get one bounded retry): one warn, fail closed for
+    # script's other forge call sites, which each get one bounded retry): one warn, fail closed for
     # this one issue, and the next run retries it naturally.
-    if ! events=$(gh api "repos/{owner}/{repo}/issues/$n/events?per_page=100" --paginate --jq '
-        .[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "plan-approved")
-        | .created_at
-      ' 2>/dev/null); then
+    if ! events=$("$FORGE" issue label-events "$n" plan-approved 2>/dev/null); then
       echo "warn: issue #$n: could not read plan-approved label events — not evaluated for carry-over auto-approval this run" >&2
       approval_events_unreadable=$((approval_events_unreadable+1))
     else

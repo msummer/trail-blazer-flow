@@ -319,21 +319,36 @@ else
   bad "2.3 marketplace.json .plugins[0].name ('$mname') != plugin.json .name ('$pname')"
 fi
 
-# 2.4 — bijection: bin/*.sh basenames <-> 'Bash(<name>.sh:*)' allow entries in
-# templates/repo-settings.json. Report both directions separately.
-allow_list="$(jq -r '.permissions.allow[]? // empty' "$settings_json" 2>/dev/null \
-  | grep -oE '^Bash\([A-Za-z0-9._-]+\.sh:' \
-  | sed -E 's/^Bash\(//; s/:$//' \
+# 2.4 — bijection: bin/*.sh basenames, minus the forge backends (bin/forge-*.sh, which the layer's
+# dispatcher bin/forge.sh runs from its own directory and which are never granted), <-> the script
+# names in templates/repo-settings.json allow entries of either form: a blanket
+# 'Bash(<name>.sh:*)' or a per-verb 'Bash(<name>.sh <verb words>:*)'. Report both directions
+# separately, plus a third clause: a script that has per-verb entries must not also have a blanket
+# entry, which would grant every verb including any later write verb.
+allow_entries_24="$(jq -r '.permissions.allow[]? // empty' "$settings_json" 2>/dev/null \
+  | grep -oE '^Bash\([A-Za-z0-9._-]+\.sh(:| [a-z][a-z -]*:)')"
+allow_list="$(printf '%s\n' "$allow_entries_24" \
+  | sed -E 's/^Bash\(([A-Za-z0-9._-]+\.sh).*/\1/' \
   | sort -u)"
-bin_list="$( (cd "$root/bin" 2>/dev/null && ls -1 *.sh 2>/dev/null) | sort -u)"
+allow_blanket_24="$(printf '%s\n' "$allow_entries_24" \
+  | grep -E ':$' | grep -vE '^Bash\([A-Za-z0-9._-]+\.sh [a-z]' \
+  | sed -E 's/^Bash\(([A-Za-z0-9._-]+\.sh).*/\1/' \
+  | sort -u || true)"
+allow_verbs_24="$(printf '%s\n' "$allow_entries_24" \
+  | grep -E '^Bash\([A-Za-z0-9._-]+\.sh [a-z]' \
+  | sed -E 's/^Bash\(([A-Za-z0-9._-]+\.sh).*/\1/' \
+  | sort -u || true)"
+bin_list="$( (cd "$root/bin" 2>/dev/null && ls -1 *.sh 2>/dev/null) | sed '/^forge-.*\.sh$/d' | sort -u)"
 scripts_without_grant="$(comm -13 <(_lines "$allow_list") <(_lines "$bin_list"))"
 grants_without_script="$(comm -23 <(_lines "$allow_list") <(_lines "$bin_list"))"
-if [ -z "$scripts_without_grant" ] && [ -z "$grants_without_script" ]; then
-  ok "2.4 bin/*.sh <-> templates/repo-settings.json allow-list bijection holds"
+blanket_with_verbs_24="$(comm -12 <(_lines "$allow_blanket_24") <(_lines "$allow_verbs_24"))"
+if [ -z "$scripts_without_grant" ] && [ -z "$grants_without_script" ] && [ -z "$blanket_with_verbs_24" ]; then
+  ok "2.4 bin/*.sh (minus bin/forge-*.sh backends) <-> templates/repo-settings.json allow-list bijection holds, and no script has both per-verb and blanket entries"
 else
   msg="2.4 bijection broken:"
   [ -n "$scripts_without_grant" ] && msg="$msg bin/ script(s) with no allow entry: $(printf '%s' "$scripts_without_grant" | tr '\n' ' ');"
   [ -n "$grants_without_script" ] && msg="$msg allow entry(ies) with no bin/ script: $(printf '%s' "$grants_without_script" | tr '\n' ' ');"
+  [ -n "$blanket_with_verbs_24" ] && msg="$msg script(s) with both a blanket and per-verb entries: $(printf '%s' "$blanket_with_verbs_24" | tr '\n' ' ');"
   bad "$msg"
 fi
 
@@ -1719,14 +1734,19 @@ fi
 # anchored single-line sed -nE extraction (the 4.35/4.45 idiom); an empty extraction on ANY of the
 # three FAILs loudly ("structure changed") rather than passing vacuously; (b) that value is one of
 # the labels bin/setup-labels.sh actually creates — the same create_or_update "…" extraction 4.6/
-# 4.35 already use; (c) every `--search "` line in the two DISCOVERY scripts (not
+# 4.35 already use; (c) every discovery query line in the two DISCOVERY scripts (not
 # bin/harness-status.sh — its own three pre-existing `--search`-bearing functions, list_proposed,
 # list_blocked, and list_followups, are deliberately untouched, see that script's header) carries
-# the literal `-label:$ESCALATION_LABEL` token — the `--search "` lines are
-# extracted into a variable first, then grep -cF counts the token WITHIN that extracted set only
-# (fed via a here-string, per assertion 1.7), never against the whole file, so a token appearing
-# elsewhere in the file (e.g. in a comment) can never mask a --search line that itself lacks it; the
-# two totals are summed across both scripts; (d) the literal label value appears (fixed-string) in
+# the escalation exclusion. Two kinds of line count, each within its own extracted set: a
+# `--search "` line (bin/find-implementation-work.sh still builds its own search strings) must
+# carry the literal `-label:$ESCALATION_LABEL` token, and a forge intent line (a line that begins,
+# after indentation, with `--state `, as in bin/find-planning-work.sh's calls to bin/forge.sh) must
+# carry the literal `--without-label "$ESCALATION_LABEL"`. Each kind is extracted into a variable
+# first, then grep -cF counts the token WITHIN that extracted set only (fed via a here-string, per
+# assertion 1.7), never against the whole file, so a token appearing elsewhere in the file (e.g. in
+# a comment) can never mask a query line that itself lacks it; the totals are summed across both
+# scripts, and each script must yield at least one query line of either kind, so a reshaped query
+# can never silently leave the check; (d) the literal label value appears (fixed-string) in
 # skills/issue-implementer/SKILL.md, the one instruction surface that names it individually.
 # Proves only that the label vocabulary agrees end to end, not that any script's runtime behaviour
 # is correct — the same honest limit 4.33/4.34/4.35/4.45/4.46's comments state.
@@ -1739,26 +1759,30 @@ elif [ "$el_planning" != "$el_impl" ] || [ "$el_planning" != "$el_status" ]; the
   bad "4.48 ESCALATION_LABEL disagrees: bin/find-planning-work.sh='$el_planning' bin/find-implementation-work.sh='$el_impl' bin/harness-status.sh='$el_status'"
 else
   setup_labels_created_448="$(sed -nE 's/^create_or_update "([^"]+)".*/\1/p' "$root/bin/setup-labels.sh")"
-  search_total_448=0; search_with_label_448=0
+  search_total_448=0; search_with_label_448=0; empty_script_448=""
   for f_448 in bin/find-planning-work.sh bin/find-implementation-work.sh; do
     search_lines_448="$(grep -- '--search "' "$root/$f_448" || true)"
     n_total_448="$(grep -c -- '--search "' "$root/$f_448" || true)"
     n_with_448="$(grep -cF -- "-label:\$ESCALATION_LABEL" <<<"$search_lines_448" || true)"
-    search_total_448=$((search_total_448 + n_total_448))
-    search_with_label_448=$((search_with_label_448 + n_with_448))
+    forge_lines_448="$(grep -E -- '^[[:space:]]+--state ' "$root/$f_448" || true)"
+    f_total_448="$(grep -cE -- '^[[:space:]]+--state ' "$root/$f_448" || true)"
+    f_with_448="$(grep -cF -- "--without-label \"\$ESCALATION_LABEL\"" <<<"$forge_lines_448" || true)"
+    if [ "$((n_total_448 + f_total_448))" -eq 0 ]; then empty_script_448="$empty_script_448 $f_448"; fi
+    search_total_448=$((search_total_448 + n_total_448 + f_total_448))
+    search_with_label_448=$((search_with_label_448 + n_with_448 + f_with_448))
   done
   if [ -z "$setup_labels_created_448" ]; then
     bad "4.48 bin/setup-labels.sh's create_or_update lines didn't match (structure changed) — extraction failed"
   elif ! grep -qx -- "$el_planning" <<<"$setup_labels_created_448"; then
     bad "4.48 ESCALATION_LABEL ('$el_planning') is not among the labels bin/setup-labels.sh creates"
-  elif [ "$search_total_448" -eq 0 ]; then
-    bad "4.48 no --search \" lines found in bin/find-planning-work.sh or bin/find-implementation-work.sh (structure changed) — extraction failed"
+  elif [ -n "$empty_script_448" ]; then
+    bad "4.48 no discovery query lines (--search \" or forge --state) found in:$empty_script_448 (structure changed) — extraction failed"
   elif [ "$search_total_448" -ne "$search_with_label_448" ]; then
-    bad "4.48 $((search_total_448 - search_with_label_448)) of $search_total_448 discovery --search lines lack the -label:\$ESCALATION_LABEL token"
+    bad "4.48 $((search_total_448 - search_with_label_448)) of $search_total_448 discovery query lines lack the escalation exclusion (-label:\$ESCALATION_LABEL on a --search line, --without-label \"\$ESCALATION_LABEL\" on a forge --state line)"
   elif ! grep -qF -- "$el_planning" "$root/skills/issue-implementer/SKILL.md"; then
     bad "4.48 ESCALATION_LABEL value ('$el_planning') not found in skills/issue-implementer/SKILL.md"
   else
-    ok "4.48 ESCALATION_LABEL ('$el_planning') declared identically in all three scripts, created by setup-labels.sh, excluded by every discovery --search line, and named in skills/issue-implementer/SKILL.md"
+    ok "4.48 ESCALATION_LABEL ('$el_planning') declared identically in all three scripts, created by setup-labels.sh, excluded by every discovery query line, and named in skills/issue-implementer/SKILL.md"
   fi
 fi
 

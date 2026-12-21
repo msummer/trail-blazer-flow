@@ -109,9 +109,12 @@ rule, and otherwise leaves it to the sandbox. `templates/codex.rules` has three 
   by launchd, never from inside a session (see "Scheduling unattended runs (macOS)" below).
 - **Gated** — the harness scripts that call `gh` (directly, or through `harness-status.sh`)
   or write inside `.git` (`changelog-merge.sh`, `check-decision-record.sh`, `check-harness.sh`, `cleanup-after-merge.sh`,
-  `find-implementation-work.sh`, `find-planning-work.sh`, `harness-lock.sh`, `harness-status.sh`,
+  `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh`, `harness-lock.sh`, `harness-status.sh`,
   `harness-stop.sh`, `merge-floor.sh`, `reconcile-ledger.sh`, `setup-labels.sh`, `tracker-sync.sh`) each get an `allow` rule on their
-  bare name **plus** a `host_executable` pin to this install's own absolute `bin/` path. The pin
+  bare name — `forge.sh` one rule per read verb instead (`forge.sh issue list`, `issue view`,
+  `issue authors`, `issue label-events`), never a bare-name rule that would grant every verb — **plus** a
+  `host_executable` pin to this install's own absolute `bin/` path. A forge backend
+  (`forge-github.sh`) is never gated: only `forge.sh` runs it, from its own directory. The pin
   matters: an ungated bare-name rule matches *any* file with that basename, anywhere — including
   one a subagent writes into the workspace — so every `.sh` ALLOW rule in the installed file is
   `host_executable`-gated, with no exception. `codex-setup.sh`, `harness-version.sh`,
@@ -730,6 +733,12 @@ nothing but this repo's own files.
 
 ## Honest limits
 
+- **The per-verb `forge.sh` rules are not verified live (#689).** The rules file allows
+  `forge.sh` through four three-token `prefix_rule`s (`forge.sh issue list`, `issue view`,
+  `issue authors`, `issue label-events`) plus a `host_executable` pin; the live gate (G10) covered
+  one-token rules only, so whether Codex matches a multi-token prefix beside a pinned executable
+  is unconfirmed. No skill calls `forge.sh` itself yet, and `find-planning-work.sh` reaches it
+  from inside its own gated run.
 - **No merge autonomy.** Per [ADR 0002](../adr/0002-codex-compatibility.md) decision 4, Codex
   support ships without merge autonomy or Autonomy mode: interactive sessions are supervised, and
   scheduled unattended `codex exec` runs (since the #429 gate) plan, implement, verify and open
@@ -820,7 +829,8 @@ Report the resolved root once, in the run summary.
 
 - **Gated** (run outside the sandbox only through the installed rules — see "Rules" above):
   `changelog-merge.sh`, `check-decision-record.sh`, `check-harness.sh`, `cleanup-after-merge.sh`,
-  `find-implementation-work.sh`, `find-planning-work.sh`, `harness-lock.sh`, `harness-status.sh`,
+  `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh` (its four read verbs),
+  `harness-lock.sh`, `harness-status.sh`,
   `harness-stop.sh`, `merge-floor.sh`, `reconcile-ledger.sh`, `setup-labels.sh`, `tracker-sync.sh`.
 - **Ungated** (run sandboxed): `harness-version.sh`, `governance-paths.sh`, `reserve-paths.sh`,
   and `codex-setup.sh`, whose write mode runs once from a normal terminal, never in-session, while

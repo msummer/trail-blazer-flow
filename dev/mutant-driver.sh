@@ -61,6 +61,9 @@
 # EXACTLY ONCE — zero or multiple matches is a FAIL naming the edit index and the observed count,
 # never a silent no-op or an ambiguous rewrite.
 #
+# Every suite run (baseline and mutant alike) sets HARNESS_FORGE=github, because the scratch copy
+# has no .git for bin/forge.sh to read an origin host from, and every suite stubs gh.
+#
 # Verdict (#582): a record's expect_fail is an upper bound on what its mutant may fail, not an exact
 # prediction. A mutant PASSes when its failing set is non-empty and every failing case is named in
 # expect_fail: an exact match prints the PASS line alone, a strict subset prints the PASS line
@@ -749,7 +752,9 @@ lines_to_words() {
 parsed_ok=1; parsed_reason=""; parsed_total="-"; parsed_pass_names=""; parsed_fail_names=""
 run_suite_and_parse() {
   local copy="$1" suite="$2" filt="$3" out footer fp fc n_pass n_fail
-  out="$(cd "$copy" && bash "$copy/$suite" "$filt" 2>&1)"
+  # HARNESS_FORGE=github: the copy has no .git, so bin/forge.sh could not read an origin host to
+  # choose its backend; every driver suite stubs gh, so the GitHub backend is always the right one.
+  out="$(cd "$copy" && HARNESS_FORGE=github bash "$copy/$suite" "$filt" 2>&1)"
   footer="$(printf '%s\n' "$out" | sed -nE 's/^== summary: ([0-9]+) pass, ([0-9]+) fail ==$/\1 \2/p')"
   parsed_pass_names="$(printf '%s\n' "$out" | sed -nE 's/^  PASS  ([^ ]+) .*/\1/p')"
   parsed_fail_names="$(printf '%s\n' "$out" | sed -nE 's/^  FAIL  ([^ ]+) .*/\1/p')"

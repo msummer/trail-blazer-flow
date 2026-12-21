@@ -35,6 +35,8 @@
 │   ├── check-harness.sh           # mechanical preflight ("doctor"); safe to re-run any time
 │   ├── check-decision-record.sh   # scoped-autonomy: checks an issue body against a declared decision record
 │   ├── find-planning-work.sh
+│   ├── forge.sh                   # the forge layer's dispatcher: validates a read verb, chooses the backend, runs it (ADR 0003, #689) — see forge.md
+│   ├── forge-github.sh            # the GitHub backend, run only by forge.sh from its own directory; never granted or gated by itself (#689)
 │   ├── setup-labels.sh            # creates the workflow labels (run once per repo)
 │   ├── find-implementation-work.sh
 │   ├── harness-status.sh          # who acts next: harness queues vs. items waiting on the human
@@ -63,7 +65,7 @@
 │   ├── doctor-tests.sh           # fixture-based negative-test harness for bin/check-harness.sh, bin/governance-paths.sh, bin/reserve-paths.sh, bin/codex-setup.sh, bin/codex-scheduled-run.sh, AND bin/changelog-merge.sh (not run by the gate)
 │   ├── hook-tests.sh             # fixture-based negative-test harness for all five hooks/*.sh scripts, including Codex-shaped payload fixtures (#407) (not run by the gate)
 │   ├── cleanup-tests.sh          # fixture-based negative-test harness for bin/cleanup-after-merge.sh (not run by the gate)
-│   ├── planning-tests.sh         # fixture-based negative-test harness for bin/find-planning-work.sh, bin/find-implementation-work.sh, bin/harness-status.sh, bin/merge-floor.sh AND bin/tracker-sync.sh (not run by the gate)
+│   ├── planning-tests.sh         # fixture-based negative-test harness for bin/find-planning-work.sh, bin/find-implementation-work.sh, bin/harness-status.sh, bin/merge-floor.sh, bin/tracker-sync.sh AND the forge layer, bin/forge.sh and bin/forge-github.sh (not run by the gate)
 │   ├── lock-tests.sh             # fixture-based negative-test harness for bin/harness-lock.sh (not run by the gate)
 │   ├── stop-tests.sh             # fixture-based negative-test harness for bin/harness-stop.sh (not run by the gate)
 │   ├── mutant-driver.sh          # checked-in mutant driver: applies dev/mutants/*.json's recorded edits to a scratch copy and re-runs each record's suite (#359)
@@ -86,7 +88,9 @@ language ("plan issue 14"). On Claude Code, the `bin/` scripts are plain command
 session's PATH — that is why the per-repo permission entries are portable bare names
 (`Bash(check-harness.sh:*)`) rather than machine-specific plugin-cache paths. Codex has no such
 PATH (#408, ADR 0002 P5): `bin/codex-setup.sh` gates each script that calls `gh` (directly, or
-through `harness-status.sh`) or writes `.git` by its absolute install path instead — except
+through `harness-status.sh`) or writes `.git` by its absolute install path instead — `forge.sh`
+per read verb, and never a `forge-*.sh` backend, which only `forge.sh` runs, from its own
+directory — except
 `bin/codex-scheduled-run.sh` (#427), which the installed rules file `forbidden`s outright rather
 than gating: a scheduled Codex run must never be launched from inside a session — see
 `docs/reference/codex.md`.
