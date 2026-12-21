@@ -6239,11 +6239,17 @@ case_codex_setup_rules_content() {
 # codex-setup-rules-gated — the ALLOW-decision .sh prefix_rule names, the host_executable names,
 # and the set of listed scripts are all the SAME set; every host_executable path is exactly
 # <plugin>/bin/<name>; every one of those names exists under $root/bin; codex-setup.sh,
-# harness-version.sh, governance-paths.sh, reserve-paths.sh, and (#427) codex-scheduled-run.sh are
-# absent from both sets — the allow-decision filter on sh_names is what keeps codex-scheduled-run.sh's own
-# FORBIDDEN .sh prefix_rule from being counted as gated by coincidence.
+# harness-version.sh, governance-paths.sh, reserve-paths.sh, (#427) codex-scheduled-run.sh and the
+# forge backend forge-github.sh are absent from both sets — the allow-decision filter on sh_names
+# is what keeps codex-scheduled-run.sh's own FORBIDDEN .sh prefix_rule from being counted as gated
+# by coincidence. sh_names takes the FIRST token of every allow rule that starts with a .sh name,
+# so forge.sh, which is allowed per read verb (four three-token rules), joins the same set; the
+# case also requires all four verb rules and no one-token ["forge.sh"] rule, which would grant
+# every verb including any later write verb.
 # mutant:408-cx-host-exec-dropped — deleting one host_executable line from templates/codex.rules
 #   drops it from the installed rules file's own host_executable-name set, breaking the equality.
+# mutant:689-cx-forge-blanket — replacing one forge.sh verb rule with a one-token ["forge.sh"] rule
+#   leaves the name sets equal but fails the all-four-verbs and no-blanket-rule checks.
 case_codex_setup_rules_gated() {
   local plugin repo rules
   plugin="$(mk_cx_plugin cx-rules-gated-plugin 2.9.0)"
@@ -6253,12 +6259,12 @@ case_codex_setup_rules_gated() {
   rules="$repo/.codex/rules/trail-blazer-flow.rules"
   [ -f "$rules" ] || { __ok=0; __why="${__why}rules file missing\n"; return; }
   local sh_names hx_names want_names
-  sh_names="$(grep -oE '^prefix_rule\(pattern = \["[a-z-]+\.sh"\], decision = "allow"' "$rules" \
-    | sed -E 's/^prefix_rule\(pattern = \["([a-z-]+\.sh)"\], decision = "allow"/\1/' | sort -u)"
+  sh_names="$(grep -oE '^prefix_rule\(pattern = \["[a-z-]+\.sh"(, "[a-z-]+")*\], decision = "allow"' "$rules" \
+    | sed -E 's/^prefix_rule\(pattern = \["([a-z-]+\.sh)".*/\1/' | sort -u)"
   hx_names="$(grep -oE '^host_executable\(name = "[a-z-]+\.sh"' "$rules" \
     | sed -E 's/^host_executable\(name = "([a-z-]+\.sh)"/\1/' | sort -u)"
   want_names="$(printf '%s\n' changelog-merge.sh check-decision-record.sh check-harness.sh cleanup-after-merge.sh \
-    find-implementation-work.sh find-planning-work.sh harness-lock.sh harness-status.sh \
+    find-implementation-work.sh find-planning-work.sh forge.sh harness-lock.sh harness-status.sh \
     harness-stop.sh merge-floor.sh reconcile-ledger.sh setup-labels.sh tracker-sync.sh | sort -u)"
   [ "$sh_names" = "$want_names" ] || { __ok=0; __why="${__why}allow-rule .sh names != the listed scripts\ngot:\n$sh_names\n"; }
   [ "$hx_names" = "$want_names" ] || { __ok=0; __why="${__why}host_executable names != the listed scripts\ngot:\n$hx_names\n"; }
@@ -6268,8 +6274,16 @@ case_codex_setup_rules_gated() {
       || { __ok=0; __why="${__why}host_executable path for $n is not exactly <plugin>/bin/$n\n"; }
     [ -f "$root/bin/$n" ] || { __ok=0; __why="${__why}$n does not exist under $root/bin\n"; }
   done
+  local verb
+  for verb in list view authors label-events; do
+    grep -qF "prefix_rule(pattern = [\"forge.sh\", \"issue\", \"$verb\"], decision = \"allow\"" "$rules" \
+      || { __ok=0; __why="${__why}forge.sh issue $verb has no allow rule\n"; }
+  done
+  if grep -qF 'prefix_rule(pattern = ["forge.sh"]' "$rules"; then
+    __ok=0; __why="${__why}a one-token forge.sh rule would grant every verb\n"
+  fi
   local absent
-  for absent in codex-setup.sh harness-version.sh governance-paths.sh reserve-paths.sh codex-scheduled-run.sh; do
+  for absent in codex-setup.sh harness-version.sh governance-paths.sh reserve-paths.sh codex-scheduled-run.sh forge-github.sh; do
     case " $sh_names $hx_names " in
       *" $absent "*) __ok=0; __why="${__why}$absent unexpectedly gated\n" ;;
     esac

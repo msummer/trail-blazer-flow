@@ -602,6 +602,21 @@
       ]
     },
     {
+      "name": "689-cx-forge-blanket",
+      "target": "templates/codex.rules",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "codex-setup-",
+      "edits": [
+        {
+          "from": "prefix_rule(pattern = [\"forge.sh\", \"issue\", \"list\"], decision = \"allow\"",
+          "to": "prefix_rule(pattern = [\"forge.sh\"], decision = \"allow\""
+        }
+      ],
+      "expect_fail": [
+        "codex-setup-rules-gated"
+      ]
+    },
+    {
       "name": "408-cx-desc-escape",
       "target": "bin/codex-setup.sh",
       "suite": "dev/doctor-tests.sh",

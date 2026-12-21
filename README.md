@@ -531,6 +531,7 @@ item, including every hard floor, are in
 | 11 | `Tracker` | Optional | The URL of the repo's live tracker page and optional `section:` lines naming repo files to project onto it, `label-state:` lines mapping labels to display states, and optional `cycle-note: on` and `narrative: on` lines, read by the `tracker` skill ([tracker.md](docs/reference/tracker.md)) |
 | 12 | `Append-only changelog` | Optional | The changelog file and section that only ever grows, so a full-auto run can build issues that share it in parallel and settle its merge conflict mechanically ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
 | 13 | `Post-merge CI` | Optional | The workflows the serial merge train (Autonomous mode or full auto) waits for after each merge, and how long, so a red that only post-merge CI shows stops the run (full auto fixes it forward once). Needs the `Bash(gh run list:*)` grant ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
+| 14 | `Forge` | Optional | `host: github` (or `gitlab`), for a repo whose `origin` host is not github.com or gitlab.com (GitHub Enterprise, an SSH host alias), read by `bin/forge.sh` ([forge.md](docs/reference/forge.md)) |
 
 Example policy sections:
 
@@ -896,6 +897,8 @@ lives in [`docs/reference/`](docs/reference/README.md):
 - [Safety model](docs/reference/safety-model.md): hooks, provenance, trust gates, and the lock
 - [The live tracker](docs/reference/tracker.md): the page, the "Tracker" section, hand-written
   sections, the narrative, and its limits
+- [The forge layer](docs/reference/forge.md): `bin/forge.sh`, its read verbs, how the backend is
+  chosen, the GitHub mapping, and its permissions
 - [Architecture](docs/reference/architecture.md): repo layout, model tiering, and distribution
 - [Codex compatibility](docs/reference/codex.md): running this plugin on the Codex CLI —
   `codex-setup.sh`, the rules file, contract loading, the support matrix, removing the Codex

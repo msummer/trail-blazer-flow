@@ -966,6 +966,51 @@ EOF
   expect_out "    reason no-summary"
 }
 
+# mutant:drv-forge — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh. Drops the driver's own HARNESS_FORGE=github prefix on the suite run:
+# the fixture suite below passes its case-forge case only when that variable reads github, and the
+# case runs the driver with the variable unset, so without the prefix the baseline itself goes red
+# and the dependent mutant FAILs with reason baseline-red instead of PASSing.
+case_suite_forge_env() {
+  local dir; dir="$(fresh_driver_root suite-forge-env)"
+  printf 'STATE="normal"\n' > "$dir/state.sh"
+  mkdir -p "$dir/dev"
+  cat > "$dir/dev/forge-suite.sh" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+froot="$(cd "$(dirname "$0")/.." && pwd)"
+pass=0; fail=0
+case_ok()  { echo "  PASS  $1 — $2"; pass=$((pass+1)); }
+case_bad() { echo "  FAIL  $1 — $2"; fail=$((fail+1)); }
+if [ "${HARNESS_FORGE:-}" = "github" ]; then
+  case_ok "case-forge" "HARNESS_FORGE reads github"
+else
+  case_bad "case-forge" "HARNESS_FORGE is not github"
+fi
+if grep -qF -- 'STATE="normal"' "$froot/state.sh"; then
+  case_ok "case-state" "state is normal"
+else
+  case_bad "case-state" "state is not normal"
+fi
+echo
+echo "== summary: $pass pass, $fail fail =="
+if [ "$fail" -gt 0 ]; then exit 1; fi
+exit 0
+EOF
+  chmod +x "$dir/dev/forge-suite.sh"
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":"m-forge","target":"state.sh","suite":"dev/forge-suite.sh","filter":"",
+   "edits":[{"from":"STATE=\"normal\"","to":"STATE=\"broken\""}],
+   "expect_fail":["case-state"]}
+]}
+EOF
+  unset HARNESS_FORGE
+  run_driver "$dir" --serial
+  expect_rc 0
+  expect_out "PASS m-forge 2 case-state"
+}
+
 case_total_mismatch() {
   local dir; dir="$(fresh_driver_root total-mismatch)"
   write_flaky_fixture "$dir"
@@ -2163,6 +2208,7 @@ cases=(
   "unknown-case|case_unknown_case|an expect_fail name the suite never ran: FAIL reason unknown-case:<name>"
   "unknown-case-prefix|case_unknown_case_prefix|an expect_fail name that is a strict prefix of a real case name: FAIL reason unknown-case:<name>, not a set mismatch (kills drv-unknownexact)"
   "suite-no-summary|case_suite_no_summary|a suite run with no '== summary: ...' footer: FAIL reason no-summary (kills drv-total)"
+  "suite-forge-env|case_suite_forge_env|a suite run through the driver sees HARNESS_FORGE=github even when the driver's own environment leaves it unset (kills drv-forge)"
   "total-mismatch|case_total_mismatch|a suite footer whose own pass+fail disagrees with its case-line count: FAIL reason total-mismatch"
   "reg-bad-name|case_reg_bad_name|a name violating ^[A-Za-z0-9][A-Za-z0-9-]*\$: exit 2, no suite ever ran"
   "reg-duplicate-name|case_reg_duplicate_name|two records sharing one name: exit 2, no suite ever ran"

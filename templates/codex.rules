@@ -37,7 +37,9 @@ prefix_rule(pattern = ["codex-scheduled-run.sh"], decision = "forbidden", justif
 # --- gated: harness scripts that call gh or write .git, host_executable-pinned -----------------
 # Each pair below allows the script's bare name AND pins the match to this plugin install's own
 # bin/ directory (the plugin-bin placeholder), so a same-named file a subagent writes into the
-# workspace can never qualify (#408, ADR 0002 amendment 2026-09-26(2) Q1).
+# workspace can never qualify (#408, ADR 0002 amendment 2026-09-26(2) Q1). forge.sh is allowed per
+# read verb, never by its bare name, and its backends (bin/forge-*.sh) are never gated: only
+# forge.sh runs them, from its own directory.
 prefix_rule(pattern = ["changelog-merge.sh"], decision = "allow", justification = "harness script gated by host_executable below")
 host_executable(name = "changelog-merge.sh", paths = ["@PLUGIN_BIN@/changelog-merge.sh"])
 prefix_rule(pattern = ["check-decision-record.sh"], decision = "allow", justification = "harness script gated by host_executable below")
@@ -50,6 +52,11 @@ prefix_rule(pattern = ["find-implementation-work.sh"], decision = "allow", justi
 host_executable(name = "find-implementation-work.sh", paths = ["@PLUGIN_BIN@/find-implementation-work.sh"])
 prefix_rule(pattern = ["find-planning-work.sh"], decision = "allow", justification = "harness script gated by host_executable below")
 host_executable(name = "find-planning-work.sh", paths = ["@PLUGIN_BIN@/find-planning-work.sh"])
+prefix_rule(pattern = ["forge.sh", "issue", "list"], decision = "allow", justification = "forge layer read verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "issue", "view"], decision = "allow", justification = "forge layer read verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "issue", "authors"], decision = "allow", justification = "forge layer read verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "issue", "label-events"], decision = "allow", justification = "forge layer read verb, gated by host_executable below")
+host_executable(name = "forge.sh", paths = ["@PLUGIN_BIN@/forge.sh"])
 prefix_rule(pattern = ["harness-lock.sh"], decision = "allow", justification = "harness script gated by host_executable below")
 host_executable(name = "harness-lock.sh", paths = ["@PLUGIN_BIN@/harness-lock.sh"])
 prefix_rule(pattern = ["harness-status.sh"], decision = "allow", justification = "harness script gated by host_executable below")

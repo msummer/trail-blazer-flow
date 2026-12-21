@@ -744,7 +744,7 @@
       "filter": "carry-over",
       "edits": [
         {
-          "from": "    if ! events=$(gh api \"repos/{owner}/{repo}/issues/$n/events?per_page=100\" --paginate --jq '\n        .[] | select((.event == \"labeled\" or .event == \"unlabeled\") and .label.name == \"plan-approved\")\n        | .created_at\n      ' 2>/dev/null); then",
+          "from": "    if ! events=$(\"$FORGE\" issue label-events \"$n\" plan-approved 2>/dev/null); then",
           "to": "    if ! events=\"\"; then"
         }
       ],
@@ -759,13 +759,13 @@
     },
     {
       "name": "312-f",
-      "target": "bin/find-planning-work.sh",
+      "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
       "filter": "carry-over",
       "edits": [
         {
-          "from": "(.event == \"labeled\" or .event == \"unlabeled\") and .label.name == \"plan-approved\")",
-          "to": "(.event == \"labeled\") and .label.name == \"plan-approved\")"
+          "from": "(.event == \"labeled\" or .event == \"unlabeled\") and .label.name == \"'\"$label\"'\")",
+          "to": "(.event == \"labeled\") and .label.name == \"'\"$label\"'\")"
         }
       ],
       "expect_fail": [
@@ -774,12 +774,12 @@
     },
     {
       "name": "312-h",
-      "target": "bin/find-planning-work.sh",
+      "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
       "filter": "carry-over",
       "edits": [
         {
-          "from": " and .label.name == \"plan-approved\")",
+          "from": " and .label.name == \"'\"$label\"'\")",
           "to": ")"
         }
       ],
@@ -809,8 +809,8 @@
       "filter": "carry-over",
       "edits": [
         {
-          "from": "    if ! events=$(gh api \"repos/{owner}/{repo}/issues/$n/events?per_page=100\" --paginate --jq '\n        .[] | select((.event == \"labeled\" or .event == \"unlabeled\") and .label.name == \"plan-approved\")\n        | .created_at\n      ' 2>/dev/null); then",
-          "to": "    if events=$(gh api \"repos/{owner}/{repo}/issues/$n/events?per_page=100\" --paginate --jq '\n        .[] | select((.event == \"labeled\" or .event == \"unlabeled\") and .label.name == \"plan-approved\")\n        | .created_at\n      ' 2>/dev/null); then"
+          "from": "    if ! events=$(\"$FORGE\" issue label-events \"$n\" plan-approved 2>/dev/null); then",
+          "to": "    if events=$(\"$FORGE\" issue label-events \"$n\" plan-approved 2>/dev/null); then"
         }
       ],
       "expect_fail": [
@@ -2126,6 +2126,580 @@
       ],
       "expect_fail": [
         "tracker-template-path-states"
+      ]
+    },
+    {
+      "name": "689-fpw-nocheck",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "if ! \"$FORGE\" backend >/dev/null; then\n  echo \"find-planning-work.sh: no usable forge backend \u2014 see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "forge-planning-bogus-exits-2",
+        "forge-planning-decoy-forge-not-run"
+      ]
+    },
+    {
+      "name": "689-fpw-path-first",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "FORGE=\"$(cd \"$(dirname \"$0\")\" && pwd)/forge.sh\"",
+          "to": "FORGE=\"$(command -v forge.sh || printf '%s' \"$(cd \"$(dirname \"$0\")\" && pwd)/forge.sh\")\""
+        }
+      ],
+      "expect_fail": [
+        "forge-planning-decoy-forge-not-run"
+      ]
+    },
+    {
+      "name": "689-fpw-candidates-label",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "\n  --state open --label plan-proposed ",
+          "to": "\n  --state open "
+        }
+      ],
+      "expect_fail": [
+        "forge-planning-intent-argv"
+      ]
+    },
+    {
+      "name": "689-fpw-initial-label",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "\n  --state open --without-label plan-proposed --without-label plan-approved --without-label no-plan --without-label \"$ESCALATION_LABEL\" \\",
+          "to": "\n  --state open --without-label plan-proposed --without-label plan-approved --without-label \"$ESCALATION_LABEL\" \\"
+        }
+      ],
+      "expect_fail": [
+        "forge-planning-intent-argv"
+      ]
+    },
+    {
+      "name": "689-forge-env-skip",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "if [ -n \"${HARNESS_FORGE:-}\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-authors-argv",
+        "forge-backend-env-bad",
+        "forge-backend-env-beats-section-and-origin",
+        "forge-backend-env-github-outside-repo",
+        "forge-backend-found-in-own-dir",
+        "forge-backend-missing-beside-copy",
+        "forge-gh-failure-passes-through",
+        "forge-label-events-argv",
+        "forge-list-candidates-argv",
+        "forge-list-flag-order-free",
+        "forge-list-initial-argv",
+        "forge-list-label-order-kept",
+        "forge-list-no-labels",
+        "forge-planning-intent-argv",
+        "forge-view-passthrough"
+      ]
+    },
+    {
+      "name": "689-forge-env-bad-falls",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "    *) no_backend \"HARNESS_FORGE is '$HARNESS_FORGE', not github or gitlab\" ;;",
+          "to": "    *) : ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-env-bad"
+      ]
+    },
+    {
+      "name": "689-forge-env-empty-bad",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "if [ -n \"${HARNESS_FORGE:-}\" ]; then",
+          "to": "if [ \"${HARNESS_FORGE+x}\" = \"x\" ]; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-env-empty-falls-through"
+      ]
+    },
+    {
+      "name": "689-forge-section-skip",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "if [ -n \"$section\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-section-beats-known-origin",
+        "forge-backend-section-beats-unknown-origin",
+        "forge-backend-section-comment-in-fence",
+        "forge-backend-section-h3",
+        "forge-backend-section-malformed"
+      ]
+    },
+    {
+      "name": "689-forge-badhost-falls",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "      *) no_backend \"the '## Forge' section of CLAUDE.md names host '$host_val', not github or gitlab (bad-host)\" ;;",
+          "to": "      *) : ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-section-malformed"
+      ]
+    },
+    {
+      "name": "689-forge-fence-unaware",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "if (!infence && $0 ~ /^#+[[:space:]]/)",
+          "to": "if ($0 ~ /^#+[[:space:]]/)"
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-section-comment-in-fence"
+      ]
+    },
+    {
+      "name": "689-forge-heading-fence-unaware",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "if (!tf && $0 ~ /^#+[[:space:]]+Forge[[:space:]]*$/)",
+          "to": "if ($0 ~ /^#+[[:space:]]+Forge[[:space:]]*$/)"
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-heading-in-other-fence-ignored"
+      ]
+    },
+    {
+      "name": "689-forge-heading-depth",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "$0 ~ /^#+[[:space:]]+Forge[[:space:]]*$/",
+          "to": "$0 ~ /^##[[:space:]]+Forge[[:space:]]*$/"
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-section-h3"
+      ]
+    },
+    {
+      "name": "689-forge-origin-case",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "host_seen=\"$(printf '%s' \"$host_seen\" | tr 'A-Z' 'a-z')\"",
+          "to": "host_seen=\"$(printf '%s' \"$host_seen\")\""
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-origin-forms"
+      ]
+    },
+    {
+      "name": "689-forge-host-substring",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "    github.com) backend=\"github\" ;;",
+          "to": "    *github.com*) backend=\"github\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-origin-lookalikes"
+      ]
+    },
+    {
+      "name": "689-forge-backend-file-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "if [ ! -f \"$backend_file\" ] || [ ! -x \"$backend_file\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-gitlab-not-installed",
+        "forge-backend-missing-beside-copy",
+        "forge-backend-section-beats-known-origin"
+      ]
+    },
+    {
+      "name": "689-forge-backend-path",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "backend_file=\"$script_dir/forge-$backend.sh\"",
+          "to": "backend_file=\"$(command -v \"forge-$backend.sh\" || printf '%s' \"$script_dir/forge-$backend.sh\")\""
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-found-in-own-dir"
+      ]
+    },
+    {
+      "name": "689-forge-empty-host-github",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "    \"\") no_backend \"no HARNESS_FORGE, no '## Forge' section, and no origin remote to read a host from\" ;;",
+          "to": "    \"\") backend=\"github\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-no-origin",
+        "forge-backend-not-a-repo"
+      ]
+    },
+    {
+      "name": "689-forge-label-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "    \"\"|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;;",
+          "to": "    \"\") return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-list-rejects-labels",
+        "forge-reject-usage"
+      ]
+    },
+    {
+      "name": "689-forge-verb-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "      *) usage_err \"unknown issue verb '$verb'\" ;;",
+          "to": "      *) : ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-usage"
+      ]
+    },
+    {
+      "name": "689-forge-search-accepted",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "--state|--label|--without-label|--json|--limit|--jq) ;;",
+          "to": "--state|--label|--without-label|--json|--limit|--jq|--search) ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-list-rejects-search"
+      ]
+    },
+    {
+      "name": "689-forge-state-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "[ \"$val\" = \"open\" ] || usage_err \"issue list: --state must be open\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-list-rejects-state"
+      ]
+    },
+    {
+      "name": "689-forge-state-once-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "[ \"$seen_state\" -eq 0 ] || usage_err \"issue list: --state given more than once\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-list-rejects-state"
+      ]
+    },
+    {
+      "name": "689-forge-json-required-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "[ \"$seen_json\" -eq 1 ] || usage_err \"issue list: --json is required\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-list-rejects-fields-and-limit"
+      ]
+    },
+    {
+      "name": "689-forge-limit-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "valid_number \"$val\" || usage_err \"issue list: --limit value '$val' is not a number\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-list-rejects-fields-and-limit"
+      ]
+    },
+    {
+      "name": "689-gh-without-label-positive",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "--without-label) q=\"$q -label:$2\" ;;",
+          "to": "--without-label) q=\"$q label:$2\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-list-candidates-argv",
+        "forge-list-flag-order-free",
+        "forge-list-initial-argv",
+        "forge-list-label-order-kept",
+        "forge-planning-intent-argv"
+      ]
+    },
+    {
+      "name": "689-gh-with-label-negative",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "--label) q=\"$q label:$2\" ;;",
+          "to": "--label) q=\"$q -label:$2\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-list-candidates-argv",
+        "forge-list-label-order-kept",
+        "forge-planning-intent-argv"
+      ]
+    },
+    {
+      "name": "689-gh-q-unquoted",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "set -- issue list --search \"$q\" --json \"$json\"",
+          "to": "set -- issue list --search $q --json \"$json\""
+        }
+      ],
+      "expect_fail": [
+        "forge-list-candidates-argv",
+        "forge-list-flag-order-free",
+        "forge-list-initial-argv",
+        "forge-list-label-order-kept",
+        "forge-list-no-labels",
+        "forge-planning-intent-argv"
+      ]
+    },
+    {
+      "name": "689-gh-no-isissue",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "q=\"is:open is:issue$q\"",
+          "to": "q=\"is:open$q\""
+        }
+      ],
+      "expect_fail": [
+        "forge-list-candidates-argv",
+        "forge-list-flag-order-free",
+        "forge-list-initial-argv",
+        "forge-list-label-order-kept",
+        "forge-list-no-labels",
+        "forge-planning-intent-argv"
+      ]
+    },
+    {
+      "name": "689-gh-state-prefix-only",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "q=\"is:open is:issue$q\"",
+          "to": "q=\"is:open is:issue\""
+        }
+      ],
+      "expect_fail": [
+        "forge-list-flag-order-free"
+      ]
+    },
+    {
+      "name": "689-gh-jq-before-limit",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "    if [ -n \"$limit\" ]; then set -- \"$@\" --limit \"$limit\"; fi\n    if [ -n \"$jqf\" ]; then set -- \"$@\" --jq \"$jqf\"; fi\n",
+          "to": "    if [ -n \"$jqf\" ]; then set -- \"$@\" --jq \"$jqf\"; fi\n    if [ -n \"$limit\" ]; then set -- \"$@\" --limit \"$limit\"; fi\n"
+        }
+      ],
+      "expect_fail": [
+        "forge-list-candidates-argv",
+        "forge-planning-intent-argv"
+      ]
+    },
+    {
+      "name": "689-gh-labels-regrouped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "    q=\"\"\n    json=\"\"",
+          "to": "    q=\"\"\n    lq=\"\"\n    json=\"\""
+        },
+        {
+          "from": "--label) q=\"$q label:$2\" ;;",
+          "to": "--label) lq=\"$lq label:$2\" ;;"
+        },
+        {
+          "from": "set -- issue list --search \"$q\" --json \"$json\"",
+          "to": "set -- issue list --search \"is:open is:issue$lq${q#is:open is:issue}\" --json \"$json\""
+        }
+      ],
+      "expect_fail": [
+        "forge-list-label-order-kept"
+      ]
+    },
+    {
+      "name": "689-gh-authors-filter",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": ".[] | select(.pull_request == null)",
+          "to": ".[] | select(.pull_request != null)"
+        }
+      ],
+      "expect_fail": [
+        "forge-authors-argv"
+      ]
+    },
+    {
+      "name": "689-gh-events-label-hardcoded",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": ".label.name == \"'\"$label\"'\")",
+          "to": ".label.name == \"plan-approved\")"
+        }
+      ],
+      "expect_fail": [
+        "forge-label-events-argv"
+      ]
+    },
+    {
+      "name": "689-gh-view-args",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "    shift 2\n    exec gh issue view \"$@\"",
+          "to": "    shift 2\n    exec gh issue view \"$1\""
+        }
+      ],
+      "expect_fail": [
+        "forge-gh-failure-passes-through",
+        "forge-view-passthrough"
+      ]
+    },
+    {
+      "name": "689-gh-exec-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-",
+      "edits": [
+        {
+          "from": "    exec gh issue view \"$@\"",
+          "to": "    gh issue view \"$@\" || true"
+        }
+      ],
+      "expect_fail": [
+        "forge-gh-failure-passes-through"
       ]
     }
   ]

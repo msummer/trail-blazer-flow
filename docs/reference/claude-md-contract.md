@@ -581,6 +581,18 @@ generic subagents need:
     [workflow.md](workflow.md)'s "Full auto"); in a full-auto run a run still pending when the
     wait is spent, any other result, a non-green base tip, or a failed query stops the run with
     a report.
+14. **Forge** (optional) — a section titled exactly "Forge" at any heading depth, whose first
+    fenced block holds one `host: github` (or `host: gitlab`) line naming the code forge this repo
+    lives on, for a repo whose `origin` host `forge.sh` does not recognise (GitHub Enterprise, an
+    SSH host alias). `host:` appears exactly once; blank lines and `#` comment lines are allowed,
+    and a heading inside another section's fenced block is not a heading. Any other line (an
+    unknown key), a block with no `host:` line, two `host:` lines, a host that is neither name, or
+    a heading with no fenced block makes the section malformed (`unknown-key`, `no-host`,
+    `multiple-hosts`, `bad-host` or `no-fence`), which stops every forge call with exit 3 and never
+    falls through to the `origin` host. No section means the `origin` host decides, and the
+    `HARNESS_FORGE` environment variable, when set to `github` or `gitlab`, wins over both. It is
+    read by `bin/forge.sh` only (see [forge.md](forge.md)), and the doctor does not validate it
+    yet. This repo's own `CLAUDE.md` needs none: its `origin` is on github.com.
 
 The subagents read `CLAUDE.md` at the start of every task — it is the real input that makes
 the harness work well in a given repo. Too little and they're guessing; too much and the
