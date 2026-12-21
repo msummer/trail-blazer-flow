@@ -897,7 +897,7 @@ lives in [`docs/reference/`](docs/reference/README.md):
 - [Safety model](docs/reference/safety-model.md): hooks, provenance, trust gates, and the lock
 - [The live tracker](docs/reference/tracker.md): the page, the "Tracker" section, hand-written
   sections, the narrative, and its limits
-- [The forge layer](docs/reference/forge.md): `bin/forge.sh`, its read verbs, how the backend is
+- [The forge layer](docs/reference/forge.md): `bin/forge.sh`, its verbs, how the backend is
   chosen, the GitHub mapping, and its permissions
 - [Architecture](docs/reference/architecture.md): repo layout, model tiering, and distribution
 - [Codex compatibility](docs/reference/codex.md): running this plugin on the Codex CLI —

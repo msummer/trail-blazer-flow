@@ -10,7 +10,13 @@
 #       gh issue list --search "<q>" --json F [--limit N] [--jq J]
 #       <q> is "is:open is:issue" followed by " label:X" / " -label:X" per flag, in the order the
 #       flags were given, as ONE argument.
+#   issue list --direct --state S [--label X]... --json F [--limit N] [--jq J]
+#       gh issue list [--label X]... --state S --json F [--limit N] [--jq J]   (S is open or closed)
 #   issue view N --json F        gh issue view N --json F
+#   issue comment N --body B     gh issue comment N --body B
+#   issue label-add N L          gh issue edit N --add-label L
+#   issue label-remove N L       gh issue edit N --remove-label L
+#   issue close N                gh issue close N
 #   issue authors                gh api issues?state=open&per_page=100 --paginate --jq <filter>
 #   issue label-events N LABEL   gh api issues/N/events?per_page=100 --paginate --jq <filter>
 #   issue label-events N LABEL --added-and-closed
@@ -25,7 +31,11 @@
 #                                gh label list [--limit N] --json F [--jq J]
 #   change list --state open --json F [--limit N]
 #                                gh pr list --state open --json F [--limit N]
+#   change list --state all --json F [--limit N]
+#                                gh pr list --state all [--limit N] --json F
 #   change view N --json F       gh pr view N --json F
+#   change view --branch B --json F [--jq J]
+#                                gh pr view B --json F [--jq J]
 #   change checks N --json F     gh pr checks N --json F, its stdout and stderr read together; when gh
 #                                exits 1 with output starting "no checks reported on the", this prints
 #                                exactly `none` and exits 0 (the contract value for a change with no
@@ -54,13 +64,20 @@ case "$group:$verb" in
     json=""
     limit=""
     jqf=""
+    direct=0
+    state=""
+    dl=""
     while [ "$#" -gt 0 ]; do
+      if [ "$1" = "--direct" ]; then
+        direct=1
+        shift 1
+        continue
+      fi
+      # The label names (validated by forge.sh, so no space or glob character) for the direct form.
+      if [ "$1" = "--label" ]; then dl="$dl $2"; fi
       case "$1" in
         --state)
-          if [ "$2" != "open" ]; then
-            echo "forge-github.sh: issue list: --state $2 is not supported" >&2
-            exit 2
-          fi
+          state="$2"
           q="is:open is:issue$q"
           ;;
         --label) q="$q label:$2" ;;
@@ -75,7 +92,17 @@ case "$group:$verb" in
       esac
       shift 2
     done
-    set -- issue list --search "$q" --json "$json"
+    if [ "$direct" -eq 1 ]; then
+      set -- issue list
+      for l in $dl; do set -- "$@" --label "$l"; done
+      set -- "$@" --state "$state" --json "$json"
+    else
+      if [ "$state" != "open" ]; then
+        echo "forge-github.sh: issue list: --state $state is not supported" >&2
+        exit 2
+      fi
+      set -- issue list --search "$q" --json "$json"
+    fi
     if [ -n "$limit" ]; then set -- "$@" --limit "$limit"; fi
     if [ -n "$jqf" ]; then set -- "$@" --jq "$jqf"; fi
     exec gh "$@"
@@ -83,6 +110,18 @@ case "$group:$verb" in
   issue:view)
     shift 2
     exec gh issue view "$@"
+    ;;
+  issue:comment)
+    exec gh issue comment "$3" --body "$5"
+    ;;
+  issue:label-add)
+    exec gh issue edit "$3" --add-label "$4"
+    ;;
+  issue:label-remove)
+    exec gh issue edit "$3" --remove-label "$4"
+    ;;
+  issue:close)
+    exec gh issue close "$3"
     ;;
   issue:authors)
     # #202/#196: gh has never exposed an issue-level authorAssociation `--json` field, so author
@@ -183,12 +222,23 @@ case "$group:$verb" in
       esac
       shift 2
     done
-    set -- pr list --state "$state" --json "$json"
-    if [ -n "$limit" ]; then set -- "$@" --limit "$limit"; fi
+    if [ "$state" = "all" ]; then
+      set -- pr list --state "$state"
+      if [ -n "$limit" ]; then set -- "$@" --limit "$limit"; fi
+      set -- "$@" --json "$json"
+    else
+      set -- pr list --state "$state" --json "$json"
+      if [ -n "$limit" ]; then set -- "$@" --limit "$limit"; fi
+    fi
     exec gh "$@"
     ;;
   change:view)
     shift 2
+    if [ "$1" = "--branch" ]; then
+      branch="$2"
+      shift 2
+      exec gh pr view "$branch" "$@"
+    fi
     exec gh pr view "$@"
     ;;
   change:checks)

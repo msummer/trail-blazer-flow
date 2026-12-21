@@ -9,7 +9,7 @@ code. Read the README first; come here when you need the exact rule.
 |---|---|
 | [workflow.md](workflow.md) | Every stage in detail: kickoff, planning, approval, implementation, resilience, post-merge cleanup, the cycle, full auto, the test ratchet, working from the phone, the stop switch, and the full label lifecycle |
 | [claude-md-contract.md](claude-md-contract.md) | The sections your repo's `CLAUDE.md` can declare (items 1–14, including every autonomy policy and its hard floor and the "Forge" section), plus `LESSONS.md` and `BASELINE.md` |
-| [forge.md](forge.md) | The forge layer (ADR 0003): `forge.sh`, its read verbs and their arguments and output shapes, exit codes, how the backend is chosen, the GitHub mapping, and the permission model |
+| [forge.md](forge.md) | The forge layer (ADR 0003): `forge.sh`, its verbs and their arguments and output shapes, exit codes, how the backend is chosen, the GitHub mapping, and the permission model |
 | [settings.md](settings.md) | The per-repo `.claude/settings.json`: every grant and deny, and what the doctor checks |
 | [safety-model.md](safety-model.md) | The permission model, the five `PreToolUse` hooks, verdict and approval provenance, trust gates on comments and issue authors, and the single-flight lock |
 | [architecture.md](architecture.md) | Repository layout, the model tiering, and the plugin/consumer boundary |

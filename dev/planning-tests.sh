@@ -15267,7 +15267,7 @@ case_forge_reject_usage() {
   build_argv_gh "$dir"
   forge_reject "$dir"
   forge_reject "$dir" pr list
-  forge_reject "$dir" issue close 7
+  forge_reject "$dir" issue reopen 7
   forge_reject "$dir" issue authors extra
   forge_reject "$dir" issue view x --json number
   forge_reject "$dir" issue view 7
@@ -15788,6 +15788,176 @@ case_forge_reject_part3() {
   forge_reject "$dir" change merge 7 --json a
 }
 
+# forge-issue-list-direct-argv (#692) — `issue list --direct` maps to the host's own state and
+# label filters, not a search query: each --label in the order given, then --state and --json,
+# then --limit and --jq, whatever order the caller gave the flags in; --state closed is allowed
+# here and only here.
+# mutant:692-gh-direct-dropped — the --direct flag is accepted but the search form is still built.
+# mutant:692-gh-direct-labels-reversed — the labels come out in reverse order.
+# mutant:692-gh-direct-state-first — --state comes before the labels.
+case_forge_issue_list_direct_argv() {
+  local dir; dir="$(mk_fixture forge-issue-list-direct-argv)"
+  build_argv_gh "$dir"
+  forge_list "$dir" --direct --label pr-open --state open --json number,title,labels,stateReason --limit 100
+  expect_argv "$dir" '<issue><list><--label><pr-open><--state><open><--json><number,title,labels,stateReason><--limit><100>'
+  forge_list "$dir" --direct --label pr-open --state closed --json number,title --limit 100
+  expect_argv "$dir" '<issue><list><--label><pr-open><--state><closed><--json><number,title><--limit><100>'
+  forge_list "$dir" --direct --label a --label b --state open --json number
+  expect_argv "$dir" '<issue><list><--label><a><--label><b><--state><open><--json><number>'
+  forge_list "$dir" --json number --state open --direct --label x
+  expect_argv "$dir" '<issue><list><--label><x><--state><open><--json><number>'
+  forge_list "$dir" --direct --state open --json number --jq . --limit 5
+  expect_argv "$dir" '<issue><list><--state><open><--json><number><--limit><5><--jq><.>'
+}
+
+# forge-change-list-all-argv (#692) — `change list --state all` puts --limit before --json, and
+# with no --limit there is none; `--state open` keeps its own order (forge-change-list-argv).
+# mutant:692-gh-all-open-order — `all` uses the open order, --json before --limit.
+case_forge_change_list_all_argv() {
+  local dir; dir="$(mk_fixture forge-change-list-all-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" change list --state all --limit 200 --json number,state,headRefName,body
+  expect_rc 0
+  expect_argv "$dir" '<pr><list><--state><all><--limit><200><--json><number,state,headRefName,body>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" change list --json number --limit 5 --state all
+  expect_rc 0
+  expect_argv "$dir" '<pr><list><--state><all><--limit><5><--json><number>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" change list --state all --json number
+  expect_rc 0
+  expect_argv "$dir" '<pr><list><--state><all><--json><number>'
+}
+
+# forge-change-view-branch-argv (#692) — `change view --branch B --json F [--jq J]` names the
+# change by its branch: `pr view B --json F [--jq J]`, the branch as the bare argument.
+# mutant:692-gh-branch-flag-passed — hands the --branch flag itself on to the CLI.
+case_forge_change_view_branch_argv() {
+  local dir; dir="$(mk_fixture forge-change-view-branch-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" change view --branch claude/7-x --json state --jq .state
+  expect_rc 0
+  expect_argv "$dir" '<pr><view><claude/7-x><--json><state><--jq><.state>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" change view --branch claude/7-x --json state
+  expect_rc 0
+  expect_argv "$dir" '<pr><view><claude/7-x><--json><state>'
+}
+
+# forge-issue-write-argv (#692) — the four write verbs map to one CLI call each. A comment body is
+# ONE argument however many lines, spaces and backticks it holds; `label-add` and `label-remove`
+# are `issue edit` with --add-label and --remove-label; `close` closes. The CLI's own status,
+# stdout and stderr are the caller's, unchanged.
+# mutant:692-gh-comment-body-unquoted — the body is not quoted, so it arrives as several arguments.
+# mutant:692-gh-label-add-removes — `label-add` runs --remove-label.
+# mutant:692-gh-label-remove-adds — `label-remove` runs --add-label.
+# mutant:692-gh-close-verb — `close` runs `issue edit`.
+# mutant:692-gh-comment-exec-dropped — the comment call is not exec'd and its status is swallowed.
+# mutant:692-gh-comment-stdout-dropped — the comment call's stdout is discarded.
+# mutant:692-gh-comment-stderr-dropped — the comment call's stderr is discarded.
+case_forge_issue_write_argv() {
+  local dir; dir="$(mk_fixture forge-issue-write-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" issue comment 7 --body $'first line `x`\nsecond  line'
+  expect_rc 0
+  expect_argv "$dir" $'<issue><comment><7><--body><first line `x`\nsecond  line>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" issue label-add 7 no-plan
+  expect_rc 0
+  expect_argv "$dir" '<issue><edit><7><--add-label><no-plan>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" issue label-remove 7 pr-open
+  expect_rc 0
+  expect_argv "$dir" '<issue><edit><7><--remove-label><pr-open>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" issue close 7
+  expect_rc 0
+  expect_argv "$dir" '<issue><close><7>'
+  forge_fake_gh "$dir" 0 $'https://example.invalid/7#issuecomment-99\n' ""
+  forge_run "$dir" "$dir" "set:github" issue comment 7 --body hello
+  expect_rc 0
+  [ "$planning_out" = "https://example.invalid/7#issuecomment-99" ] \
+    || { __ok=0; __why="${__why}comment stdout: expected the CLI's line, got $planning_out\n"; }
+  forge_fake_gh "$dir" 1 "" $'boom: not allowed\n'
+  forge_run "$dir" "$dir" "set:github" issue comment 7 --body hello
+  expect_rc 1
+  expect_err "boom: not allowed"
+  forge_run "$dir" "$dir" "set:github" issue label-add 7 no-plan
+  expect_rc 1
+  forge_run "$dir" "$dir" "set:github" issue close 7
+  expect_rc 1
+}
+
+# forge-reject-part4 (#692) — every shape the part-4 additions do not accept exits 2 from forge.sh
+# itself, empty stdout, no CLI call. One row per validation clause: --direct given twice,
+# --direct with --without-label, --direct with a value, a state that is neither open nor closed,
+# `change list --state closed`; a --branch with no value, an all-digit branch, a branch that is
+# not a branch name, no --json after the branch, no --jq flag where the eighth argument sits, an
+# extra argument; `change checks` with --branch; a comment with no body, an empty body, a
+# non-numeric number, another flag in place of --body, an extra argument; a label write with no
+# label, a non-numeric number, a label that breaks the label rule, two labels; a `close` with no
+# number, a non-numeric number, an extra argument.
+# mutant:692-forge-direct-twice-unchecked — drops the --direct given-once check.
+# mutant:692-forge-direct-without-label-unchecked — lets --without-label through with --direct.
+# mutant:692-forge-direct-value-taken — treats --direct as a flag with a value.
+# mutant:692-forge-closed-needs-direct-unchecked — accepts --state closed without --direct.
+# mutant:692-forge-state-unknown-accepted — accepts a state that is neither open nor closed.
+# mutant:692-forge-change-state-closed-accepted — adds closed to the states `change list` accepts.
+# mutant:692-forge-branch-digits-accepted — drops the all-digit branch refusal.
+# mutant:692-forge-branch-json-unchecked — drops the --json check after the branch.
+# mutant:692-forge-branch-jq-unchecked — drops the check that the seventh argument is --jq.
+# mutant:692-forge-branch-argc-unchecked — drops the argument-count check of the branch form.
+# mutant:692-forge-checks-branch-accepted — lets `change checks` take the --branch form.
+# mutant:692-forge-comment-body-empty-accepted — drops the empty-body refusal.
+# mutant:692-forge-comment-flag-unchecked — drops the --body flag check.
+# mutant:692-forge-comment-number-unchecked — drops the comment's issue-number check.
+# mutant:692-forge-comment-argc-unchecked — drops the comment's argument-count check.
+# mutant:692-forge-label-write-name-unchecked — accepts any label name for label-add/label-remove.
+# mutant:692-forge-label-write-number-unchecked — drops the label writes' issue-number check.
+# mutant:692-forge-label-write-argc-unchecked — drops the label writes' argument-count check.
+# mutant:692-forge-close-number-unchecked — drops close's issue-number check.
+# mutant:692-forge-close-argc-unchecked — drops close's argument-count check.
+case_forge_reject_part4() {
+  local dir; dir="$(mk_fixture forge-reject-part4)"
+  build_argv_gh "$dir"
+  forge_reject "$dir" issue list --direct --direct --state open --json number
+  forge_reject "$dir" issue list --direct --state open --without-label x --json number
+  forge_reject "$dir" issue list --direct x --state open --json number
+  forge_reject "$dir" issue list --direct --state merged --json number
+  forge_reject "$dir" issue list --state closed --json number
+  forge_reject "$dir" change list --state closed --json number
+  forge_reject "$dir" change view --branch
+  forge_reject "$dir" change view --branch 123 --json state
+  forge_reject "$dir" change view --branch -x --json state
+  forge_reject "$dir" change view --branch a..b --json state
+  forge_reject "$dir" change view --branch b --jq .state
+  forge_reject "$dir" change view --branch b --bogus state
+  forge_reject "$dir" change view --branch b --json 'a b'
+  forge_reject "$dir" change view --branch b --json state --bogus .state
+  forge_reject "$dir" change view --branch b --json state extra
+  forge_reject "$dir" change view --branch b --json state --jq .state extra
+  forge_reject "$dir" change checks --branch b --json a
+  forge_reject "$dir" issue comment 7
+  forge_reject "$dir" issue comment 7 --body
+  forge_reject "$dir" issue comment 7 --body ''
+  forge_reject "$dir" issue comment x --body hi
+  forge_reject "$dir" issue comment 7 --bogus hi
+  forge_reject "$dir" issue comment 7 --body hi extra
+  forge_reject "$dir" issue label-add 7
+  forge_reject "$dir" issue label-add x no-plan
+  forge_reject "$dir" issue label-add 7 'a b'
+  forge_reject "$dir" issue label-add 7 -x
+  forge_reject "$dir" issue label-add 7 a b
+  forge_reject "$dir" issue label-remove 7
+  forge_reject "$dir" issue label-remove x pr-open
+  forge_reject "$dir" issue label-remove 7 'a b'
+  forge_reject "$dir" issue label-remove 7 -x
+  forge_reject "$dir" issue label-remove 7 a b
+  forge_reject "$dir" issue close
+  forge_reject "$dir" issue close x
+  forge_reject "$dir" issue close 7 extra
+}
+
 # forge-auth-check-missing-gh — with no gh on PATH at all, `auth check` exits 127 with a message
 # from the backend naming gh, and calls nothing.
 # mutant:690-gh-auth-guard-dropped — drops the not-installed guard, so the message is gone.
@@ -16300,6 +16470,11 @@ cases=(
   "forge-change-checks-argv|case_forge_change_checks_argv|change checks is pr checks with the number and the field list passed through, gh's stdout the caller's"
   "forge-change-checks-none|case_forge_change_checks_none|change checks prints none only for exit 1 with the no-checks stem at the start of the output"
   "forge-reject-part3|case_forge_reject_part3|every shape the part-3 verbs do not accept exits 2 from forge.sh itself with no gh call"
+  "forge-issue-list-direct-argv|case_forge_issue_list_direct_argv|issue list --direct maps to the host's own state and label filters, labels in order, closed allowed"
+  "forge-change-list-all-argv|case_forge_change_list_all_argv|change list --state all puts --limit before --json"
+  "forge-change-view-branch-argv|case_forge_change_view_branch_argv|change view --branch B is pr view B with --json and an optional --jq"
+  "forge-issue-write-argv|case_forge_issue_write_argv|the four write verbs map to one CLI call each, the body as one argument, status and streams passed through"
+  "forge-reject-part4|case_forge_reject_part4|every shape the part-4 additions do not accept exits 2 from forge.sh itself with no gh call"
   "forge-auth-check-missing-gh|case_forge_auth_check_missing_gh|auth check with no gh on PATH exits 127 and names gh on stderr"
   "forge-auth-check-status-passthrough|case_forge_auth_check_status_passthrough|auth check returns gh's own non-zero status"
   "forge-impl-bogus-exits-2|case_forge_impl_bogus_exits_2|find-implementation-work.sh exits 2 before any query when the backend is unusable"
