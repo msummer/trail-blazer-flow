@@ -237,3 +237,12 @@ bites: 1–3 lines, written as an instruction to a future agent.
   where the only finding is a fresh survivor of that class), the orchestrator should stop and ask the maintainer
   to bound the round — "a new survivor with no false PASS / wrong exit / tracked-tree write / set mismatch is a
   Note and follow-up candidate, not a Finding" — rather than spend a third kickback.
+- 2026-12-22: A script that reads trusted content from the default branch must resolve
+  `refs/remotes/origin/<default>^{commit}` and read by that sha, never the unqualified `origin/<default>`: git
+  tries `refs/tags/` and `refs/heads/` first, so a local branch named `origin/main` (which a run may create)
+  supplies forged content, and a fetch does not remove it. Pin it with a real-repo fixture holding such a
+  branch; a stub `git` that knows one spelling hides the hole. Found by the verifier on #702 (blocker, round 1).
+- 2026-12-22 (b): A reader that decides authority from Markdown must not imitate a Markdown renderer. Classify
+  the few shapes that are certain and reject from the first line that is anything else (tag lines, inline or
+  indented fences, an unclosed comment opener, any control character but a tab, NUL and lone CR included).
+  Two rounds on #702 each found new layouts where a fenced example counted as the real section.

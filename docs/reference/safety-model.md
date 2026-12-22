@@ -1017,6 +1017,35 @@ comment's url, a timestamp matching no real `plan-approved` labeling event, an e
 history, or an unreadable events lookup all still hold the PR exactly as before — re-approval only
 ever pastes a needle this issue's own history actually produced.
 
+**Full-auto orders** (#702, ADR 0004). A headless run holds the full-auto grant for one scope when
+its invocation names an order and `bin/full-auto-order.sh consume` prints `order=consumed`; the
+typed route is unchanged (workflow.md's "Full auto"). The trust model: the repo's own `CLAUDE.md`
+opts in with a "Full auto orders" section (item 15 of the contract) that lists the bot logins of a
+GitHub App, so the owner's merge of that section is the delegation. An order is an open issue
+authored by a listed bot login that differs from the run's own forge login, labelled `no-plan`,
+never edited, with a marker line, a `repo:` line naming this repository and a `scope:` line equal
+to the invocation's. The script reads the issuer list from the default branch's tip on `origin`
+(by commit sha, after fetching that one ref; text in a Markdown comment or a tilde fence never opts in, and a line
+above the section that the reader cannot be sure of, such as an HTML tag line or an inline fence, is
+`section-malformed detail=ambiguous-markup`, never a pass),
+reads the author only as the REST login plus its bot flag, never as author association, and fails
+closed on anything unreadable, malformed or unexpected. `consume` posts a `<!-- harness-audit -->`
+consumption comment, closes the order and confirms its comment is the earliest, so an order is
+single use; any `closed` event in the issue's history also counts as consumed, since the run's
+token can reopen an issue or delete a comment but cannot delete an event. If the comment succeeds
+and the close fails, the order is burned and grants nothing. Only `order=consumed` grants; the
+read-only `check` mode's `order=pass` never does. The run never reads the order's body as
+instructions. **Limits.** The check is only as strong as the separation of the issuing app's
+private key from the machine the run executes on: a run whose permissions reach the controller's
+secrets can forge an order, so those permissions must not include a tool that can read them. The
+run's own token, or anyone who can comment on the order, can burn it, which is a denial of
+service and never a grant. Not verified live: the REST spelling of an app-authored issue's login,
+the app applying `no-plan` at creation, and whether deleting a body edit from GitHub's edit
+history clears the last-edit time. The order binds to the repository the forge CLI resolves
+(`GH_REPO` or its default-repository setting can point it elsewhere than `origin`), while the
+section is read from `origin`. Telling a headless run from a `/loop` iteration stays the
+skill's prompt-enforced determination. On Codex the rules file forbids the script.
+
 **The body-hash grant pattern is a tripwire, not a control** (see "The CLAUDE.md contract" item
 8). It exists only as a documented convention a consuming repo may adopt in its own CLAUDE.md —
 this harness never computes or verifies a body hash itself. Even where a repo adopts it, the
@@ -1042,7 +1071,8 @@ describe in full, now narrowed to exactly those cases). The staged-file reconcil
 isolation remain the backstop for whatever this mechanical boundary doesn't reach. Second, plan auto-approval and
 merge autonomy (each opt-in via `CLAUDE.md` — see "The CLAUDE.md contract" items 4–5, or item 9's
 "Autonomy mode" section, which turns both on together as one combination — or, for one run and
-one named scope, a human's typed full-auto grant, see workflow.md's "Full auto")
+one named scope, a full-auto grant typed by a human or ordered through the repo's controller, see
+workflow.md's "Full auto" and the "Full-auto orders" paragraph below)
 deliberately trade human gates for throughput on low-risk work. Their hard floors are not
 configurable by the policy section — the one exception is itself part of the floor's fixed
 definition, not something a policy can widen: on an issue the human granted under the repo's

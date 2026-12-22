@@ -5172,13 +5172,13 @@
       ]
     },
     {
-      "name": "702-gh-body-edited-empty",
+      "name": "702-gh-body-edited-bare",
       "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
       "filter": "forge-body-edited-argv",
       "edits": [
         {
-          "from": ".data.repository.issue.lastEditedAt // empty'",
+          "from": ".data.repository.issue | {number, last_edited_at: .lastEditedAt}'",
           "to": ".data.repository.issue.lastEditedAt'"
         }
       ],
@@ -5546,8 +5546,8 @@
       "filter": "fao-unreadable-show",
       "edits": [
         {
-          "from": "2>/dev/null)\" || unreadable claude-md",
-          "to": "2>/dev/null)\""
+          "from": "2>/dev/null | tr '\\000' '\\001')\" || unreadable claude-md",
+          "to": "2>/dev/null | tr '\\000' '\\001')\""
         }
       ],
       "expect_fail": [
@@ -5621,8 +5621,8 @@
       "filter": "fao-order-number",
       "edits": [
         {
-          "from": " and .number == $n and",
-          "to": " and"
+          "from": " and .number == $n and (.url | type)",
+          "to": " and (.url | type)"
         }
       ],
       "expect_fail": [
@@ -5636,8 +5636,8 @@
       "filter": "fao-order-number",
       "edits": [
         {
-          "from": " and (.number | type) == \"number\" and .number == $n and",
-          "to": " and"
+          "from": " and (.number | type) == \"number\" and .number == $n and (.url | type)",
+          "to": " and (.url | type)"
         }
       ],
       "expect_fail": [
@@ -5962,7 +5962,7 @@
       "filter": "fao-section-from-origin",
       "edits": [
         {
-          "from": "claude_text=\"$(git show \"$commit:CLAUDE.md\" 2>/dev/null)\" || unreadable claude-md",
+          "from": "claude_text=\"$(git show \"$commit:CLAUDE.md\" 2>/dev/null | tr '\\000' '\\001')\" || unreadable claude-md",
           "to": "claude_text=\"$(cat \"$toplevel/CLAUDE.md\" 2>/dev/null)\" || unreadable claude-md"
         }
       ],
@@ -5977,8 +5977,8 @@
       "filter": "fao-section-heading-in-fence",
       "edits": [
         {
-          "from": "if ($0 ~ /^```/) { tf = !tf; next }",
-          "to": "if ($0 ~ /^```/) { next }"
+          "from": "if (ch == \"`\" || ch == \"~\") {",
+          "to": "if (ch == \"~\") {"
         }
       ],
       "expect_fail": [
@@ -5996,8 +5996,8 @@
           "to": "if (RLENGTH < 0) exit }"
         },
         {
-          "from": "/^```/ { if (!f) { f = 1; print \"FENCE\"; next } else { exit } }",
-          "to": "/^```/ { if (!f) { f = 1; print \"FENCE\"; next } else { f = 0; next } }"
+          "from": "if (f && k == \"C\") { done = 1 }",
+          "to": "if (f && k == \"C\") { f = 0 }"
         }
       ],
       "expect_fail": [
@@ -6043,6 +6043,10 @@
         {
           "from": "  v=\"${v%\"${v##*[![:space:]]}\"}\"",
           "to": "  v=\"${v%\"${v##*[! ]}\"}\""
+        },
+        {
+          "from": "    sub(/\\r$/, \"\")\n",
+          "to": ""
         }
       ],
       "expect_fail": [
@@ -6131,7 +6135,7 @@
       "filter": "fao-section-bad-issuer",
       "edits": [
         {
-          "from": "if ! [[ \"$val\" =~ $LOGIN_RE ]]; then ev_detail=\"bad-issuer\"; reject section-malformed; fi",
+          "from": "if ! [[ \"$val\" =~ $ISSUER_RE ]]; then ev_detail=\"bad-issuer\"; reject section-malformed; fi",
           "to": ":"
         }
       ],
@@ -6242,7 +6246,8 @@
       ],
       "expect_fail": [
         "fao-self-authored",
-        "fao-self-authored-case"
+        "fao-self-authored-case",
+        "fao-self-authored-plain-user"
       ]
     },
     {
@@ -6388,7 +6393,7 @@
       "filter": "fao-edited",
       "edits": [
         {
-          "from": "[ -z \"$o_edited\" ] || reject edited",
+          "from": "[ \"$o_edited\" = \"never\" ] || reject edited",
           "to": ":"
         }
       ],
@@ -6990,6 +6995,780 @@
       ],
       "expect_fail": [
         "fao-usage-help"
+      ]
+    },
+    {
+      "name": "702-fao-bot-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-not-a-bot",
+      "edits": [
+        {
+          "from": "[ \"$o_bot\" = \"true\" ] || reject not-a-bot",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-not-a-bot"
+      ]
+    },
+    {
+      "name": "702-fao-issuer-suffix-optional",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-bad-issuer",
+      "edits": [
+        {
+          "from": "=~ $ISSUER_RE ]]; then ev_detail=\"bad-issuer\"",
+          "to": "=~ $LOGIN_RE ]]; then ev_detail=\"bad-issuer\""
+        }
+      ],
+      "expect_fail": [
+        "fao-section-bad-issuer"
+      ]
+    },
+    {
+      "name": "702-fao-fetch-bare",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-fetch-exact-ref",
+      "edits": [
+        {
+          "from": "git fetch origin \"+refs/heads/$default_branch:refs/remotes/origin/$default_branch\" >/dev/null 2>&1",
+          "to": "git fetch origin >/dev/null 2>&1"
+        }
+      ],
+      "expect_fail": [
+        "fao-fetch-exact-ref"
+      ]
+    },
+    {
+      "name": "702-fao-edits-number-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-edits-",
+      "edits": [
+        {
+          "from": ".number == $n and has(\"last_edited_at\")",
+          "to": "has(\"last_edited_at\")"
+        }
+      ],
+      "expect_fail": [
+        "fao-edits-number-mismatch"
+      ]
+    },
+    {
+      "name": "702-fao-edits-key-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-edits-",
+      "edits": [
+        {
+          "from": " and has(\"last_edited_at\")",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "fao-edits-key-missing"
+      ]
+    },
+    {
+      "name": "702-fao-edits-value-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-edits-",
+      "edits": [
+        {
+          "from": "(.last_edited_at == null or ((.last_edited_at | type) == \"string\" and (.last_edited_at | length) > 0))",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "fao-edits-value-shape"
+      ]
+    },
+    {
+      "name": "702-fao-edits-doc-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-edits-",
+      "edits": [
+        {
+          "from": "  printf '%s' \"$out\" | jq -e --argjson n \"$n\" \"$EDITS_JQ\" >/dev/null 2>&1 || return 1\n",
+          "to": ""
+        },
+        {
+          "from": "  [ \"$o_edited\" = \"never\" ] || [ \"$o_edited\" = \"edited\" ] || return 1\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "fao-edits-empty-answer",
+        "fao-edits-key-missing",
+        "fao-edits-number-mismatch",
+        "fao-edits-value-shape"
+      ]
+    },
+    {
+      "name": "702-fao-repo-name-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-repo-name-shape",
+      "edits": [
+        {
+          "from": "[[ \"$nwo\" =~ $REPO_RE ]] || return 1",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-repo-name-shape"
+      ]
+    },
+    {
+      "name": "702-fao-repo-line-skipped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-repo-line-none",
+      "edits": [
+        {
+          "from": "[ \"$repo_lines\" -eq 1 ] || reject bad-repo-line",
+          "to": ":"
+        },
+        {
+          "from": "[[ \"$repo_val\" =~ $REPO_RE ]] || reject bad-repo-line",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-repo-line-none"
+      ]
+    },
+    {
+      "name": "702-fao-repo-two-passes",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-repo-line-two",
+      "edits": [
+        {
+          "from": "[ \"$repo_lines\" -eq 1 ] || reject bad-repo-line",
+          "to": "[ \"$repo_lines\" -ge 1 ] || reject bad-repo-line"
+        }
+      ],
+      "expect_fail": [
+        "fao-repo-line-two"
+      ]
+    },
+    {
+      "name": "702-fao-repo-indent",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-repo-line-indented",
+      "edits": [
+        {
+          "from": "    repo:*)",
+          "to": "    *repo:*)"
+        }
+      ],
+      "expect_fail": [
+        "fao-repo-line-indented"
+      ]
+    },
+    {
+      "name": "702-fao-repo-grammar-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-repo-line-bad-value",
+      "edits": [
+        {
+          "from": "[[ \"$repo_val\" =~ $REPO_RE ]] || reject bad-repo-line",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-repo-line-bad-value"
+      ]
+    },
+    {
+      "name": "702-fao-repo-mismatch-skipped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-repo-mismatch",
+      "edits": [
+        {
+          "from": "[ \"$(lower \"$repo_val\")\" = \"$(lower \"$name_with_owner\")\" ] || reject repo-mismatch",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-repo-mismatch"
+      ]
+    },
+    {
+      "name": "702-fao-repo-case",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-repo-case",
+      "edits": [
+        {
+          "from": "[ \"$(lower \"$repo_val\")\" = \"$(lower \"$name_with_owner\")\" ] || reject repo-mismatch",
+          "to": "[ \"$repo_val\" = \"$name_with_owner\" ] || reject repo-mismatch"
+        }
+      ],
+      "expect_fail": [
+        "fao-repo-case-insensitive"
+      ]
+    },
+    {
+      "name": "702-fao-url-repo-case",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-repo-case",
+      "edits": [
+        {
+          "from": "case \"$(lower \"$o_url\")\" in\n    *\"/$(lower \"$name_with_owner\")/issues/$n\") ;;",
+          "to": "case \"$o_url\" in\n    *\"/$name_with_owner/issues/$n\") ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-repo-case-insensitive"
+      ]
+    },
+    {
+      "name": "702-fao-url-repo-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-order-url-",
+      "edits": [
+        {
+          "from": "    *\"/$(lower \"$name_with_owner\")/issues/$n\") ;;\n    *) return 1 ;;\n",
+          "to": "    *) ;;\n"
+        }
+      ],
+      "expect_fail": [
+        "fao-order-url-other-number",
+        "fao-order-url-other-repo",
+        "fao-order-url-suffix-name"
+      ]
+    },
+    {
+      "name": "702-fao-comment-blind",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-",
+      "edits": [
+        {
+          "from": "incomment = 1\n        return 0",
+          "to": "return 0"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-block-in-comment",
+        "fao-section-doubt-comment-closer-text",
+        "fao-section-in-comment"
+      ]
+    },
+    {
+      "name": "702-fao-comment-unclosed",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-comment-before",
+      "edits": [
+        {
+          "from": "      incomment = 0\n      return (substr($0, i + 3)",
+          "to": "      return (substr($0, i + 3)"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-comment-before"
+      ]
+    },
+    {
+      "name": "702-fao-tilde-blind",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-",
+      "edits": [
+        {
+          "from": "if (ch == \"`\" || ch == \"~\") {",
+          "to": "if (ch == \"`\") {"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-fence-comment-opener",
+        "fao-section-in-tilde-fence",
+        "fao-section-tilde-block-inside",
+        "fao-section-tilde-block-only"
+      ]
+    },
+    {
+      "name": "702-fao-tilde-block-counts",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-tilde-block-only",
+      "edits": [
+        {
+          "from": "col0 = (ch == \"`\" && k == 0)",
+          "to": "col0 = (k == 0)"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-tilde-block-only"
+      ]
+    },
+    {
+      "name": "702-fao-fence-close-short",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-fence-length",
+      "edits": [
+        {
+          "from": "if (fence_run($0, fch) >= flen && trailing_blank($0, fch)) {",
+          "to": "if (fence_run($0, fch) >= 3 && trailing_blank($0, fch)) {"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-fence-length"
+      ]
+    },
+    {
+      "name": "702-fao-fence-close-trailing",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-fence-close-text",
+      "edits": [
+        {
+          "from": "if (fence_run($0, fch) >= flen && trailing_blank($0, fch)) {",
+          "to": "if (fence_run($0, fch) >= flen) {"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-fence-close-text"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-fence-info",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "(ch == \"~\" || index(substr($0, k + n + 1), \"`\") == 0)",
+          "to": "(1)"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-fence-info",
+        "fao-section-doubt-fence-inline"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-fence-inline",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "if (index($0, \"```\") > 0 || index($0, \"~~~\") > 0) return 1",
+          "to": "if (0) return 1"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-fence-indent4",
+        "fao-section-doubt-fence-info",
+        "fao-section-doubt-fence-inline",
+        "fao-section-doubt-list-marker"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-fence-indent4",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "if (k <= 3) {\n      ch = substr($0, k + 1, 1)",
+          "to": "if (k <= 99) {\n      ch = substr($0, k + 1, 1)"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-fence-indent4"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-comment-inline",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "if (pos > 0 && index(substr($0, pos + 4), \"-->\") == 0) return 1",
+          "to": "if (0) return 1"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-comment-inline"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-comment-closed",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "if (pos > 0 && index(substr($0, pos + 4), \"-->\") == 0) return 1",
+          "to": "if (pos > 0) return 1"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-inline-comment-closed"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-html-tag",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "if ($0 ~ /^[ \\t]*<\\/?[A-Za-z][A-Za-z0-9-]*([ \\t>\\/]|$)/) return 1",
+          "to": "if (0) return 1"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-after-heading",
+        "fao-section-doubt-heading-shape",
+        "fao-section-doubt-html-tag"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-html-pi",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "if ($0 ~ /^[ \\t]*<\\?/) return 1",
+          "to": "if (0) return 1"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-html-pi"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-html-decl",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "if ($0 ~ /^[ \\t]*<!/ && $0 !~ /^[ \\t]*<!--/) return 1",
+          "to": "if (0) return 1"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-html-decl"
+      ]
+    },
+    {
+      "name": "702-fao-html-autolink",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "[A-Za-z0-9-]*([ \\t>\\/]|$)/) return 1",
+          "to": "[A-Za-z0-9-]*/) return 1"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-autolink"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-comment-trailing",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "      return (substr(rest, i + 3) !~ /^[[:space:]]*$/)",
+          "to": "      return 0"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-comment-trailing"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-comment-closer-text",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "      return (substr($0, i + 3) !~ /^[[:space:]]*$/)",
+          "to": "      return 0"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-comment-closer-text"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-comment-short",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "if (substr(rest, 1, 1) == \">\" || substr(rest, 1, 2) == \"->\") return 1",
+          "to": "if (0) return 1"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-comment-short"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-comment-indented",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "if (k > 0) return 1\n        incomment = 1",
+          "to": "incomment = 1"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-comment-indented"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-indent-less",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "if ($0 !~ /^[[:space:]]*$/ && indent_width($0) < findent) return 1",
+          "to": "if (0) return 1"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-indent-less"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-after-block",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "if (!done) { split(t, a, \" \");",
+          "to": "{ split(t, a, \" \");"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-after-block",
+        "fao-section-doubt-ctrl-after-block"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-always-malformed",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "((insec || a[2] == 1) ? 1 : 0)",
+          "to": "1"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-no-section"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-entered-ignored",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "((insec || a[2] == 1) ? 1 : 0)",
+          "to": "(a[2] == 1 ? 1 : 0)"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-after-heading",
+        "fao-section-doubt-ctrl-section-block"
+      ]
+    },
+    {
+      "name": "702-fao-doubt-heading-ignored",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "print \"Z\" dl \" \" (hh + 0)",
+          "to": "print \"Z\" dl \" 0\""
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-comment-closer-text",
+        "fao-section-doubt-comment-indented",
+        "fao-section-doubt-comment-inline",
+        "fao-section-doubt-comment-short",
+        "fao-section-doubt-comment-trailing",
+        "fao-section-doubt-ctrl-closer",
+        "fao-section-doubt-ctrl-comment",
+        "fao-section-doubt-ctrl-cr-fence",
+        "fao-section-doubt-ctrl-cr-tag",
+        "fao-section-doubt-ctrl-nul",
+        "fao-section-doubt-fence-indent4",
+        "fao-section-doubt-fence-info",
+        "fao-section-doubt-fence-inline",
+        "fao-section-doubt-heading-shape",
+        "fao-section-doubt-html-decl",
+        "fao-section-doubt-html-pi",
+        "fao-section-doubt-html-tag",
+        "fao-section-doubt-indent-less",
+        "fao-section-doubt-list-marker"
+      ]
+    },
+    {
+      "name": "702-fao-fence-comment-tracked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-fence-comment-opener",
+      "edits": [
+        {
+          "from": "    if (infence) {\n",
+          "to": "    if (infence) {\n      if (index($0, \"<!--\") > 0) incomment = 1\n"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-fence-comment-opener"
+      ]
+    },
+    {
+      "name": "702-fao-indented-block-counts",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-indented-block",
+      "edits": [
+        {
+          "from": "col0 = (ch == \"`\" && k == 0)",
+          "to": "col0 = (ch == \"`\")"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-indented-block"
+      ]
+    },
+    {
+      "name": "702-fao-section-done-ignored",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-second-block",
+      "edits": [
+        {
+          "from": "    if (done) next\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "fao-section-second-block"
+      ]
+    },
+    {
+      "name": "702-fao-bot-before-self",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-self-authored-plain-user",
+      "edits": [
+        {
+          "from": "[ \"$author_lc\" != \"$(lower \"$run_login\")\" ] || reject self-authored\n[ \"$o_bot\" = \"true\" ] || reject not-a-bot\n",
+          "to": "[ \"$o_bot\" = \"true\" ] || reject not-a-bot\n[ \"$author_lc\" != \"$(lower \"$run_login\")\" ] || reject self-authored\n"
+        }
+      ],
+      "expect_fail": [
+        "fao-self-authored-plain-user"
+      ]
+    },
+    {
+      "name": "702-fao-ctrl-dropped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "    if (cc ~ /[[:cntrl:]]/) return 1\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-ctrl-closer",
+        "fao-section-doubt-ctrl-nul",
+        "fao-section-doubt-ctrl-cr-fence",
+        "fao-section-doubt-ctrl-cr-tag",
+        "fao-section-doubt-ctrl-comment",
+        "fao-section-doubt-ctrl-section-block"
+      ]
+    },
+    {
+      "name": "702-fao-ctrl-outside-fences",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "    if (cc ~ /[[:cntrl:]]/) return 1\n",
+          "to": "    if (!infence && !incomment && cc ~ /[[:cntrl:]]/) return 1\n"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-ctrl-closer",
+        "fao-section-doubt-ctrl-nul",
+        "fao-section-doubt-ctrl-cr-fence",
+        "fao-section-doubt-ctrl-cr-tag",
+        "fao-section-doubt-ctrl-comment",
+        "fao-section-doubt-ctrl-section-block"
+      ]
+    },
+    {
+      "name": "702-fao-ctrl-nul-dropped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": " | tr '\\000' '\\001')\"",
+          "to": ")\""
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-ctrl-nul"
+      ]
+    },
+    {
+      "name": "702-fao-ctrl-tab-doubtful",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-doubt-",
+      "edits": [
+        {
+          "from": "    gsub(/\\t/, \" \", cc)\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "fao-section-doubt-ctrl-tab"
       ]
     }
   ]

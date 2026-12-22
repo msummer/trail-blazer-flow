@@ -18,6 +18,18 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #702: wires the full-auto order route into `issue-cycle`: a headless run whose invocation carries
+  `full-auto`, a scope and `order:<n>` consumes the order through `bin/full-auto-order.sh consume`
+  and holds the grant only on `order=consumed`. The script now also requires a bot author and
+  `[bot]` issuer lines, fetches the exact default-branch ref, reads the last-edit time as a
+  positive `{number, last_edited_at}` document, binds an order to its repository with a `repo:`
+  line, and ignores a section inside an HTML comment or a tilde fence; markup it cannot be sure of
+  (an HTML tag line, an inline or indented fence, an unclosed `<!--`, a control character other
+  than a tab) above the section is
+  `section-malformed detail=ambiguous-markup` with `line=<n>`. Consumer steps: the grant is
+  now `Bash(full-auto-order.sh consume:*)` (replacing `Bash(full-auto-order.sh:*)`), a new optional
+  `Full auto orders` section (contract item 15), and on Codex a re-run of `codex-setup.sh`, whose
+  rules file now forbids the script.
 - #705: README's v3.8.1 → v3.9.0 migration note now lists the forge layer's consumer steps
   (permissions re-copy, Codex re-run, a `## Forge` section on GitHub Enterprise or an SSH alias)
   and #681's headless step. Docs only. No new consumer step.

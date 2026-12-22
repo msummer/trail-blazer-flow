@@ -106,11 +106,14 @@ rule, and otherwise leaves it to the sandbox. `templates/codex.rules` has three 
   `git -C` prefix, which Codex's rules can't express at all): `gh pr merge`, `forge.sh change merge`
   (the merge verb the forge layer does not have yet, denied in advance), `git push --force`
   (and `-f`, `--force-with-lease`), `git reset --hard`, `git clean`, `rm -rf`, `git branch -D
-  main`, `git push origin main`, and `codex-scheduled-run.sh` — a scheduled Codex run is launched
-  by launchd, never from inside a session (see "Scheduling unattended runs (macOS)" below).
+  main`, `git push origin main`, `codex-scheduled-run.sh` — a scheduled Codex run is launched
+  by launchd, never from inside a session (see "Scheduling unattended runs (macOS)" below) — and
+  `full-auto-order.sh`, because full auto from an order is not supported on Codex (ADR 0004
+  decision 10). That last rule has no deny twin in `templates/repo-settings.json`: its `consume`
+  verb is allowed there, and a deny entry would override the allow.
 - **Gated** — the harness scripts that call `gh` (directly, through `forge.sh`, or through `harness-status.sh`)
   or write inside `.git` (`changelog-merge.sh`, `check-decision-record.sh`, `check-harness.sh`, `cleanup-after-merge.sh`,
-  `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh`, `full-auto-order.sh`, `harness-lock.sh`, `harness-status.sh`,
+  `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh`, `harness-lock.sh`, `harness-status.sh`,
   `harness-stop.sh`, `merge-floor.sh`, `reconcile-ledger.sh`, `setup-labels.sh`, `tracker-sync.sh`) each get an `allow` rule on their
   bare name — `forge.sh` one rule per read verb instead (`forge.sh issue list`, `issue view`,
   `issue authors`, `issue label-events`), never a bare-name rule that would grant every verb — **plus** a
@@ -745,8 +748,8 @@ nothing but this repo's own files.
   one-token rules only, so whether Codex matches a multi-token prefix beside a pinned executable
   is unconfirmed. No skill calls `forge.sh` itself yet, and `find-planning-work.sh`,
   `find-implementation-work.sh`, `harness-status.sh`, `check-harness.sh`, `merge-floor.sh`,
-  `check-decision-record.sh`, `cleanup-after-merge.sh`, `tracker-sync.sh`, `setup-labels.sh`,
-  `full-auto-order.sh` and `harness-stop.sh` reach it from inside their own gated runs, and `codex-scheduled-run.sh` runs it
+  `check-decision-record.sh`, `cleanup-after-merge.sh`, `tracker-sync.sh`, `setup-labels.sh`
+  and `harness-stop.sh` reach it from inside their own gated runs, and `codex-scheduled-run.sh` runs it
   itself, from its own directory.
 - **No merge autonomy.** Per [ADR 0002](../adr/0002-codex-compatibility.md) decision 4, Codex
   support ships without merge autonomy or Autonomy mode: interactive sessions are supervised, and
@@ -839,13 +842,14 @@ Report the resolved root once, in the run summary.
 - **Gated** (run outside the sandbox only through the installed rules — see "Rules" above):
   `changelog-merge.sh`, `check-decision-record.sh`, `check-harness.sh`, `cleanup-after-merge.sh`,
   `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh` (its four read verbs),
-  `full-auto-order.sh`, `harness-lock.sh`, `harness-status.sh`,
+  `harness-lock.sh`, `harness-status.sh`,
   `harness-stop.sh`, `merge-floor.sh`, `reconcile-ledger.sh`, `setup-labels.sh`, `tracker-sync.sh`.
 - **Ungated** (run sandboxed): `harness-version.sh`, `governance-paths.sh`, `reserve-paths.sh`,
   and `codex-setup.sh`, whose write mode runs once from a normal terminal, never in-session, while
   its read-only `--check` runs in-session.
 - **Forbidden**: `codex-scheduled-run.sh` — never run this from inside a session, in-sandbox or
-  otherwise; it is launchd's own job (see "Scheduling unattended runs (macOS)" below).
+  otherwise; it is launchd's own job (see "Scheduling unattended runs (macOS)" below) — and
+  `full-auto-order.sh`, which only a Claude Code run's full-auto order route calls.
 
 ### Preamble (read-only, before step 0's lock)
 
@@ -978,7 +982,7 @@ merge is the human's." List the PRs exactly as usual. `mode: autonomous` is read
 no implied auto-approval or merge-autonomy section, no `--carry-over`, no serial train, and a
 kickback budget of 2 (the skill's own default). A declared "Plan auto-approval policy" still
 applies — every PR still waits for a human merge either way. A full-auto invocation on Codex
-narrows the run to its scope only: no grant, no worktrees, no merges, and one report line saying so. `gh pr merge` is additionally
+narrows the run to its scope only: no grant, no worktrees, no merges, and one report line saying so (an `order:` token is not honoured: the rules file forbids `full-auto-order.sh`). `gh pr merge` is additionally
 `forbidden` by the installed rules (see "Rules" above) — the mechanical backstop behind this.
 
 ### `harness-setup` on Codex

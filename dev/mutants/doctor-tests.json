@@ -1426,6 +1426,21 @@
       ]
     },
     {
+      "name": "702-cx-forbid-full-auto-dropped",
+      "target": "templates/codex.rules",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "codex-setup-rules",
+      "edits": [
+        {
+          "from": "prefix_rule(pattern = [\"full-auto-order.sh\"], decision = \"forbidden\", justification = \"full auto from an order is not supported on Codex (ADR 0004 decision 10)\")\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "codex-setup-rules-content"
+      ]
+    },
+    {
       "name": "428-transition-dropped",
       "target": "bin/codex-scheduled-run.sh",
       "suite": "dev/doctor-tests.sh",
