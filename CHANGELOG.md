@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #702: ADR 0004 proposes that a controller's order, issued by a listed GitHub App and checked by a
+  read-only script, let a headless `claude -p` run hold the full-auto grant for one scope. No
+  behavior change. No consumer step.
 - #701: planner and verifier move to `claude-opus-5-6`, implementer to `claude-sonnet-5-6` plus a new
   `effort: high` pin (Sonnet 5.5's default level; #701 says 5.6 defaults to medium). Precondition:
   access to both models and Claude Code 2.1.354 or newer.
