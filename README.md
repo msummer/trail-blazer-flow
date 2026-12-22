@@ -817,9 +817,18 @@ tracker from the checkout that created it: run `tracker-sync.sh page` and publis
 **v3.8.1 → v3.9.0** — Precondition: your account must have access to `claude-opus-5-6` and
 `claude-sonnet-5-6`, the agents' new models (#701), and Claude Code must be 2.1.354 or newer;
 otherwise stay on v3.8.1. The implementer also pins `effort: high`, which keeps it at the level
-Sonnet 5.5 ran at by default (per #701, Sonnet 5.6 defaults to medium). Add the
-`Bash(full-auto-order.sh:*)` grant from `templates/repo-settings.json` to your `.claude/settings.json`
-(#702; no skill runs the script yet), and on Codex re-run `codex-setup.sh` so the rules file gains its gated pair.
+Sonnet 5.5 ran at by default (per #701, Sonnet 5.6 defaults to medium). Re-copy the permissions
+block from `templates/repo-settings.json`, or add by hand to `permissions.allow` the
+`"Bash(full-auto-order.sh:*)"` grant (#702; no skill runs the script yet) and the forge layer's
+(#689–#693) `"Bash(forge.sh issue list:*)"`, `"Bash(forge.sh issue view:*)"`,
+`"Bash(forge.sh issue authors:*)"` and `"Bash(forge.sh issue label-events:*)"`, and add
+`"Bash(forge.sh change merge:*)"` to `permissions.deny`. On Codex, also re-run `bin/codex-setup.sh`
+so the rules file gains its gated entries. If your `origin` is on GitHub Enterprise or an SSH host
+alias, add a `## Forge` section to `CLAUDE.md` whose fenced block holds `host: github` (see
+[forge.md](docs/reference/forge.md#backend-choice)); until then the harness's GitHub-facing
+scripts stop. If you run the cycle headless with `claude -p`, set
+`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` and a wall-clock timeout in your scheduler (#681; see
+step 5 of "Turn it on, step by step" above).
 
 </details>
 

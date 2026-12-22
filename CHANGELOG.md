@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #705: README's v3.8.1 → v3.9.0 migration note now lists the forge layer's consumer steps
+  (permissions re-copy, Codex re-run, a `## Forge` section on GitHub Enterprise or an SSH alias)
+  and #681's headless step. Docs only. No new consumer step.
 - #702: adds `bin/full-auto-order.sh` (a fail-closed check of a full-auto order, with a `consume`
   mode) and three `forge.sh` read verbs. Inert until the issue-cycle route lands. Consumer step:
   the `Bash(full-auto-order.sh:*)` grant; on Codex, re-run `codex-setup.sh`.
