@@ -481,6 +481,11 @@ step 5.
   a same-host holder whose process is no longer alive is reclaimed automatically (one audit line
   printed); a refused acquire aborts the run loudly with the holder record and the
   `harness-lock.sh release --force` remedy, before any mutating command runs.
+- **Headless (`claude -p`):** passes never overlap (no planner dispatch still running once the
+  implementation pass starts, or the reverse), and the turn never ends with a dispatch in flight
+  (the `issue-implementer` skill's "Foreground dispatch"). Step 5, its report and lock release
+  included, completes before the session's last turn; a session that exits earlier leaves the
+  lock to the next run's stale reclaim (`docs/reference/claude-md-contract.md` item 9).
 - **Human-latency, not machine-latency, is the throughput limit.** The cycle keeps the queues
   drained; the report's "waits on the human" half is the backlog that matters — say so explicitly
   if the same items recur rather than repeating the list mechanically.

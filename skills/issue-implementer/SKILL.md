@@ -79,6 +79,16 @@ the run.
 Every subagent dispatch in this skill — and, by citation, in `issue-planner` and `issue-cycle` —
 follows this contract, defined once here.
 
+### Foreground dispatch
+
+On Claude Code, pass `run_in_background: false` on every subagent dispatch, so its report returns
+in this turn; do not rely on the Agent tool's default. Send concurrent dispatches (a planner
+fan-out, a worktree batch) as several foreground calls in one message. Never end your turn while
+anything you started is still running, a dispatch or a background shell command: in a headless
+`claude -p` session the CLI stops that work after its wait ceiling and exits, so the run never
+reaches its closing step or lock release (`docs/reference/claude-md-contract.md` item 9). Nothing
+mechanical checks this rule. Codex is unaffected: `spawn_agent` followed by `wait_agent` blocks.
+
 ### Retry ladder
 
 Attempt 1 is the initial dispatch. On a **retryable failure**, back off and retry: 30s → attempt

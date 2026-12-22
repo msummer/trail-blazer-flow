@@ -584,7 +584,8 @@ harness-lock.sh release <run-id>
   pre-flight's branch sync and the cleanup script's label fixes are the only mutations, and
   they never touch file contents.)
 - **One subagent dispatch per issue.** You may dispatch several in parallel if there are
-  multiple issues; each runs in its own context. Keep each subagent's prompt scoped to its
+  multiple issues, as foreground calls in one message (the `issue-implementer` skill's
+  "Foreground dispatch"); each runs in its own context. Keep each subagent's prompt scoped to its
   one issue.
 - **The subagent writes the plan; you do all `gh` calls.** The subagent is read-only and cannot
   post to GitHub.

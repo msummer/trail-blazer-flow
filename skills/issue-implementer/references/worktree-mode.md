@@ -25,12 +25,14 @@ current stage (`implementer` → `checks` → `verifier` → `pr` → `ci` → t
 is in flight. Every budget in the issue-implementer skill's "Resilient dispatch" is **per
 issue**: a ladder retry or a resume relaunch in one worktree never consumes another's.
 
-Work in **rounds, not barriers.** A round is: launch every currently-launchable dispatch as one
-batch (never exceeding the concurrency bound in flight), then take the returned reports **one at
-a time**, in completion order, carrying that worktree's serial work (Swarm procedure step e,
-below) through to its PR or its blocked commit before picking up the next report. Never hold a
-finished worktree behind an unfinished one. Whatever the round produces — kickbacks, resume
-relaunches, ladder retries, newly freed slots — becomes the next round's batch.
+Work in **batch-synchronous rounds.** A round is: launch every currently-launchable dispatch as
+one batch of foreground calls in one message (the issue-implementer skill's "Foreground
+dispatch"; never exceeding the concurrency bound in flight), which returns when its last dispatch
+returns, then take the returned reports **one at a time**, carrying that worktree's serial work
+(Swarm procedure step e, below) through to its PR or its blocked commit before picking up the
+next report. No dispatch is in flight while you do that serial work, and the turn never ends
+with one running. Whatever the round produces — kickbacks, resume relaunches, ladder retries,
+newly freed slots — becomes the next round's batch.
 
 **Stop check before every new launch.** Before any round that would start an issue not yet started
 (the first batch included), run `SKILL.md` step 2's per-issue stop check (`harness-stop.sh`) once,
@@ -56,7 +58,7 @@ Three rules keep one sick worktree from stalling the swarm:
 - **Defer the CI watch.** `gh pr checks --watch` blocks for as long as CI takes; run inline it
   would serialize the whole swarm behind one repo's slowest check. Open the PR, record the watch
   as pending, and drain the pending watches one at a time once no implementer dispatch is in
-  flight — each with its single bounded CI-fix attempt exactly per the issue-implementer skill's
+  flight (the round's batch has returned and its reports are handled) — each with its single bounded CI-fix attempt exactly per the issue-implementer skill's
   step 2e, re-dispatching the implementer into that issue's worktree. A worktree stays alive
   until its watch is drained.
 
@@ -127,8 +129,9 @@ git worktree add "../<repo-dirname>-wt-<number>" "<branch>"
      the human — never delete a directory to clear the way (`rm -rf` is deny-listed, and for
      good reason).
 
-c. **Dispatch the implementers as one batch** (up to the concurrency bound; they run
-   concurrently). Each prompt is exactly as in the issue-implementer skill's step 2c —
+c. **Dispatch the implementers as one batch** (up to the concurrency bound), as foreground
+   calls in one message (the issue-implementer skill's "Foreground dispatch"); they run
+   concurrently. Each prompt is exactly as in the issue-implementer skill's step 2c —
    including the dispatch attempt number, and the resume brief plus verbatim relaunch
    instruction wherever step b resumed a branch — PLUS: *"Work EXCLUSIVELY inside <absolute
    worktree path>. Every file you read, write, or edit and every command you run must use that
@@ -172,7 +175,7 @@ d. **Dependency caveat (critical):** ignored files don't exist in a fresh worktr
    the exact entry to add. If a plan touches UI and needs `npm install`/`npm run build` per
    worktree, prefer sequential mode for that issue instead of duplicating installs.
 
-e. **As each implementer completes, run the issue-implementer skill's steps 2d–2e for that
+e. **When the batch returns, for each implementer's report in turn, run the issue-implementer skill's steps 2d–2e for that
    worktree** (mechanical checks with the main venv as above, then the verifier — its prompt
    must also carry the worktree path), one worktree at a time. Everything in the sequential
    pipeline applies verbatim; what changes is only where it runs. **Worktree-specific:**
@@ -234,8 +237,8 @@ e. **As each implementer completes, run the issue-implementer skill's steps 2d�
      branch, untouched apart from your own `.claude/LESSONS.md` lesson, for the whole swarm;
    - **the worktree path travels in every prompt** (the verifier's included) and in every
      verification command you quote.
-   Kickbacks re-dispatch the implementer into the same worktree and rejoin the parallel lane,
-   counting against the concurrency bound; the checks, the verifier, and your own git/gh work
+   Kickbacks re-dispatch the implementer into the same worktree as part of the next round's
+   batch, counting against the concurrency bound; the checks, the verifier, and your own git/gh work
    stay serialized. Then commit/push/PR, with push as
    `git -C <worktree> push -u origin "claude/<number>-<slug>"`.
 

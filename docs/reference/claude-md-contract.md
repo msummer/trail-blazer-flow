@@ -414,8 +414,21 @@ generic subagents need:
    **Recommended headless invocation**, once this section is on:
 
    ```bash
-   claude -p --permission-mode auto --permission-prompts none "run the cycle"
+   CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --permission-mode auto --permission-prompts none "run the cycle"
    ```
+
+   `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` is the variable Claude Code's own exit message names (it
+   is present in the CLI binary as of Claude Code 2.1.354; there is no flag for it). In a
+   headless run, background work still running after the last turn is stopped once the ceiling
+   passes and the CLI exits: after 10 minutes and with exit code 0 in the run reported in #681, which then ended
+   with no closing report, a lock still held by the dead process and an issue labelled
+   `building`. `=0` makes the CLI wait indefinitely instead. The skills' foreground rule (the
+   `issue-implementer` skill's "Foreground dispatch") removes the cause on its own, but it is
+   prompt-enforced and nothing mechanical checks it, so the variable covers an older plugin
+   install. The next run reclaims the dead holder's lock and resumes the `wip: interrupted run`
+   branch; a scheduler that refuses any held lock needs `harness-lock.sh release --force` first.
+   The trade-off of `=0`: a hung background task now keeps the session, and its live-pid lock,
+   alive until killed, so pair it with a wall-clock timeout in the caller.
 
    Under `--permission-prompts none`, a would-be permission prompt becomes a denial instead of
    stalling unattended. The skills already escalate a denial durably (see "Durable escalation"

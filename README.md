@@ -437,8 +437,13 @@ its own in-scope plans, and for a declared changelog.)
 5. **Run it unattended.** Use `/loop` or a schedule (see
    [Run it on a schedule](#run-it-on-a-schedule)), or run it headless:
    ```bash
-   claude -p --permission-mode auto --permission-prompts none "run the cycle"
+   CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --permission-mode auto --permission-prompts none "run the cycle"
    ```
+   Without `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, the CLI stops background work still running
+   after the last turn and exits (after 10 minutes and with exit code 0 in the run reported in #681), possibly before the closing
+   report and lock release. With the variable set, pair the run with a wall-clock timeout in your
+   scheduler, because a hung background task then keeps the session alive. The detail is in
+   [the contract](docs/reference/claude-md-contract.md) item 9.
    With `--permission-prompts none`, a permission prompt becomes a denial instead of a stall, and
    the harness reports that denial as a `needs-human` escalation. The plugin's safety hooks still
    run.
@@ -834,6 +839,7 @@ entirely, see [docs/reference/codex.md](docs/reference/codex.md#removing-the-cod
 |---|---|
 | A subagent stalls or a step is denied | A permission grant is missing. Run `check-harness.sh`, which names the exact `Bash(...)` entry to add |
 | A run aborts because the lock is held | Another session holds the checkout's lock. `harness-lock.sh status` shows who holds it. If that session is gone, run `harness-lock.sh release --force` |
+| A headless run exited early, leaving the lock held or an issue labelled `building` | The CLI stopped background work after its wait ceiling and exited. Set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` (see step 5 of "Turn it on, step by step"). The next run reclaims a dead holder's lock and resumes the branch; if your scheduler refuses a held lock, confirm the holder is dead with `harness-lock.sh status`, then run `harness-lock.sh release --force` |
 | You need to know what a past or unattended run did | Each run appends identifiers-only JSONL records under `.git/trail-blazer/journal/`. See the "Run journal" paragraph in `docs/reference/safety-model.md` for the format and a `jq` one-liner |
 | A run stops with a red baseline | Your default branch is failing its own verification commands. Fix `main` first, because the harness won't build on a broken base |
 | The cycle never merges anything | Run `check-harness.sh`. The usual causes are `merge autonomy: half-activated` (the deny is still in place), no CI on the repo, or a PR that touches governance files |
