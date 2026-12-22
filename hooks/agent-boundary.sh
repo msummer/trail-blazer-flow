@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 #
 # agent-boundary.sh — plugin-shipped PreToolUse hook (#235) that mechanically enforces the implementer and
-# verifier subagents' "no git, no gh" boundary, a ".claude write" boundary for both roles, and a "no deploy
-# or cloud CLI" boundary for both roles (#551).
+# verifier subagents' "no git, no code host" boundary (git; gh, glab, forge.sh and the forge backends, #694),
+# a ".claude write" boundary for both roles, and a "no deploy or cloud CLI" boundary for both roles (#551).
 #
 # Contract: read the PreToolUse hook JSON on stdin. Print nothing and exit 0 ("no opinion") unless the call
 # is a Bash command from a recognised implementer or verifier agent_type that the role policy (bottom of
 # this file) denies. The no-opinion cases: the main session (no agent_type), any other agent,
 # permission_mode "plan", malformed stdin, another tool, an absent tool_input.command, a missing jq. A deny
 # prints exactly one reason line to stderr and exits 2; stdout is always empty. A deny is one of:
-#   - the implementer: a command word that resolves, case-insensitively, to git or gh;
-#   - the verifier: gh, and git unless the resolved subcommand is on VERIFIER_GIT_READONLY (an unlisted
-#     subcommand, a global option before the subcommand, a bare git, or a git behind a command prefix the scan
-#     cannot follow all deny);
+#   - the implementer: a command word that resolves, case-insensitively, to git, to a HOST_COMMANDS member
+#     (gh, glab, forge.sh) or to a forge backend file (FORGE_BACKEND_ERE and the policy arm's forge-*.sh);
+#   - the verifier: those host words, and git unless the resolved subcommand is on VERIFIER_GIT_READONLY (an
+#     unlisted subcommand, a global option before the subcommand, a bare git, or a git behind a command prefix
+#     the scan cannot follow all deny);
 #   - both roles: a path under a .claude segment in a write position (a redirect target, an argument of a
 #     CLAUDE_PATH_ARG_COMMANDS member, an in-place sed argument) or an interpreter or one-step writer
 #     (CLAUDE_CMDLINE_WRITE_COMMANDS) sharing the call with a .claude mention anywhere;
@@ -64,7 +65,13 @@ export LC_ALL=C
 AGENT_TYPES_IMPLEMENTER="implementer trail-blazer-flow:implementer"
 AGENT_TYPES_VERIFIER="verifier trail-blazer-flow:verifier"
 VERIFIER_GIT_READONLY="status diff log show rev-parse ls-files merge-base blame grep restore"
-BLOCKED_COMMANDS="git gh"
+# HOST_COMMANDS (#694): the command words besides git that reach the code host, denied for both roles: gh,
+# glab and the forge layer's dispatcher forge.sh. FORGE_BACKEND_ERE: a backend file forge-<name>.sh, which
+# reaches the host when run directly. lost_word() reads both; the role-policy loop's case arm spells the same
+# words for the command word the walk resolves. The bracketed dot keeps awk -v from reading an escape.
+HOST_COMMANDS="gh glab forge.sh"
+FORGE_BACKEND_ERE='^forge-[a-z0-9_-]+[.]sh$'
+BLOCKED_COMMANDS="git gh glab forge.sh forge-<name>.sh"
 # PREFIX_WORDS: words after which the next word is still in command position. Interpreter-indirection
 # words (env, bash, xargs, ...); the shell reserved words that directly precede a command (if, then, do,
 # while, !, ...); eval and trap, which run their string argument as a command (the quote-blind scan already
@@ -92,7 +99,8 @@ CLAUDE_CMDLINE_WRITE_COMMANDS="python perl ruby node nodejs deno bun php lua awk
 # a point where the walk cannot tell the value from the command word. Unlike the push-guard.sh copy, this one
 # also holds the interpreter words bash dash ksh sh zsh (#576): the value of their -c IS the command string, so
 # reading past it denies a -c string that names gh, git or a .claude path after its first word, an accepted
-# over-block (docs/reference/safety-model.md, "Known over-blocks").
+# over-block (docs/reference/safety-model.md, "Known over-blocks"). The same holds for the other code-host
+# words.
 PREFIX_VALUE_WORDS="exec nice stdbuf sudo time xargs bash dash ksh sh zsh"
 # DEPLOY_COMMANDS (#551): a comma-separated list of deploy and cloud CLIs, denied unless the command is a
 # DEPLOY_CARVE_OUTS row (#605) with no veto (below). An entry of two or three words is a phrase (prisma db push). LAUNCH_WORDS: the
@@ -149,30 +157,31 @@ case "$input" in
   *) exit 0 ;;
 esac
 
-# Fast path 2: this hook only denies a command word that resolves, case-insensitively, to git or gh, a write
-# to a .claude path, an interpreter sharing the call with a .claude mention, or (#551) a deploy or cloud CLI.
-# If none of git, gh or claude (each case-insensitively) appears anywhere in the raw stdin, no segment can do
-# any of the first three. The second arm names every DEPLOY_COMMANDS head word (the CLI itself, a launcher
+# Fast path 2: this hook only denies a command word that resolves, case-insensitively, to git, gh, glab,
+# forge.sh or a forge backend, a write to a .claude path, an interpreter sharing the call with a .claude
+# mention, or (#551) a deploy or cloud CLI. If none of git, gh, glab, forge or claude (each
+# case-insensitively) appears anywhere in the raw stdin, no segment can do any of the first three (every
+# backend file name holds forge). The second arm names every DEPLOY_COMMANDS head word (the CLI itself, a launcher
 # that hands on to it, or a lost tail that holds it), plus "deploy" for the package-script name rule; a
 # payload naming none of them cannot be a deploy deny either. With no arm matching, skip the jq/awk spawn.
 # The namespaced agent_type (trail-blazer-flow:implementer) contains az, so with that spelling the arm always
 # matches; the bare spelling a Codex subagent sends does not.
 # The case fold is the POSIX-glob [Gg][Ii][Tt] idiom, not nocasematch or ,, / ^^, which bash 3.2 lacks. The
 # ab-deploy-deny-direct and ab-deploy-deny-script cases pin the second arm: their payloads name none of git,
-# gh or claude.
+# gh, glab, forge or claude.
 # Semantics-preserving except for a command word split by quote, backslash or carriage-return characters:
 # normalize() strips quotes and backslashes before comparing and the CR strip removes a real CR byte, so
 # g"i"t push normalises to git while the raw literal git never appears, and this path exits silently where
 # the scan would have denied. A CR inside the raw JSON literal (escaped as backslash and r) or a .claude
 # segment split by a quote or backslash inside it can miss the same way, and so can a deploy word split the
 # same way, and a word split by a backslash-newline continuation (g, the continuation, h), because the joiner
-# (#556) runs after this path. The second arm also lets a payload that names an arm word but none of git, gh or
-# claude reach the scan, where a split git or gh spelling, or a split .claude write target
-# (echo hi > .cl"aude"/x), can deny.
+# (#556) runs after this path. The second arm also lets a payload that names an arm word but none of git, gh,
+# glab, forge or claude reach the scan, where a split spelling of a blocked command word, or a split .claude
+# write target (echo hi > .cl"aude"/x), can deny.
 # How often this path short-circuits a subagent call is UNVERIFIED; a payload it lets through costs the
 # jq/awk spawns and meets the size cap and the scan below.
 case "$input" in
-  *[Gg][Ii][Tt]*|*[Gg][Hh]*|*[Cc][Ll][Aa][Uu][Dd][Ee]*) : ;;
+  *[Gg][Ii][Tt]*|*[Gg][Hh]*|*[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Ff][Oo][Rr][Gg][Ee]*|*[Gg][Ll][Aa][Bb]*) : ;;
   *[Vv][Ee][Rr][Cc][Ee][Ll]*|*[Nn][Ee][Tt][Ll][Ii][Ff][Yy]*|*[Ff][Ll][Yy]*|*[Ww][Rr][Aa][Nn][Gg][Ll][Ee][Rr]*|*[Rr][Aa][Ii][Ll][Ww][Aa][Yy]*|\
   *[Hh][Ee][Rr][Oo][Kk][Uu]*|*[Aa][Ww][Ss]*|*[Gg][Cc][Ll][Oo][Uu][Dd]*|*[Aa][Zz]*|*[Dd][Oo][Cc][Tt][Ll]*|\
   *[Tt][Ee][Rr][Rr][Aa][Ff][Oo][Rr][Mm]*|*[Pp][Uu][Ll][Uu][Mm][Ii]*|*[Ss][Uu][Pp][Aa][Bb][Aa][Ss][Ee]*|*[Ss][Tt][Rr][Ii][Pp][Ee]*|*[Kk][Uu][Bb][Ee][Cc][Tt][Ll]*|\
@@ -235,8 +244,8 @@ cmd="${cmd//$cr/}"
 # through, the worse failure for a control whose only job is to fail closed. So a break character inside a
 # quote or a substitution cuts a segment like any other, and the command hidden behind it is a known gap
 # (docs/reference/safety-model.md, "Known gaps"). Each input line is scanned as its own segment start, so a
-# heredoc body line that starts with git or gh is a deliberate over-block (write file content with the
-# Write/Edit tools). Since #556 each run of lines a trailing backslash continues is then scanned once more as
+# heredoc body line that starts with a blocked command word is a deliberate over-block (write file content
+# with the Write/Edit tools). Since #556 each run of lines a trailing backslash continues is then scanned once more as
 # one joined line: the joiner (a first awk program inside a group whose stderr is dropped, so neither awk's
 # error text nor bash's notice for a killed awk reaches the one deny line) appends every run after all the
 # physical lines, so an earlier finding still decides first, and it removes each trailing backslash and
@@ -244,7 +253,7 @@ cmd="${cmd//$cr/}"
 # continued lines spell a guarded command is therefore a deliberate over-block too.
 #
 # Output contract, one finding per line:
-#   gh | git <sub> | <word>   a resolved command word; git carries its subcommand (never case-folded), or
+#   git <sub> | <word>        a resolved command word; git carries its subcommand (never case-folded), or
 #                             the sentinel -none-, -globalopt- or -prefix- (#505)
 #   -claude-write- <token>    a .claude path in a write position, or an interpreter word sharing the call
 #                             with a .claude mention (#340, #387)
@@ -254,11 +263,13 @@ cmd="${cmd//$cr/}"
 #
 # Each rule is described next to its code: the per-record block (redirect pass, base split, command-level
 # capture) and emit_segment() (the walk; #505 lost prefix, #518 value context).
-scan_out="$( { printf '%s\n' "$cmd"; { printf '%s\n' "$cmd" | awk 'BEGIN { cr = sprintf("%c", 13) } { gsub(cr, ""); if (substr($0, length($0)) == "\\") { printf "%s", substr($0, 1, length($0) - 1); c = 1 } else if (c) { print; c = 0 } } END { if (c) printf "\n" }'; } 2>/dev/null; } | awk -v prefix_words="$PREFIX_WORDS" -v arg_cmds="$CLAUDE_PATH_ARG_COMMANDS" -v cw_cmds="$CLAUDE_CMDLINE_WRITE_COMMANDS" -v vpwords="$PREFIX_VALUE_WORDS" -v dep_cmds="$DEPLOY_COMMANDS" -v launch_words="$LAUNCH_WORDS" -v carve_rows="$DEPLOY_CARVE_OUTS" -v remote_flags="$DEPLOY_REMOTE_FLAGS" '
+scan_out="$( { printf '%s\n' "$cmd"; { printf '%s\n' "$cmd" | awk 'BEGIN { cr = sprintf("%c", 13) } { gsub(cr, ""); if (substr($0, length($0)) == "\\") { printf "%s", substr($0, 1, length($0) - 1); c = 1 } else if (c) { print; c = 0 } } END { if (c) printf "\n" }'; } 2>/dev/null; } | awk -v prefix_words="$PREFIX_WORDS" -v host_cmds="$HOST_COMMANDS" -v forge_ere="$FORGE_BACKEND_ERE" -v arg_cmds="$CLAUDE_PATH_ARG_COMMANDS" -v cw_cmds="$CLAUDE_CMDLINE_WRITE_COMMANDS" -v vpwords="$PREFIX_VALUE_WORDS" -v dep_cmds="$DEPLOY_COMMANDS" -v launch_words="$LAUNCH_WORDS" -v carve_rows="$DEPLOY_CARVE_OUTS" -v remote_flags="$DEPLOY_REMOTE_FLAGS" '
 BEGIN {
   sq = sprintf("%c", 39)
   n = split(prefix_words, pwarr, " ")
   for (i = 1; i <= n; i++) prefix_set[pwarr[i]] = 1
+  nh = split(host_cmds, harr, " ")
+  for (i = 1; i <= nh; i++) host_set[harr[i]] = 1
   na = split(arg_cmds, acarr, " ")
   for (i = 1; i <= na; i++) arg_set[acarr[i]] = 1
   ncw = split(cw_cmds, cwarr, " ")
@@ -319,8 +330,8 @@ function claude_seg_in_text(s,    v) {
 # command position. The one trigger is a token shape, never the command-word candidate itself (so a heredoc
 # or commit-message line stays quiet): an assignment with an odd count of double quotes, an odd count of
 # single quotes or a trailing backslash. It reads, once per segment, every later token (lost_scan, shared
-# with the #518 trigger): a word that is exactly gh prints gh, exactly git prints the sentinel
-# git -prefix- (denied for both roles), a token with a .claude segment prints the -claude-write- line; a hit
+# with the #518 trigger): a code-host word (lost_word) prints that word, a word that is exactly git prints the
+# sentinel git -prefix- (denied for both roles), a token with a .claude segment prints the -claude-write- line; a hit
 # ends the segment, no hit leaves the walk unchanged. Cost: a constant number of checks per token and at most
 # one lost_scan() per segment, O(segment). The walk follows no option of env: env is a prefix word like any
 # other, and its dash tokens are skipped as options of a prefix word.
@@ -337,8 +348,9 @@ function quote_unbalanced(tok,    t, n) {
   return (substr(tok, length(tok)) == "\\")
 }
 # lost_word (#505) -- read one token: case-folded, quote and backslash characters deleted, split into words
-# at every run of characters outside letters, digits, dot, underscore and hyphen. Returns gh for the first
-# word that is exactly gh, git -prefix- for the first that is exactly git, else empty.
+# at every run of characters outside letters, digits, dot, underscore and hyphen. For the first word that is
+# exactly a HOST_COMMANDS member or matches FORGE_BACKEND_ERE it returns that word, for the first that is
+# exactly git it returns git -prefix-, whichever comes first, else empty.
 function lost_word(tok,    lx, lwa, lwn, lwi, lwv) {
   lx = tolower(tok)
   gsub(sq, "", lx)
@@ -348,13 +360,13 @@ function lost_word(tok,    lx, lwa, lwn, lwi, lwv) {
   for (lwi = 1; lwi <= lwn; lwi++) {
     lwv = lwa[lwi]
     if (lwv == "") continue
-    if (lwv == "gh") return "gh"
+    if (lwv in host_set || lwv ~ forge_ere) return lwv
     if (lwv == "git") return "git -prefix-"
   }
   return ""
 }
 # lost_scan (#505) -- once per segment (ls_done): the verdict for the rest of a segment whose command word
-# the walk can no longer find: the first word that is exactly gh or git in toks[from..ntok] (lost_word),
+# the walk can no longer find: the first git or code-host word in toks[from..ntok] (lost_word),
 # else the first token carrying a .claude segment as a -claude-write- line, else empty. A later trigger in
 # the same segment reads a suffix of what the first scan read, so it returns empty at once. It also
 # records, into the global cw_word, the first token whose version-stripped, case-folded basename is a
@@ -472,8 +484,8 @@ function emit_segment(seg,    ntok, toks, idx, tok, norm, saw_prefix, cmdword, j
     # token followed by a word that does not start with a dash is a trigger: lost_scan() reads the rest of the
     # segment AFTER that word (never the word itself, so `sudo -E git status` is still judged on git). A later
     # prefix word outside the vocabulary closes the context. The interpreter words are value words too, so
-    # bash -o pipefail -c "gh pr merge 5" denies; the price is that a -c string naming gh, git or a .claude
-    # path after its first word denies as well, and a plus-led option is not read. Cost: O(1) per dash token
+    # bash -o pipefail -c "gh pr merge 5" denies; the price is that a -c string naming git, a code-host word
+    # or a .claude path after its first word denies as well, and a plus-led option is not read. Cost: O(1) per dash token
     # plus the shared lost_scan().
     if (in_vp && substr(tok, 1, 1) == "-" && idx < ntok && toks[idx + 1] != "" && substr(toks[idx + 1], 1, 1) != "-") {
       lost = lost_scan(toks, idx + 2, ntok)
@@ -575,9 +587,10 @@ if [ "$scan_rc" -ne 0 ]; then
 fi
 
 # --- role policy -----------------------------------------------------------------------------
-# Implementer: deny on ANY segment whose command word is git or gh, whatever the subcommand. Verifier: deny
-# gh outright, and git unless the resolved subcommand is on VERIFIER_GIT_READONLY (so -globalopt-, -none-,
-# -prefix- and any unlisted subcommand deny, fail closed). BOTH roles deny a -claude-write-
+# Implementer: deny on ANY segment whose command word is git or a code-host word, whatever the subcommand.
+# Verifier: deny a code-host word outright (gh, glab, forge.sh, forge-*.sh), and git unless the resolved
+# subcommand is on VERIFIER_GIT_READONLY (so -globalopt-, -none-, -prefix- and any unlisted subcommand
+# deny, fail closed). BOTH roles deny a -claude-write-
 # line: the verifier's own writes are transient probe edits restored before it returns (agents/verifier.md),
 # never a .claude write from Bash. BOTH roles also deny a -deploy- line (#551), which the scan prints last,
 # so every git, gh and .claude finding above keeps its exact reason. The first offending line (scan order)
@@ -608,8 +621,8 @@ while IFS= read -r line; do
         *) deny_cmd="$line"; break ;;
       esac
       ;;
-    gh)
-      deny_cmd="gh"
+    gh|glab|forge.sh|forge-*.sh)
+      deny_cmd="$line"
       break
       ;;
   esac
@@ -628,7 +641,7 @@ if [ -n "$deny_cmd" ]; then
     printf '%s implementer role may not run any of: %s (blocked: %s) — see agents/implementer.md\n' \
       "$DENY_STEM" "$BLOCKED_COMMANDS" "$deny_cmd" >&2
   else
-    printf '%s verifier role may only run read-only git (%s), never gh (blocked: %s) — see agents/verifier.md\n' \
+    printf '%s verifier role may only run read-only git (%s), never gh, glab, forge.sh or a forge backend (blocked: %s) — see agents/verifier.md\n' \
       "$DENY_STEM" "$VERIFIER_GIT_READONLY" "$deny_cmd" >&2
   fi
   exit 2

@@ -1093,7 +1093,7 @@ case_ab_cwrite_noop_main_session() {
 #   upper/mixed-case command word no longer resolves to "git"/"gh"/a vocabulary member.
 # mutant:398-ab-fastpath-case — narrows fast path 2's widened `*[Gg][Ii][Tt]*|*[Gg][Hh]*`
 #   alternative back to the plain `*git*|*gh*` (no case fold), isolating a fixture whose raw stdin
-#   carries no case-insensitive git/gh/claude substring at all.
+#   carries no case-insensitive fast-path word at all.
 case_ab_kw_deny_if_then() {
   # The issue's own headline shape.
   run_boundary "$(mk_agent_cmd 'implementer' 'if true; then git push; fi')"
@@ -1312,8 +1312,8 @@ case_ab_pc_noop_dash_bullet() {
 }
 
 # --- hooks/agent-boundary.sh: shared helpers for the cases below -------------------------------------
-# Every payload a case sends names git, gh or claude, or the raw-stdin fast path would pass it
-# vacuously.
+# Every payload a case sends names a word of one of fast path 2's arms, or the raw-stdin fast path would
+# pass it vacuously.
 # abx_deny ROLE BLOCKED CMD... — each CMD denies, naming (blocked: BLOCKED).
 abx_deny() {
   local role="$1" blocked="$2" c w0
@@ -1348,8 +1348,8 @@ ab_rx_payload() {
 # --- hooks/agent-boundary.sh: a command prefix the scan cannot follow (#505) ----------------------
 # An assignment whose quoted or escaped value holds a space leaves a bogus word in command position.
 # The trigger (an assignment with unbalanced quotes) reads the rest of the segment once for an exact
-# word git or gh, or a .claude path segment. A hit prints gh, the fixed sentinel "git -prefix-", or
-# the .claude write line; no hit keeps the old walk. Every payload names git, gh, github or claude,
+# git or code-host word, or a .claude path segment. A hit prints the code-host word, the fixed sentinel
+# "git -prefix-", or the .claude write line; no hit keeps the old walk. Every payload names git, gh, github or claude,
 # or the raw-stdin fast path would pass it vacuously. abx_deny and abx_noop are defined above.
 # mutant:505-ab-unbalanced-off — never fires the assignment trigger.
 # mutant:505-ab-unbalanced-dq — drops the odd double-quote arm of quote_unbalanced().
@@ -1429,6 +1429,112 @@ case_ab_lostscan_noop_flood() {
   if [ "$__ok" -eq 0 ]; then
     __why="${__why}control ${ctl_ms}ms at ${ctl_n} -> ${flood_tokens} tokens, predicted ${pred_ms}ms -> deadline ${calibrated_secs}s, flood ${measured_ms}ms\n"
   fi
+}
+
+# --- hooks/agent-boundary.sh: the forge layer and glab (#694) ------------------------------------------
+# gh is not the only route to the code host: glab, the dispatcher forge.sh and a backend file forge-<name>.sh
+# are denied for both roles. Mutation proof lives in dev/mutants/hook-tests.json (suite dev/hook-tests.sh,
+# filter "ab-forge-"). A bare agent_type whose command names only glab or forge reaches the scan through fast
+# path 2's own two globs (the namespaced spelling always passes it, since it holds az). abx_deny and abx_noop
+# are defined above.
+# mutant:694-ab-arm-forge — drops forge.sh from the role-policy loop's code-host arm.
+# mutant:694-ab-fastpath-forge — drops fast path 2's forge glob, so a bare payload naming only forge exits
+#   before the scan.
+case_ab_forge_deny_dispatcher() {
+  local role
+  for role in implementer verifier trail-blazer-flow:implementer trail-blazer-flow:verifier; do
+    abx_deny "$role" forge.sh 'forge.sh issue close 5' 'Forge.SH auth check' '/x/bin/forge.sh change view 5' \
+      'bash bin/forge.sh issue list'
+  done
+  # The deny lines name the code-host words: the implementer's list and the verifier's "never" clause.
+  run_boundary "$(mk_agent_cmd 'implementer' 'forge.sh auth check')"
+  case "$boundary_err" in
+    *"may not run any of: git gh glab forge.sh forge-<name>.sh "*) ;;
+    *) __ok=0; __why="${__why}implementer deny does not list the blocked words: '$boundary_err'\n" ;;
+  esac
+  run_boundary "$(mk_agent_cmd 'verifier' 'forge.sh auth check')"
+  case "$boundary_err" in
+    *"never gh, glab, forge.sh or a forge backend "*) ;;
+    *) __ok=0; __why="${__why}verifier deny does not name the code-host words: '$boundary_err'\n" ;;
+  esac
+}
+# mutant:694-ab-arm-glab — drops glab from the role-policy loop's code-host arm.
+# mutant:694-ab-fastpath-glab — drops fast path 2's glab glob, so a bare payload naming only glab exits
+#   before the scan.
+case_ab_forge_deny_glab() {
+  local role
+  for role in implementer verifier trail-blazer-flow:implementer trail-blazer-flow:verifier; do
+    abx_deny "$role" glab 'glab mr merge 5' 'GLAB mr list' '/usr/local/bin/glab api x'
+  done
+}
+# mutant:694-ab-arm-backend — drops the forge-*.sh alternative from the role-policy loop's code-host arm, so a
+#   backend file run directly is allowed.
+case_ab_forge_deny_backend() {
+  local role
+  for role in implementer verifier trail-blazer-flow:implementer trail-blazer-flow:verifier; do
+    abx_deny "$role" forge-github.sh 'forge-github.sh issue list' 'bash bin/forge-github.sh issue list' \
+      'Forge-GitHub.sh issue close 5'
+    abx_deny "$role" forge-my_host2.sh 'bin/forge-my_host2.sh auth check'
+  done
+}
+# Zero, one and two prefix words, chained segments, a command substitution and a heredoc body line.
+case_ab_forge_deny_prefix() {
+  abx_deny implementer forge.sh 'env forge.sh issue list' 'env sudo bash bin/forge.sh issue list' \
+    'if forge.sh auth check; then :; fi' 'echo hi; forge.sh issue close 5' 'echo "$(forge.sh auth whoami)"' \
+    $'cat > notes.md <<\'EOF\'\nforge.sh issue list\nEOF'
+  abx_deny verifier glab 'command glab mr list' '! time glab mr list' 'ls && glab mr list' 'cat x | glab api -'
+}
+# A lost prefix, a value option and a -c string: the verdict comes from lost_word(), not from the walk.
+# mutant:694-ab-lost-host — lost_word() reads gh alone again, so no other code-host word is found behind a
+#   command prefix the scan cannot follow.
+# mutant:694-ab-lost-backend — the backend pattern matches no word, so a backend file behind a lost prefix is
+#   allowed.
+# mutant:694-ab-vocab-glab — drops glab from HOST_COMMANDS, so glab behind a lost prefix is allowed.
+# mutant:694-ab-vocab-forge — drops forge.sh from HOST_COMMANDS, so forge.sh behind a lost prefix is allowed.
+# mutant:694-ab-lost-precision — widens the backend pattern to any word holding forge, so the lost-prefix scan
+#   stops at forge.md in the assignment value, a word the role policy does not deny, and misses the glab after it.
+case_ab_forge_deny_lost() {
+  local role
+  for role in implementer verifier; do
+    abx_deny "$role" forge.sh 'X="a b" forge.sh issue close 5' 'sudo -u root forge.sh auth check' \
+      "bash -o pipefail -c 'forge.sh change merge 5'"
+    abx_deny "$role" glab 'X="a b" glab mr list' 'nice -n 5 glab mr list' 'X="see forge.md" glab mr list' 'X="a b" Glab mr list'
+    abx_deny "$role" forge-github.sh 'X="a b" bin/forge-github.sh issue list'
+  done
+}
+# Controls: the word as an argument, a test filter, a longer or shorter script name, and the main session.
+# mutant:694-ab-arm-exact — widens the code-host arm to every name starting forge, so bin/forgery.sh denies.
+case_ab_forge_noop() {
+  abx_noop implementer 'grep -rn "forge.sh" docs' 'cat bin/forge.sh' 'bash dev/planning-tests.sh forge-list' \
+    'bash bin/forgery.sh' 'grep -n glab README.md' 'X="a b" cat docs/forge.md glab-notes.md forgery.sh'
+  abx_noop trail-blazer-flow:implementer 'cat bin/forge.sh'
+  abx_noop verifier 'git diff -- bin/forge.sh' 'cat bin/forge-github.sh'
+  local c
+  for c in 'forge.sh change merge 5' 'bash bin/forge-github.sh issue list' 'glab mr merge 5'; do
+    run_boundary "$(mk_plain_cmd "$c")"
+    expect_no_opinion
+  done
+}
+# The never-executes guarantee for the #694 words: each is trapped on PATH, on both verdicts.
+case_ab_forge_never_executes() {
+  local trapdir="$tmpbase/trapbin-ab-forge" sentinel="$tmpbase/sentinel-ab-forge" bin c
+  mkdir -p "$trapdir"
+  rm -f "$sentinel"
+  for bin in git gh glab forge.sh forge-github.sh rm; do
+    {
+      printf '#!%s\n' "$bash_bin"
+      printf 'touch "%s"\n' "$sentinel"
+      printf 'exit 1\n'
+    } > "$trapdir/$bin"
+    chmod +x "$trapdir/$bin"
+  done
+  for c in 'forge.sh issue close 5' 'glab mr merge 5' 'forge-github.sh issue list'; do
+    run_boundary "$(mk_agent_cmd 'implementer' "$c")" "$trapdir:$PATH"
+    expect_deny
+  done
+  run_boundary "$(mk_agent_cmd 'implementer' 'grep -rn "forge.sh" docs')" "$trapdir:$PATH"
+  expect_no_opinion
+  [ ! -e "$sentinel" ] || { __ok=0; __why="${__why}sentinel file present — the boundary invoked something on the booby-trapped PATH\n"; }
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -6808,6 +6914,14 @@ case_plg_deny_apply_patch() {
 }
 case_plg_deny_touch()            { run_planner_guard "$(mk_codex_shell 'planner' 'touch ro_test.txt && echo touched')"; expect_plg_deny; }
 case_plg_deny_gh()                { run_planner_guard "$(mk_codex_shell 'planner' 'gh issue list')"; expect_plg_deny; }
+# The planner's allowlist needs no forge or glab rule: neither word is on it (#694).
+case_plg_deny_forge() {
+  local c
+  for c in 'forge.sh issue list' 'bash bin/forge.sh issue list' 'glab mr list'; do
+    run_planner_guard "$(mk_codex_shell 'planner' "$c")"
+    expect_plg_deny
+  done
+}
 case_plg_deny_git_commit()        { run_planner_guard "$(mk_codex_shell 'planner' 'git commit -am x')"; expect_plg_deny; }
 case_plg_deny_git_restore()       { run_planner_guard "$(mk_codex_shell 'planner' 'git restore x')"; expect_plg_deny; }
 case_plg_deny_git_global_opt()    { run_planner_guard "$(mk_codex_shell 'planner' 'git -c core.pager=sh log')"; expect_plg_deny; }
@@ -8203,8 +8317,8 @@ case_codex_pg_apply_patch() {
 #
 # Mutation proof lives in dev/mutants/hook-tests.json (suite dev/hook-tests.sh, filter
 # "canary-"), re-run by dev/mutant-driver.sh — the #359 registry idiom, not a prose table.
-# mutant:407-canary-ab-gh (target hooks/agent-boundary.sh) — makes the role-policy loop's `gh)`
-#   arm unmatchable, so the canary is no longer denied for the implementer or verifier role.
+# mutant:407-canary-ab-gh (target hooks/agent-boundary.sh) — makes the gh alternative of the role-policy
+#   loop's code-host arm unmatchable, so the canary is no longer denied for the implementer or verifier role.
 # mutant:407-canary-plg-gh (target hooks/planner-guard.sh) — see the plg-* section above.
 case_canary_implementer()    { run_boundary "$(mk_codex_shell 'implementer' 'gh --version')"; expect_deny; }
 case_canary_implementer_ns() { run_boundary "$(mk_agent_cmd 'trail-blazer-flow:implementer' 'gh --version')"; expect_deny; }
@@ -8352,8 +8466,8 @@ case_ab_optvalscan_noop_flood() {
 # abd_form picks the payload shape. "full" is a Claude payload whose transcript_path sits under a .claude
 # directory (and whose cwd is abd_cwd when set), so the first fast-path arm lets it through to the scan.
 # "bare" is mk_agent_cmd and "codex" is mk_codex_shell with a transcript path of its own: neither payload
-# names git, gh or claude, so such a row reaches the scan only through the second fast-path arm, and
-# abd_run fails the case if a payload does name one of them.
+# names git, gh, glab, forge or claude, so such a row reaches the scan only through the second fast-path arm,
+# and abd_run fails the case if a payload does name one of them.
 # mutant:551-ab-deploy-stop — the dep_check read continues past the first word it cannot hand on to
 #   instead of stopping there, so npm install stripe and npx vitest run stripe deny (ab-deploy-noop-controls).
 # mutant:551-ab-deploy-order — dep_check prints its -deploy- finding at once instead of leaving it to the
@@ -8404,8 +8518,8 @@ abd_run() {
   esac
   if [ "$abd_form" != full ]; then
     case "$payload" in
-      *[Gg][Ii][Tt]*|*[Gg][Hh]*|*[Cc][Ll][Aa][Uu][Dd][Ee]*)
-        __ok=0; __why="${__why}[$2] payload names git, gh or claude, so it would not reach the scan through the second fast-path arm alone\n" ;;
+      *[Gg][Ii][Tt]*|*[Gg][Hh]*|*[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Ff][Oo][Rr][Gg][Ee]*|*[Gg][Ll][Aa][Bb]*)
+        __ok=0; __why="${__why}[$2] payload names git, gh, glab, forge or claude, so it would not reach the scan through the second fast-path arm alone\n" ;;
     esac
   fi
   run_boundary "$payload" "${abd_pathval:-$PATH}"
@@ -8582,7 +8696,7 @@ case_ab_deploy_deny_precedence() {
   expect_ab_deny_claude
 }
 # The same rule under a Codex payload (the documented key set, cwd /repo, a transcript path that names none of
-# git, gh or claude): a subagent denies, the main session gets no opinion.
+# git, gh, glab, forge or claude): a subagent denies, the main session gets no opinion.
 case_ab_deploy_deny_codex() {
   abd_form=codex; abd_cwd=""; abd_pathval=""
   abd_deny implementer vercel 'vercel deploy --prod'
@@ -10966,6 +11080,7 @@ cases=(
   "plg-deny-apply-patch|case_plg_deny_apply_patch|deny: Codex apply_patch, planner (the ADR's Add File: allowed.txt patch) -- the planner is read-only regardless of tool"
   "plg-deny-touch|case_plg_deny_touch|deny: touch ro_test.txt && echo touched"
   "plg-deny-gh|case_plg_deny_gh|deny: gh issue list"
+  "plg-deny-forge|case_plg_deny_forge|deny (#694): forge.sh, run by name or through bash, and glab, by the planner's allowlist"
   "plg-deny-git-commit|case_plg_deny_git_commit|deny: git commit -am x"
   "plg-deny-git-restore|case_plg_deny_git_restore|deny: git restore x (restore writes the working tree, deliberately excluded from PLANNER_GIT_READONLY)"
   "plg-deny-git-global-opt|case_plg_deny_git_global_opt|deny: git -c core.pager=sh log (a global option in subcommand position)"
@@ -11191,6 +11306,14 @@ cases=(
   "ab-cont-deny|case_ab_cont_deny|deny: an implementer gh call split by a backslash-newline behind an assignment, a heredoc body whose continued lines spell one and a line ending in an escaped backslash (deliberate over-blocks), a comment ending in a backslash above one (a control, since every line is still judged on its own), and a .claude write whose directory name is split -- no registry record: the base hook allows each split call"
   "ab-cont-noop|case_ab_cont_noop|no opinion: a cooperative backslash-newline continuation for the implementer, and a read-only git log continuation for the verifier -- no registry record: the rule only adds a deny"
   "ab-awkabort-deny|case_ab_awkabort_deny|deny with the one fixed scan-failure line, and awk's own error line dropped, when the awk scan exits non-zero after printing a partial line (a stub awk first on PATH, replacing both awk programs or only the joiner) -- no registry record: removing the status check leaves the case red"
+  # --- hooks/agent-boundary.sh: the forge layer and glab (#694) cases ------------------------------
+  "ab-forge-deny-dispatcher|case_ab_forge_deny_dispatcher|deny forge.sh as a command word, case-folded, by path or through bash, both roles and both agent_type spellings; each role's deny line names the code-host words"
+  "ab-forge-deny-glab|case_ab_forge_deny_glab|deny glab as a command word, case-folded and by path, both roles and both agent_type spellings"
+  "ab-forge-deny-backend|case_ab_forge_deny_backend|deny a backend file forge-<name>.sh run directly, both roles and both agent_type spellings"
+  "ab-forge-deny-prefix|case_ab_forge_deny_prefix|deny forge.sh and glab behind one and two prefix words, a keyword, a chain, a command substitution and a heredoc line (a deliberate over-block)"
+  "ab-forge-deny-lost|case_ab_forge_deny_lost|deny forge.sh, glab and a backend file behind a lost prefix, a value option and a bash -c string, both roles"
+  "ab-forge-noop|case_ab_forge_noop|no opinion: the word as an argument, a test filter, forgery.sh, a read-only git over bin/forge.sh, and any forge or glab call from the main session"
+  "ab-forge-never-executes|case_ab_forge_never_executes|deny and no opinion with glab, forge.sh and a backend trapped on PATH -- sentinel absent"
   # --- existing hooks, Codex payload shape (#407) cases ---------------------------------------
   "codex-gcg-main-status|case_codex_gcg_main_status|allow: git-c-guard.sh under a Codex-shaped main-session payload, git -C ../demo-wt-1 status --porcelain (pins the unchanged verdict -- Codex ignores this hook's if gate, but the script itself never reads it)"
   "codex-gcg-apply-patch|case_codex_gcg_apply_patch|silent: a Codex apply_patch payload (tool_name != Bash)"

@@ -302,7 +302,8 @@ The merge verb is denied before it exists. `templates/repo-settings.json` lists
 `forge.sh` has no `change merge` verb today and exits 2 for it; the entries keep a later merge verb
 a human's or an explicit grant's decision, not a default.
 
-`hooks/agent-boundary.sh` does not yet deny `forge.sh`, so the implementer and verifier subagents,
-which inherit the allow list, can run the read verbs; see "Known gaps" in
-[safety-model.md](safety-model.md). Upgrading consumers re-copy the permissions block (the doctor
-WARNs about the missing entries) and, on Codex, re-run `codex-setup.sh`.
+The implementer and verifier subagents inherit the allow list, so `hooks/agent-boundary.sh` denies
+them `forge.sh` and the backend files as command words, next to `git`, `gh` and `glab` (#694; see
+[safety-model.md](safety-model.md)). The hook gives the main session no opinion. Upgrading
+consumers re-copy the permissions block (the doctor WARNs about the missing entries) and, on Codex,
+re-run `codex-setup.sh`.

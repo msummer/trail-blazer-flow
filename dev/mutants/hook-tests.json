@@ -423,8 +423,8 @@
       "filter": "ab-kw-",
       "edits": [
         {
-          "from": "  *[Gg][Ii][Tt]*|*[Gg][Hh]*|*[Cc][Ll][Aa][Uu][Dd][Ee]*) : ;;",
-          "to": "  *git*|*gh*|*[Cc][Ll][Aa][Uu][Dd][Ee]*) : ;;"
+          "from": "  *[Gg][Ii][Tt]*|*[Gg][Hh]*|*[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Ff][Oo][Rr][Gg][Ee]*|*[Gg][Ll][Aa][Bb]*) : ;;",
+          "to": "  *git*|*gh*|*[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Ff][Oo][Rr][Gg][Ee]*|*[Gg][Ll][Aa][Bb]*) : ;;"
         }
       ],
       "expect_fail": [
@@ -869,6 +869,7 @@
         "plg-deny-edit-ns",
         "plg-deny-empty-command",
         "plg-deny-find",
+        "plg-deny-forge",
         "plg-deny-gh",
         "plg-deny-git-commit",
         "plg-deny-git-diff-output",
@@ -1089,8 +1090,8 @@
       "filter": "canary-",
       "edits": [
         {
-          "from": "    gh)\n      deny_cmd=\"gh\"\n      break\n      ;;\n",
-          "to": "    ghZZZ)\n      deny_cmd=\"gh\"\n      break\n      ;;\n"
+          "from": "    gh|glab|forge.sh|forge-*.sh)\n      deny_cmd=\"$line\"\n      break\n      ;;\n",
+          "to": "    ghZZZ|glab|forge.sh|forge-*.sh)\n      deny_cmd=\"$line\"\n      break\n      ;;\n"
         }
       ],
       "expect_fail": [
@@ -4797,7 +4798,7 @@
       "filter": "ab-lost-",
       "edits": [
         {
-          "from": "    if (lwv == \"gh\") return \"gh\"\n    if (lwv == \"git\") return \"git -prefix-\"",
+          "from": "    if (lwv in host_set || lwv ~ forge_ere) return lwv\n    if (lwv == \"git\") return \"git -prefix-\"",
           "to": "    if (index(lwv, \"gh\") > 0) return \"gh\"\n    if (index(lwv, \"git\") > 0) return \"git -prefix-\""
         }
       ],
@@ -5588,6 +5589,186 @@
       ],
       "expect_fail": [
         "ab-cmdcap-noop-at-cap"
+      ]
+    },
+    {
+      "name": "694-ab-arm-forge",
+      "target": "hooks/agent-boundary.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "ab-forge-",
+      "edits": [
+        {
+          "from": "    gh|glab|forge.sh|forge-*.sh)\n",
+          "to": "    gh|glab|forge-*.sh)\n"
+        }
+      ],
+      "expect_fail": [
+        "ab-forge-deny-dispatcher",
+        "ab-forge-deny-lost",
+        "ab-forge-deny-prefix",
+        "ab-forge-never-executes"
+      ]
+    },
+    {
+      "name": "694-ab-arm-glab",
+      "target": "hooks/agent-boundary.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "ab-forge-",
+      "edits": [
+        {
+          "from": "    gh|glab|forge.sh|forge-*.sh)\n",
+          "to": "    gh|forge.sh|forge-*.sh)\n"
+        }
+      ],
+      "expect_fail": [
+        "ab-forge-deny-glab",
+        "ab-forge-deny-lost",
+        "ab-forge-deny-prefix",
+        "ab-forge-never-executes"
+      ]
+    },
+    {
+      "name": "694-ab-arm-backend",
+      "target": "hooks/agent-boundary.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "ab-forge-",
+      "edits": [
+        {
+          "from": "    gh|glab|forge.sh|forge-*.sh)\n",
+          "to": "    gh|glab|forge.sh)\n"
+        }
+      ],
+      "expect_fail": [
+        "ab-forge-deny-backend",
+        "ab-forge-deny-lost",
+        "ab-forge-never-executes"
+      ]
+    },
+    {
+      "name": "694-ab-arm-exact",
+      "target": "hooks/agent-boundary.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "ab-forge-",
+      "edits": [
+        {
+          "from": "    gh|glab|forge.sh|forge-*.sh)\n",
+          "to": "    gh|glab|forge*)\n"
+        }
+      ],
+      "expect_fail": [
+        "ab-forge-noop"
+      ]
+    },
+    {
+      "name": "694-ab-fastpath-forge",
+      "target": "hooks/agent-boundary.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "ab-forge-",
+      "edits": [
+        {
+          "from": "  *[Gg][Ii][Tt]*|*[Gg][Hh]*|*[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Ff][Oo][Rr][Gg][Ee]*|*[Gg][Ll][Aa][Bb]*) : ;;",
+          "to": "  *[Gg][Ii][Tt]*|*[Gg][Hh]*|*[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Gg][Ll][Aa][Bb]*) : ;;"
+        }
+      ],
+      "expect_fail": [
+        "ab-forge-deny-backend",
+        "ab-forge-deny-dispatcher",
+        "ab-forge-deny-lost",
+        "ab-forge-deny-prefix",
+        "ab-forge-never-executes"
+      ]
+    },
+    {
+      "name": "694-ab-fastpath-glab",
+      "target": "hooks/agent-boundary.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "ab-forge-",
+      "edits": [
+        {
+          "from": "  *[Gg][Ii][Tt]*|*[Gg][Hh]*|*[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Ff][Oo][Rr][Gg][Ee]*|*[Gg][Ll][Aa][Bb]*) : ;;",
+          "to": "  *[Gg][Ii][Tt]*|*[Gg][Hh]*|*[Cc][Ll][Aa][Uu][Dd][Ee]*|*[Ff][Oo][Rr][Gg][Ee]*) : ;;"
+        }
+      ],
+      "expect_fail": [
+        "ab-forge-deny-glab",
+        "ab-forge-deny-lost",
+        "ab-forge-deny-prefix",
+        "ab-forge-never-executes"
+      ]
+    },
+    {
+      "name": "694-ab-lost-host",
+      "target": "hooks/agent-boundary.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "ab-forge-",
+      "edits": [
+        {
+          "from": "    if (lwv in host_set || lwv ~ forge_ere) return lwv\n",
+          "to": "    if (lwv == \"gh\") return lwv\n"
+        }
+      ],
+      "expect_fail": [
+        "ab-forge-deny-lost"
+      ]
+    },
+    {
+      "name": "694-ab-lost-backend",
+      "target": "hooks/agent-boundary.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "ab-forge-",
+      "edits": [
+        {
+          "from": "FORGE_BACKEND_ERE='^forge-[a-z0-9_-]+[.]sh$'",
+          "to": "FORGE_BACKEND_ERE='^$'"
+        }
+      ],
+      "expect_fail": [
+        "ab-forge-deny-lost"
+      ]
+    },
+    {
+      "name": "694-ab-lost-precision",
+      "target": "hooks/agent-boundary.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "ab-forge-",
+      "edits": [
+        {
+          "from": "FORGE_BACKEND_ERE='^forge-[a-z0-9_-]+[.]sh$'",
+          "to": "FORGE_BACKEND_ERE='forge'"
+        }
+      ],
+      "expect_fail": [
+        "ab-forge-deny-lost"
+      ]
+    },
+    {
+      "name": "694-ab-vocab-glab",
+      "target": "hooks/agent-boundary.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "ab-forge-",
+      "edits": [
+        {
+          "from": "HOST_COMMANDS=\"gh glab forge.sh\"",
+          "to": "HOST_COMMANDS=\"gh forge.sh\""
+        }
+      ],
+      "expect_fail": [
+        "ab-forge-deny-lost"
+      ]
+    },
+    {
+      "name": "694-ab-vocab-forge",
+      "target": "hooks/agent-boundary.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "ab-forge-",
+      "edits": [
+        {
+          "from": "HOST_COMMANDS=\"gh glab forge.sh\"",
+          "to": "HOST_COMMANDS=\"gh glab\""
+        }
+      ],
+      "expect_fail": [
+        "ab-forge-deny-lost"
       ]
     }
   ]

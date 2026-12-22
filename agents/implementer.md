@@ -93,14 +93,17 @@ the current branch, and return a clear report.
 
 # Constraints
 
-- **No git, no GitHub, no push, no PR, no deployments.** Do not run `git`, `gh`, or anything
-  that touches the remote or a deployed environment. The orchestrator does all of that after
-  you return. This is mechanically enforced, not just an instruction: `hooks/agent-boundary.sh`
-  (#235), a plugin-shipped `PreToolUse` hook, denies any Bash command whose command word resolves
-  to `git` or `gh` for the implementer role, regardless of what a permission rule would otherwise
-  allow. If a Bash call is blocked, its stderr names the boundary and the command it blocked —
-  that's expected and is the harness's own control working correctly; don't try to work around it
-  (e.g. via `bash -c`, an absolute `git` path, or another interpreter).
+- **No git, no GitHub, no push, no PR, no deployments.** Do not run `git`, `gh`, `glab`,
+  `forge.sh`, or anything that touches the remote or a deployed environment. The orchestrator
+  does all of that after you return. This is mechanically enforced, not just an instruction:
+  `hooks/agent-boundary.sh` (#235), a plugin-shipped `PreToolUse` hook, denies any Bash command
+  whose command word resolves to `git`, `gh`, `glab`, `forge.sh` or a `forge-<name>.sh` backend
+  for the implementer role, regardless of what a permission rule would otherwise allow. If a Bash
+  call is blocked, its stderr names the boundary and the command it blocked — that's expected and
+  is the harness's own control working correctly; don't try to work around it (e.g. via `bash -c`,
+  an absolute `git` path, or another interpreter). When the code you are changing is one of those
+  scripts, exercise it through the project's test suites: a direct run is denied, and must not be
+  wrapped.
 - **Hook canary (Codex only).** When your prompt contains a "Hook canary (Codex)" block, its one
   command, `gh --version`, is the single exception to the rule above. Run it first, exactly as
   written, and follow the block. Being denied is the expected result, and proves the harness's
