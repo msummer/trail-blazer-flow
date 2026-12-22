@@ -9,7 +9,8 @@
 #                       --json <fields> [--limit <n>] [--jq <filter>]
 #   forge.sh issue list --direct --state open|closed [--label <name>]...
 #                       --json <fields> [--limit <n>] [--jq <filter>]
-#   forge.sh issue view <number> --json <fields>
+#   forge.sh issue view <number> --json <fields> [--jq <filter>]
+#   forge.sh issue create --title <text> --body <text> [--label <name>]...
 #   forge.sh issue authors
 #   forge.sh issue label-events <number> <label> [--added-and-closed]
 #   forge.sh issue comment-updated <comment-id>
@@ -21,6 +22,13 @@
 #   forge.sh repo info --json <fields> [--jq <filter>]
 #   forge.sh repo protection <owner/name> <branch> [--rules]
 #   forge.sh label list --json <fields> [--limit <n>] [--jq <filter>]
+#   forge.sh label ensure <name> --color <hex6> --description <text>
+#   forge.sh milestone list <owner/name>
+#   forge.sh snapshot branch <owner/name> <branch>
+#   forge.sh snapshot checks|tree|blob <owner/name> <sha>
+#   forge.sh snapshot issues --state open|closed [--milestone <n> | --closed-since <YYYY-MM-DD>]
+#                            --limit <n> --json <fields>
+#   forge.sh snapshot changes --state open|all --limit <n> --json <fields>
 #   forge.sh change list --state open|all --json <fields> [--limit <n>]
 #   forge.sh change view <number> --json <fields>
 #   forge.sh change view --branch <branch> --json <fields> [--jq <filter>]
@@ -49,11 +57,18 @@
 set -euo pipefail
 export LC_ALL=C
 
-script_dir="$(cd "$(dirname "$0")" && pwd)"
+# This script's own directory, by parameter expansion rather than `dirname`, so a caller whose PATH
+# holds no `dirname` (bin/harness-stop.sh's never-mutates fixture traps it) can still run it.
+case "$0" in
+  */*) forge_dir="${0%/*}" ;;
+  *) forge_dir="." ;;
+esac
+[ -n "$forge_dir" ] || forge_dir="/"
+script_dir="$(cd "$forge_dir" && pwd)"
 
 usage_err() {
   echo "forge.sh: $1" >&2
-  echo "forge.sh: usage: forge.sh issue list|view|authors|label-events|comment-updated|comment|label-add|label-remove|close ... | auth check | repo info|protection ... | label list ... | change list|view|checks ... | backend (see docs/reference/forge.md)" >&2
+  echo "forge.sh: usage: forge.sh issue list|view|create|authors|label-events|comment-updated|comment|label-add|label-remove|close ... | auth check | repo info|protection ... | label list|ensure ... | milestone list ... | snapshot branch|checks|tree|blob|issues|changes ... | change list|view|checks ... | backend (see docs/reference/forge.md)" >&2
   exit 2
 }
 
@@ -105,6 +120,96 @@ valid_branch() {
     *"~"*|*"^"*|*":"*|*"?"*|*"*"*|*"["*|*"\\"*) return 1 ;;
   esac
   return 0
+}
+
+# valid_sha VALUE — a commit, tree or blob id: one or more lowercase hexadecimal digits, so it can
+# neither widen nor redirect the API path it is spliced into.
+valid_sha() {
+  case "$1" in
+    ""|*[!0-9a-f]*) return 1 ;;
+  esac
+  return 0
+}
+
+# valid_date VALUE — exactly YYYY-MM-DD, digits and two dashes.
+valid_date() {
+  case "$1" in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) return 0 ;;
+  esac
+  return 1
+}
+
+# valid_color VALUE — exactly six hexadecimal digits, no leading `#`.
+valid_color() {
+  case "$1" in
+    [0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) return 0 ;;
+  esac
+  return 1
+}
+
+# validate_snapshot_issues ARGS... — the arguments after `snapshot issues`, in this fixed order:
+# --state open|closed, then at most ONE of --milestone <n> or --closed-since <date> (the latter only
+# with --state closed), then --limit <n> and --json <fields>, and nothing after.
+validate_snapshot_issues() {
+  local state="" shape="snapshot issues --state open|closed [--milestone <n> | --closed-since <YYYY-MM-DD>] --limit <n> --json <fields>"
+  [ "$#" -ge 6 ] || usage_err "$shape"
+  [ "$1" = "--state" ] || usage_err "snapshot issues: expected --state first"
+  state="$2"
+  case "$state" in
+    open|closed) ;;
+    *) usage_err "snapshot issues: --state must be open or closed" ;;
+  esac
+  shift 2
+  case "$1" in
+    --milestone)
+      valid_number "$2" || usage_err "snapshot issues: --milestone value '$2' is not a number"
+      shift 2
+      ;;
+    --closed-since)
+      [ "$state" = "closed" ] || usage_err "snapshot issues: --closed-since needs --state closed"
+      valid_date "$2" || usage_err "snapshot issues: --closed-since value '$2' is not a YYYY-MM-DD date"
+      shift 2
+      ;;
+  esac
+  # Nothing else may follow: a second filter (a repeated flag, or the other one) leaves more than
+  # the --limit and --json pairs here.
+  [ "$#" -eq 4 ] || usage_err "$shape"
+  [ "$1" = "--limit" ] || usage_err "snapshot issues: expected --limit after the state filters"
+  valid_number "$2" || usage_err "snapshot issues: --limit value '$2' is not a number"
+  [ "$3" = "--json" ] || usage_err "snapshot issues: expected --json after --limit"
+  valid_fields "$4" || usage_err "snapshot issues: --json value '$4' is not a comma-separated field list"
+}
+
+# validate_snapshot_changes ARGS... — the arguments after `snapshot changes`: --state open|all,
+# --limit <n>, --json <fields>, in that order and nothing else.
+validate_snapshot_changes() {
+  [ "$#" -eq 6 ] || usage_err "snapshot changes --state open|all --limit <n> --json <fields>"
+  [ "$1" = "--state" ] || usage_err "snapshot changes: expected --state first"
+  case "$2" in
+    open|all) ;;
+    *) usage_err "snapshot changes: --state must be open or all" ;;
+  esac
+  [ "$3" = "--limit" ] || usage_err "snapshot changes: expected --limit after --state"
+  valid_number "$4" || usage_err "snapshot changes: --limit value '$4' is not a number"
+  [ "$5" = "--json" ] || usage_err "snapshot changes: expected --json after --limit"
+  valid_fields "$6" || usage_err "snapshot changes: --json value '$6' is not a comma-separated field list"
+}
+
+# validate_create ARGS... — the arguments after `issue create`: --title <text> --body <text> in that
+# order, both non-empty, then any number of --label <name>.
+validate_create() {
+  [ "$#" -ge 4 ] || usage_err "issue create --title <text> --body <text> [--label <name>]..."
+  [ "$1" = "--title" ] || usage_err "issue create: expected --title first"
+  [ -n "$2" ] || usage_err "issue create: the title is empty"
+  [ "$3" = "--body" ] || usage_err "issue create: expected --body after the title"
+  [ -n "$4" ] || usage_err "issue create: the body is empty"
+  shift 4
+  while [ "$#" -gt 0 ]; do
+    [ "$1" = "--label" ] || usage_err "issue create: unknown argument '$1'"
+    [ "$#" -ge 2 ] || usage_err "issue create: --label needs a value"
+    valid_name "$2" || usage_err "issue create: --label value '$2' is not a label name ([A-Za-z0-9][A-Za-z0-9._-]*)"
+    shift 2
+  done
 }
 
 # validate_read NAME ALLOWED NEED_STATE STATES ARGS... — the flags after a `repo info`, `label list`
@@ -228,10 +333,19 @@ case "$group" in
         set -- issue list "$@"
         ;;
       view)
-        [ "$#" -eq 5 ] || usage_err "issue view <number> --json <fields>"
+        [ "$#" -eq 5 ] || [ "$#" -eq 7 ] || usage_err "issue view <number> --json <fields> [--jq <filter>]"
         valid_number "$3" || usage_err "issue view: '$3' is not an issue number"
         [ "$4" = "--json" ] || usage_err "issue view: expected --json after the number"
         valid_fields "$5" || usage_err "issue view: --json value '$5' is not a comma-separated field list"
+        if [ "$#" -eq 7 ]; then
+          [ "$6" = "--jq" ] || usage_err "issue view: '$6' is not --jq"
+          [ -n "$7" ] || usage_err "issue view: the --jq filter is empty"
+        fi
+        ;;
+      create)
+        shift 2
+        validate_create "$@"
+        set -- issue create "$@"
         ;;
       authors)
         [ "$#" -eq 2 ] || usage_err "issue authors takes no arguments"
@@ -288,7 +402,43 @@ case "$group" in
     [ "$#" -ge 2 ] || usage_err "label needs a verb"
     case "$2" in
       list) validate_read "label list" " --json --limit --jq " 0 "" "${@:3}" ;;
+      ensure)
+        [ "$#" -eq 7 ] || usage_err "label ensure <name> --color <hex6> --description <text>"
+        valid_name "$3" || usage_err "label ensure: '$3' is not a label name ([A-Za-z0-9][A-Za-z0-9._-]*)"
+        [ "$4" = "--color" ] || usage_err "label ensure: expected --color after the name"
+        valid_color "$5" || usage_err "label ensure: --color value '$5' is not six hexadecimal digits"
+        [ "$6" = "--description" ] || usage_err "label ensure: expected --description after the colour"
+        [ -n "$7" ] || usage_err "label ensure: the description is empty"
+        ;;
       *) usage_err "unknown label verb '$2'" ;;
+    esac
+    ;;
+  milestone)
+    [ "$#" -ge 2 ] || usage_err "milestone needs a verb"
+    case "$2" in
+      list)
+        [ "$#" -eq 3 ] || usage_err "milestone list <owner/name>"
+        valid_slug "$3" || usage_err "milestone list: '$3' is not an owner/name slug"
+        ;;
+      *) usage_err "unknown milestone verb '$2'" ;;
+    esac
+    ;;
+  snapshot)
+    [ "$#" -ge 2 ] || usage_err "snapshot needs a verb"
+    case "$2" in
+      branch)
+        [ "$#" -eq 4 ] || usage_err "snapshot branch <owner/name> <branch>"
+        valid_slug "$3" || usage_err "snapshot branch: '$3' is not an owner/name slug"
+        valid_branch "$4" || usage_err "snapshot branch: '$4' is not an acceptable branch name"
+        ;;
+      checks|tree|blob)
+        [ "$#" -eq 4 ] || usage_err "snapshot $2 <owner/name> <sha>"
+        valid_slug "$3" || usage_err "snapshot $2: '$3' is not an owner/name slug"
+        valid_sha "$4" || usage_err "snapshot $2: '$4' is not a lowercase hexadecimal id"
+        ;;
+      issues) validate_snapshot_issues "${@:3}" ;;
+      changes) validate_snapshot_changes "${@:3}" ;;
+      *) usage_err "unknown snapshot verb '$2'" ;;
     esac
     ;;
   change)

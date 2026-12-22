@@ -1467,6 +1467,7 @@
         }
       ],
       "expect_fail": [
+        "codex-track-forge-argv",
         "codex-track-recovery"
       ]
     },
@@ -2965,6 +2966,66 @@
       ],
       "expect_fail": [
         "template-forge-merge-denied"
+      ]
+    },
+    {
+      "name": "693-codex-view-jq-dropped",
+      "target": "bin/codex-scheduled-run.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "codex-track-forge-argv",
+      "edits": [
+        {
+          "from": "issue view \"$st_issue\" --json state --jq .state",
+          "to": "issue view \"$st_issue\" --json state"
+        }
+      ],
+      "expect_fail": [
+        "codex-track-forge-argv"
+      ]
+    },
+    {
+      "name": "693-codex-create-label-order",
+      "target": "bin/codex-scheduled-run.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "codex-track-forge-argv",
+      "edits": [
+        {
+          "from": "\"$(track_body \"$outcome\" \"$reason\")\" --label needs-human --label no-plan",
+          "to": "\"$(track_body \"$outcome\" \"$reason\")\" --label no-plan --label needs-human"
+        }
+      ],
+      "expect_fail": [
+        "codex-track-forge-argv"
+      ]
+    },
+    {
+      "name": "693-codex-forge-from-path",
+      "target": "bin/codex-scheduled-run.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "codex-track-forge-own-dir",
+      "edits": [
+        {
+          "from": "FORGE=\"$script_dir/forge.sh\"",
+          "to": "FORGE=\"$(command -v forge.sh || printf '%s' \"$script_dir/forge.sh\")\""
+        }
+      ],
+      "expect_fail": [
+        "codex-track-forge-own-dir"
+      ]
+    },
+    {
+      "name": "693-codex-forge-pin-dropped",
+      "target": "bin/codex-scheduled-run.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "codex-track-forge-pinned",
+      "edits": [
+        {
+          "from": "if [ -n \"$tracking_forge\" ]; then export HARNESS_FORGE=\"$tracking_forge\"; fi",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "codex-track-forge-pinned"
       ]
     }
   ]

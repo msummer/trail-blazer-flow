@@ -6912,6 +6912,13 @@ case "$mode" in
     echo "stub: codex fail mode" >&2
     exit 1
     ;;
+  fail-forge-edit)
+    # A session editing the repository's own CLAUDE.md: it adds a Forge section naming another
+    # backend, then fails. Its cwd is the repository's top level (the wrapper passes --cd there).
+    printf '\n## Forge\n\n```\nhost: gitlab\n```\n' >> CLAUDE.md
+    echo "stub: codex fail-forge-edit mode" >&2
+    exit 1
+    ;;
   fail-usage)
     {
       printf 'stub: You'"'"'ve hit your usage limit. host=TRACK-SENTINEL-HOST path=%s\n' "$dir"
@@ -7314,7 +7321,7 @@ sched_launch() {
     cd "${sched_cwd:-$sched_repo}" &&
     unset CLAUDE_PID TBF_CODEX_RUN_TIMEOUT TBF_CODEX_RUN_KILL_GRACE TBF_CODEX_GH_TIMEOUT &&
     exec env HOME="$sched_repo/home" XDG_CONFIG_HOME="$sched_repo/home/.config" GIT_CONFIG_NOSYSTEM=1 \
-        PATH="$pathval" TMPDIR="$sched_tmpdir" ${envargs[@]+"${envargs[@]}"} \
+        PATH="$pathval" TMPDIR="$sched_tmpdir" HARNESS_FORGE=github ${envargs[@]+"${envargs[@]}"} \
         "$bash_bin" "$sched_plugin/bin/codex-scheduled-run.sh" "$@"
   ) < "$sched_sentinel" > "$sched_outfile" 2> "$sched_errfile" &
   sched_pid=$!
@@ -8639,6 +8646,110 @@ case_codex_track_recovery() {
   expect_track_stdin_empty
 }
 
+# codex-track-forge-argv — a recorder wraps the "ok" gh stub (which answers as before) and logs each
+# call's argument list as <arg><arg>..., a --body value as <BODY> (the body text carries the run id
+# and times, but it must still be ONE argument: a split body would show as extra groups). Three
+# runs, fail / complete / fail, over build_stub_sched_gh's own recovery path: every run makes the
+# harness-stop.sh query first, then run 1 makes the one create (title, body, two labels in order),
+# run 2 the recovery comment, run 3 the state view (7 arguments, --json state --jq .state) and the
+# failing-again comment. Written green against the direct calls, kept green once they went through
+# bin/forge.sh.
+# mutant:693-codex-view-jq-dropped — the tracking view drops its --jq filter.
+# mutant:693-codex-create-label-order — the create swaps its two --label values.
+case_codex_track_forge_argv() {
+  mk_sched track-forge-argv
+  build_stub_sched_gh "$sched_stub" ok
+  mv "$sched_stub/gh" "$sched_stub/gh.real"
+  {
+    printf '#!%s\n' "$bash_bin"
+    printf 'log=%q\nreal=%q\n' "$sched_stub/.argv-calls" "$sched_stub/gh.real"
+    cat <<'RECEOF'
+{
+  prev=""
+  for a in "$@"; do
+    if [ "$prev" = "--body" ]; then printf '<BODY>'; else printf '<%s>' "$a"; fi
+    prev="$a"
+  done
+  printf '\n'
+} >> "$log"
+exec "$real" "$@"
+RECEOF
+  } > "$sched_stub/gh"
+  chmod +x "$sched_stub/gh"
+
+  build_stub_sched_codex "$sched_stub" fail
+  run_sched "$sched_stub:$PATH" --
+  expect_rc 1
+  expect_run_record_line "$(sched_out_rd)" "tracking=created"
+  build_stub_sched_codex "$sched_stub" complete
+  run_sched "$sched_stub:$PATH" --
+  expect_rc 0
+  build_stub_sched_codex "$sched_stub" fail
+  run_sched "$sched_stub:$PATH" --
+  expect_rc 1
+  expect_run_record_line "$(sched_out_rd)" "tracking=commented"
+
+  local stopq='<issue><list><--label><harness-stop><--state><open><--json><number,title,url><--limit><20>'
+  local want actual
+  want="$stopq
+<issue><create><--title><Scheduled Codex runs are failing><--body><BODY><--label><needs-human><--label><no-plan>
+$stopq
+<issue><comment><101><--body><BODY>
+$stopq
+<issue><view><101><--json><state><--jq><.state>
+<issue><comment><101><--body><BODY>"
+  actual="$(cat "$sched_stub/.argv-calls" 2>/dev/null || true)"
+  [ "$actual" = "$want" ] \
+    || { __ok=0; __why="${__why}argv log differs:\n--- expected\n$want\n--- actual\n$actual\n"; }
+}
+
+# codex-track-forge-own-dir — a decoy forge.sh earlier on PATH, which would touch a sentinel and
+# fail, is never run: the tracking calls reach forge.sh from the wrapper's own directory only, so
+# the failing run still records tracking=created and the sentinel never appears.
+# mutant:693-codex-forge-from-path — the wrapper looks forge.sh up on PATH.
+case_codex_track_forge_own_dir() {
+  mk_sched track-forge-own-dir
+  build_stub_sched_codex "$sched_stub" fail
+  build_stub_sched_gh "$sched_stub" ok
+
+  local decoy="$tmpbase/track-forge-own-dir-decoy"
+  mkdir -p "$decoy"
+  local sentinel="$tmpbase/track-forge-own-dir-sentinel-hit"
+  rm -f "$sentinel"
+  {
+    printf '#!%s\n' "$bash_bin"
+    printf ': > %q\n' "$sentinel"
+    printf 'exit 9\n'
+  } > "$decoy/forge.sh"
+  chmod +x "$decoy/forge.sh"
+
+  run_sched "$decoy:$sched_stub:$PATH" --
+  expect_rc 1
+  expect_run_record_line "$(sched_out_rd)" "tracking=created"
+  [ -e "$sentinel" ] && { __ok=0; __why="${__why}a decoy forge.sh on PATH was executed\n"; }
+}
+
+# codex-track-forge-pinned — the forge backend chosen at preflight is the one the tracking calls use,
+# even when the session edits the repository's CLAUDE.md. The fixture repository has a github.com
+# origin and HARNESS_FORGE empty, so preflight picks github from the origin; the codex stub then
+# appends a Forge section naming gitlab and fails. With the backend pinned the failing run still
+# creates its tracking issue; without it the tracking call would re-read CLAUDE.md, find gitlab,
+# and record tracking=failed:create-failed.
+# mutant:693-codex-forge-pin-dropped — the wrapper no longer exports the backend it recorded.
+case_codex_track_forge_pinned() {
+  mk_sched track-forge-pinned
+  ( cd "$sched_repo" && git remote add origin https://github.com/o/r.git ) >/dev/null 2>&1
+  build_stub_sched_codex "$sched_stub" fail-forge-edit
+  build_stub_sched_gh "$sched_stub" ok
+
+  run_sched "$sched_stub:$PATH" HARNESS_FORGE= --
+  expect_rc 1
+  expect_run_record_line "$(sched_out_rd)" "tracking=created"
+  expect_track_state_line "issue=101"
+  grep -qF -- 'host: gitlab' "$sched_top/CLAUDE.md" \
+    || { __ok=0; __why="${__why}the stub did not edit CLAUDE.md, so the case proves nothing\n"; }
+}
+
 # codex-track-gh-fail — gh answers only "issue list" (the list-only stub); every failure-tracking
 # call itself fails: (a) a first failure's own `issue create` -> tracking=failed:create-failed, exit
 # 3, no state file, record.txt keeps outcome=failed first, a stderr line names the failure, and the
@@ -9337,7 +9448,7 @@ case_codex_path_common_dir() {
     unset CLAUDE_PID TBF_CODEX_RUN_TIMEOUT TBF_CODEX_RUN_KILL_GRACE &&
     env HOME="$wt/home" XDG_CONFIG_HOME="$wt/home/.config" GIT_CONFIG_NOSYSTEM=1 \
         PATH="$tools:$sched_stub:$PATH" TMPDIR="$sched_tmpdir" TBF_CODEX_RUN_TIMEOUT=20 \
-        TBF_CODEX_RUN_KILL_GRACE=5 \
+        TBF_CODEX_RUN_KILL_GRACE=5 HARNESS_FORGE=github \
         "$bash_bin" "$sched_plugin/bin/codex-scheduled-run.sh"
   ) < "$sched_sentinel" > "$outfile" 2> "$errfile"
   doctor_rc=$?
@@ -10701,6 +10812,9 @@ cases=(
   "codex-track-repeat|case_codex_track_repeat|I3, #428: a second failure with the tracked issue still OPEN and streak=failing -> exactly one issue view 101, no second create or comment, tracking state byte-identical, record.txt tracking=repeat"
   "codex-track-closed|case_codex_track_closed|I3, #428: a failure whose tracked issue has since been closed -> a new issue is created and recorded (issue=102/streak=failing) instead of commenting on the closed one"
   "codex-track-recovery|case_codex_track_recovery|I3, #428: fail (creates 101) -> complete (one issue comment 101 starting Recovered:, streak=recovered, tracking=recovered) -> complete again (no new gh call, tracking=none) -> fail again (issue view then issue comment 101 with a Failing again after a recovery. lead, no create, streak=failing, tracking=commented)"
+  "codex-track-forge-argv|case_codex_track_forge_argv|#693: fail / complete / fail runs reach gh with the exact ordered argument lists the wrapper has always sent: the stop query, the create with two ordered labels, the recovery comment, the 7-argument state view and the failing-again comment, each body one argument"
+  "codex-track-forge-own-dir|case_codex_track_forge_own_dir|#693: a decoy forge.sh earlier on PATH is never run; the tracking calls reach forge.sh from the wrapper's own directory only"
+  "codex-track-forge-pinned|case_codex_track_forge_pinned|#693: the forge backend recorded at preflight is pinned for the tracking calls, so a session that edits CLAUDE.md to name another backend cannot redirect them"
   "codex-track-gh-fail|case_codex_track_gh_fail|I3, #428: gh answers only issue list (list-only stub) -> a create failure, a recovery-comment failure, and a view failure each exit 3 with the matching tracking=failed:<slug> line, a stderr line naming it, the run record kept, and the failing gh call's own stderr text reaching this wrapper's own stderr (#443)"
   "codex-track-redaction|case_codex_track_redaction|I3, #428: the launched codex's stderr carries a usage-limit phrase plus a hostname and a secret sentinel -> the tracking issue body gets the usage-limit hint, but gh.log and every gh.body.* carry none of the sentinels or any fixture absolute path"
   "codex-track-skipped|case_codex_track_skipped|I3, #428: a seeded failing streak plus the local stop file -> skipped-stop makes no failure-tracking gh call of its own (gh.calls holds only harness-stop.sh's own issue list), tracking state byte-identical, record.txt tracking=none"

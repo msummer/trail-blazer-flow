@@ -412,13 +412,14 @@ rather than killing immediately gives that handler time to run before an unrespo
 forced. If codex exits first, the watchdog notices on its next poll and stops; at worst, one
 already-started 1-second poll outlives it briefly and ends on its own.
 
-**GH time bound (#443).** Every `gh` call this wrapper makes — the `harness-stop.sh` preflight
-query (step 5 above) and each of the four failure-tracking calls below — runs through one runner,
+**GH time bound (#443).** Every forge call this wrapper makes — the `harness-stop.sh` preflight
+query (step 5 above) and each of the four failure-tracking calls below, which run `forge.sh` — runs through one runner,
 bounded by `TBF_CODEX_GH_TIMEOUT` seconds (default 120). It polls in the same 1-second-slice style
 as the watchdog above: at the bound it sends TERM, then polls for up to a fixed 5-second grace,
 then sends KILL. KILL is not optional here: `finish` (below) disables TERM/INT before running the
 tracking calls, and an ignored signal disposition is inherited across exec, so only KILL can end a
-`gh` launched from inside it. A `harness-stop.sh` timeout folds into its existing exit-4 handling;
+`gh` launched from inside it. The runner's direct child is `forge.sh`, and `forge.sh` and the GitHub
+backend each `exec` onward rather than fork, so the KILL reaches `gh` itself. A `harness-stop.sh` timeout folds into its existing exit-4 handling;
 a tracking-call timeout records `tracking=failed:<call>-timeout` (`create`, `view`, or `comment`)
 and exits 3, the same as any other tracking failure — see "Failure tracking on GitHub" below.
 
@@ -461,10 +462,13 @@ never touched.
 
 **Failure tracking on GitHub (I3, #428).** Once `record.txt`'s first 7 lines are written and old
 runs pruned, `finish` runs one failure-tracking step and appends its own `tracking=` line (see
-above). `gh` is resolved once, at preflight step 0, to a single absolute path, off the PATH already
+above). The tracking calls run `forge.sh` from the wrapper's own directory, never from the PATH, and
+`gh` is resolved once, at preflight step 0, to a single absolute path, off the PATH already
 scrubbed at startup (#444, see above) — so a `gh` a sandboxed Codex session could have planted in
-the workspace it controls is never on that PATH to begin with, let alone the one this step
-executes.
+the workspace it controls is never on that PATH to begin with. The wrapper records
+`forge.sh backend`'s answer right after the preflight and exports it as `HARNESS_FORGE` for the
+tracking calls, so a `## Forge` section or `origin` remote the Codex run itself changes cannot move
+them to another host.
 
 - `completed` does nothing unless local state (below) already says `streak=failing`, in which case
   one `gh issue comment` posts a body starting `Recovered:` and the state moves to
@@ -486,9 +490,10 @@ id (the run directory's own basename), the started/ended UTC timestamps, the exi
 literal path `trail-blazer/runs/<run id>/record.txt` — never `stderr.log`'s or `last-message.md`'s
 own text, a hostname, or an absolute path; a `usage-limit` hint line is added only when
 `stderr.log` exists and contains that phrase (case-insensitive), never quoting the phrase itself.
-The only `gh` subcommands this step ever runs are `issue view`, `issue create` and `issue comment`,
+The only forge verbs this step ever runs are `issue view`, `issue create` and `issue comment`
+(`gh issue view`, `gh issue create` and `gh issue comment` on GitHub),
 each run through the same bounded runner "GH time bound" above uses (`TBF_CODEX_GH_TIMEOUT`, #443),
-with `< /dev/null` on stdin — never `gh pr`, `gh api`, `gh label`, `issue edit` or `issue close`,
+with `< /dev/null` on stdin — never a change, `api`, label or `issue label-*` or `issue close` verb,
 and no label is ever removed.
 
 If `gh` isn't on PATH, any `gh` call itself fails, or a `gh` call does not finish within
@@ -740,7 +745,9 @@ nothing but this repo's own files.
   one-token rules only, so whether Codex matches a multi-token prefix beside a pinned executable
   is unconfirmed. No skill calls `forge.sh` itself yet, and `find-planning-work.sh`,
   `find-implementation-work.sh`, `harness-status.sh`, `check-harness.sh`, `merge-floor.sh`,
-  `check-decision-record.sh` and `cleanup-after-merge.sh` reach it from inside their own gated runs.
+  `check-decision-record.sh`, `cleanup-after-merge.sh`, `tracker-sync.sh`, `setup-labels.sh` and
+  `harness-stop.sh` reach it from inside their own gated runs, and `codex-scheduled-run.sh` runs it
+  itself, from its own directory.
 - **No merge autonomy.** Per [ADR 0002](../adr/0002-codex-compatibility.md) decision 4, Codex
   support ships without merge autonomy or Autonomy mode: interactive sessions are supervised, and
   scheduled unattended `codex exec` runs (since the #429 gate) plan, implement, verify and open

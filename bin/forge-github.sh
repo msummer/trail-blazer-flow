@@ -4,7 +4,8 @@
 # Only bin/forge.sh runs this script, from its own directory, after it has validated the verb and
 # its arguments; it is never granted a permission entry of its own and never invoked by name from
 # a skill. Each verb is mapped to one `gh` command, replaced in place with `exec` so the command's
-# stdout, stderr and exit status are the caller's own.
+# stdout, stderr and exit status are the caller's own (`label ensure` first reads the label list,
+# then execs its one write).
 #
 #   issue list --state open [--label X]... [--without-label X]... --json F [--limit N] [--jq J]
 #       gh issue list --search "<q>" --json F [--limit N] [--jq J]
@@ -12,7 +13,11 @@
 #       flags were given, as ONE argument.
 #   issue list --direct --state S [--label X]... --json F [--limit N] [--jq J]
 #       gh issue list [--label X]... --state S --json F [--limit N] [--jq J]   (S is open or closed)
-#   issue view N --json F        gh issue view N --json F
+#   issue view N --json F [--jq J]
+#                                gh issue view N --json F [--jq J]
+#   issue create --title T --body B [--label L]...
+#                                gh issue create --title T --body B [--label L]...   (the CLI's own
+#                                stdout, the new issue's url, is the caller's)
 #   issue comment N --body B     gh issue comment N --body B
 #   issue label-add N L          gh issue edit N --add-label L
 #   issue label-remove N L       gh issue edit N --remove-label L
@@ -29,6 +34,21 @@
 #   repo protection S B --rules  gh api repos/S/rules/branches/B?per_page=100
 #   label list [--limit N] --json F [--jq J]
 #                                gh label list [--limit N] --json F [--jq J]
+#   label ensure NAME --color C --description D
+#                                gh label list --limit 200 --json name --jq '.[].name', then
+#                                gh label edit NAME --color C --description D when NAME is among the
+#                                names read (a failed list read counts as not among them), else
+#                                gh label create NAME --color C --description D
+#   milestone list S             gh api repos/S/milestones?state=open&per_page=100
+#   snapshot branch S B          gh api repos/S/branches/B
+#   snapshot checks S SHA        gh api repos/S/commits/SHA/check-runs?per_page=100
+#   snapshot tree S SHA          gh api repos/S/git/trees/SHA?recursive=1
+#   snapshot blob S SHA          gh api repos/S/git/blobs/SHA
+#   snapshot issues --state S [--milestone N | --closed-since D] --limit N --json F
+#                                gh issue list --state S [--milestone N]
+#                                [--search "is:issue closed:>=D" as ONE argument] --limit N --json F
+#   snapshot changes --state S --limit N --json F
+#                                gh pr list --state S --limit N --json F
 #   change list --state open --json F [--limit N]
 #                                gh pr list --state open --json F [--limit N]
 #   change list --state all --json F [--limit N]
@@ -110,6 +130,12 @@ case "$group:$verb" in
   issue:view)
     shift 2
     exec gh issue view "$@"
+    ;;
+  issue:create)
+    # The CLI's own stdout (the new issue's url) is the caller's: no post-processing here, so the
+    # command stays the process forge.sh started and a caller that bounds it with a kill reaches it.
+    shift 2
+    exec gh issue create "$@"
     ;;
   issue:comment)
     exec gh issue comment "$3" --body "$5"
@@ -208,6 +234,52 @@ case "$group:$verb" in
     set -- "$@" --json "$json"
     if [ -n "$jqf" ]; then set -- "$@" --jq "$jqf"; fi
     exec gh "$@"
+    ;;
+  label:ensure)
+    # Update the label when its name is among the existing names, else create it. The list read is
+    # captured first and tested by a here-string (not piped into `grep -q`, which could send the
+    # reader's upstream a SIGPIPE). A failed or unreadable list read counts as "not among them",
+    # so the label is created; both writes are exec'd, so their status and streams are the caller's.
+    if existing="$(gh label list --limit 200 --json name --jq '.[].name' | tr -d '\r')" && grep -qx -- "$3" <<<"$existing"; then
+      exec gh label edit "$3" --color "$5" --description "$7"
+    fi
+    exec gh label create "$3" --color "$5" --description "$7"
+    ;;
+  milestone:list)
+    exec gh api "repos/$3/milestones?state=open&per_page=100"
+    ;;
+  snapshot:branch)
+    exec gh api "repos/$3/branches/$4"
+    ;;
+  snapshot:checks)
+    exec gh api "repos/$3/commits/$4/check-runs?per_page=100"
+    ;;
+  snapshot:tree)
+    exec gh api "repos/$3/git/trees/$4?recursive=1"
+    ;;
+  snapshot:blob)
+    exec gh api "repos/$3/git/blobs/$4"
+    ;;
+  snapshot:issues)
+    shift 2
+    state="$2"
+    shift 2
+    milestone=""
+    since=""
+    case "$1" in
+      --milestone) milestone="$2"; shift 2 ;;
+      --closed-since) since="$2"; shift 2 ;;
+    esac
+    limit="$2"
+    json="$4"
+    set -- issue list --state "$state"
+    if [ -n "$milestone" ]; then set -- "$@" --milestone "$milestone"; fi
+    # The search is ONE argument; forge.sh has checked the date is digits and dashes only.
+    if [ -n "$since" ]; then set -- "$@" --search "is:issue closed:>=$since"; fi
+    exec gh "$@" --limit "$limit" --json "$json"
+    ;;
+  snapshot:changes)
+    exec gh pr list --state "$4" --limit "$6" --json "$8"
     ;;
   change:list)
     shift 2

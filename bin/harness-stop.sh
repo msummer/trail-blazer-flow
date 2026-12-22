@@ -8,10 +8,14 @@
 #
 # TWO UNIONED ROUTES — any route set means stop:
 #   route=github  any OPEN issue carrying the `harness-stop` label (STOP_LABEL=, below), read with
-#                 one `gh issue list --label` call (one bounded 30s-backoff retry — the same
-#                 RETRY_SLEEP-driven shape bin/harness-status.sh already uses for its own queries).
-#                 An attempt counts as a READ only when `gh` exits 0 AND the printed body parses as
-#                 a JSON array — a non-zero exit, an empty body, a body that fails to parse, and a
+#                 one `forge.sh issue list --direct --label` call, found in this script's own
+#                 directory (bin/forge.sh, ADR 0003; the GitHub backend runs `gh issue list
+#                 --label <name> --state open --json number,title,url --limit 20`), with one bounded
+#                 30s-backoff retry — the same RETRY_SLEEP-driven shape bin/harness-status.sh
+#                 already uses for its own queries.
+#                 An attempt counts as a READ only when the call exits 0 AND the printed body parses as
+#                 a JSON array — a non-zero exit (an unusable forge backend included: forge.sh
+#                 then runs nothing and exits non-zero on both attempts), an empty body, a body that fails to parse, and a
 #                 body that parses but is not an array (an error object included) are all a FAILED
 #                 attempt, retried identically once. Both attempts failing (in any combination of
 #                 those ways) makes the GitHub route unreadable, `reason=github-query-unavailable`
@@ -31,8 +35,8 @@
 #                 `mkdir -p "<that dir>/trail-blazer" && touch "<that dir>/trail-blazer/stop"` and
 #                 clears it with `rm`.
 #
-# READ-ONLY, ON PURPOSE — no set/clear subcommand at all: every bin/*.sh script is granted to the
-# model as `Bash(<name>.sh:*)`, so a mutating subcommand here would hand the model a way to lift
+# READ-ONLY, ON PURPOSE — no set/clear subcommand at all: this script is granted to the model whole,
+# as `Bash(harness-stop.sh:*)`, so a mutating subcommand here would hand the model a way to lift
 # the maintainer's own veto. Gate assertion 4.49 additionally forbids any `--label`/`--add-label`/
 # `--remove-label` argument naming the stop label anywhere in the harness's instruction or script
 # surface, so no skill can tell an agent to remove it either. This script's own printed `clear=`
@@ -51,12 +55,14 @@
 # stderr, and no carrier line; other non-issue element shapes were not characterised here, and
 # every shape measured so far — `[1,2]` and `[null]` — halts (none yields `stop=false`).
 # `reason=` slugs: `jq-not-found` (no `jq`
-# on PATH — checked first; no `gh` call is even attempted, since `jq` is required to tell a real
+# on PATH — checked first; no forge call is even attempted, since `jq` is required to tell a real
 # answer from an unreadable one, and there is nothing to parse without it), `gh-not-found` (no
 # `gh` on PATH — no retry attempted in that case), or `github-query-unavailable` (either both
-# attempts failed to return a readable JSON array body, or a successful attempt's own issue count
-# could not be parsed as a single plain number — see the route=github bullet above for both
-# classes).
+# attempts failed to return a readable JSON array body — an unusable forge backend (for one, no
+# HARNESS_FORGE, no `## Forge` section and no github.com or gitlab.com origin to choose from)
+# fails both attempts the same way, so it reads as unknown, never as no stop — or a successful
+# attempt's own issue count could not be parsed as a single plain number — see the route=github
+# bullet above for both classes).
 #
 # EXIT CODES: 0 = stop=false; 3 = stop=true (a determinate set route always wins over an unknown
 # one); 4 = stop=unknown (neither route set, GitHub route unreadable); 2 = usage/environment error
@@ -82,103 +88,117 @@
 #   - This halts dispatch; it cannot interrupt a subagent already running, and it cannot stop a
 #     session that is not running the harness skills.
 #
-# MEASURED MUTANT TABLE (bin/harness-stop.sh mutated on a `tar --exclude=.git` scratch copy of
-# this checkout, `bash dev/stop-tests.sh` re-run against that copy, then the copy re-set from a
-# pristine backup and diff-verified after each row — see dev/stop-tests.sh's own header;
-# RE-MEASURED 2026-09-21 (#310), `bash dev/stop-tests.sh` each time, 23 cases total):
+# MUTANT TABLE (bin/harness-stop.sh mutated on a scratch copy of this checkout, `bash
+# dev/stop-tests.sh` re-run against that copy and the copy restored after each row; the failing
+# cases named are the ones measured in the #693 re-run, after the query moved behind bin/forge.sh —
+# no pass/fail totals are kept here, they go stale):
 #   (a) delete the local-route test (`[ -e "$stopfile" ] && local_set=true` -> `[ -e "$stopfile"
 #       ] && true`): local-only, both-routes, local-set-github-unreadable, jq-missing-local-set,
-#       worktree-shares-local fail (5 fail, 18 pass) — never-mutates does NOT fail: its stop-set
-#       fixture also carries a labelled GitHub issue, whose route alone still yields exit 3;
-#       github-multi-document does NOT fail either: its own fixture never sets the local file.
+#       worktree-shares-local fail — never-mutates does NOT fail: its stop-set fixture also carries
+#       a labelled GitHub issue, whose route alone still yields exit 3; github-multi-document does
+#       NOT fail either: its own fixture never sets the local file.
 #   (b) delete the GitHub-route test (`if $local_set || [ "$github_n" -gt 0 ]` -> `if $local_set`):
-#       github-one, github-many fail (2 fail, 21 pass) — both-routes does NOT fail: its own local
-#       route alone still yields exit 3, and the github route/clear lines print from a separate,
-#       untouched `if [ "$github_n" -gt 0 ]` check inside that branch.
+#       github-one, github-many fail — both-routes does NOT fail: its own local route alone still
+#       yields exit 3, and the github route/clear lines print from a separate, untouched
+#       `if [ "$github_n" -gt 0 ]` check inside that branch.
 #   (c) change the union to require both routes (`||` -> `&&`): github-one, github-many,
-#       local-only, local-set-github-unreadable, jq-missing-local-set, worktree-shares-local fail
-#       (6 fail, 17 pass) — jq-missing-local-set fails too: with jq missing, github_n stays 0, so
-#       `true && [ 0 -gt 0 ]` is false and the local-only stop is lost.
+#       local-only, local-set-github-unreadable, jq-missing-local-set, worktree-shares-local fail —
+#       jq-missing-local-set fails too: with jq missing, github_n stays 0, so `true && [ 0 -gt 0 ]`
+#       is false and the local-only stop is lost.
 #   (d) remove the retry (sleep only, no second attempt): github-unreadable,
 #       github-unreadable-once, github-non-json, github-non-json-once, github-empty-body,
-#       github-json-object fail (6 fail, 17 pass) — github-unreadable-once and github-non-json-once
-#       fail because their own real, successful SECOND attempt never happens (the verdict itself
-#       flips, from stop=false/exit 0 to stop=unknown/exit 4); the other four fixtures return the
-#       identical (failing) body on both attempts, so their own verdict is unchanged and they fail
-#       only via their own two-gh-calls assertion (proving a retry happened, not just a sleep).
+#       github-json-object fail — github-unreadable-once and github-non-json-once fail because
+#       their own real, successful SECOND attempt never happens (the verdict itself flips, from
+#       stop=false/exit 0 to stop=unknown/exit 4); the other four fixtures return the identical
+#       (failing) body on both attempts, so their own verdict is unchanged and they fail only via
+#       their own two-calls assertion (proving a retry happened, not just a sleep).
 #       github-multi-document does NOT fail: its own attempt already succeeds on the first try
 #       (is_json_array is true), so no retry is ever attempted regardless of this mutant.
+#       forge-unusable-fails-closed does NOT fail: its unusable backend fails the retry anyway.
 #   (e) make the unavailable branch exit 0 instead of 4: github-unreadable, gh-missing,
 #       github-non-json, github-empty-body, github-json-object, jq-missing-with-issue,
-#       github-multi-document fail (7 fail, 16 pass) — github-non-json-once does NOT fail: its
-#       second attempt already succeeds, so the unavailable branch is never reached.
+#       github-multi-document, forge-unusable-fails-closed fail — github-non-json-once does NOT
+#       fail: its second attempt already succeeds, so the unavailable branch is never reached.
 #   (f) make a set route exit 0 instead of 3: github-one, github-many, local-only, both-routes,
 #       local-set-github-unreadable, jq-missing-local-set, worktree-shares-local, never-mutates
-#       fail (8 fail, 15 pass) — github-multi-document does NOT fail: it never sets a determinate
-#       route, so it never reaches this branch at all.
-#   (g) drop `--state open` from the query: state-open-explicit fails (1 fail, 22 pass) — added by
-#       kickback K2 after the orchestrator's own measurement (`gh issue list --help` on gh 2.97.0,
-#       2026-07-31: `-s, --state string   Filter by state: {open|closed|all} (default "open")`)
-#       showed no fixture before it could distinguish the flag's absence on that gh version; this
-#       case's own assertion on the logged call, not gh's default, is what makes this row
-#       measurable now.
-#   (h) drop the `clear=` lines: github-one, github-many, local-only, both-routes fail (4 fail, 19
-#       pass) — local-set-github-unreadable and worktree-shares-local do NOT fail: neither
-#       asserts the `clear=` line, only `route=local path=...`.
+#       fail — github-multi-document does NOT fail: it never sets a determinate route, so it never
+#       reaches this branch at all.
+#   (g) drop `--state open` from the query: the forge layer's validator now refuses the call
+#       (`issue list: --state is required`, exit 2, nothing reaches the CLI), so every attempt
+#       fails and every case that expects a successful read fails on its verdict
+#       (clear-both, github-one, github-many, both-routes, github-unreadable-once,
+#       github-non-json-once among them), while state-open-explicit and gh-argv-exact fail on their
+#       own assertions on the CLI call log — a call that never arrives. The explicit spelling is
+#       measurable by the call-log assertion, not by the CLI's own default (`gh issue list --help`
+#       on gh 2.97.0, 2026-07-31: `-s, --state string   Filter by state: {open|closed|all}
+#       (default "open")`).
+#   (h) drop the `clear=` lines: github-one, github-many, local-only, both-routes fail —
+#       local-set-github-unreadable and worktree-shares-local do NOT fail: neither asserts the
+#       `clear=` line, only `route=local path=...`.
 #   (i) (approval addendum) add an unconditional `gh issue edit 1` call that removes the stop
 #       label, right after `stopfile=` is computed, spelling the label argument as a literal
 #       rather than via $STOP_LABEL (deliberately, to also probe gate clause 4.49(b) — see below):
-#       never-mutates fails (1 fail, 22 pass), via its own gh-call-log check ("gh call log ...
-#       contained a non-issue-list call") — not gate clause 4.49(b), since `bash dev/stop-tests.sh`
-#       never runs the gate. Re-measured with the SAME mutant in place: `bash dev/selfcheck.sh`
-#       (with assertion 4.49 present) ALSO fails, naming this file at the line the mutant itself
-#       inserted — the line immediately after `stopfile=` is computed (75 pass, 1 fail out of 76)
-#       — the gate catching this file's own now-literal argument too, which is expected and
-#       recorded, not what this row's own `dev/stop-tests.sh` measurement is about. (No line
-#       number is quoted here: any edit above this point in the file, including an edit to this
-#       table, would move it.)
+#       never-mutates fails, via its own gh-call-log check ("gh call log ... contained a
+#       non-issue-list call"), and gh-argv-exact and forge-unusable-fails-closed fail on their own
+#       call-log assertions (one exact line; no call at all). Not gate clause 4.49(b), since `bash
+#       dev/stop-tests.sh` never runs the gate: with the SAME mutant in place, `bash
+#       dev/selfcheck.sh` ALSO fails, on assertion 4.49 clause (b) and on 1.9 (an unguarded `gh
+#       issue edit` at command position), each naming this file at the line the mutant itself
+#       inserted — expected and recorded, not what this row's own `dev/stop-tests.sh` measurement
+#       is about. (No line number is quoted here: any edit above this point in the file, including
+#       an edit to this table, would move it.)
 #   (j) (#310 kickback K1) remove the is-it-a-JSON-array test (`attempt_list_stop`'s own
-#       `is_json_array "$out"` check deleted, so any zero-exit `gh` call counts as a read
-#       regardless of body): github-non-json, github-non-json-once, github-empty-body,
-#       github-json-object fail (4 fail, 19 pass) — github-json-object's own failure is a `jq`
-#       type error on stderr plus a wrong `stop=true`/exit 3 (`jq 'length'` on a JSON OBJECT
-#       counts its KEYS, reproducing the exact pre-fix defect this kickback closes). The same four
-#       cases also join row (d)'s failing set (both mutants remove the array-shape guard from a
-#       different angle: (d) via losing the second attempt entirely, (j) via never checking the
-#       shape at all) — a case joining more than one row's failing set is expected, not a defect.
-#       github-multi-document does NOT fail: with the array-shape check gone, its first attempt
-#       trivially "succeeds" on the raw two-document body, but the length step's own guard
-#       (kickback N1, immediately below) still catches the resulting multi-line count and reaches
-#       the identical stop=unknown/exit 4 verdict — this row cannot discriminate that guard; row
-#       (l) does.
+#       `is_json_array "$out"` check deleted, so any zero-exit call counts as a read regardless of
+#       body): github-non-json, github-non-json-once, github-empty-body, github-json-object fail —
+#       github-json-object's own failure is a `jq` type error on stderr plus a wrong
+#       `stop=true`/exit 3 (`jq 'length'` on a JSON OBJECT counts its KEYS, reproducing the exact
+#       pre-fix defect this kickback closes). The same four cases also join row (d)'s failing set
+#       (both mutants remove the array-shape guard from a different angle: (d) via losing the
+#       second attempt entirely, (j) via never checking the shape at all) — a case joining more
+#       than one row's failing set is expected, not a defect. github-multi-document does NOT fail:
+#       with the array-shape check gone, its first attempt trivially "succeeds" on the raw
+#       two-document body, but the length step's own guard (kickback N1, immediately below) still
+#       catches the resulting multi-line count and reaches the identical stop=unknown/exit 4
+#       verdict — this row cannot discriminate that guard; row (l) does.
 #   (k) (#310 kickback K1) let a missing jq fall through to a zero count (the `gh_reason=
 #       "jq-not-found"` assignment deleted, leaving the branch's own `command -v jq` test and its
 #       `warn:` line intact but not recording why): jq-missing-with-issue, jq-missing-local-set
-#       fail (2 fail, 21 pass) — both fail only on their own now-missing `reason=jq-not-found`
-#       line; the verdict itself is unchanged (jq-missing-with-issue stays `stop=unknown`/exit 4;
-#       jq-missing-local-set stays `stop=true`/exit 3 with its `route=local` line intact), because
-#       the length step's own N1 guard below — untouched by this mutant — still catches the
-#       unparseable `jq 'length'` result (jq itself is still missing) and reports
-#       `reason=github-query-unavailable` instead, with a "jq: command not found" line on stderr
-#       from that later `jq 'length'` call. So this mutant no longer reproduces the pre-fix
-#       `stop=false` defect; only the `reason=` slug is wrong.
+#       fail — both fail only on their own now-missing `reason=jq-not-found` line; the verdict
+#       itself is unchanged (jq-missing-with-issue stays `stop=unknown`/exit 4; jq-missing-local-set
+#       stays `stop=true`/exit 3 with its `route=local` line intact), because the length step's own
+#       N1 guard below — untouched by this mutant — still catches the unparseable `jq 'length'`
+#       result (jq itself is still missing) and reports `reason=github-query-unavailable` instead,
+#       with a "jq: command not found" line on stderr from that later `jq 'length'` call. So this
+#       mutant no longer reproduces the pre-fix `stop=false` defect; only the `reason=` slug is
+#       wrong.
 #   (l) (#310 kickback N1) restore the length step's OWN pre-N1 fallback (the `gh_reason=
 #       "github-query-unavailable"` assignment and its `warn:` line deleted from the length `case`,
 #       leaving `github_n=0` as its only action on a non-numeric or multi-line `jq 'length'`
-#       result): github-multi-document fails (1 fail, 22 pass) — its two-concatenated-JSON-array
-#       body still passes `is_json_array` (which inspects only the LAST of the two documents), so
-#       this is the one mutant that isolates the length step's own guard from is_json_array's
-#       (contrast row (j), which removes is_json_array instead and does NOT fail this case, since
-#       this guard alone still catches it).
+#       result): github-multi-document fails — its two-concatenated-JSON-array body still passes
+#       `is_json_array` (which inspects only the LAST of the two documents), so this is the one
+#       mutant that isolates the length step's own guard from is_json_array's (contrast row (j),
+#       which removes is_json_array instead and does NOT fail this case, since this guard alone
+#       still catches it).
+#   (m) (#693) let a failed forge call read as an empty list (`list_stop`'s call followed by
+#       `|| printf '[]\n'`): github-unreadable, github-unreadable-once, local-set-github-unreadable
+#       and forge-unusable-fails-closed fail — each expects a failed call to be retried and, when
+#       it stays failed, reported (reason=github-query-unavailable), where the mutant reads an
+#       empty list on the first attempt and reports stop=false with no retry sleep. Recorded in
+#       dev/mutants/stop-tests.json as 693-stop-fail-open.
+#   (n) (#693) look forge.sh up on PATH before this script's own directory
+#       (`FORGE="$(command -v forge.sh || printf '%s' "$(cd "$self_dir" && pwd)/forge.sh")"`):
+#       forge-decoy-never-runs fails alone — only that fixture puts a forge.sh on PATH, and the
+#       decoy runs. Recorded as 693-stop-forge-from-path.
 #
 # Reads: one `git rev-parse --git-common-dir` call, the local stop file's existence test, up to two
-# `gh issue list` calls (a second happens only as the one retry, with one intervening `sleep`), and
-# `jq` to parse the GitHub response and format the route/clear lines; `cat` runs only inside
-# `usage()` (reached via `--help` or an unknown argument). Never writes, deletes, or executes
-# anything else. Requires: git; jq (checked BEFORE gh — its absence makes the GitHub route
+# `forge.sh issue list --direct` calls (a second happens only as the one retry, with one
+# intervening `sleep`; forge.sh in turn runs its own backend, and with no HARNESS_FORGE also reads
+# the repository's CLAUDE.md and `origin` remote), and `jq` to parse the GitHub response and format
+# the route/clear lines; `cat` runs only inside `usage()` (reached via `--help` or an unknown
+# argument). Never writes, deletes, or executes anything else. Requires: git; jq (checked BEFORE gh — its absence makes the GitHub route
 # unreadable with reason=jq-not-found and skips the gh call entirely, while the local route still
 # works without jq); gh (only for the GitHub route — its absence degrades to a local-only check
-# with reason=gh-not-found). The `reason=` line, whichever slug, prints whenever the GitHub route
+# with reason=gh-not-found; the call itself runs through bin/forge.sh, found beside this script). The `reason=` line, whichever slug, prints whenever the GitHub route
 # could not be read, regardless of whether the local route is also set (see the STDOUT GRAMMAR
 # section above) — not only "when neither route is set". Run from anywhere inside a git checkout.
 set -uo pipefail
@@ -234,10 +254,21 @@ stopfile="$common_abs/trail-blazer/stop"
 local_set=false
 [ -e "$stopfile" ] && local_set=true
 
-# list_stop — last command is the `gh` call itself, no pipe inside, so a retry can re-run just the
-# call (bin/harness-status.sh:136-166's list_* shape).
+# FORGE — the one query below goes through bin/forge.sh (ADR 0003), found in THIS script's own
+# directory and never on PATH. The directory comes from parameter expansion, not `dirname`: this
+# script's own fixture suite puts no `dirname` on PATH (it booby-traps one).
+case "$0" in
+  */*) self_dir="${0%/*}" ;;
+  *) self_dir="." ;;
+esac
+[ -n "$self_dir" ] || self_dir="/"
+FORGE="$(cd "$self_dir" && pwd)/forge.sh"
+
+# list_stop — last command is the forge call itself, no pipe inside, so a retry can re-run just the
+# call (bin/harness-status.sh:136-166's list_* shape). An unusable forge backend fails it like any
+# other failed call, so it ends in the same fail-closed path (reason=github-query-unavailable).
 list_stop() {
-  gh issue list --label "$STOP_LABEL" --state open --json number,title,url --limit 20
+  "$FORGE" issue list --direct --label "$STOP_LABEL" --state open --json number,title,url --limit 20
 }
 
 # is_json_array BODY — true only when BODY parses as a JSON array. Guards against a zero-exit `gh`

@@ -1,0 +1,34 @@
+{
+  "mutants": [
+    {
+      "name": "693-stop-fail-open",
+      "target": "bin/harness-stop.sh",
+      "suite": "dev/stop-tests.sh",
+      "filter": "forge-unusable-fails-closed",
+      "edits": [
+        {
+          "from": "\"$FORGE\" issue list --direct --label \"$STOP_LABEL\" --state open --json number,title,url --limit 20",
+          "to": "\"$FORGE\" issue list --direct --label \"$STOP_LABEL\" --state open --json number,title,url --limit 20 || printf '[]\\n'"
+        }
+      ],
+      "expect_fail": [
+        "forge-unusable-fails-closed"
+      ]
+    },
+    {
+      "name": "693-stop-forge-from-path",
+      "target": "bin/harness-stop.sh",
+      "suite": "dev/stop-tests.sh",
+      "filter": "forge-decoy-never-runs",
+      "edits": [
+        {
+          "from": "FORGE=\"$(cd \"$self_dir\" && pwd)/forge.sh\"",
+          "to": "FORGE=\"$(command -v forge.sh || printf '%s' \"$(cd \"$self_dir\" && pwd)/forge.sh\")\""
+        }
+      ],
+      "expect_fail": [
+        "forge-decoy-never-runs"
+      ]
+    }
+  ]
+}

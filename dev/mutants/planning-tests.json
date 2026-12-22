@@ -2224,8 +2224,11 @@
         "forge-impl-intent-argv",
         "forge-impl-retry-argv",
         "forge-impl-single-issue-argv",
+        "forge-issue-create-argv",
         "forge-issue-list-direct-argv",
+        "forge-issue-view-jq-argv",
         "forge-issue-write-argv",
+        "forge-label-ensure-argv",
         "forge-label-events-argv",
         "forge-label-events-closed-argv",
         "forge-label-list-argv",
@@ -2234,12 +2237,21 @@
         "forge-list-initial-argv",
         "forge-list-label-order-kept",
         "forge-list-no-labels",
+        "forge-milestone-list-argv",
         "forge-planning-intent-argv",
         "forge-repo-info-argv",
         "forge-repo-protection-argv",
+        "forge-setup-labels-argv",
+        "forge-setup-labels-decoy-not-run",
+        "forge-snapshot-api-argv",
+        "forge-snapshot-changes-argv",
+        "forge-snapshot-issues-argv",
         "forge-status-intent-argv",
         "forge-status-retry-argv",
-        "forge-view-passthrough"
+        "forge-view-passthrough",
+        "tracker-forge-argv",
+        "tracker-forge-check-mode-guard",
+        "tracker-forge-decoy-not-run"
       ]
     },
     {
@@ -2443,6 +2455,7 @@
       "expect_fail": [
         "forge-list-rejects-labels",
         "forge-reject-part4",
+        "forge-reject-part5",
         "forge-reject-usage"
       ]
     },
@@ -2730,6 +2743,7 @@
         "forge-impl-intent-argv",
         "forge-impl-retry-argv",
         "forge-impl-single-issue-argv",
+        "forge-issue-view-jq-argv",
         "forge-view-passthrough"
       ]
     },
@@ -2905,7 +2919,10 @@
         }
       ],
       "expect_fail": [
-        "forge-repo-info-argv"
+        "forge-repo-info-argv",
+        "tracker-forge-argv",
+        "tracker-forge-check-mode-guard",
+        "tracker-forge-decoy-not-run"
       ]
     },
     {
@@ -3012,7 +3029,8 @@
         }
       ],
       "expect_fail": [
-        "forge-reject-part2"
+        "forge-reject-part2",
+        "forge-reject-part5"
       ]
     },
     {
@@ -3028,7 +3046,8 @@
       ],
       "expect_fail": [
         "forge-reject-part2",
-        "forge-reject-part4"
+        "forge-reject-part4",
+        "forge-reject-part5"
       ]
     },
     {
@@ -3902,6 +3921,1191 @@
       ],
       "expect_fail": [
         "forge-issue-write-argv"
+      ]
+    },
+    {
+      "name": "693-tracker-since-dropped",
+      "target": "bin/tracker-sync.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "tracker-forge-argv",
+      "edits": [
+        {
+          "from": "snapshot issues --state closed --closed-since \"$recent_day\" --limit \"$RECENT_LIMIT\"",
+          "to": "snapshot issues --state closed --limit \"$RECENT_LIMIT\""
+        }
+      ],
+      "expect_fail": [
+        "tracker-forge-argv"
+      ]
+    },
+    {
+      "name": "693-tracker-milestone-dropped",
+      "target": "bin/tracker-sync.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "tracker-forge-argv",
+      "edits": [
+        {
+          "from": "snapshot issues --state closed --milestone \"$mnum\" --limit \"$CLOSED_LIMIT\"",
+          "to": "snapshot issues --state closed --limit \"$CLOSED_LIMIT\""
+        }
+      ],
+      "expect_fail": [
+        "tracker-forge-argv"
+      ]
+    },
+    {
+      "name": "693-tracker-pr-limit",
+      "target": "bin/tracker-sync.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "tracker-forge-argv",
+      "edits": [
+        {
+          "from": "snapshot changes --state all --limit \"$PR_LIMIT\"",
+          "to": "snapshot changes --state all --limit 100"
+        }
+      ],
+      "expect_fail": [
+        "tracker-forge-argv"
+      ]
+    },
+    {
+      "name": "693-tracker-nocheck",
+      "target": "bin/tracker-sync.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "tracker-forge-unusable",
+      "edits": [
+        {
+          "from": "  if ! \"$FORGE\" backend >/dev/null; then\n    echo \"tracker-sync.sh: no usable forge backend",
+          "to": "  if false; then\n    echo \"tracker-sync.sh: no usable forge backend"
+        }
+      ],
+      "expect_fail": [
+        "tracker-forge-unusable"
+      ]
+    },
+    {
+      "name": "693-tracker-check-sync-only",
+      "target": "bin/tracker-sync.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "tracker-forge-unusable",
+      "edits": [
+        {
+          "from": "if [ \"$mode\" = \"page\" ] || [ \"$mode\" = \"sync\" ]; then",
+          "to": "if [ \"$mode\" = \"sync\" ]; then"
+        }
+      ],
+      "expect_fail": [
+        "tracker-forge-unusable"
+      ]
+    },
+    {
+      "name": "693-tracker-check-page-only",
+      "target": "bin/tracker-sync.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "tracker-forge-unusable",
+      "edits": [
+        {
+          "from": "if [ \"$mode\" = \"page\" ] || [ \"$mode\" = \"sync\" ]; then",
+          "to": "if [ \"$mode\" = \"page\" ]; then"
+        }
+      ],
+      "expect_fail": [
+        "tracker-forge-unusable"
+      ]
+    },
+    {
+      "name": "693-tracker-check-all-modes",
+      "target": "bin/tracker-sync.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "tracker-forge-check-mode-guard",
+      "edits": [
+        {
+          "from": "if [ \"$mode\" = \"page\" ] || [ \"$mode\" = \"sync\" ]; then",
+          "to": "if true; then"
+        }
+      ],
+      "expect_fail": [
+        "tracker-forge-check-mode-guard"
+      ]
+    },
+    {
+      "name": "693-tracker-forge-from-path",
+      "target": "bin/tracker-sync.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "tracker-forge-decoy-not-run",
+      "edits": [
+        {
+          "from": "FORGE=\"$script_dir/forge.sh\"",
+          "to": "FORGE=\"$(command -v forge.sh || printf '%s' \"$script_dir/forge.sh\")\""
+        }
+      ],
+      "expect_fail": [
+        "tracker-forge-decoy-not-run"
+      ]
+    },
+    {
+      "name": "693-labels-forge-from-path",
+      "target": "bin/setup-labels.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-setup-labels-decoy-not-run",
+      "edits": [
+        {
+          "from": "FORGE=\"$(cd \"$(dirname \"$0\")\" && pwd)/forge.sh\"",
+          "to": "FORGE=\"$(command -v forge.sh || printf '%s' \"$(cd \"$(dirname \"$0\")\" && pwd)/forge.sh\")\""
+        }
+      ],
+      "expect_fail": [
+        "forge-setup-labels-decoy-not-run"
+      ]
+    },
+    {
+      "name": "693-labels-create-colour",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-setup-labels-argv",
+      "edits": [
+        {
+          "from": "exec gh label create \"$3\" --color \"$5\" --description \"$7\"",
+          "to": "exec gh label create \"$3\" --color \"$7\" --description \"$5\""
+        }
+      ],
+      "expect_fail": [
+        "forge-setup-labels-argv"
+      ]
+    },
+    {
+      "name": "693-labels-list-limit",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-setup-labels-argv",
+      "edits": [
+        {
+          "from": "if existing=\"$(gh label list --limit 200",
+          "to": "if existing=\"$(gh label list --limit 100"
+        }
+      ],
+      "expect_fail": [
+        "forge-setup-labels-argv"
+      ]
+    },
+    {
+      "name": "693-gh-milestone-state",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-milestone-list-argv",
+      "edits": [
+        {
+          "from": "exec gh api \"repos/$3/milestones?state=open&per_page=100\"",
+          "to": "exec gh api \"repos/$3/milestones?state=closed&per_page=100\""
+        }
+      ],
+      "expect_fail": [
+        "forge-milestone-list-argv"
+      ]
+    },
+    {
+      "name": "693-gh-snapshot-branch-protection",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-snapshot-api-argv",
+      "edits": [
+        {
+          "from": "exec gh api \"repos/$3/branches/$4\"\n",
+          "to": "exec gh api \"repos/$3/branches/$4/protection\"\n"
+        }
+      ],
+      "expect_fail": [
+        "forge-snapshot-api-argv"
+      ]
+    },
+    {
+      "name": "693-gh-snapshot-checks-page",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-snapshot-api-argv",
+      "edits": [
+        {
+          "from": "exec gh api \"repos/$3/commits/$4/check-runs?per_page=100\"",
+          "to": "exec gh api \"repos/$3/commits/$4/check-runs\""
+        }
+      ],
+      "expect_fail": [
+        "forge-snapshot-api-argv"
+      ]
+    },
+    {
+      "name": "693-gh-snapshot-tree-flat",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-snapshot-api-argv",
+      "edits": [
+        {
+          "from": "exec gh api \"repos/$3/git/trees/$4?recursive=1\"",
+          "to": "exec gh api \"repos/$3/git/trees/$4\""
+        }
+      ],
+      "expect_fail": [
+        "forge-snapshot-api-argv"
+      ]
+    },
+    {
+      "name": "693-gh-snapshot-blob-path",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-snapshot-api-argv",
+      "edits": [
+        {
+          "from": "exec gh api \"repos/$3/git/blobs/$4\"",
+          "to": "exec gh api \"repos/$3/git/trees/$4\""
+        }
+      ],
+      "expect_fail": [
+        "forge-snapshot-api-argv"
+      ]
+    },
+    {
+      "name": "693-gh-issues-limit-last",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-snapshot-issues-argv",
+      "edits": [
+        {
+          "from": "exec gh \"$@\" --limit \"$limit\" --json \"$json\"",
+          "to": "exec gh \"$@\" --json \"$json\" --limit \"$limit\""
+        }
+      ],
+      "expect_fail": [
+        "forge-snapshot-issues-argv"
+      ]
+    },
+    {
+      "name": "693-gh-issues-milestone-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-snapshot-issues-argv",
+      "edits": [
+        {
+          "from": "if [ -n \"$milestone\" ]; then set -- \"$@\" --milestone \"$milestone\"; fi",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-snapshot-issues-argv"
+      ]
+    },
+    {
+      "name": "693-gh-issues-since-split",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-snapshot-issues-argv",
+      "edits": [
+        {
+          "from": "--search \"is:issue closed:>=$since\"",
+          "to": "--search is:issue closed:>=$since"
+        }
+      ],
+      "expect_fail": [
+        "forge-snapshot-issues-argv"
+      ]
+    },
+    {
+      "name": "693-gh-issues-since-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-snapshot-issues-argv",
+      "edits": [
+        {
+          "from": "if [ -n \"$since\" ]; then set -- \"$@\" --search \"is:issue closed:>=$since\"; fi",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-snapshot-issues-argv"
+      ]
+    },
+    {
+      "name": "693-gh-changes-json-first",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-snapshot-changes-argv",
+      "edits": [
+        {
+          "from": "exec gh pr list --state \"$4\" --limit \"$6\" --json \"$8\"",
+          "to": "exec gh pr list --state \"$4\" --json \"$8\" --limit \"$6\""
+        }
+      ],
+      "expect_fail": [
+        "forge-snapshot-changes-argv"
+      ]
+    },
+    {
+      "name": "693-gh-changes-state-fixed",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-snapshot-changes-argv",
+      "edits": [
+        {
+          "from": "exec gh pr list --state \"$4\" --limit \"$6\" --json \"$8\"",
+          "to": "exec gh pr list --state open --limit \"$6\" --json \"$8\""
+        }
+      ],
+      "expect_fail": [
+        "forge-snapshot-changes-argv"
+      ]
+    },
+    {
+      "name": "693-gh-label-ensure-always-create",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-label-ensure-argv",
+      "edits": [
+        {
+          "from": "&& grep -qx -- \"$3\" <<<\"$existing\"; then",
+          "to": "&& false; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-label-ensure-argv"
+      ]
+    },
+    {
+      "name": "693-gh-label-ensure-partial-match",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-label-ensure-argv",
+      "edits": [
+        {
+          "from": "grep -qx -- \"$3\"",
+          "to": "grep -q -- \"$3\""
+        }
+      ],
+      "expect_fail": [
+        "forge-label-ensure-argv"
+      ]
+    },
+    {
+      "name": "693-gh-label-ensure-cr-kept",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-label-ensure-argv",
+      "edits": [
+        {
+          "from": "--jq '.[].name' | tr -d '\\r')\"",
+          "to": "--jq '.[].name')\""
+        }
+      ],
+      "expect_fail": [
+        "forge-label-ensure-argv"
+      ]
+    },
+    {
+      "name": "693-gh-label-ensure-list-fails-aborts",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-label-ensure-argv",
+      "edits": [
+        {
+          "from": "    if existing=\"$(gh label list --limit 200 --json name --jq '.[].name' | tr -d '\\r')\" && grep -qx -- \"$3\" <<<\"$existing\"; then\n",
+          "to": "    existing=\"$(gh label list --limit 200 --json name --jq '.[].name' | tr -d '\\r')\" || exit 1\n    if grep -qx -- \"$3\" <<<\"$existing\"; then\n"
+        }
+      ],
+      "expect_fail": [
+        "forge-label-ensure-argv"
+      ]
+    },
+    {
+      "name": "693-gh-label-ensure-write-status-swallowed",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-label-ensure-argv",
+      "edits": [
+        {
+          "from": "    exec gh label create \"$3\" --color \"$5\" --description \"$7\"\n    ;;\n  milestone:list)",
+          "to": "    gh label create \"$3\" --color \"$5\" --description \"$7\" || true\n    exit 0\n    ;;\n  milestone:list)"
+        }
+      ],
+      "expect_fail": [
+        "forge-label-ensure-argv"
+      ]
+    },
+    {
+      "name": "693-gh-label-ensure-edit-colour",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-label-ensure-argv",
+      "edits": [
+        {
+          "from": "exec gh label edit \"$3\" --color \"$5\" --description \"$7\"",
+          "to": "exec gh label edit \"$3\" --color \"$7\" --description \"$5\""
+        }
+      ],
+      "expect_fail": [
+        "forge-label-ensure-argv"
+      ]
+    },
+    {
+      "name": "693-gh-create-labels-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-create-argv",
+      "edits": [
+        {
+          "from": "exec gh issue create \"$@\"",
+          "to": "exec gh issue create --title \"$2\" --body \"$4\""
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-create-argv"
+      ]
+    },
+    {
+      "name": "693-gh-create-body-unquoted",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-create-argv",
+      "edits": [
+        {
+          "from": "exec gh issue create \"$@\"",
+          "to": "exec gh issue create $@"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-create-argv"
+      ]
+    },
+    {
+      "name": "693-gh-create-exec-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-create-argv",
+      "edits": [
+        {
+          "from": "exec gh issue create \"$@\"",
+          "to": "gh issue create \"$@\" || true\n    exit 0"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-create-argv"
+      ]
+    },
+    {
+      "name": "693-gh-view-jq-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-view-jq-argv",
+      "edits": [
+        {
+          "from": "exec gh issue view \"$@\"",
+          "to": "exec gh issue view \"$1\" \"$2\" \"$3\""
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-view-jq-argv"
+      ]
+    },
+    {
+      "name": "693-forge-milestone-verb-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "      *) usage_err \"unknown milestone verb '$2'\" ;;",
+          "to": "      *) ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-milestone-slug-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "valid_slug \"$3\" || usage_err \"milestone list: '$3' is not an owner/name slug\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-milestone-argc-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 3 ] || usage_err \"milestone list <owner/name>\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-snapshot-verb-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "      *) usage_err \"unknown snapshot verb '$2'\" ;;",
+          "to": "      *) ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-snapshot-branch-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "valid_branch \"$4\" || usage_err \"snapshot branch: '$4' is not an acceptable branch name\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-snapshot-slug-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "valid_slug \"$3\" || usage_err \"snapshot $2: '$3' is not an owner/name slug\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-snapshot-sha-upper",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "\"\"|*[!0-9a-f]*) return 1 ;;",
+          "to": "\"\"|*[!0-9A-Fa-f]*) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-snapshot-sha-empty",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "\"\"|*[!0-9a-f]*) return 1 ;;",
+          "to": "*[!0-9a-f]*) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-snapshot-sha-nonhex",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "valid_sha \"$4\" || usage_err \"snapshot $2: '$4' is not a lowercase hexadecimal id\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-snapshot-argc-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 4 ] || usage_err \"snapshot $2 <owner/name> <sha>\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-issues-state-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "*) usage_err \"snapshot issues: --state must be open or closed\" ;;",
+          "to": "*) ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-issues-state-first-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$1\" = \"--state\" ] || usage_err \"snapshot issues: expected --state first\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-issues-limit-flag-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$1\" = \"--limit\" ] || usage_err \"snapshot issues: expected --limit after the state filters\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-issues-json-flag-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$3\" = \"--json\" ] || usage_err \"snapshot issues: expected --json after --limit\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-issues-limit-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "valid_number \"$2\" || usage_err \"snapshot issues: --limit value '$2' is not a number\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-issues-fields-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "valid_fields \"$4\" || usage_err \"snapshot issues: --json value '$4' is not a comma-separated field list\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-issues-since-open",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$state\" = \"closed\" ] || usage_err \"snapshot issues: --closed-since needs --state closed\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-issues-date-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "valid_date \"$2\" || usage_err \"snapshot issues: --closed-since value '$2' is not a YYYY-MM-DD date\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-issues-date-loose",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) return 0 ;;",
+          "to": "????-??-??) return 0 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-issues-milestone-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "valid_number \"$2\" || usage_err \"snapshot issues: --milestone value '$2' is not a number\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-issues-argc-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "  [ \"$#\" -eq 4 ] || usage_err \"$shape\"",
+          "to": "  :"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-changes-state-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "*) usage_err \"snapshot changes: --state must be open or all\" ;;",
+          "to": "*) ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-changes-state-first-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$1\" = \"--state\" ] || usage_err \"snapshot changes: expected --state first\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-changes-limit-flag-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$3\" = \"--limit\" ] || usage_err \"snapshot changes: expected --limit after --state\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-changes-json-flag-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$5\" = \"--json\" ] || usage_err \"snapshot changes: expected --json after --limit\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-changes-limit-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "valid_number \"$4\" || usage_err \"snapshot changes: --limit value '$4' is not a number\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-changes-fields-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "valid_fields \"$6\" || usage_err \"snapshot changes: --json value '$6' is not a comma-separated field list\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-changes-argc-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 6 ] || usage_err \"snapshot changes --state open|all --limit <n> --json <fields>\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-label-ensure-argc-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 7 ] || usage_err \"label ensure <name> --color <hex6> --description <text>\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-label-ensure-name-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "valid_name \"$3\" || usage_err \"label ensure: '$3' is not a label name ([A-Za-z0-9][A-Za-z0-9._-]*)\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-label-ensure-color-flag-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$4\" = \"--color\" ] || usage_err \"label ensure: expected --color after the name\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-label-ensure-desc-flag-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$6\" = \"--description\" ] || usage_err \"label ensure: expected --description after the colour\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-label-ensure-colour-short",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) return 0 ;;",
+          "to": "[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) return 0 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-label-ensure-colour-long",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) return 0 ;;",
+          "to": "[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]*) return 0 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-label-ensure-colour-nonhex",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) return 0 ;;",
+          "to": "??????) return 0 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-label-ensure-desc-empty",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ -n \"$7\" ] || usage_err \"label ensure: the description is empty\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-create-argc-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$#\" -ge 4 ] || usage_err \"issue create --title <text> --body <text> [--label <name>]...\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-create-title-flag-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$1\" = \"--title\" ] || usage_err \"issue create: expected --title first\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-create-body-flag-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$3\" = \"--body\" ] || usage_err \"issue create: expected --body after the title\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-create-title-empty",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ -n \"$2\" ] || usage_err \"issue create: the title is empty\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-create-body-empty",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ -n \"$4\" ] || usage_err \"issue create: the body is empty\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-create-label-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "valid_name \"$2\" || usage_err \"issue create: --label value '$2' is not a label name ([A-Za-z0-9][A-Za-z0-9._-]*)\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-create-trailing-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$1\" = \"--label\" ] || usage_err \"issue create: unknown argument '$1'\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-create-label-value-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$#\" -ge 2 ] || usage_err \"issue create: --label needs a value\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-view-argc-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 5 ] || [ \"$#\" -eq 7 ] || usage_err \"issue view <number> --json <fields> [--jq <filter>]\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-view-jq-flag-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ \"$6\" = \"--jq\" ] || usage_err \"issue view: '$6' is not --jq\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "693-forge-view-jq-empty",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "[ -n \"$7\" ] || usage_err \"issue view: the --jq filter is empty\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
       ]
     }
   ]

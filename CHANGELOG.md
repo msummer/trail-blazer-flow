@@ -18,6 +18,11 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #693: forge layer part 5: `tracker-sync.sh`, `codex-scheduled-run.sh`, `setup-labels.sh` and
+  `harness-stop.sh` call `gh` only through `bin/forge.sh`; new verbs `issue create`, `label ensure`,
+  `milestone list`, `snapshot ...` (no allow entry). `tracker-sync.sh` now exits 2 with no usable
+  backend; `harness-stop.sh` on a GHE or SSH-alias `origin` reads `stop=unknown` until `HARNESS_FORGE`
+  or `## Forge` is set. No consumer step beyond #689's.
 - #692: forge layer part 4: `cleanup-after-merge.sh` calls `gh` only through `bin/forge.sh`, same
   commands; new write verbs `issue comment`, `issue label-add`, `issue label-remove` and `issue
   close` (no allow entry). A non-github.com `origin` now also stops it. No consumer step beyond #689's.
