@@ -34,6 +34,7 @@ prefix_rule(pattern = ["rm", "-rf"], decision = "forbidden", justification = "re
 prefix_rule(pattern = ["git", "branch", "-D", "main"], decision = "forbidden", justification = "protects the default branch")
 prefix_rule(pattern = ["git", "push", "origin", "main"], decision = "forbidden", justification = "protects the default branch")
 prefix_rule(pattern = ["codex-scheduled-run.sh"], decision = "forbidden", justification = "a scheduled Codex run is launched by launchd, never from inside a session")
+prefix_rule(pattern = ["full-auto-order.sh"], decision = "forbidden", justification = "full auto from an order is not supported on Codex (ADR 0004 decision 10)")
 
 # --- gated: harness scripts that call gh or write .git, host_executable-pinned -----------------
 # Each pair below allows the script's bare name AND pins the match to this plugin install's own
@@ -58,8 +59,6 @@ prefix_rule(pattern = ["forge.sh", "issue", "view"], decision = "allow", justifi
 prefix_rule(pattern = ["forge.sh", "issue", "authors"], decision = "allow", justification = "forge layer read verb, gated by host_executable below")
 prefix_rule(pattern = ["forge.sh", "issue", "label-events"], decision = "allow", justification = "forge layer read verb, gated by host_executable below")
 host_executable(name = "forge.sh", paths = ["@PLUGIN_BIN@/forge.sh"])
-prefix_rule(pattern = ["full-auto-order.sh"], decision = "allow", justification = "harness script gated by host_executable below")
-host_executable(name = "full-auto-order.sh", paths = ["@PLUGIN_BIN@/full-auto-order.sh"])
 prefix_rule(pattern = ["harness-lock.sh"], decision = "allow", justification = "harness script gated by host_executable below")
 host_executable(name = "harness-lock.sh", paths = ["@PLUGIN_BIN@/harness-lock.sh"])
 prefix_rule(pattern = ["harness-status.sh"], decision = "allow", justification = "harness script gated by host_executable below")

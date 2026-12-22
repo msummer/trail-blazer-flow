@@ -34,8 +34,9 @@ generic subagents need:
    a maintainer), every auto-approval is audited with an issue comment, and the `no-auto-approve`
    label opts any issue out. **No section means no auto-approval** — this is a trust decision that
    belongs in your file, not the plugin's (or "Autonomy mode", item 9, which reads a missing
-   section as present with no conditions beyond the hard floor above, or a human's in-session
-   full-auto grant for one run, see [workflow.md](workflow.md)).
+   section as present with no conditions beyond the hard floor above, or a full-auto grant for one
+   run, typed by a human or ordered by the repo's controller, see [workflow.md](workflow.md) and
+   item 15).
 
 5. **Merge autonomy policy** (optional) — a section titled exactly "Merge autonomy policy"
    stating which PRs the `issue-cycle` merge pass may merge on your behalf, e.g.:
@@ -94,8 +95,8 @@ generic subagents need:
    parks the PR for you instead of merging past it (#206) — one merge at a time with
    re-verification between, every merge audited in the cycle report). **No section means no
    autonomous merges** — behavior is exactly the
-   pre-1.5 default — UNLESS a human's in-session full-auto grant covers the PR (see
-   [workflow.md](workflow.md)), or "Autonomy mode" (item 9) declares `mode: autonomous`, in which case a
+   pre-1.5 default — UNLESS a full-auto grant, typed or ordered, covers the PR (see
+   [workflow.md](workflow.md) and item 15), or "Autonomy mode" (item 9) declares `mode: autonomous`, in which case a
    missing section here is read as present for harness PRs only (never Dependabot, never an
    opt-in for a repo with no CI). **"No checks configured" is not green.** A repo with no CI wired up gets a
    "no checks configured" result from `gh pr checks`, and the hard floor above treats that the
@@ -607,6 +608,81 @@ generic subagents need:
     read by `bin/forge.sh` only (see [forge.md](forge.md)); the doctor reaches it through
     `forge.sh backend`, so a malformed section or an unrecognised `origin` host is a doctor
     `FAIL` naming the cause. This repo's own `CLAUDE.md` needs none: its `origin` is on github.com.
+15. **Full auto orders** (optional) — a section titled exactly "Full auto orders" at any heading
+    depth, whose first fenced block (a backtick fence opened at column 0) names the app logins
+    that may order a full-auto run and may declare how old an order can be (#702, ADR 0004):
+
+        ```
+        issuer: orders-app[bot]
+        max-age-hours: 24
+        ```
+
+    `issuer:` appears one or more times, each a bot login: it starts with a letter or digit, then
+    letters, digits, `. _ -`, 1 to 100 characters in all, then the literal suffix `[bot]` (a plain user login is malformed, so a user account
+    of an app's slug can never be listed). `max-age-hours:` is optional, at most once, a whole
+    number from 1 to 168, default 24. Blank lines and `#` comment lines are allowed; any other line
+    (`unknown-key`), no `issuer:` line (`no-issuer`), an `issuer:` of another shape (`bad-issuer`),
+    a `max-age-hours:` out of range or not a number (`bad-max-age`), two of them
+    (`multiple-max-age`), or a heading with no such fenced block (`no-fence`) makes the section
+    malformed, and every order run then reports `full auto: not applied` with that token. No
+    section means no order is ever honoured, never an error. The doctor does not validate it. The
+    heading and its block count only where the reader is sure of the markup: text inside an HTML
+    comment, and inside a tilde fence or an indented or longer backtick fence, never opts the repo
+    in, so commenting the section out revokes it. Put the section near the top of `CLAUDE.md`:
+    a line above it that the reader cannot be sure of (a line starting with an HTML tag, an inline
+    or indented fence, a fence behind a list marker, an unclosed `<!--`, or a control character
+    other than a tab, such as a form feed, a lone carriage return or a NUL byte) makes the section
+    `section-malformed` with `detail=ambiguous-markup` and `line=<n>` naming the first such
+    line, or `not-opted-in` when no line from there on has the section's heading shape; a
+    doubtful line after the section's block changes nothing.
+
+    The section is read by `bin/full-auto-order.sh` only (the run's `references/full-auto.md`
+    "When it applies" is where a run calls it), from `CLAUDE.md` at the default branch's tip on
+    `origin`, by the commit's sha, after the script fetches that one ref. A working-tree edit, a
+    local branch or a stale remote-tracking ref never supplies the issuer list. `CLAUDE.md` is a
+    built-in governance path (item 10), so only the owner merges the section, and the owner's merge
+    of it is the owner's delegation to the controller. It needs the `Bash(full-auto-order.sh
+    consume:*)` grant in `templates/repo-settings.json`; Codex does not run the script, and its
+    rules file forbids it.
+
+    An order is an open issue that the controller creates with the app's installation token, so
+    its author is the app's bot login (`<slug>[bot]`) and a bot account. It carries the label
+    `no-plan` (so planning never picks it up) and a body of exactly this shape; the marker is
+    line 1, and `repo:` and `scope:` are single column-0 lines:
+
+        <!-- harness-full-auto-order -->
+        repo: acme/widgets
+        scope: milestone:v3.9.0
+
+    Free text after those lines is allowed and never read. `repo:` names the repository as the
+    forge spells it (`owner/name`, compared without regard to case), so an order is honoured only
+    in the repository it was issued for. `scope:` is
+    `milestone:<title>` (words of letters, digits, `. _ -` separated by single spaces, at most 100
+    characters) or `#<n>` tokens separated by single spaces; it must equal the run's scope
+    byte for byte. The controller then launches a headless run whose invocation names both, for
+    example `run the cycle full-auto milestone:v3.9.0 order:812`.
+
+    What the script checks before a run holds the grant (it stops at the first failure, and
+    `full-auto.md` quotes its reason): the section, the order's author (not the run's own login,
+    a bot, and listed), that it is an open issue of this repository (its url ends in
+    `/<owner>/<name>/issues/<n>`) never closed before, carrying no consumption comment, labelled
+    `no-plan`, never edited, with the marker and exactly one `repo:` and one `scope:` line, that the
+    scope matches, and that it is no older than `max-age-hours` and not dated more than five
+    minutes in the future. Only the
+    script's `consume` mode grants: it posts a `<!-- harness-audit -->` consumption comment, closes
+    the order and confirms its comment is the earliest. An order is single use. If the comment
+    succeeds and the close fails, the order is burned and grants nothing; the controller issues a
+    new one. A run records the grant as `full-auto order #<n> (<scope as ordered>)` with the
+    order's url, issuer and creation date (see `references/full-auto.md` "Audit").
+
+    **The honest limit.** The check is only as strong as the separation of the app's private key
+    from the machine the run executes on: a run whose permissions reach the controller's secrets
+    can forge an order, so those permissions must not include a tool that can read them. Anyone
+    who can comment on an order can burn it, which is a denial of service and never a grant. Not
+    verified live: the REST spelling of an app-authored issue's login, the app applying `no-plan`
+    when it creates the order, and whether deleting a body edit from GitHub's edit history clears
+    the last-edit time. The order binds to the repository the forge CLI resolves (`GH_REPO` can
+    point it elsewhere than `origin`).
 
 The subagents read `CLAUDE.md` at the start of every task — it is the real input that makes
 the harness work well in a given repo. Too little and they're guessing; too much and the

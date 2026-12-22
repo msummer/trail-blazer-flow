@@ -472,7 +472,7 @@ its "remove `plan-approved`, add `no-auto-approve`" veto instructions would othe
 implementer as a binding `RESOLVED:` decision about the issue's own labels. It must state: that
 this was an auto-approval under the CLAUDE.md policy (or, with no such section declared, under
 "Autonomy mode"'s implied policy, or under a full-auto grant — name it as
-`full-auto <scope as typed>`, the run id and the date, and name each in-scope plan it overlaps);
+`references/full-auto.md` "Audit" says, with the run id and the date, and name each in-scope plan it overlaps);
 which policy conditions it satisfied (one
 line, or "none declared — hard floor only" under the implied policy); the URL of the plan comment this approval binds to (#174) — the label is
 always added AFTER the plan it binds to was posted (whether that posting happened this run or,

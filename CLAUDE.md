@@ -185,7 +185,11 @@ and `bin/forge-github.sh`, with a stub `gh` that applies the script's own `--jq`
 `jq` to canned documents, a stub `git` that serves the section's file from a remote-tip fixture
 different from the working tree, a stub `date` and `sleep`, and a decoy `forge.sh` on `PATH`: one
 fixture per reject reason, per `detail` and `site` token, per section-grammar clause and per
-consume-failed reason, the retry rule, the never-mutates case and the consume mode's write order.
+consume-failed reason, the retry rule, the never-mutates case and the consume mode's write order,
+the section's Markdown rules (HTML comments and tilde fences never opt in, and every shape the
+reader cannot be sure of fails closed as `ambiguous-markup` with its `line=`), and a real-git
+single-branch clone proving that a locally written remote-tracking ref never supplies the issuer
+list.
 Part 18 runs the real `bin/forge.sh` against small real git repos (with `HOME` and the
 global git config isolated) and an argv-recording `gh` that shows argument boundaries: the backend
 choice (`HARNESS_FORGE`, the `## Forge` section's malformed tokens, the `origin` host), the exact
@@ -327,7 +331,9 @@ This repo deliberately does **not** aim to pass `bin/check-harness.sh` — that 
   `harness-status.sh`) or writes `.git`, by its absolute install path instead (see `docs/reference/codex.md`; `forge.sh`
   is gated per read verb, and its backends never) — except
   `bin/codex-scheduled-run.sh` (#427), which the rules file forbids outright, never gates: a
-  scheduled Codex run must never be launched from inside a session — and
+  scheduled Codex run must never be launched from inside a session; `bin/full-auto-order.sh`
+  (#702), which it forbids outright too, because full auto from an order is a Claude Code route —
+  and
   `bin/harness-status.sh` and `bin/reconcile-ledger.sh`
   resolve their own sibling scripts with PATH first, falling back to their own directory (but
   `bin/harness-status.sh` never looks `bin/forge.sh` up on PATH), while

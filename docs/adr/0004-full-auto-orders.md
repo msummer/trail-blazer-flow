@@ -1,6 +1,6 @@
 # ADR 0004: Full auto from an owner's order
 
-- **Status:** Accepted, 2026-12-22; amended 2026-12-22 (#702, decision 9).
+- **Status:** Accepted, 2026-12-22; amended 2026-12-22 (#702, decisions 2, 3, 5, 9 and 10).
 - **Verified against:** `main` at `d8ce6ba` (v3.8.1); the files cited in Context read at that
   commit. Statements about GitHub App behaviour are the maintainer's answer to the plan's
   question Q1 on #702 and are marked *to verify in the build*; nothing here was probed live.
@@ -115,6 +115,31 @@ Four facts shape the decision.
    state the order route.
 
 10. **Codex is out of scope.** `full-auto.md`'s Codex section does not change.
+
+*Amended 2026-12-22 (#702, the wiring PR), after a review of the script as built. The accepted text
+above stands; where it differs from this note, this note governs.*
+
+- **Decision 9, the script.** Its opening "read-only" is superseded. `check` is read-only towards
+  the forge and the working tree, but it runs `git fetch` of the default branch's own ref, which
+  updates that remote-tracking ref. `consume` writes: the first amendment under decision 9 says
+  what.
+- **Decision 2, what makes an order the owner's own.** The script enforces rules this ADR did not
+  list. The author must be a bot account, not only a listed login, and every `issuer:` line of the
+  section must end in `[bot]`, so a plain user account of an app's slug cannot pass. The order
+  must carry the `no-plan` label, its body must never have been edited, and body line 1 must be
+  the marker. The body must also carry one `repo: <owner>/<name>` line that names the repository
+  the forge resolves, so an order moved to another opted-in repository with the same scope string
+  is not honoured there.
+- **Decision 3, the bar.** An `order:<n>` token selects the order route in any session on Claude Code
+  except a `/loop` iteration, never the typed route, and it can only narrow: a run that holds no
+  grant keeps the normal cycle. The headless `claude -p` run stays the intended use.
+- **Decision 5, single use.** If the consumption comment succeeds and the close fails, the order is
+  burned and grants nothing. This is deliberate and fail-closed: the marker comment already makes
+  every later run reject the order as consumed, the run takes the normal cycle, and the controller
+  issues a new order.
+- **Decision 10, Codex.** On Codex the rules file forbids `full-auto-order.sh` outright, as it does
+  `codex-scheduled-run.sh`; it is not gated. `full-auto.md`'s Codex section gained one sentence
+  saying an `order:` token is not honoured there.
 
 ## Consequences
 

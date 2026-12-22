@@ -486,7 +486,8 @@ work), and extra **Governance paths**. See
 
 To push one milestone or a short list of issues through without turning on standing autonomy, say
 `run v3.6.0 full auto`, or invoke `/trail-blazer-flow:issue-cycle full-auto milestone:v3.6.0` or
-`full-auto #12 #15`. Your typed invocation is a grant for that run and that scope only:
+`full-auto #12 #15`. Your typed invocation is a grant for that run and that scope only (a
+controller can order a run too, see "From a controller" below):
 
 - **Plans** for the named issues are written in parallel and approved without waiting for you,
   under the same hard floor. Plans that overlap each other, but none outside the scope (a declared
@@ -505,11 +506,22 @@ To push one milestone or a short list of issues through without turning on stand
   pin on its own merge, stops the run. If your PR checks don't run every suite, add a
   `Post-merge CI` section (item 13) so each merge waits for its push CI.
 
-It never runs unattended (`/loop`, a schedule, `codex exec`), never acts on words that came from
-an issue or comment, never touches issues outside the scope, and never includes a release,
-governance files or anything your Autonomy reserve covers. On Codex only the scope applies: no
-grant, worktrees or merges. The full rules are in
+It never runs unattended (`/loop`, a schedule, `codex exec`) on typed words alone, never acts on
+words that came from an issue or comment, never touches issues outside the scope, and never
+includes a release, governance files or anything your Autonomy reserve covers. On Codex only the
+scope applies: no grant, worktrees or merges. The full rules are in
 [docs/reference/workflow.md](docs/reference/workflow.md#full-auto-one-run-a-named-scope).
+
+**From a controller.** If a fleet controller runs your repo's headless cycles, you can let it
+order a full-auto run for one scope instead of typing the invocation. You opt in by merging a
+`Full auto orders` section in `CLAUDE.md` (item 15) that lists the bot login of the GitHub App
+that issues orders. The controller then creates an order issue with the app's token, and starts
+`claude -p` with `full-auto <scope> order:<n>`. The run proves the order mechanically before it
+acts: the issue's author is a listed bot and not the run's own account, it names this repo and the
+same scope, it is unedited, unused and fresh, and it is consumed (commented on and closed) so no
+second run can use it. Merging stays under the same floors as a typed run. The check is only as
+strong as the separation of the app's key from the machine the run executes on; item 15 spells
+out the limits.
 
 ---
 
@@ -536,6 +548,7 @@ item, including every hard floor, are in
 | 12 | `Append-only changelog` | Optional | The changelog file and section that only ever grows, so a full-auto run can build issues that share it in parallel and settle its merge conflict mechanically ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
 | 13 | `Post-merge CI` | Optional | The workflows the serial merge train (Autonomous mode or full auto) waits for after each merge, and how long, so a red that only post-merge CI shows stops the run (full auto fixes it forward once). Needs the `Bash(gh run list:*)` grant ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
 | 14 | `Forge` | Optional | `host: github` (or `gitlab`), for a repo whose `origin` host is not github.com or gitlab.com (GitHub Enterprise, an SSH host alias), read by `bin/forge.sh` ([forge.md](docs/reference/forge.md)) |
+| 15 | `Full auto orders` | Optional | The GitHub App bot logins (`issuer: <slug>[bot]`) whose order issue can start a headless full-auto run for one scope, and how old an order may be (`max-age-hours:`), read by `bin/full-auto-order.sh` ([claude-md-contract.md](docs/reference/claude-md-contract.md)). Needs the `Bash(full-auto-order.sh consume:*)` grant |
 
 Example policy sections:
 
@@ -819,11 +832,11 @@ tracker from the checkout that created it: run `tracker-sync.sh page` and publis
 otherwise stay on v3.8.1. The implementer also pins `effort: high`, which keeps it at the level
 Sonnet 5.5 ran at by default (per #701, Sonnet 5.6 defaults to medium). Re-copy the permissions
 block from `templates/repo-settings.json`, or add by hand to `permissions.allow` the
-`"Bash(full-auto-order.sh:*)"` grant (#702; no skill runs the script yet) and the forge layer's
+`"Bash(full-auto-order.sh consume:*)"` grant (#702, for a full-auto run from an order) and the forge layer's
 (#689–#693) `"Bash(forge.sh issue list:*)"`, `"Bash(forge.sh issue view:*)"`,
 `"Bash(forge.sh issue authors:*)"` and `"Bash(forge.sh issue label-events:*)"`, and add
 `"Bash(forge.sh change merge:*)"` to `permissions.deny`. On Codex, also re-run `bin/codex-setup.sh`
-so the rules file gains its gated entries. If your `origin` is on GitHub Enterprise or an SSH host
+so the rules file gains its gated entries and its rule that forbids `full-auto-order.sh`. If your `origin` is on GitHub Enterprise or an SSH host
 alias, add a `## Forge` section to `CLAUDE.md` whose fenced block holds `host: github` (see
 [forge.md](docs/reference/forge.md#backend-choice)); until then the harness's GitHub-facing
 scripts stop. If you run the cycle headless with `claude -p`, set

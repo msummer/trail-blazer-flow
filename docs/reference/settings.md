@@ -8,8 +8,9 @@ Plugins cannot ship permission rules, so each target repo keeps a thin, checked-
 `.claude/settings.json` — start from `templates/repo-settings.json`. It pre-allows the harness
 scripts (bare names — `bin/` is on the PATH; `forge.sh` one read verb at a time, never as a
 blanket `Bash(forge.sh:*)` entry, and no entry for a `forge-*.sh` backend — see
-[forge.md](forge.md#permissions); `Bash(full-auto-order.sh:*)` covers the full-auto order check, whose
-`consume` mode, unlike its read-only `check` mode, writes one comment and closes the order), the `gh`/`git` commands the orchestrator runs,
+[forge.md](forge.md#permissions); `Bash(full-auto-order.sh consume:*)` covers the full-auto order check's `consume` mode, the one
+mode a skill runs: it writes one comment and closes the order, after every check has passed, and
+the read-only `check` mode has no entry), the `gh`/`git` commands the orchestrator runs,
 Edit/Write, the build/test runners, and carries the deny-list (no merge, no force-push, no
 `reset --hard`). The `gh pr merge` deny is the merge-autonomy off-switch: it ships on, and
 lifting it is a human edit reserved for repos that define a CLAUDE.md merge autonomy policy.

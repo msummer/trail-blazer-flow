@@ -77,7 +77,7 @@ the PATH (see "Own-directory resolution").
 | `issue label-remove` | `<number> <label>` | stdout is not part of the contract |
 | `issue close` | `<number>` | stdout is not part of the contract |
 | `issue provenance` | `<number>` | one JSON object, `{number, url, is_pull_request, state, created_at, author_login, author_is_bot, labels, body}`: the issue's number and url, whether the number names a pull request, its state, creation time (UTC, `YYYY-MM-DDTHH:MM:SSZ`), the author's login as the forge spells it (`""` when absent; an app's login is expected to be `<slug>[bot]`, not yet probed live for an app-authored issue) and whether it is a bot, the label names as an array, and the body (`""` when absent) |
-| `issue body-edited` | `<number>` | the time the issue's body was last edited, one timestamp, or nothing at all for a body never edited. The call fails (non-zero exit) for a number that names no issue or names a pull request, so a caller reads the exit status before the output |
+| `issue body-edited` | `<number>` | one JSON object, `{number, last_edited_at}`: the issue's number, and the time its body was last edited (`null` for a body never edited). A caller requires the object, the number it asked for and the `last_edited_at` key, so an empty reply or one carrying no issue is never read as "never edited". The call fails (non-zero exit) for a number that names no issue or names a pull request |
 | `auth whoami` | none | the login the forge CLI is authenticated as, one line |
 | `auth check` | none | whatever the forge CLI's own status command prints (for GitHub, gh's account and token-scope report, passed through unchanged; discard it and never log it); the exit status says whether the forge CLI is installed and authenticated |
 | `repo info` | `--json <fields>` (required, once); `--jq <filter>` (at most once) | the repository's requested fields as JSON; with `--jq`, whatever the filter prints |
@@ -235,7 +235,7 @@ files beside it.
 | `issue label-remove` | `gh issue edit <number> --remove-label <label>` |
 | `issue close` | `gh issue close <number>` |
 | `issue provenance` | `gh api "repos/{owner}/{repo}/issues/<number>" --jq <filter>`, the filter building the one object above from the REST document (`.html_url`, `.pull_request != null`, `.user.login`, `.user.type == "Bot"`, the label names) |
-| `issue body-edited` | `gh api graphql -F owner='{owner}' -F name='{repo}' -F number=<number> -f query=<query> --jq '.data.repository.issue.lastEditedAt // empty'`, the query reading that one field |
+| `issue body-edited` | `gh api graphql -F owner='{owner}' -F name='{repo}' -F number=<number> -f query=<query> --jq '.data.repository.issue | {number, last_edited_at: .lastEditedAt}'`, the query reading those two fields |
 | `issue create` | `gh issue create` with the arguments as given (`--title`, `--body`, each `--label`) |
 | `auth whoami` | `gh api user --jq '.login'` |
 | `auth check` | `gh auth status`; exit 127 with a stderr message, without calling `gh`, when `gh` is not on the PATH |
@@ -287,8 +287,8 @@ which `tracker-sync.sh`, `codex-scheduled-run.sh` and `setup-labels.sh` run unde
 (`harness-stop.sh` reads through the already-granted `issue list`). `cleanup-after-merge.sh` runs the
 write verbs as a subprocess under its own `Bash(cleanup-after-merge.sh:*)` entry, as it ran the
 `gh` writes before. The same holds for the verbs #702 adds: `auth whoami`, `issue provenance` and
-`issue body-edited`, which only `full-auto-order.sh` runs, under its own `Bash(full-auto-order.sh:*)`
-entry; its `consume` mode also runs the write verbs `issue comment` and `issue close`, only after
+`issue body-edited`, which only `full-auto-order.sh` runs, under its own `Bash(full-auto-order.sh consume:*)`
+entry (the one mode a skill runs); its `consume` mode also runs the write verbs `issue comment` and `issue close`, only after
 every check has passed.
 
 The merge verb is denied before it exists. `templates/repo-settings.json` lists

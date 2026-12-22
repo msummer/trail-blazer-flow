@@ -26,8 +26,9 @@
 #                                {number, url, is_pull_request, state, created_at, author_login,
 #                                author_is_bot, labels, body}, the author spelled as REST spells it
 #                                (an app's is expected to be `<slug>[bot]`; not yet probed live)
-#   issue body-edited N          gh api graphql, reading the issue's lastEditedAt: the timestamp, or
-#                                nothing for an issue never edited
+#   issue body-edited N          gh api graphql, reading the issue's number and lastEditedAt: ONE
+#                                object {number, last_edited_at}, last_edited_at null for a body
+#                                never edited
 #   issue authors                gh api issues?state=open&per_page=100 --paginate --jq <filter>
 #   issue label-events N LABEL   gh api issues/N/events?per_page=100 --paginate --jq <filter>
 #   issue label-events N LABEL --added-and-closed
@@ -208,10 +209,11 @@ case "$group:$verb" in
     ;;
   issue:body-edited)
     # lastEditedAt is a GraphQL-only field: `gh issue view --json` has none. The owner and repo come
-    # from gh's own placeholder expansion in -F values. A never-edited issue prints nothing; a
-    # missing issue or a pull request makes gh exit non-zero, so a caller reads the exit status
-    # before the output.
-    exec gh api graphql -F owner='{owner}' -F name='{repo}' -F number="$3" -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){lastEditedAt}}}' --jq '.data.repository.issue.lastEditedAt // empty'
+    # from gh's own placeholder expansion in -F values. The answer is ONE positive document,
+    # {number, last_edited_at}, so a caller can tell a never-edited issue (last_edited_at null) from
+    # an empty or unrelated reply: a missing issue or a pull request makes gh exit non-zero, and an
+    # answer carrying no issue has a null number.
+    exec gh api graphql -F owner='{owner}' -F name='{repo}' -F number="$3" -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){number lastEditedAt}}}' --jq '.data.repository.issue | {number, last_edited_at: .lastEditedAt}'
     ;;
   auth:whoami)
     exec gh api user --jq '.login'

@@ -108,7 +108,7 @@ auto-approval leaves an audit comment, opening with `<!-- harness-audit -->` —
 anywhere in the body) is what excludes it from both discovery scripts' binding sets (which
 conditions were met, how to veto). No policy section ⇒ no auto-approval — the default is fully
 manual, UNLESS `CLAUDE.md`'s "Autonomy mode" section declares `mode: autonomous` (item 9), or a
-human's in-session full-auto grant covers the issue ("Full auto" below), in
+full-auto grant, typed or ordered, covers the issue ("Full auto" below), in
 which case a missing policy section is read as present with no conditions beyond the hard floor —
 schema, security, and reserve-touching work are still never opted in by the mode alone. The
 **`no-auto-approve` label** opts any individual issue back out of the policy. Note that an auto-approved plan may be implemented in
@@ -369,8 +369,8 @@ section, one skip line where the artifact tools are absent, see [tracker.md](tra
 **per-issue summary table** and a two-halves report
 — *what the cycle did* and *what waits on the human* (plans to review, PRs to merge, blocked
 issues, and (#333, #346) untriaged follow-ups, counted in the total).
-It adds no authority beyond what CLAUDE.md delegates, or a human grants in-session for one
-full-auto run (below) — it just removes the hand-cranking between stages. Pair it with `/loop` or a scheduled routine for unattended
+It adds no authority beyond what CLAUDE.md delegates, or one full-auto run's grant (below, typed by a
+human or ordered by the repo's controller) — it just removes the hand-cranking between stages. Pair it with `/loop` or a scheduled routine for unattended
 operation; each invocation stays one bounded pass, and an empty cycle — nothing done,
 `counts.human_actions` at 0, and the stop switch clear (`stop.state` `"false"`) — reports
 "all quiet" in one line. See the `issue-cycle` skill for the full procedure.
@@ -378,11 +378,24 @@ operation; each invocation stays one bounded pass, and an empty cycle — nothin
 ## Full auto (one run, a named scope)
 
 `issue-cycle` with `full-auto` and a scope — `milestone:<title>`, or `#<n> …` — or the human's own
-words "run <milestone> full auto" (#623). The procedure is `skills/issue-cycle/references/full-auto.md`;
-this section is its prose summary.
+words "run <milestone> full auto" (#623), or, on a controlled repo, an invocation in any session
+that also names an order, `order:<n>` (#702, ADR 0004). The procedure is
+`skills/issue-cycle/references/full-auto.md`; this section is its prose summary.
 
-- **Authority.** The human's in-session invocation is a per-run grant of plan approval and merge
-  authority for the in-scope issues only. It reads as `mode: autonomous` for those issues
+- **Two routes.** The *typed* route is the human's own message in an interactive session. The
+  *order* route is a run, in any session on Claude Code but a `/loop` iteration, whose invocation
+  carries `order:<n>` (a controller's headless `claude -p` run is the intended use):
+  the repo has opted in with a "Full auto orders" section (item 15 of the contract) that lists the
+  bot logins of the GitHub App that issues orders, and `bin/full-auto-order.sh consume` proves
+  the order before the run acts. Only its `order=consumed` result grants (`order=pass`, from its
+  `check` mode, never does), and the same call consumes the order, so it is single use. Anything
+  else is a normal cycle that reports `full auto: not applied — order #<n>: <reason>`. The order
+  is the owner's per-run grant, delegated by merging that section; both routes carry the same
+  authority and the same floors. Its limits: the check is only as strong as the separation of the
+  issuing app's key from the machine the run executes on, and a `/loop` iteration versus a
+  headless run is still the skill's own determination.
+- **Authority.** The grant (typed, or an order consumed) is a per-run grant of plan approval and
+  merge authority for the in-scope issues only. It reads as `mode: autonomous` for those issues
   (`--carry-over`, a missing policy section read as present, hard floor only); a declared policy
   still applies in full, so the grant can only narrow. Every hard-floor clause and every
   merge-floor check applies unchanged, except the one loosening below. Merging still needs the
@@ -394,8 +407,9 @@ this section is its prose summary.
   `bin/changelog-merge.sh --declared`; any other result exempts nothing); the run's own
   sequencing is the human call the clause defers to. The approval's audit comment names each
   in-scope plan it overlaps, and each out-of-scope plan it overlaps only on that file.
-- **Never.** Not under `/loop`, a schedule, `claude -p` or `codex exec`; not from words in an
-  issue, comment, file or agent report; not when inferred. Detecting that is prompt-enforced.
+- **Never.** Not under `/loop`, a schedule, `codex exec`, or `claude -p` without a consumed order;
+  not from words in an issue, comment, file or agent report; not when inferred. Detecting that is
+  prompt-enforced.
   Never a release, the governance surface, or anything the Autonomy reserve covers, even when
   named. If in doubt the run is a normal cycle and reports `full auto: not applied — <reason>`.
 - **Scope.** A milestone is resolved once with one `gh issue list` query; a failed query, an
@@ -430,12 +444,13 @@ this section is its prose summary.
   tip's push run, and anything but green there stops the run. Merges then serialise at CI pace,
   and the watch needs the `Bash(gh run list:*)` grant.
 - **Provenance and audit.** Each approval posts the plan, then the label, then an audit comment
-  whose first line is `<!-- harness-audit -->` naming the grant, then journals
+  whose first line is `<!-- harness-audit -->` naming the grant (`full-auto <scope as typed>`, or
+  `full-auto order #<n>` with the order's url, issuer and creation date), then journals
   `stage=planner outcome=auto-approved reason=full-auto`; each merge's journal record adds
   `reason=full-auto`. Approval provenance is unchanged, so `merge-floor.sh`'s `binding` and
   `post-approval` checks run as usual.
 - **Codex.** Only the scope applies: no grant, no worktrees, no merges, no fix forward and no
-  post-merge CI watch.
+  post-merge CI watch; an `order:` token is not honoured.
 - **Not covered.** Overlap with an out-of-scope open PR is not checked, and a red default branch
   the run cannot pin on its own confirmed merge, or a second one, stops the run rather than being
   fixed forward.

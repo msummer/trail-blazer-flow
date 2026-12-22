@@ -6217,6 +6217,9 @@ case_codex_setup_first_file_failure() {
 #   forbidden line makes the forbidden token-list set derived from the installed rules file lose an
 #   entry that templates/repo-settings.json's own deny list (jq-derived) still names, breaking the
 #   set equality this case checks.
+# mutant:702-cx-forbid-full-auto-dropped — templates/codex.rules: deleting the full-auto-order.sh
+#   forbidden line leaves the installed rules file's forbidden token-list set without the entry
+#   this case adds to the jq-derived set, breaking the equality.
 case_codex_setup_rules_content() {
   local plugin repo rules
   plugin="$(mk_cx_plugin cx-rules-content-plugin 2.9.0)"
@@ -6240,6 +6243,9 @@ case_codex_setup_rules_content() {
     | grep -v '^git -C ' \
     | awk '{ printf "["; for(i=1;i<=NF;i++){ printf "%s\"%s\"", (i>1?", ":""), $i }; print "]" }' \
     | sort -u)"
+  # full-auto-order.sh is forbidden on Codex (ADR 0004 decision 10) but has no deny twin in the
+  # settings template: its `consume` verb is allowed there, and a deny entry would override the allow.
+  want_forbidden="$(printf '%s\n%s\n' "$want_forbidden" '["full-auto-order.sh"]' | sort -u)"
   got_forbidden="$(grep -oE 'pattern = \[[^]]*\], decision = "forbidden"' "$rules" \
     | sed -E 's/pattern = (\[[^]]*\]), decision = "forbidden"/\1/' \
     | sort -u)"
@@ -6250,8 +6256,8 @@ case_codex_setup_rules_content() {
 # codex-setup-rules-gated — the ALLOW-decision .sh prefix_rule names, the host_executable names,
 # and the set of listed scripts are all the SAME set; every host_executable path is exactly
 # <plugin>/bin/<name>; every one of those names exists under $root/bin; codex-setup.sh,
-# harness-version.sh, governance-paths.sh, reserve-paths.sh, (#427) codex-scheduled-run.sh and the
-# forge backend forge-github.sh are absent from both sets — the allow-decision filter on sh_names
+# harness-version.sh, governance-paths.sh, reserve-paths.sh, (#427) codex-scheduled-run.sh, (#702)
+# full-auto-order.sh (forbidden on Codex) and the forge backend forge-github.sh are absent from both sets — the allow-decision filter on sh_names
 # is what keeps codex-scheduled-run.sh's own FORBIDDEN .sh prefix_rule from being counted as gated
 # by coincidence. sh_names takes the FIRST token of every allow rule that starts with a .sh name,
 # so forge.sh, which is allowed per read verb (four three-token rules), joins the same set; the
@@ -6275,7 +6281,7 @@ case_codex_setup_rules_gated() {
   hx_names="$(grep -oE '^host_executable\(name = "[a-z-]+\.sh"' "$rules" \
     | sed -E 's/^host_executable\(name = "([a-z-]+\.sh)"/\1/' | sort -u)"
   want_names="$(printf '%s\n' changelog-merge.sh check-decision-record.sh check-harness.sh cleanup-after-merge.sh \
-    find-implementation-work.sh find-planning-work.sh forge.sh full-auto-order.sh harness-lock.sh \
+    find-implementation-work.sh find-planning-work.sh forge.sh harness-lock.sh \
     harness-status.sh harness-stop.sh merge-floor.sh reconcile-ledger.sh setup-labels.sh tracker-sync.sh | sort -u)"
   [ "$sh_names" = "$want_names" ] || { __ok=0; __why="${__why}allow-rule .sh names != the listed scripts\ngot:\n$sh_names\n"; }
   [ "$hx_names" = "$want_names" ] || { __ok=0; __why="${__why}host_executable names != the listed scripts\ngot:\n$hx_names\n"; }
@@ -6294,7 +6300,7 @@ case_codex_setup_rules_gated() {
     __ok=0; __why="${__why}a one-token forge.sh rule would grant every verb\n"
   fi
   local absent
-  for absent in codex-setup.sh harness-version.sh governance-paths.sh reserve-paths.sh codex-scheduled-run.sh forge-github.sh; do
+  for absent in codex-setup.sh harness-version.sh governance-paths.sh reserve-paths.sh codex-scheduled-run.sh forge-github.sh full-auto-order.sh; do
     case " $sh_names $hx_names " in
       *" $absent "*) __ok=0; __why="${__why}$absent unexpectedly gated\n" ;;
     esac
