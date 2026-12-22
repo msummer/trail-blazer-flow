@@ -15583,7 +15583,9 @@ case_forge_repo_info_argv() {
 }
 
 # forge-repo-protection-argv — `repo protection <slug> <branch>` is the classic protection path;
-# with --rules it is the effective-rules path with its per_page query.
+# with --rules it is the effective-rules path with its per_page query. A `/` in the branch goes into
+# either path as written.
+# mutant:698-gh-protection-slash-encoded — the classic path percent-encodes the slashes of the branch.
 # mutant:690-gh-protection-rules-ignored — --rules is accepted but the classic path is always read.
 # mutant:690-gh-protection-swap — the slug and the branch trade places in the classic path.
 case_forge_repo_protection_argv() {
@@ -15592,6 +15594,14 @@ case_forge_repo_protection_argv() {
   forge_run "$dir" "$dir" "set:github" repo protection acme/demo main
   expect_rc 0
   expect_argv "$dir" '<api><repos/acme/demo/branches/main/protection>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" repo protection acme/demo feature-2
+  expect_rc 0
+  expect_argv "$dir" '<api><repos/acme/demo/branches/feature-2/protection>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" repo protection acme/demo release/1.x
+  expect_rc 0
+  expect_argv "$dir" '<api><repos/acme/demo/branches/release/1.x/protection>'
   rm -f "$dir/.argv-calls"
   forge_run "$dir" "$dir" "set:github" repo protection acme/demo release/1.x --rules
   expect_rc 0
@@ -15658,7 +15668,8 @@ EOF
 # forge-reject-part2 — every shape the part-2 verbs do not accept exits 2 from forge.sh itself,
 # empty stdout, no gh call: an argument after `auth check`, `repo info` without --json or with
 # --jq twice, a slug with a space or three parts or a dot part, a branch with a leading dash, `..`,
-# `?`, a space, `@{` or nothing at all, an unknown `repo protection` flag, a non-numeric label-list
+# `?`, a space, `@{`, `#`, `%`, `{` or nothing at all (the `#`, `%` and `{` branches with and without
+# --rules), an unknown `repo protection` flag, a non-numeric label-list
 # limit, a change list that is not open or has no state, a non-numeric comment id, and an unknown
 # label-events flag.
 # mutant:690-forge-slug-unchecked — accepts any slug.
@@ -15666,6 +15677,10 @@ EOF
 # mutant:690-forge-comment-id-unchecked — accepts any comment id.
 # mutant:690-forge-shape-flag-unchecked — accepts any fifth label-events argument.
 # mutant:690-forge-change-state-unchecked — accepts any change list state.
+# mutant:698-forge-path-branch-hash — a path branch may hold `#`.
+# mutant:698-forge-path-branch-percent — a path branch may hold `%`.
+# mutant:698-forge-path-branch-brace — a path branch may hold `{`.
+# mutant:698-forge-protection-branch-loose — `repo protection` checks the branch with valid_branch.
 case_forge_reject_part2() {
   local dir; dir="$(mk_fixture forge-reject-part2)"
   build_argv_gh "$dir"
@@ -15684,6 +15699,14 @@ case_forge_reject_part2() {
   forge_reject "$dir" repo protection a/b 'a b'
   forge_reject "$dir" repo protection a/b 'a@{b'
   forge_reject "$dir" repo protection a/b ''
+  forge_reject "$dir" repo protection a/b 'main#x'
+  expect_err "forge.sh: repo protection: 'main#x' is not an acceptable branch name"
+  forge_reject "$dir" repo protection a/b 'main#x' --rules
+  forge_reject "$dir" repo protection a/b 'm%2e%2e/x'
+  forge_reject "$dir" repo protection a/b 'm%2e%2e/x' --rules
+  expect_err "forge.sh: repo protection: 'm%2e%2e/x' is not an acceptable branch name"
+  forge_reject "$dir" repo protection a/b 'm{branch}'
+  forge_reject "$dir" repo protection a/b 'm{branch}' --rules
   forge_reject "$dir" repo protection a/b main --bogus
   forge_reject "$dir" repo view
   forge_reject "$dir" label list --limit abc --json name
@@ -15832,7 +15855,9 @@ case_forge_change_list_all_argv() {
 }
 
 # forge-change-view-branch-argv (#692) — `change view --branch B --json F [--jq J]` names the
-# change by its branch: `pr view B --json F [--jq J]`, the branch as the bare argument.
+# change by its branch: `pr view B --json F [--jq J]`, the branch as the bare argument. No API path
+# is built from it here, so a branch holding `#`, `%` or `{` is passed as written.
+# mutant:698-forge-change-view-branch-strict — `change view --branch` checks with valid_path_branch.
 # mutant:692-gh-branch-flag-passed — hands the --branch flag itself on to the CLI.
 case_forge_change_view_branch_argv() {
   local dir; dir="$(mk_fixture forge-change-view-branch-argv)"
@@ -15844,6 +15869,14 @@ case_forge_change_view_branch_argv() {
   forge_run "$dir" "$dir" "set:github" change view --branch claude/7-x --json state
   expect_rc 0
   expect_argv "$dir" '<pr><view><claude/7-x><--json><state>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" change view --branch 'claude/7-a#b%c' --json state
+  expect_rc 0
+  expect_argv "$dir" '<pr><view><claude/7-a#b%c><--json><state>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" change view --branch 'claude/7-{a}' --json state
+  expect_rc 0
+  expect_argv "$dir" '<pr><view><claude/7-{a}><--json><state>'
 }
 
 # forge-issue-write-argv (#692) — the four write verbs map to one CLI call each. A comment body is
@@ -16380,7 +16413,7 @@ case_forge_issue_view_jq_argv() {
 # itself, empty stdout, no CLI call. One row per validation clause:
 #   milestone: no verb, an unknown verb, no slug, a bad slug, an extra argument;
 #   snapshot: no verb, an unknown verb; branch with no branch, a bad slug, a branch with a space,
-#     a leading dash, `..`; checks, tree and blob with a wrong argument count, a bad slug, an
+#     a leading dash, `..`, `#`, `%`, `{`; checks, tree and blob with a wrong argument count, a bad slug, an
 #     upper-case id, an empty id and a non-hex id;
 #   snapshot issues: too few arguments, an unknown state, --state not first (with and without a
 #     valid state in second place), --limit before the filters or misspelt, a non-numeric limit,
@@ -16402,6 +16435,7 @@ case_forge_issue_view_jq_argv() {
 # mutant:693-forge-milestone-argc-unchecked — drops the milestone argument-count check.
 # mutant:693-forge-snapshot-verb-unchecked — accepts any snapshot verb.
 # mutant:693-forge-snapshot-branch-unchecked — drops the snapshot branch name check.
+# mutant:698-forge-snapshot-branch-loose — `snapshot branch` checks the branch with valid_branch.
 # mutant:693-forge-snapshot-slug-unchecked — drops the slug check of the id-taking snapshot reads.
 # mutant:693-forge-snapshot-sha-upper — accepts upper-case hexadecimal ids.
 # mutant:693-forge-snapshot-sha-empty — accepts an empty id.
@@ -16460,6 +16494,10 @@ case_forge_reject_part5() {
   forge_reject "$dir" snapshot branch o/r 'a b'
   forge_reject "$dir" snapshot branch o/r -x
   forge_reject "$dir" snapshot branch o/r a..b
+  forge_reject "$dir" snapshot branch o/r 'main#x'
+  expect_err "forge.sh: snapshot branch: 'main#x' is not an acceptable branch name"
+  forge_reject "$dir" snapshot branch o/r 'm%2e%2e/x'
+  forge_reject "$dir" snapshot branch o/r 'm{branch}'
   forge_reject "$dir" snapshot checks o/r
   forge_reject "$dir" snapshot tree ../r "$sha"
   forge_reject "$dir" snapshot blob o/r "$sha" extra
