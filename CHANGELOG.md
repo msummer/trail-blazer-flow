@@ -16,7 +16,15 @@ and fixture/case comments, or, for a migrated mutant, its `dev/mutants/*.json` r
 CLAUDE.md's Conventions). At release time, retitle the `##
 Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
-## Unreleased
+## v3.9.0
+
+This release moves the agents to `claude-opus-5-6` (planner, verifier) and `claude-sonnet-5-6`
+(implementer, with `effort: high`), puts every code-host call behind `bin/forge.sh` (the forge
+layer, parts 1 to 5), keeps a headless cycle alive until its closing step, and adds full auto from
+an owner's order (ADR 0004): a headless run that consumes an order issued by a listed GitHub App.
+Consumer steps are in README's v3.8.1 → v3.9.0 migration note: new permission grants, a Claude Code
+minimum of 2.1.354, and two settings for headless runs. The order route was not tested against a
+live GitHub App.
 
 - #702: wires the full-auto order route into `issue-cycle`: a headless run whose invocation carries
   `full-auto`, a scope and `order:<n>` consumes the order through `bin/full-auto-order.sh consume`
