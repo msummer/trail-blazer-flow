@@ -14,8 +14,10 @@ the read-only `check` mode has no entry), the `gh`/`git` commands the orchestrat
 Edit/Write, the build/test runners, and carries the deny-list (no merge, no force-push, no
 `reset --hard`). The `gh pr merge` deny is the merge-autonomy off-switch: it ships on, and
 lifting it is a human edit reserved for repos that define a CLAUDE.md merge autonomy policy.
-`Bash(forge.sh change merge:*)` sits beside it in the deny list: `forge.sh` has no merge verb yet,
-and the entry keeps one a later part adds from being a default.
+`Bash(forge.sh change merge:*)` sits beside it in the deny list and covers the forge layer's merge
+verb, which no skill runs yet (the orchestrator still merges with `gh pr merge`). That verb also
+refuses by itself, with exit 5, while a settings file it reads denies either spelling — see
+[forge.md](forge.md#change-merge-and-the-settings-check) for which files, and its limits.
 `Bash(codex-scheduled-run.sh:*)` (#427) sits in both lists: the allow entry exists only for the
 `bin/` bijection, and the deny, which takes precedence (see "Safety model"), keeps any Claude Code
 session from launching a scheduled Codex run.

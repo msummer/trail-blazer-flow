@@ -5,20 +5,25 @@
 # its arguments; it is never granted a permission entry of its own and never invoked by name from
 # a skill. Each verb is mapped to one `gh` command, replaced in place with `exec` so the command's
 # stdout, stderr and exit status are the caller's own (`label ensure` first reads the label list,
-# then execs its one write).
+# then execs its one write; `change checks` with --json or --text captures the output instead).
+# `--host` never reaches this script: forge.sh consumes it.
 #
 #   issue list --state open [--label X]... [--without-label X]... --json F [--limit N] [--jq J]
 #       gh issue list --search "<q>" --json F [--limit N] [--jq J]
 #       <q> is "is:open is:issue" followed by " label:X" / " -label:X" per flag, in the order the
 #       flags were given, as ONE argument.
-#   issue list --direct --state S [--label X]... --json F [--limit N] [--jq J]
-#       gh issue list [--label X]... --state S --json F [--limit N] [--jq J]   (S is open or closed)
+#   issue list --direct [--milestone T] --state S [--label X]... --json F [--limit N] [--jq J]
+#       gh issue list [--milestone T] [--label X]... --state S --json F [--limit N] [--jq J]
+#       (S is open, closed or all; the title T is ONE argument)
 #   issue view N --json F [--jq J]
 #                                gh issue view N --json F [--jq J]
-#   issue create --title T --body B [--label L]...
-#                                gh issue create --title T --body B [--label L]...   (the CLI's own
+#   issue create --title T (--body B | --body-file P) [--label L]... [--milestone M]
+#                                gh issue create with those arguments, in that order   (the CLI's own
 #                                stdout, the new issue's url, is the caller's)
 #   issue comment N --body B     gh issue comment N --body B
+#   issue comment N --body-file P
+#                                gh issue comment N --body-file P
+#   issue block N M[,M]...       gh issue edit N --add-blocked-by M[,M]...
 #   issue label-add N L          gh issue edit N --add-label L
 #   issue label-remove N L       gh issue edit N --remove-label L
 #   issue close N                gh issue close N
@@ -40,6 +45,9 @@
 #   repo info --json F [--jq J]  gh repo view --json F [--jq J]
 #   repo protection S B          gh api repos/S/branches/B/protection
 #   repo protection S B --rules  gh api repos/S/rules/branches/B?per_page=100
+#   repo create NAME V           gh repo create NAME V --source . --remote origin   (V is --private,
+#                                --public or --internal)
+#   repo list                    gh repo list
 #   label list [--limit N] --json F [--jq J]
 #                                gh label list [--limit N] --json F [--jq J]
 #   label ensure NAME --color C --description D
@@ -61,13 +69,29 @@
 #                                gh pr list --state open --json F [--limit N]
 #   change list --state all --json F [--limit N]
 #                                gh pr list --state all [--limit N] --json F
-#   change view N --json F       gh pr view N --json F
+#   change list --state merged --json F [--limit N]
+#                                gh pr list --state merged --json F [--limit N]
+#   change view N --json F [--jq J]
+#                                gh pr view N --json F [--jq J]
 #   change view --branch B --json F [--jq J]
 #                                gh pr view B --json F [--jq J]
 #   change checks N --json F     gh pr checks N --json F, its stdout and stderr read together; when gh
 #                                exits 1 with output starting "no checks reported on the", this prints
 #                                exactly `none` and exits 0 (the contract value for a change with no
 #                                checks); any other non-zero status is gh's own, its output on stderr
+#   change checks N --text       gh pr checks N, handled exactly as the --json form
+#   change checks --branch B --watch
+#                                gh pr checks B --watch, exec'd: output and status untouched
+#   change create --title T --body-file P [--head B]
+#                                gh pr create with those arguments
+#   change edit [--branch B] --body-file P
+#                                gh pr edit [B] --body-file P
+#   change update-branch N       gh pr update-branch N
+#   change merge N METHOD --match-head-commit SHA
+#                                gh pr merge with those arguments
+#   ci runs --workflow W --commit SHA --event push --limit N --json F [--jq J]
+#                                gh run list with those arguments
+#   ci run-log ID                gh run view ID --log-failed
 #
 # No error output is suppressed here: a caller that wants a quiet failure redirects it itself.
 set -euo pipefail
@@ -95,6 +119,7 @@ case "$group:$verb" in
     direct=0
     state=""
     dl=""
+    ms=""
     while [ "$#" -gt 0 ]; do
       if [ "$1" = "--direct" ]; then
         direct=1
@@ -109,6 +134,7 @@ case "$group:$verb" in
           q="is:open is:issue$q"
           ;;
         --label) q="$q label:$2" ;;
+        --milestone) ms="$2" ;;
         --without-label) q="$q -label:$2" ;;
         --json) json="$2" ;;
         --limit) limit="$2" ;;
@@ -122,6 +148,8 @@ case "$group:$verb" in
     done
     if [ "$direct" -eq 1 ]; then
       set -- issue list
+      # The title is ONE argument, spaces and all.
+      if [ -n "$ms" ]; then set -- "$@" --milestone "$ms"; fi
       for l in $dl; do set -- "$@" --label "$l"; done
       set -- "$@" --state "$state" --json "$json"
     else
@@ -146,7 +174,13 @@ case "$group:$verb" in
     exec gh issue create "$@"
     ;;
   issue:comment)
+    if [ "$4" = "--body-file" ]; then
+      exec gh issue comment "$3" --body-file "$5"
+    fi
     exec gh issue comment "$3" --body "$5"
+    ;;
+  issue:block)
+    exec gh issue edit "$3" --add-blocked-by "$4"
     ;;
   issue:label-add)
     exec gh issue edit "$3" --add-label "$4"
@@ -236,6 +270,12 @@ case "$group:$verb" in
     set -- repo view --json "$json"
     if [ -n "$jqf" ]; then set -- "$@" --jq "$jqf"; fi
     exec gh "$@"
+    ;;
+  repo:create)
+    exec gh repo create "$3" "$4" --source . --remote origin
+    ;;
+  repo:list)
+    exec gh repo list
     ;;
   repo:protection)
     if [ "$#" -eq 5 ]; then
@@ -341,10 +381,19 @@ case "$group:$verb" in
     exec gh pr view "$@"
     ;;
   change:checks)
+    # --watch is gh's own run from start to finish: nothing is captured, so partial output is not
+    # lost when a caller's time limit kills it, and no answer is rewritten as `none`.
+    if [ "$3" = "--branch" ]; then
+      exec gh pr checks "$4" --watch
+    fi
     # The streams are read together, as the merge floor's own call always did: a gh that prints
     # text on stderr while exiting 0 yields output a caller's JSON parse rejects, not a clean list.
     rc=0
-    out="$(gh pr checks "$3" --json "$5" 2>&1)" || rc=$?
+    if [ "$4" = "--text" ]; then
+      out="$(gh pr checks "$3" 2>&1)" || rc=$?
+    else
+      out="$(gh pr checks "$3" --json "$5" 2>&1)" || rc=$?
+    fi
     if [ "$rc" -eq 0 ]; then
       printf '%s\n' "$out"
       exit 0
@@ -359,6 +408,31 @@ case "$group:$verb" in
     fi
     printf '%s\n' "$out" >&2
     exit "$rc"
+    ;;
+  change:create)
+    shift 2
+    exec gh pr create "$@"
+    ;;
+  change:edit)
+    if [ "$3" = "--branch" ]; then
+      exec gh pr edit "$4" "$5" "$6"
+    fi
+    exec gh pr edit "$3" "$4"
+    ;;
+  change:update-branch)
+    exec gh pr update-branch "$3"
+    ;;
+  change:merge)
+    # forge.sh has already required the method and the head pin, and run its settings check.
+    shift 2
+    exec gh pr merge "$@"
+    ;;
+  ci:runs)
+    shift 2
+    exec gh run list "$@"
+    ;;
+  ci:run-log)
+    exec gh run view "$3" --log-failed
     ;;
   *)
     echo "forge-github.sh: unsupported verb '$group $verb' (run through forge.sh)" >&2

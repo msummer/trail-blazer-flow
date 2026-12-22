@@ -7,23 +7,27 @@
 # Usage:
 #   forge.sh issue list --state open [--label <name>]... [--without-label <name>]...
 #                       --json <fields> [--limit <n>] [--jq <filter>]
-#   forge.sh issue list --direct --state open|closed [--label <name>]...
+#   forge.sh issue list --direct [--milestone <title>] --state open|closed|all [--label <name>]...
 #                       --json <fields> [--limit <n>] [--jq <filter>]
 #   forge.sh issue view <number> --json <fields> [--jq <filter>]
-#   forge.sh issue create --title <text> --body <text> [--label <name>]...
+#   forge.sh issue create --title <text> (--body <text> | --body-file <path>) [--label <name>]...
+#                         [--milestone <title>]
 #   forge.sh issue authors
 #   forge.sh issue label-events <number> <label> [--added-and-closed]
 #   forge.sh issue comment-updated <comment-id>
-#   forge.sh issue comment <number> --body <text>
+#   forge.sh issue comment <number> (--body <text> | --body-file <path>)
 #   forge.sh issue label-add <number> <label>
 #   forge.sh issue label-remove <number> <label>
+#   forge.sh issue block <number> <number>[,<number>]...
 #   forge.sh issue close <number>
 #   forge.sh issue provenance <number>
 #   forge.sh issue body-edited <number>
-#   forge.sh auth check
+#   forge.sh auth check [--host github|gitlab]
 #   forge.sh auth whoami
 #   forge.sh repo info --json <fields> [--jq <filter>]
 #   forge.sh repo protection <owner/name> <branch> [--rules]
+#   forge.sh repo create <name> --private|--public|--internal --host github|gitlab
+#   forge.sh repo list --host github|gitlab
 #   forge.sh label list --json <fields> [--limit <n>] [--jq <filter>]
 #   forge.sh label ensure <name> --color <hex6> --description <text>
 #   forge.sh milestone list <owner/name>
@@ -32,22 +36,37 @@
 #   forge.sh snapshot issues --state open|closed [--milestone <n> | --closed-since <YYYY-MM-DD>]
 #                            --limit <n> --json <fields>
 #   forge.sh snapshot changes --state open|all --limit <n> --json <fields>
-#   forge.sh change list --state open|all --json <fields> [--limit <n>]
-#   forge.sh change view <number> --json <fields>
+#   forge.sh change list --state open|all|merged --json <fields> [--limit <n>]
+#   forge.sh change view <number> --json <fields> [--jq <filter>]
 #   forge.sh change view --branch <branch> --json <fields> [--jq <filter>]
 #   forge.sh change checks <number> --json <fields>
+#   forge.sh change checks <number> --text
+#   forge.sh change checks --branch <branch> --watch
+#   forge.sh change create --title <text> --body-file <path> [--head <branch>]
+#   forge.sh change edit [--branch <branch>] --body-file <path>
+#   forge.sh change update-branch <number>
+#   forge.sh change merge <number> --squash|--merge|--rebase --match-head-commit <sha>
+#   forge.sh ci runs --workflow <name> --commit <sha> --event push --limit <n> --json <fields>
+#                    [--jq <filter>]
+#   forge.sh ci run-log <run-id>
 #   forge.sh backend
 #
 # This script validates the verb and its arguments (anything else exits 2 with a reason on stderr
 # and nothing on stdout), chooses the backend, and runs forge-<backend>.sh — found in THIS script's
-# own directory, never on PATH — with the arguments unchanged, so the backend's stdout, stderr and
-# exit status are the caller's. `backend` prints the chosen backend's name and runs nothing else.
+# own directory, never on PATH — with the arguments unchanged (except `--host` and its value,
+# consumed here), so the backend's stdout, stderr and exit status are the caller's. `backend`
+# prints the chosen backend's name and runs nothing else.
+#
+# `change merge` also reads the Claude Code settings files and refuses (exit 5, the backend not
+# run) while one of them denies merging, or when it cannot tell — see refuse_denied_merge below.
 #
 # Exit codes: 0 success; 2 usage error; 3 no usable backend (a bad HARNESS_FORGE value, a malformed
 # `## Forge` section, an unknown or absent origin host, or a backend file that is not installed);
-# any other status is the backend's own (`auth check` adds 127: the forge CLI is not installed).
+# 5 `change merge` refused by the settings check; any other status is the backend's own
+# (`auth check` adds 127: the forge CLI is not installed).
 #
-# Backend choice, first rung that answers wins:
+# Backend choice, first rung that answers wins (`--host`, accepted by `auth check`, `repo create`
+# and `repo list` only, names the backend itself and is tried before all three):
 #   1. HARNESS_FORGE — exactly `github` or `gitlab`; empty counts as unset.
 #   2. the `## Forge` section of the repository's CLAUDE.md — the first fenced block under a
 #      `Forge` heading (any `#` depth), holding exactly one `host: github|gitlab` line. A section
@@ -56,7 +75,8 @@
 #      `github`, gitlab.com is `gitlab`.
 #
 # Nothing read from CLAUDE.md or the origin URL is executed: each only picks between two fixed
-# names. This script writes no file. See docs/reference/forge.md.
+# names, and the settings files are only read. This script writes no file. See
+# docs/reference/forge.md.
 set -euo pipefail
 export LC_ALL=C
 
@@ -71,7 +91,7 @@ script_dir="$(cd "$forge_dir" && pwd)"
 
 usage_err() {
   echo "forge.sh: $1" >&2
-  echo "forge.sh: usage: forge.sh issue list|view|create|authors|label-events|comment-updated|comment|label-add|label-remove|close|provenance|body-edited ... | auth check|whoami | repo info|protection ... | label list|ensure ... | milestone list ... | snapshot branch|checks|tree|blob|issues|changes ... | change list|view|checks ... | backend (see docs/reference/forge.md)" >&2
+  echo "forge.sh: usage: forge.sh issue list|view|create|authors|label-events|comment-updated|comment|label-add|label-remove|block|close|provenance|body-edited ... | auth check|whoami | repo info|protection|create|list ... | label list|ensure ... | milestone list ... | snapshot branch|checks|tree|blob|issues|changes ... | change list|view|checks|create|edit|update-branch|merge ... | ci runs|run-log ... | backend (see docs/reference/forge.md)" >&2
   exit 2
 }
 
@@ -144,6 +164,77 @@ valid_sha() {
   return 0
 }
 
+# valid_commit VALUE — a full commit id: exactly 40 or 64 lowercase hexadecimal digits.
+valid_commit() {
+  valid_sha "$1" || return 1
+  [ "${#1}" -eq 40 ] || [ "${#1}" -eq 64 ]
+}
+
+# valid_number_list VALUE — one or more numbers joined by single commas, no empty element.
+valid_number_list() {
+  case "$1" in
+    ""|*[!0-9,]*|,*|*,|*,,*) return 1 ;;
+  esac
+  return 0
+}
+
+# valid_body_file PATH — a readable regular file whose name does not start with `-` (so the CLI
+# can read it neither as a flag nor as standard input). An empty value names no regular file.
+valid_body_file() {
+  case "$1" in
+    -*) return 1 ;;
+  esac
+  [ -f "$1" ] && [ -r "$1" ]
+}
+
+# valid_title VALUE — a milestone title: not empty, no leading `-`, no control character. Spaces
+# are accepted; the title is passed on as one argument.
+valid_title() {
+  case "$1" in
+    ""|-*) return 1 ;;
+    *[[:cntrl:]]*) return 1 ;;
+  esac
+  return 0
+}
+
+# valid_workflow VALUE — a CI workflow name, the grammar of the `## Post-merge CI` contract item:
+# 1 to 100 letters, digits, spaces and `. _ -`; here a leading `-` is refused too.
+valid_workflow() {
+  case "$1" in
+    ""|-*|*[!A-Za-z0-9\ ._-]*) return 1 ;;
+  esac
+  [ "${#1}" -le 100 ]
+}
+
+# take_host VERB VALUE — the value of a `--host` flag: `github` or `gitlab`, kept in host_flag for
+# the backend choice below.
+take_host() {
+  case "$2" in
+    github|gitlab) host_flag="$2" ;;
+    *) usage_err "$1: --host must be github or gitlab" ;;
+  esac
+}
+
+# validate_ci_runs ARGS... — the arguments after `ci runs`, in this fixed order: --workflow <name>,
+# --commit <sha>, --event push, --limit <n>, --json <fields>, then optionally --jq <filter>.
+validate_ci_runs() {
+  [ "$#" -eq 10 ] || [ "$#" -eq 12 ] || usage_err "ci runs --workflow <name> --commit <sha> --event push --limit <n> --json <fields> [--jq <filter>]"
+  [ "$1" = "--workflow" ] || usage_err "ci runs: expected --workflow first"
+  valid_workflow "$2" || usage_err "ci runs: --workflow value '$2' is not a workflow name (1-100 of [A-Za-z0-9 ._-], no leading dash)"
+  [ "$3" = "--commit" ] || usage_err "ci runs: expected --commit after the workflow"
+  valid_commit "$4" || usage_err "ci runs: --commit value '$4' is not 40 or 64 lowercase hexadecimal digits"
+  [ "$5" = "--event" ] || usage_err "ci runs: expected --event after the commit"
+  [ "$6" = "push" ] || usage_err "ci runs: --event must be push"
+  [ "$7" = "--limit" ] || usage_err "ci runs: expected --limit after the event"
+  valid_number "$8" || usage_err "ci runs: --limit value '$8' is not a number"
+  [ "$9" = "--json" ] || usage_err "ci runs: expected --json after --limit"
+  valid_fields "${10}" || usage_err "ci runs: --json value '${10}' is not a comma-separated field list"
+  if [ "$#" -eq 12 ]; then
+    [ "${11}" = "--jq" ] || usage_err "ci runs: '${11}' is not --jq"
+    [ -n "${12}" ] || usage_err "ci runs: the --jq filter is empty"
+  fi
+}
+
 # valid_date VALUE — exactly YYYY-MM-DD, digits and two dashes.
 valid_date() {
   case "$1" in
@@ -208,19 +299,31 @@ validate_snapshot_changes() {
   valid_fields "$6" || usage_err "snapshot changes: --json value '$6' is not a comma-separated field list"
 }
 
-# validate_create ARGS... — the arguments after `issue create`: --title <text> --body <text> in that
-# order, both non-empty, then any number of --label <name>.
+# validate_create ARGS... — the arguments after `issue create`, in this order: --title <text>, then
+# --body <text> or --body-file <path>, then any number of --label <name>, then at most one
+# --milestone <title>, last.
 validate_create() {
-  [ "$#" -ge 4 ] || usage_err "issue create --title <text> --body <text> [--label <name>]..."
+  [ "$#" -ge 4 ] || usage_err "issue create --title <text> (--body <text> | --body-file <path>) [--label <name>]... [--milestone <title>]"
   [ "$1" = "--title" ] || usage_err "issue create: expected --title first"
   [ -n "$2" ] || usage_err "issue create: the title is empty"
-  [ "$3" = "--body" ] || usage_err "issue create: expected --body after the title"
-  [ -n "$4" ] || usage_err "issue create: the body is empty"
+  case "$3" in
+    --body) [ -n "$4" ] || usage_err "issue create: the body is empty" ;;
+    --body-file) valid_body_file "$4" || usage_err "issue create: --body-file '$4' is not a readable file" ;;
+    *) usage_err "issue create: expected --body or --body-file after the title" ;;
+  esac
   shift 4
   while [ "$#" -gt 0 ]; do
-    [ "$1" = "--label" ] || usage_err "issue create: unknown argument '$1'"
-    [ "$#" -ge 2 ] || usage_err "issue create: --label needs a value"
-    valid_name "$2" || usage_err "issue create: --label value '$2' is not a label name ([A-Za-z0-9][A-Za-z0-9._-]*)"
+    case "$1" in
+      --label)
+        [ "$#" -ge 2 ] || usage_err "issue create: --label needs a value"
+        valid_name "$2" || usage_err "issue create: --label value '$2' is not a label name ([A-Za-z0-9][A-Za-z0-9._-]*)"
+        ;;
+      --milestone)
+        [ "$#" -eq 2 ] || usage_err "issue create: --milestone takes one title and comes last"
+        valid_title "$2" || usage_err "issue create: --milestone value '$2' is not a milestone title"
+        ;;
+      *) usage_err "issue create: unknown argument '$1'" ;;
+    esac
     shift 2
   done
 }
@@ -270,9 +373,10 @@ validate_read() {
 
 # validate_list ARGS... — the arguments after `issue list`. --direct is the one valueless flag: it
 # asks for the host's own state and label filters instead of a search query, and is the only form
-# that accepts --state closed; it cannot be combined with --without-label.
+# that accepts --state closed or all, or --milestone <title>; it cannot be combined with
+# --without-label.
 validate_list() {
-  local flag val seen_state=0 seen_json=0 seen_limit=0 seen_jq=0 seen_direct=0 seen_without=0 state_val=""
+  local flag val seen_state=0 seen_json=0 seen_limit=0 seen_jq=0 seen_direct=0 seen_without=0 seen_milestone=0 state_val=""
   while [ "$#" -gt 0 ]; do
     flag="$1"
     if [ "$flag" = "--direct" ]; then
@@ -282,7 +386,7 @@ validate_list() {
       continue
     fi
     case "$flag" in
-      --state|--label|--without-label|--json|--limit|--jq) ;;
+      --state|--label|--without-label|--json|--limit|--jq|--milestone) ;;
       *) usage_err "issue list: unknown argument '$flag'" ;;
     esac
     [ "$#" -ge 2 ] || usage_err "issue list: $flag needs a value"
@@ -311,17 +415,25 @@ validate_list() {
         [ "$seen_jq" -eq 0 ] || usage_err "issue list: --jq given more than once"
         seen_jq=1
         ;;
+      --milestone)
+        [ "$seen_milestone" -eq 0 ] || usage_err "issue list: --milestone given more than once"
+        seen_milestone=1
+        valid_title "$val" || usage_err "issue list: --milestone value '$val' is not a milestone title"
+        ;;
     esac
     shift 2
   done
   [ "$seen_state" -eq 1 ] || usage_err "issue list: --state is required"
   case "$state_val" in
     open) ;;
-    closed) [ "$seen_direct" -eq 1 ] || usage_err "issue list: --state must be open, or closed with --direct" ;;
-    *) usage_err "issue list: --state must be open, or closed with --direct" ;;
+    closed|all) [ "$seen_direct" -eq 1 ] || usage_err "issue list: --state must be open, or closed or all with --direct" ;;
+    *) usage_err "issue list: --state must be open, or closed or all with --direct" ;;
   esac
   if [ "$seen_direct" -eq 1 ] && [ "$seen_without" -eq 1 ]; then
     usage_err "issue list: --without-label cannot be combined with --direct"
+  fi
+  if [ "$seen_milestone" -eq 1 ] && [ "$seen_direct" -eq 0 ]; then
+    usage_err "issue list: --milestone needs --direct"
   fi
   [ "$seen_json" -eq 1 ] || usage_err "issue list: --json is required"
 }
@@ -332,6 +444,7 @@ fi
 
 group="$1"
 verb=""
+host_flag=""
 case "$group" in
   backend)
     [ "$#" -eq 1 ] || usage_err "backend takes no arguments"
@@ -376,10 +489,18 @@ case "$group" in
         valid_number "$3" || usage_err "issue comment-updated: '$3' is not a comment id"
         ;;
       comment)
-        [ "$#" -eq 5 ] || usage_err "issue comment <number> --body <text>"
+        [ "$#" -eq 5 ] || usage_err "issue comment <number> (--body <text> | --body-file <path>)"
         valid_number "$3" || usage_err "issue comment: '$3' is not an issue number"
-        [ "$4" = "--body" ] || usage_err "issue comment: expected --body after the number"
-        [ -n "$5" ] || usage_err "issue comment: the comment body is empty"
+        case "$4" in
+          --body) [ -n "$5" ] || usage_err "issue comment: the comment body is empty" ;;
+          --body-file) valid_body_file "$5" || usage_err "issue comment: --body-file '$5' is not a readable file" ;;
+          *) usage_err "issue comment: expected --body or --body-file after the number" ;;
+        esac
+        ;;
+      block)
+        [ "$#" -eq 4 ] || usage_err "issue block <number> <number>[,<number>]..."
+        valid_number "$3" || usage_err "issue block: '$3' is not an issue number"
+        valid_number_list "$4" || usage_err "issue block: '$4' is not a comma-separated list of issue numbers"
         ;;
       label-add|label-remove)
         [ "$#" -eq 4 ] || usage_err "issue $verb <number> <label>"
@@ -398,7 +519,11 @@ case "$group" in
     esac
     ;;
   auth)
-    [ "$#" -eq 2 ] || usage_err "auth needs a verb (check or whoami) and takes no further arguments"
+    if [ "$#" -eq 4 ] && [ "$2" = "check" ] && [ "$3" = "--host" ]; then
+      take_host "auth check" "$4"
+      set -- auth check
+    fi
+    [ "$#" -eq 2 ] || usage_err "auth needs a verb: check [--host github|gitlab], or whoami with no further arguments"
     case "$2" in
       check|whoami) ;;
       *) usage_err "unknown auth verb '$2'" ;;
@@ -415,6 +540,26 @@ case "$group" in
         if [ "$#" -eq 5 ] && [ "$5" != "--rules" ]; then
           usage_err "repo protection: '$5' is not --rules"
         fi
+        ;;
+      create)
+        [ "$#" -eq 6 ] || usage_err "repo create <name> --private|--public|--internal --host github|gitlab"
+        case "$3" in
+          -*) usage_err "repo create: '$3' starts with a dash" ;;
+        esac
+        valid_name "$3" || valid_slug "$3" || usage_err "repo create: '$3' is not a repository name or an owner/name slug"
+        case "$4" in
+          --private|--public|--internal) ;;
+          *) usage_err "repo create: '$4' is not --private, --public or --internal" ;;
+        esac
+        [ "$5" = "--host" ] || usage_err "repo create: expected --host after the visibility"
+        take_host "repo create" "$6"
+        set -- repo create "$3" "$4"
+        ;;
+      list)
+        [ "$#" -eq 4 ] || usage_err "repo list --host github|gitlab"
+        [ "$3" = "--host" ] || usage_err "repo list: expected --host"
+        take_host "repo list" "$4"
+        set -- repo list
         ;;
       *) usage_err "unknown repo verb '$2'" ;;
     esac
@@ -465,7 +610,7 @@ case "$group" in
   change)
     [ "$#" -ge 2 ] || usage_err "change needs a verb"
     case "$2" in
-      list) validate_read "change list" " --state --json --limit " 1 " open all " "${@:3}" ;;
+      list) validate_read "change list" " --state --json --limit " 1 " open all merged " "${@:3}" ;;
       view|checks)
         if [ "$2" = "view" ] && [ "$#" -ge 3 ] && [ "$3" = "--branch" ]; then
           [ "$#" -eq 6 ] || [ "$#" -eq 8 ] || usage_err "change view --branch <branch> --json <fields> [--jq <filter>]"
@@ -476,18 +621,163 @@ case "$group" in
           if [ "$#" -eq 8 ] && [ "$7" != "--jq" ]; then
             usage_err "change view: '$7' is not --jq"
           fi
+        elif [ "$2" = "checks" ] && [ "$#" -ge 3 ] && [ "$3" = "--branch" ]; then
+          [ "$#" -eq 5 ] || usage_err "change checks --branch <branch> --watch"
+          valid_branch "$4" || usage_err "change checks: '$4' is not an acceptable branch name"
+          valid_number "$4" && usage_err "change checks: '$4' is all digits, which names a change number, not a branch"
+          [ "$5" = "--watch" ] || usage_err "change checks: expected --watch after the branch"
+        elif [ "$2" = "checks" ] && [ "$#" -eq 4 ]; then
+          valid_number "$3" || usage_err "change checks: '$3' is not a change number"
+          [ "$4" = "--text" ] || usage_err "change checks: expected --text, or --json and a field list, after the number"
         else
-          [ "$#" -eq 5 ] || usage_err "change $2 <number> --json <fields>"
+          [ "$#" -eq 5 ] || { [ "$2" = "view" ] && [ "$#" -eq 7 ]; } || usage_err "change view <number> --json <fields> [--jq <filter>] | change checks <number> --json <fields>|--text"
           valid_number "$3" || usage_err "change $2: '$3' is not a change number"
           [ "$4" = "--json" ] || usage_err "change $2: expected --json after the number"
           valid_fields "$5" || usage_err "change $2: --json value '$5' is not a comma-separated field list"
+          if [ "$#" -eq 7 ]; then
+            [ "$6" = "--jq" ] || usage_err "change view: '$6' is not --jq"
+            [ -n "$7" ] || usage_err "change view: the --jq filter is empty"
+          fi
         fi
+        ;;
+      create)
+        [ "$#" -eq 6 ] || [ "$#" -eq 8 ] || usage_err "change create --title <text> --body-file <path> [--head <branch>]"
+        [ "$3" = "--title" ] || usage_err "change create: expected --title first"
+        [ -n "$4" ] || usage_err "change create: the title is empty"
+        [ "$5" = "--body-file" ] || usage_err "change create: expected --body-file after the title"
+        valid_body_file "$6" || usage_err "change create: --body-file '$6' is not a readable file"
+        if [ "$#" -eq 8 ]; then
+          [ "$7" = "--head" ] || usage_err "change create: '$7' is not --head"
+          valid_branch "$8" || usage_err "change create: '$8' is not an acceptable branch name"
+        fi
+        ;;
+      edit)
+        if [ "$#" -eq 6 ] && [ "$3" = "--branch" ]; then
+          valid_branch "$4" || usage_err "change edit: '$4' is not an acceptable branch name"
+          valid_number "$4" && usage_err "change edit: '$4' is all digits, which names a change number, not a branch"
+          [ "$5" = "--body-file" ] || usage_err "change edit: expected --body-file after the branch"
+          valid_body_file "$6" || usage_err "change edit: --body-file '$6' is not a readable file"
+        else
+          [ "$#" -eq 4 ] || usage_err "change edit [--branch <branch>] --body-file <path>"
+          [ "$3" = "--body-file" ] || usage_err "change edit: expected --body-file"
+          valid_body_file "$4" || usage_err "change edit: --body-file '$4' is not a readable file"
+        fi
+        ;;
+      update-branch)
+        [ "$#" -eq 3 ] || usage_err "change update-branch <number>"
+        valid_number "$3" || usage_err "change update-branch: '$3' is not a change number"
+        ;;
+      merge)
+        [ "$#" -eq 6 ] || usage_err "change merge <number> --squash|--merge|--rebase --match-head-commit <sha>"
+        valid_number "$3" || usage_err "change merge: '$3' is not a change number"
+        case "$4" in
+          --squash|--merge|--rebase) ;;
+          *) usage_err "change merge: '$4' is not --squash, --merge or --rebase" ;;
+        esac
+        [ "$5" = "--match-head-commit" ] || usage_err "change merge: expected --match-head-commit after the merge method"
+        valid_commit "$6" || usage_err "change merge: --match-head-commit value '$6' is not 40 or 64 lowercase hexadecimal digits"
         ;;
       *) usage_err "unknown change verb '$2'" ;;
     esac
     ;;
+  ci)
+    [ "$#" -ge 2 ] || usage_err "ci needs a verb"
+    case "$2" in
+      runs) validate_ci_runs "${@:3}" ;;
+      run-log)
+        [ "$#" -eq 3 ] || usage_err "ci run-log <run-id>"
+        valid_number "$3" || usage_err "ci run-log: '$3' is not a run id"
+        ;;
+      *) usage_err "unknown ci verb '$2'" ;;
+    esac
+    ;;
   *) usage_err "unknown command '$group'" ;;
 esac
+
+# --- the `change merge` settings check ------------------------------------------------------
+
+merge_refused() {
+  echo "forge.sh: change merge refused: $1" >&2
+  exit 5
+}
+
+# check_merge_settings FILE — returns when the nearest existing ancestor of FILE is a directory that
+# can be searched and FILE either does not exist, or holds no NUL byte and is exactly one JSON
+# object whose permissions.deny (when present) is a list of strings, none starting with either merge
+# literal. Anything else exits 5. The one stderr line names the file or that ancestor, and for a
+# deny the literal or literals, never another entry's text.
+check_merge_settings() {
+  local file="$1" dir="$1" total kept verdict
+  # Walk up to the nearest ancestor that exists, a dangling link included. `-e` is also false for a
+  # file below a directory that cannot be searched, so "no such file" is believed only once that
+  # ancestor proves to be a searchable directory. Each step shortens the path until `/` or `.`.
+  while :; do
+    case "$dir" in
+      */*) dir="${dir%/*}"; [ -n "$dir" ] || dir="/" ;;
+      *) dir="." ;;
+    esac
+    if [ -e "$dir" ] || [ -L "$dir" ] || [ "$dir" = "/" ] || [ "$dir" = "." ]; then break; fi
+  done
+  [ -d "$dir" ] && [ -x "$dir" ] || merge_refused "$dir cannot be searched as a directory, so $file cannot be read"
+  [ -e "$file" ] || [ -L "$file" ] || return 0
+  [ -f "$file" ] && [ -r "$file" ] || merge_refused "$file is not a readable file"
+  # jq can silently drop what follows a NUL byte, so a file holding one is refused before jq reads
+  # it: the byte count with the NULs deleted must equal the file's own. A count that fails, or is
+  # not a number, refuses too. A shell variable cannot hold a NUL, so only counts are captured.
+  total="$(wc -c 2>/dev/null <"$file")" || total=""
+  kept="$(tr -d '\000' 2>/dev/null <"$file" | wc -c 2>/dev/null)" || kept=""
+  total="${total//[[:space:]]/}"
+  kept="${kept//[[:space:]]/}"
+  valid_number "$total" && valid_number "$kept" \
+    || merge_refused "$file could not be checked for a NUL byte"
+  [ "$total" -eq "$kept" ] || merge_refused "$file holds a NUL byte"
+  # -s reads every document into one array, so an empty file (length 0), which jq otherwise accepts
+  # in silence, is as unusable as two documents.
+  verdict="$(jq -r -s '
+    if length != 1 then "bad"
+    else .[0]
+    | if type != "object" then "bad"
+      elif .permissions == null then "ok"
+      elif (.permissions | type) != "object" then "bad"
+      elif .permissions.deny == null then "ok"
+      elif (.permissions.deny | type) != "array" then "bad"
+      elif ([.permissions.deny[] | select(type != "string")] | length) > 0 then "bad"
+      else [ .permissions.deny[]
+             | if startswith("Bash(gh pr merge") then "Bash(gh pr merge"
+               elif startswith("Bash(forge.sh change merge") then "Bash(forge.sh change merge"
+               else empty end ]
+           | if length == 0 then "ok" else "deny " + (unique | join(" and ")) end
+      end
+    end' <"$file" 2>/dev/null)" || verdict="bad"
+  verdict="${verdict%$'\r'}"
+  case "$verdict" in
+    ok) return 0 ;;
+    "deny "*) merge_refused "$file has a permissions.deny entry starting ${verdict#deny }" ;;
+    *) merge_refused "$file is not a JSON object whose permissions.deny, if any, is a list of strings" ;;
+  esac
+}
+
+# refuse_denied_merge — exit 5 while the project's .claude/settings.json or
+# .claude/settings.local.json (under the git toplevel; both skipped when git names none) or the
+# user-level settings.json denies `gh pr merge` or `forge.sh change merge`, or when any of that
+# cannot be established. Only those three files are read, and only for the two literal prefixes:
+# a broader deny such as Bash(gh:*) is not recognised.
+refuse_denied_merge() {
+  local top
+  command -v jq >/dev/null 2>&1 || merge_refused "jq is not installed, so the settings files cannot be read"
+  [ -n "${CLAUDE_CONFIG_DIR:-}" ] || [ -n "${HOME:-}" ] \
+    || merge_refused "neither CLAUDE_CONFIG_DIR nor HOME is set, so the user-level settings file cannot be located"
+  top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -n "$top" ]; then
+    check_merge_settings "$top/.claude/settings.json"
+    check_merge_settings "$top/.claude/settings.local.json"
+  fi
+  check_merge_settings "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+}
+
+if [ "$group" = "change" ] && [ "$2" = "merge" ]; then
+  refuse_denied_merge
+fi
 
 # --- backend choice -------------------------------------------------------------------------
 
@@ -500,7 +790,9 @@ no_backend() {
 host_seen=""
 backend=""
 
-if [ -n "${HARNESS_FORGE:-}" ]; then
+if [ -n "$host_flag" ]; then
+  backend="$host_flag"
+elif [ -n "${HARNESS_FORGE:-}" ]; then
   case "$HARNESS_FORGE" in
     github|gitlab) backend="$HARNESS_FORGE" ;;
     *) no_backend "HARNESS_FORGE is '$HARNESS_FORGE', not github or gitlab" ;;
