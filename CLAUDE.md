@@ -161,7 +161,8 @@ fifth command, but it is not part of `dev/selfcheck.sh` itself; run it by hand w
 `dev/planning-tests.sh` is a separate negative-test harness for both of this repo's discovery
 scripts, `bin/find-planning-work.sh` and `bin/find-implementation-work.sh`, for their
 consumer, `bin/harness-status.sh`, for the merge floor, `bin/merge-floor.sh`, for the tracker
-projection, `bin/tracker-sync.sh`, and for the forge layer, `bin/forge.sh` and `bin/forge-github.sh`
+projection, `bin/tracker-sync.sh`, for the full-auto order check, `bin/full-auto-order.sh`, and for
+the forge layer, `bin/forge.sh` and `bin/forge-github.sh`
 (the route to `gh` of the planning script, the implementation script, `bin/harness-status.sh` and
 the doctor): it builds
 throwaway fixture directories under `mktemp`, with a stub `gh` on `PATH`, and runs the real
@@ -179,7 +180,13 @@ check (passing, failing, failing closed), the retry-once rule, and a never-mutat
 runs the real `bin/tracker-sync.sh` against a stub `gh`, `git` and `date`: the "Tracker" section's
 absent and malformed tokens, the snapshot's state precedence and schema, every query site failing
 closed (a stale `state.json` removed), the size cap, and that it never writes to GitHub or the
-tracked tree. Part 18 runs the real `bin/forge.sh` against small real git repos (with `HOME` and the
+tracked tree. Part 19 runs a copy of the real `bin/full-auto-order.sh` beside copies of `bin/forge.sh`
+and `bin/forge-github.sh`, with a stub `gh` that applies the script's own `--jq` filters with real
+`jq` to canned documents, a stub `git` that serves the section's file from a remote-tip fixture
+different from the working tree, a stub `date` and `sleep`, and a decoy `forge.sh` on `PATH`: one
+fixture per reject reason, per `detail` and `site` token, per section-grammar clause and per
+consume-failed reason, the retry rule, the never-mutates case and the consume mode's write order.
+Part 18 runs the real `bin/forge.sh` against small real git repos (with `HOME` and the
 global git config isolated) and an argv-recording `gh` that shows argument boundaries: the backend
 choice (`HARNESS_FORGE`, the `## Forge` section's malformed tokens, the `origin` host), the exact
 `gh` argument list each verb maps to, every rejected shape, and that a decoy `forge.sh` or backend
@@ -192,8 +199,8 @@ fixture), `bin/tracker-sync.sh` retries none of its queries (Part 17's `reject-<
 a fail-closed skip on the first failure), and a stub `sleep` keeps the suite's wall clock free of the real backoff wait. It runs
 in CI as the sixth command, but it is not part of `dev/selfcheck.sh` itself; run it by hand
 whenever `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`,
-`bin/harness-status.sh`, `bin/merge-floor.sh`, `bin/tracker-sync.sh`, `bin/forge.sh`,
-`bin/forge-github.sh`, or `templates/tracker/index.html` changes. It reads the repository's own
+`bin/harness-status.sh`, `bin/merge-floor.sh`, `bin/tracker-sync.sh`, `bin/full-auto-order.sh`,
+`bin/forge.sh`, `bin/forge-github.sh`, or `templates/tracker/index.html` changes. It reads the repository's own
 `origin` host unless `HARNESS_FORGE` is set, so run it from a checkout whose origin is on
 github.com, or with `HARNESS_FORGE=github` (the mutant driver sets it for every suite run).
 
@@ -439,6 +446,8 @@ bin/harness-lock.sh
 bin/harness-stop.sh
 bin/forge.sh
 bin/forge-*.sh
+bin/full-auto-order.sh
+skills/issue-cycle/references/full-auto.md
 hooks/
 ```
 

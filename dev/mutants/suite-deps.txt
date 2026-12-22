@@ -35,8 +35,10 @@ dev/doctor-tests.sh         .claude-plugin/plugin.json
 # and reconcile-ledger as siblings) directly; its Part 16 copies and runs bin/merge-floor.sh; its
 # Part 17 runs bin/tracker-sync.sh, which runs bin/governance-paths.sh as a sibling. Part 18 runs
 # bin/forge.sh, and bin/find-planning-work.sh reaches the forge through it, so bin/forge.sh and
-# its backends (bin/forge-*.sh) are inputs too.
+# its backends (bin/forge-*.sh) are inputs too. Part 19 copies and runs bin/full-auto-order.sh
+# beside copies of bin/forge.sh and its GitHub backend.
 dev/planning-tests.sh       bin/find-planning-work.sh
+dev/planning-tests.sh       bin/full-auto-order.sh
 dev/planning-tests.sh       bin/forge.sh
 dev/planning-tests.sh       bin/forge-*.sh
 dev/planning-tests.sh       bin/find-implementation-work.sh

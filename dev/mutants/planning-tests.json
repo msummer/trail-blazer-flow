@@ -102,7 +102,7 @@
       "filter": "status-",
       "edits": [
         {
-          "from": "if ! proposed=$(list_proposed); then\n  proposed_query_retried=true\n  sleep \"$RETRY_SLEEP\" || true\n  if proposed=$(list_proposed); then\n    echo \"warn: plan-proposed query failed once \u2014 retried after 30s and succeeded (transient API blip absorbed)\" >&2\n  else\n    echo \"warn: could not list plan-proposed issues (gh issue list) \u2014 reporting an empty plans_to_review bucket this run (fail-closed)\" >&2\n    proposed_query_unavailable=true\n    proposed='[]'\n  fi\nfi",
+          "from": "if ! proposed=$(list_proposed); then\n  proposed_query_retried=true\n  sleep \"$RETRY_SLEEP\" || true\n  if proposed=$(list_proposed); then\n    echo \"warn: plan-proposed query failed once — retried after 30s and succeeded (transient API blip absorbed)\" >&2\n  else\n    echo \"warn: could not list plan-proposed issues (gh issue list) — reporting an empty plans_to_review bucket this run (fail-closed)\" >&2\n    proposed_query_unavailable=true\n    proposed='[]'\n  fi\nfi",
           "to": "proposed=$(list_proposed)"
         }
       ],
@@ -123,7 +123,7 @@
       "filter": "status-",
       "edits": [
         {
-          "from": "if ! blocked=$(list_blocked); then\n  blocked_query_retried=true\n  sleep \"$RETRY_SLEEP\" || true\n  if blocked=$(list_blocked); then\n    echo \"warn: impl-blocked query failed once \u2014 retried after 30s and succeeded (transient API blip absorbed)\" >&2\n  else\n    echo \"warn: could not list impl-blocked issues (gh issue list) \u2014 reporting an empty blocked bucket this run (fail-closed)\" >&2\n    blocked_query_unavailable=true\n    blocked='[]'\n  fi\nfi",
+          "from": "if ! blocked=$(list_blocked); then\n  blocked_query_retried=true\n  sleep \"$RETRY_SLEEP\" || true\n  if blocked=$(list_blocked); then\n    echo \"warn: impl-blocked query failed once — retried after 30s and succeeded (transient API blip absorbed)\" >&2\n  else\n    echo \"warn: could not list impl-blocked issues (gh issue list) — reporting an empty blocked bucket this run (fail-closed)\" >&2\n    blocked_query_unavailable=true\n    blocked='[]'\n  fi\nfi",
           "to": "blocked=$(list_blocked)"
         }
       ],
@@ -140,7 +140,7 @@
       "filter": "status-",
       "edits": [
         {
-          "from": "if ! prs_raw=$(list_prs); then\n  prs_query_retried=true\n  sleep \"$RETRY_SLEEP\" || true\n  if prs_raw=$(list_prs); then\n    echo \"warn: open-PR query failed once \u2014 retried after 30s and succeeded (transient API blip absorbed)\" >&2\n  else\n    echo \"warn: could not list open PRs (gh pr list) \u2014 reporting an empty prs_to_review bucket this run (fail-closed)\" >&2\n    prs_query_unavailable=true\n    prs_raw='[]'\n  fi\nfi",
+          "from": "if ! prs_raw=$(list_prs); then\n  prs_query_retried=true\n  sleep \"$RETRY_SLEEP\" || true\n  if prs_raw=$(list_prs); then\n    echo \"warn: open-PR query failed once — retried after 30s and succeeded (transient API blip absorbed)\" >&2\n  else\n    echo \"warn: could not list open PRs (gh pr list) — reporting an empty prs_to_review bucket this run (fail-closed)\" >&2\n    prs_query_unavailable=true\n    prs_raw='[]'\n  fi\nfi",
           "to": "prs_raw=$(list_prs)"
         }
       ],
@@ -346,8 +346,8 @@
       "filter": "status-",
       "edits": [
         {
-          "from": "    echo \"warn: plan-proposed query failed once \u2014 retried after 30s and succeeded (transient API blip absorbed)\" >&2",
-          "to": "    echo \"warn: plan-proposed query failed once \u2014 retried after 30s and succeeded (transient API blip absorbed)\" >&2\n    echo \"warn: plan-proposed query failed once \u2014 retried after 30s and succeeded (transient API blip absorbed)\" >&2"
+          "from": "    echo \"warn: plan-proposed query failed once — retried after 30s and succeeded (transient API blip absorbed)\" >&2",
+          "to": "    echo \"warn: plan-proposed query failed once — retried after 30s and succeeded (transient API blip absorbed)\" >&2\n    echo \"warn: plan-proposed query failed once — retried after 30s and succeeded (transient API blip absorbed)\" >&2"
         }
       ],
       "expect_fail": [
@@ -362,7 +362,7 @@
       "filter": "status-",
       "edits": [
         {
-          "from": "if ! followups_raw=$(list_followups); then\n  followups_query_retried=true\n  sleep \"$RETRY_SLEEP\" || true\n  if followups_raw=$(list_followups); then\n    echo \"warn: held-follow-up query failed once \u2014 retried after 30s and succeeded (transient API blip absorbed)\" >&2\n  else\n    echo \"warn: could not list held follow-ups (gh issue list) \u2014 reporting an empty followups_to_triage bucket this run (fail-closed)\" >&2\n    followups_query_unavailable=true\n    followups_raw='[]'\n  fi\nfi",
+          "from": "if ! followups_raw=$(list_followups); then\n  followups_query_retried=true\n  sleep \"$RETRY_SLEEP\" || true\n  if followups_raw=$(list_followups); then\n    echo \"warn: held-follow-up query failed once — retried after 30s and succeeded (transient API blip absorbed)\" >&2\n  else\n    echo \"warn: could not list held follow-ups (gh issue list) — reporting an empty followups_to_triage bucket this run (fail-closed)\" >&2\n    followups_query_unavailable=true\n    followups_raw='[]'\n  fi\nfi",
           "to": "followups_raw=$(list_followups)"
         }
       ],
@@ -470,7 +470,7 @@
       "filter": "status-",
       "edits": [
         {
-          "from": "if ! escalations=$(list_escalations); then\n  escalations_query_retried=true\n  sleep \"$RETRY_SLEEP\" || true\n  if escalations=$(list_escalations); then\n    echo \"warn: escalations query failed once \u2014 retried after 30s and succeeded (transient API blip absorbed)\" >&2\n  else\n    echo \"warn: could not list escalated issues (gh issue list) \u2014 reporting an empty escalations bucket this run (fail-closed)\" >&2\n    escalations_query_unavailable=true\n    escalations='[]'\n  fi\nfi",
+          "from": "if ! escalations=$(list_escalations); then\n  escalations_query_retried=true\n  sleep \"$RETRY_SLEEP\" || true\n  if escalations=$(list_escalations); then\n    echo \"warn: escalations query failed once — retried after 30s and succeeded (transient API blip absorbed)\" >&2\n  else\n    echo \"warn: could not list escalated issues (gh issue list) — reporting an empty escalations bucket this run (fail-closed)\" >&2\n    escalations_query_unavailable=true\n    escalations='[]'\n  fi\nfi",
           "to": "escalations=$(list_escalations)"
         }
       ],
@@ -996,7 +996,7 @@
       "edits": [
         {
           "from": "          reason=\"closed-after-approval\"\n",
-          "to": "          reason=\"closed-after-approval\"\n          echo \"warn: issue #$n: duplicate \u2014 at or after its newest plan-approved label\" >&2\n"
+          "to": "          reason=\"closed-after-approval\"\n          echo \"warn: issue #$n: duplicate — at or after its newest plan-approved label\" >&2\n"
         }
       ],
       "expect_fail": [
@@ -2138,7 +2138,7 @@
       "filter": "forge-",
       "edits": [
         {
-          "from": "if ! \"$FORGE\" backend >/dev/null; then\n  echo \"find-planning-work.sh: no usable forge backend \u2014 see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n",
+          "from": "if ! \"$FORGE\" backend >/dev/null; then\n  echo \"find-planning-work.sh: no usable forge backend — see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n",
           "to": ""
         }
       ],
@@ -2213,6 +2213,7 @@
         "forge-backend-env-github-outside-repo",
         "forge-backend-found-in-own-dir",
         "forge-backend-missing-beside-copy",
+        "forge-body-edited-argv",
         "forge-change-checks-argv",
         "forge-change-checks-none",
         "forge-change-list-all-argv",
@@ -2239,6 +2240,7 @@
         "forge-list-no-labels",
         "forge-milestone-list-argv",
         "forge-planning-intent-argv",
+        "forge-provenance-argv",
         "forge-repo-info-argv",
         "forge-repo-protection-argv",
         "forge-setup-labels-argv",
@@ -2249,6 +2251,7 @@
         "forge-status-intent-argv",
         "forge-status-retry-argv",
         "forge-view-passthrough",
+        "forge-whoami-argv",
         "tracker-forge-argv",
         "tracker-forge-check-mode-guard",
         "tracker-forge-decoy-not-run"
@@ -3133,7 +3136,7 @@
       "filter": "forge-impl-",
       "edits": [
         {
-          "from": "if ! \"$FORGE\" backend >/dev/null; then\n  echo \"find-implementation-work.sh: no usable forge backend \u2014 see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n",
+          "from": "if ! \"$FORGE\" backend >/dev/null; then\n  echo \"find-implementation-work.sh: no usable forge backend — see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n",
           "to": ""
         }
       ],
@@ -3149,8 +3152,8 @@
       "filter": "forge-status-",
       "edits": [
         {
-          "from": "if ! \"$FORGE\" backend >/dev/null; then\n  echo \"harness-status.sh: no usable forge backend \u2014 see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n\nplanning=$(\"$(resolve_sibling find-planning-work.sh)\")\nimplementation=$(\"$(resolve_sibling find-implementation-work.sh)\")\n",
-          "to": "planning=$(\"$(resolve_sibling find-planning-work.sh)\")\nimplementation=$(\"$(resolve_sibling find-implementation-work.sh)\")\nif ! \"$FORGE\" backend >/dev/null; then\n  echo \"harness-status.sh: no usable forge backend \u2014 see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n"
+          "from": "if ! \"$FORGE\" backend >/dev/null; then\n  echo \"harness-status.sh: no usable forge backend — see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n\nplanning=$(\"$(resolve_sibling find-planning-work.sh)\")\nimplementation=$(\"$(resolve_sibling find-implementation-work.sh)\")\n",
+          "to": "planning=$(\"$(resolve_sibling find-planning-work.sh)\")\nimplementation=$(\"$(resolve_sibling find-implementation-work.sh)\")\nif ! \"$FORGE\" backend >/dev/null; then\n  echo \"harness-status.sh: no usable forge backend — see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n"
         }
       ],
       "expect_fail": [
@@ -3164,7 +3167,7 @@
       "filter": "forge-status-",
       "edits": [
         {
-          "from": "if ! \"$FORGE\" backend >/dev/null; then\n  echo \"harness-status.sh: no usable forge backend \u2014 see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n",
+          "from": "if ! \"$FORGE\" backend >/dev/null; then\n  echo \"harness-status.sh: no usable forge backend — see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n",
           "to": ""
         }
       ],
@@ -5106,6 +5109,1887 @@
       ],
       "expect_fail": [
         "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "702-gh-whoami-args",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-whoami-argv",
+      "edits": [
+        {
+          "from": "exec gh api user --jq '.login'",
+          "to": "exec gh api user --jq '.name'"
+        }
+      ],
+      "expect_fail": [
+        "forge-whoami-argv"
+      ]
+    },
+    {
+      "name": "702-gh-provenance-login-id",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-provenance-argv",
+      "edits": [
+        {
+          "from": "author_login: (.user.login // \"\")",
+          "to": "author_login: (.user.id // \"\")"
+        }
+      ],
+      "expect_fail": [
+        "forge-provenance-argv"
+      ]
+    },
+    {
+      "name": "702-gh-provenance-path",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-provenance-argv",
+      "edits": [
+        {
+          "from": "exec gh api \"repos/{owner}/{repo}/issues/$3\" --jq \"$filter\"",
+          "to": "exec gh api \"repos/{owner}/{repo}/issues?per_page=$3\" --jq \"$filter\""
+        }
+      ],
+      "expect_fail": [
+        "forge-provenance-argv"
+      ]
+    },
+    {
+      "name": "702-gh-body-edited-number",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-body-edited-argv",
+      "edits": [
+        {
+          "from": "-F number=\"$3\" -f query=",
+          "to": "-F number=0 -f query="
+        }
+      ],
+      "expect_fail": [
+        "forge-body-edited-argv"
+      ]
+    },
+    {
+      "name": "702-gh-body-edited-empty",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-body-edited-argv",
+      "edits": [
+        {
+          "from": ".data.repository.issue.lastEditedAt // empty'",
+          "to": ".data.repository.issue.lastEditedAt'"
+        }
+      ],
+      "expect_fail": [
+        "forge-body-edited-argv"
+      ]
+    },
+    {
+      "name": "702-forge-provenance-number-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-identity-verbs",
+      "edits": [
+        {
+          "from": "usage_err \"issue $verb <number>\"\n        valid_number \"$3\" || usage_err \"issue $verb needs an issue number, got '$3'\"",
+          "to": "usage_err \"issue $verb <number>\"\n        :"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-identity-verbs"
+      ]
+    },
+    {
+      "name": "702-forge-provenance-argc-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-identity-verbs",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 3 ] || usage_err \"issue $verb <number>\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-identity-verbs"
+      ]
+    },
+    {
+      "name": "702-forge-auth-verb-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-identity-verbs",
+      "edits": [
+        {
+          "from": "      check|whoami) ;;",
+          "to": "      *) ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-identity-verbs"
+      ]
+    },
+    {
+      "name": "702-forge-auth-argc-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-identity-verbs",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 2 ] || usage_err \"auth needs a verb (check or whoami) and takes no further arguments\"",
+          "to": "[ \"$#\" -ge 2 ] || usage_err \"auth needs a verb (check or whoami) and takes no further arguments\""
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-identity-verbs"
+      ]
+    },
+    {
+      "name": "702-evidence-order",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-check-pass",
+      "edits": [
+        {
+          "from": "\n  if [ -n \"$ev_issuer\" ]; then printf 'issuer=%s\\n' \"$(c \"$ev_issuer\")\"; fi",
+          "to": ""
+        },
+        {
+          "from": "printf 'run-login=%s\\n' \"$(c \"$ev_run_login\")\"; fi",
+          "to": "printf 'run-login=%s\\n' \"$(c \"$ev_run_login\")\"; fi; if [ -n \"$ev_issuer\" ]; then printf 'issuer=%s\\n' \"$(c \"$ev_issuer\")\"; fi"
+        }
+      ],
+      "expect_fail": [
+        "fao-check-pass"
+      ]
+    },
+    {
+      "name": "702-fao-events-label",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-gh-argv",
+      "edits": [
+        {
+          "from": "issue label-events \"$n\" no-plan --added-and-closed",
+          "to": "issue label-events \"$n\" enhancement --added-and-closed"
+        }
+      ],
+      "expect_fail": [
+        "fao-gh-argv"
+      ]
+    },
+    {
+      "name": "702-fao-view-fields",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-gh-argv",
+      "edits": [
+        {
+          "from": "--json comments 2>/dev/null)\" || return 1\n  printf '%s' \"$out\" | jq -e \"$COMMENTS_JQ\" >/dev/null",
+          "to": "--json body 2>/dev/null)\" || return 1\n  printf '%s' \"$out\" | jq -e \"$COMMENTS_JQ\" >/dev/null"
+        }
+      ],
+      "expect_fail": [
+        "fao-gh-argv"
+      ]
+    },
+    {
+      "name": "702-fao-forge-from-path",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-decoy-not-run",
+      "edits": [
+        {
+          "from": "FORGE=\"$script_dir/forge.sh\"",
+          "to": "FORGE=\"forge.sh\""
+        }
+      ],
+      "expect_fail": [
+        "fao-decoy-not-run"
+      ]
+    },
+    {
+      "name": "702-fao-backend-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-no-backend",
+      "edits": [
+        {
+          "from": "if ! \"$FORGE\" backend >/dev/null 2>&1; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "fao-no-backend"
+      ]
+    },
+    {
+      "name": "702-fao-repo-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-not-a-repo",
+      "edits": [
+        {
+          "from": "[ -n \"$toplevel\" ] || { echo \"full-auto-order.sh: not inside a git repository\" >&2; exit 2; }",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-not-a-repo"
+      ]
+    },
+    {
+      "name": "702-fao-usage-mode",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-usage-mode",
+      "edits": [
+        {
+          "from": "*) die_usage \"unknown mode '$(c \"$mode\")'\" ;;",
+          "to": "*) : ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-usage-mode"
+      ]
+    },
+    {
+      "name": "702-fao-usage-argc",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-usage-argc",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 3 ] || die_usage \"check takes exactly <n> <scope>\"",
+          "to": "[ \"$#\" -ge 3 ] || die_usage \"check takes exactly <n> <scope>\""
+        }
+      ],
+      "expect_fail": [
+        "fao-usage-argc"
+      ]
+    },
+    {
+      "name": "702-fao-usage-number",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-usage-number",
+      "edits": [
+        {
+          "from": "[[ \"$n\" =~ $NUM_RE ]] || die_usage \"the order number must be digits only, no leading zero, at most 9 digits\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-usage-number"
+      ]
+    },
+    {
+      "name": "702-fao-usage-scope",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-usage-scope",
+      "edits": [
+        {
+          "from": "valid_scope \"$scope_arg\" || die_usage \"the scope must be milestone:<title> (words of [A-Za-z0-9._-]) or a #<n> token list\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-usage-scope"
+      ]
+    },
+    {
+      "name": "702-fao-usage-title-length",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-usage-title",
+      "edits": [
+        {
+          "from": "[ \"${#title}\" -le 100 ] || return 1",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-usage-title-length"
+      ]
+    },
+    {
+      "name": "702-fao-usage-run-id",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-usage-run",
+      "edits": [
+        {
+          "from": "[[ \"$run_id\" =~ $RUN_RE ]] || die_usage \"the run id is not of the form run-<8 digits>T<6 digits>Z-<digits>\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-usage-run-id"
+      ]
+    },
+    {
+      "name": "702-fao-default-no-fail",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-unreadable-default",
+      "edits": [
+        {
+          "from": "retry_read attempt_default || unreadable default-branch",
+          "to": "retry_read attempt_default"
+        }
+      ],
+      "expect_fail": [
+        "fao-unreadable-default-branch"
+      ]
+    },
+    {
+      "name": "702-fao-default-name-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-default-branch-shape",
+      "edits": [
+        {
+          "from": "''|-*|*..*|*[!A-Za-z0-9._/-]*|/*|*/) return 1 ;;",
+          "to": "'') return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-default-branch-shape"
+      ]
+    },
+    {
+      "name": "702-fao-no-retry",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-default-branch-retry",
+      "edits": [
+        {
+          "from": "sleep \"$RETRY_SLEEP\" || true\n  \"$1\"",
+          "to": "return 1"
+        }
+      ],
+      "expect_fail": [
+        "fao-default-branch-retry-once"
+      ]
+    },
+    {
+      "name": "702-fao-fetch-no-fail",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-unreadable-fetch",
+      "edits": [
+        {
+          "from": "retry_read attempt_fetch || unreadable fetch",
+          "to": "retry_read attempt_fetch"
+        }
+      ],
+      "expect_fail": [
+        "fao-unreadable-fetch"
+      ]
+    },
+    {
+      "name": "702-fao-revparse-no-fail",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-unreadable-revparse",
+      "edits": [
+        {
+          "from": "''|*[!0-9a-f]*) unreadable claude-md ;;",
+          "to": "''|*[!0-9a-f]*) : ;;"
+        },
+        {
+          "from": "  40|64) ;;\n  *) unreadable claude-md ;;",
+          "to": "  40|64) ;;\n  *) : ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-unreadable-revparse"
+      ]
+    },
+    {
+      "name": "702-fao-commit-shape",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-commit-shape",
+      "edits": [
+        {
+          "from": "''|*[!0-9a-f]*) unreadable claude-md ;;",
+          "to": "'') unreadable claude-md ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-commit-shape"
+      ]
+    },
+    {
+      "name": "702-fao-commit-length",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-commit-shape",
+      "edits": [
+        {
+          "from": "  40|64) ;;\n  *) unreadable claude-md ;;",
+          "to": "  *) ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-commit-shape"
+      ]
+    },
+    {
+      "name": "702-fao-show-no-fail",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-unreadable-show",
+      "edits": [
+        {
+          "from": "2>/dev/null)\" || unreadable claude-md",
+          "to": "2>/dev/null)\""
+        }
+      ],
+      "expect_fail": [
+        "fao-unreadable-show"
+      ]
+    },
+    {
+      "name": "702-fao-login-no-fail",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-unreadable-own",
+      "edits": [
+        {
+          "from": "retry_read attempt_login || unreadable own-login",
+          "to": "retry_read attempt_login"
+        }
+      ],
+      "expect_fail": [
+        "fao-unreadable-own-login"
+      ]
+    },
+    {
+      "name": "702-fao-login-shape",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-own-login-shape",
+      "edits": [
+        {
+          "from": "  [[ \"$out\" =~ $LOGIN_RE ]] || return 1",
+          "to": "  :"
+        }
+      ],
+      "expect_fail": [
+        "fao-own-login-shape"
+      ]
+    },
+    {
+      "name": "702-fao-login-null",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-own-login-shape",
+      "edits": [
+        {
+          "from": "[ \"$out\" != \"null\" ] || return 1",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-own-login-shape"
+      ]
+    },
+    {
+      "name": "702-fao-order-no-fail",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-unreadable-order",
+      "edits": [
+        {
+          "from": "retry_read attempt_order || unreadable order",
+          "to": "retry_read attempt_order"
+        }
+      ],
+      "expect_fail": [
+        "fao-unreadable-order"
+      ]
+    },
+    {
+      "name": "702-fao-order-number-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-order-number",
+      "edits": [
+        {
+          "from": " and .number == $n and",
+          "to": " and"
+        }
+      ],
+      "expect_fail": [
+        "fao-order-number-mismatch"
+      ]
+    },
+    {
+      "name": "702-fao-order-number-type",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-order-number",
+      "edits": [
+        {
+          "from": " and (.number | type) == \"number\" and .number == $n and",
+          "to": " and"
+        }
+      ],
+      "expect_fail": [
+        "fao-order-number-mismatch",
+        "fao-order-number-string"
+      ]
+    },
+    {
+      "name": "702-fao-order-pr-type",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-order-pr",
+      "edits": [
+        {
+          "from": " and (.is_pull_request | type) == \"boolean\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "fao-order-pr-flag-type"
+      ]
+    },
+    {
+      "name": "702-fao-order-state-type",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-order-state",
+      "edits": [
+        {
+          "from": " and (.state | type) == \"string\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "fao-order-state-type"
+      ]
+    },
+    {
+      "name": "702-fao-order-body-type",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-order-body",
+      "edits": [
+        {
+          "from": " and (.body | type) == \"string\"'",
+          "to": "'"
+        }
+      ],
+      "expect_fail": [
+        "fao-order-body-null"
+      ]
+    },
+    {
+      "name": "702-fao-order-labels-type",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-order-labels",
+      "edits": [
+        {
+          "from": " and (.labels | type) == \"array\" and all(.labels[]; type == \"string\")",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "fao-order-labels-type"
+      ]
+    },
+    {
+      "name": "702-fao-order-bot-type",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-order-bot",
+      "edits": [
+        {
+          "from": " and (.author_is_bot | type) == \"boolean\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "fao-order-bot-type"
+      ]
+    },
+    {
+      "name": "702-fao-order-created-shape",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-order-created",
+      "edits": [
+        {
+          "from": "  [[ \"$created\" =~ $CREATED_RE ]] || return 1",
+          "to": "  :"
+        },
+        {
+          "from": "jq -R -e 'fromdateiso8601 | type == \"number\"' >/dev/null 2>&1 || return 1",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-order-created-invalid",
+        "fao-order-created-shape"
+      ]
+    },
+    {
+      "name": "702-fao-order-created-valid",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-order-created",
+      "edits": [
+        {
+          "from": "jq -R -e 'fromdateiso8601 | type == \"number\"' >/dev/null 2>&1 || return 1",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-order-created-invalid"
+      ]
+    },
+    {
+      "name": "702-fao-order-login-shape",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-order-",
+      "edits": [
+        {
+          "from": "  [[ \"$o_login\" =~ $LOGIN_RE ]] || return 1",
+          "to": "  :"
+        }
+      ],
+      "expect_fail": [
+        "fao-order-login-shape",
+        "fao-order-no-author"
+      ]
+    },
+    {
+      "name": "702-fao-order-url-shape",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-order-url",
+      "edits": [
+        {
+          "from": "    https://?*) ;;",
+          "to": "    *) ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-order-url-shape"
+      ]
+    },
+    {
+      "name": "702-fao-order-url-space",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-order-url",
+      "edits": [
+        {
+          "from": "    *[[:space:][:cntrl:]]*) return 1 ;;",
+          "to": "    *[[:cntrl:]]*) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-order-url-space"
+      ]
+    },
+    {
+      "name": "702-fao-events-no-fail",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-unreadable-events",
+      "edits": [
+        {
+          "from": "retry_read attempt_events || unreadable events",
+          "to": "retry_read attempt_events"
+        }
+      ],
+      "expect_fail": [
+        "fao-unreadable-events"
+      ]
+    },
+    {
+      "name": "702-fao-events-shape",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-events-line",
+      "edits": [
+        {
+          "from": "      \"labeled \"*) ;;\n      *) return 1 ;;",
+          "to": "      \"labeled \"*) ;;\n      *) ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-events-line-shape"
+      ]
+    },
+    {
+      "name": "702-fao-comments-no-fail",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-unreadable-comments",
+      "edits": [
+        {
+          "from": "retry_read attempt_comments || unreadable comments",
+          "to": "retry_read attempt_comments"
+        }
+      ],
+      "expect_fail": [
+        "fao-unreadable-comments"
+      ]
+    },
+    {
+      "name": "702-fao-comments-shape",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-comments-shape",
+      "edits": [
+        {
+          "from": "COMMENTS_JQ='type == \"object\" and (.comments | type) == \"array\" and all(.comments[]; type == \"object\" and (.body | type) == \"string\")'",
+          "to": "COMMENTS_JQ='true'"
+        },
+        {
+          "from": "  [[ \"$o_marker_count\" =~ ^[0-9]+$ ]] || return 1",
+          "to": "  :"
+        }
+      ],
+      "expect_fail": [
+        "fao-comments-shape"
+      ]
+    },
+    {
+      "name": "702-fao-edits-no-fail",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-unreadable-edits",
+      "edits": [
+        {
+          "from": "retry_read attempt_edits || unreadable edits",
+          "to": "retry_read attempt_edits"
+        }
+      ],
+      "expect_fail": [
+        "fao-unreadable-edits"
+      ]
+    },
+    {
+      "name": "702-fao-edits-status-ignored",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-edits-error",
+      "edits": [
+        {
+          "from": "out=\"$(\"$FORGE\" issue body-edited \"$n\" 2>/dev/null)\" || return 1",
+          "to": "out=\"$(\"$FORGE\" issue body-edited \"$n\" 2>/dev/null)\""
+        }
+      ],
+      "expect_fail": [
+        "fao-edits-error-document"
+      ]
+    },
+    {
+      "name": "702-fao-clock-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-clock",
+      "edits": [
+        {
+          "from": "[[ \"$age\" =~ ^-?[0-9]+$ ]] || unreadable clock",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-clock-unreadable"
+      ]
+    },
+    {
+      "name": "702-fao-catfile-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-not-opted-in-no-file",
+      "edits": [
+        {
+          "from": "if ! git cat-file -e \"$commit:CLAUDE.md\" >/dev/null 2>&1; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "fao-not-opted-in-no-file"
+      ]
+    },
+    {
+      "name": "702-fao-no-section-passes",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-not-opted-in",
+      "edits": [
+        {
+          "from": "[ -n \"$section\" ] || reject not-opted-in",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-not-opted-in-no-section"
+      ]
+    },
+    {
+      "name": "702-fao-section-title-loose",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-title",
+      "edits": [
+        {
+          "from": "Full auto orders[[:space:]]*$/) {",
+          "to": "Full auto orders/) {"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-title-exact"
+      ]
+    },
+    {
+      "name": "702-fao-section-from-worktree",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-from-origin",
+      "edits": [
+        {
+          "from": "claude_text=\"$(git show \"$commit:CLAUDE.md\" 2>/dev/null)\" || unreadable claude-md",
+          "to": "claude_text=\"$(cat \"$toplevel/CLAUDE.md\" 2>/dev/null)\" || unreadable claude-md"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-from-origin"
+      ]
+    },
+    {
+      "name": "702-fao-fence-blind",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-heading-in-fence",
+      "edits": [
+        {
+          "from": "if ($0 ~ /^```/) { tf = !tf; next }",
+          "to": "if ($0 ~ /^```/) { next }"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-heading-in-fence"
+      ]
+    },
+    {
+      "name": "702-fao-section-merged",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-first",
+      "edits": [
+        {
+          "from": "if (RLENGTH <= d) exit }",
+          "to": "if (RLENGTH < 0) exit }"
+        },
+        {
+          "from": "/^```/ { if (!f) { f = 1; print \"FENCE\"; next } else { exit } }",
+          "to": "/^```/ { if (!f) { f = 1; print \"FENCE\"; next } else { f = 0; next } }"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-first-wins"
+      ]
+    },
+    {
+      "name": "702-fao-section-no-end",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-ends",
+      "edits": [
+        {
+          "from": "if (RLENGTH <= d) exit }",
+          "to": "if (RLENGTH < 0) exit }"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-ends-at-heading"
+      ]
+    },
+    {
+      "name": "702-fao-section-end-any",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-deeper",
+      "edits": [
+        {
+          "from": "if (RLENGTH <= d) exit }",
+          "to": "exit }"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-deeper-heading"
+      ]
+    },
+    {
+      "name": "702-fao-crlf-kept",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-crlf",
+      "edits": [
+        {
+          "from": "  v=\"${v%\"${v##*[![:space:]]}\"}\"",
+          "to": "  v=\"${v%\"${v##*[! ]}\"}\""
+        }
+      ],
+      "expect_fail": [
+        "fao-section-crlf"
+      ]
+    },
+    {
+      "name": "702-fao-hash-line",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-hash",
+      "edits": [
+        {
+          "from": "''|'#'*) continue ;;",
+          "to": "'') continue ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-hash-in-fence"
+      ]
+    },
+    {
+      "name": "702-fao-no-fence-passes",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-no-fence",
+      "edits": [
+        {
+          "from": "  *) ev_detail=\"no-fence\"; reject section-malformed ;;",
+          "to": "  *) ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-no-fence"
+      ]
+    },
+    {
+      "name": "702-fao-unknown-key-ignored",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-unknown",
+      "edits": [
+        {
+          "from": "*) ev_detail=\"unknown-key\"; reject section-malformed ;;",
+          "to": "*) ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-unknown-key"
+      ]
+    },
+    {
+      "name": "702-fao-no-issuer-passes",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-no-issuer",
+      "edits": [
+        {
+          "from": "if [ \"$issuer_count\" -eq 0 ]; then ev_detail=\"no-issuer\"; reject section-malformed; fi",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-no-issuer"
+      ]
+    },
+    {
+      "name": "702-fao-first-issuer-only",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-issuer-second",
+      "edits": [
+        {
+          "from": "issuers=\"$issuers $(lower \"$val\")\"",
+          "to": "[ -n \"$issuers\" ] || issuers=\" $(lower \"$val\")\""
+        }
+      ],
+      "expect_fail": [
+        "fao-section-issuer-second-line"
+      ]
+    },
+    {
+      "name": "702-fao-bad-issuer-passes",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-bad-issuer",
+      "edits": [
+        {
+          "from": "if ! [[ \"$val\" =~ $LOGIN_RE ]]; then ev_detail=\"bad-issuer\"; reject section-malformed; fi",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-bad-issuer"
+      ]
+    },
+    {
+      "name": "702-fao-max-age-multiple-passes",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-max-age-multiple",
+      "edits": [
+        {
+          "from": "if [ \"$max_age_lines\" -gt 1 ]; then ev_detail=\"multiple-max-age\"; reject section-malformed; fi",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-max-age-multiple"
+      ]
+    },
+    {
+      "name": "702-fao-max-age-zero",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-max-age-zero",
+      "edits": [
+        {
+          "from": "if [ \"$max_age\" -lt 1 ] ||",
+          "to": "if [ \"$max_age\" -lt 0 ] ||"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-max-age-zero"
+      ]
+    },
+    {
+      "name": "702-fao-max-age-cap",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-max-age-high",
+      "edits": [
+        {
+          "from": "[ \"$max_age\" -gt 168 ]",
+          "to": "[ \"$max_age\" -gt 999 ]"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-max-age-high"
+      ]
+    },
+    {
+      "name": "702-fao-max-age-nonnumeric",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-max-age-text",
+      "edits": [
+        {
+          "from": "if ! [[ \"$val\" =~ ^[0-9]{1,3}$ ]]; then ev_detail=\"bad-max-age\"; reject section-malformed; fi",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-max-age-text"
+      ]
+    },
+    {
+      "name": "702-fao-max-age-lower-off",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-max-age-limits",
+      "edits": [
+        {
+          "from": "if [ \"$max_age\" -lt 1 ] ||",
+          "to": "if [ \"$max_age\" -lt 2 ] ||"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-max-age-limits"
+      ]
+    },
+    {
+      "name": "702-fao-pr-passes",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-not-an-issue",
+      "edits": [
+        {
+          "from": "[ \"$o_pr\" = \"false\" ] || reject not-an-issue",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-not-an-issue"
+      ]
+    },
+    {
+      "name": "702-fao-self-allowed",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-self-authored",
+      "edits": [
+        {
+          "from": "[ \"$author_lc\" != \"$(lower \"$run_login\")\" ] || reject self-authored",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-self-authored",
+        "fao-self-authored-case"
+      ]
+    },
+    {
+      "name": "702-fao-self-case",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-self-authored-case",
+      "edits": [
+        {
+          "from": "[ \"$author_lc\" != \"$(lower \"$run_login\")\" ] || reject self-authored",
+          "to": "[ \"$o_login\" != \"$run_login\" ] || reject self-authored"
+        }
+      ],
+      "expect_fail": [
+        "fao-self-authored-case"
+      ]
+    },
+    {
+      "name": "702-fao-listing-skipped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-not-listed",
+      "edits": [
+        {
+          "from": "  *) reject not-listed ;;",
+          "to": "  *) ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-not-listed",
+        "fao-not-listed-prefix"
+      ]
+    },
+    {
+      "name": "702-fao-listing-prefix",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-not-listed-prefix",
+      "edits": [
+        {
+          "from": "*\" $author_lc \"*) ;;",
+          "to": "*\" $author_lc\"*) ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-not-listed-prefix"
+      ]
+    },
+    {
+      "name": "702-fao-listing-case",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-listed-case",
+      "edits": [
+        {
+          "from": "author_lc=\"$(lower \"$o_login\")\"",
+          "to": "author_lc=\"$o_login\""
+        }
+      ],
+      "expect_fail": [
+        "fao-listed-case-insensitive"
+      ]
+    },
+    {
+      "name": "702-fao-listing-issuer-case",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-listed-case",
+      "edits": [
+        {
+          "from": "issuers=\"$issuers $(lower \"$val\")\"",
+          "to": "issuers=\"$issuers $val\""
+        }
+      ],
+      "expect_fail": [
+        "fao-listed-case-insensitive"
+      ]
+    },
+    {
+      "name": "702-fao-closed-passes",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-closed",
+      "edits": [
+        {
+          "from": "[ \"$o_state\" = \"open\" ] || reject closed",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-closed"
+      ]
+    },
+    {
+      "name": "702-fao-closed-event-skipped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-consumed-closed",
+      "edits": [
+        {
+          "from": "if [ \"$o_closed_event\" != \"no\" ]; then ev_detail=\"closed-event\"; reject consumed; fi",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-consumed-closed-event"
+      ]
+    },
+    {
+      "name": "702-fao-consume-comment-skipped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-consumed-comment",
+      "edits": [
+        {
+          "from": "if [ \"$o_marker_count\" != \"0\" ]; then ev_detail=\"consume-comment\"; reject consumed; fi",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-consumed-comment"
+      ]
+    },
+    {
+      "name": "702-fao-noplan-skipped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-not-held",
+      "edits": [
+        {
+          "from": "[ \"$o_has_noplan\" = \"yes\" ] || reject not-held",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-not-held"
+      ]
+    },
+    {
+      "name": "702-fao-edit-skipped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-edited",
+      "edits": [
+        {
+          "from": "[ -z \"$o_edited\" ] || reject edited",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-edited"
+      ]
+    },
+    {
+      "name": "702-fao-marker-skipped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-no-marker",
+      "edits": [
+        {
+          "from": "[ \"$first_line\" = \"$MARKER_ORDER\" ] || reject no-marker",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-no-marker"
+      ]
+    },
+    {
+      "name": "702-fao-marker-anywhere",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-marker-line-two",
+      "edits": [
+        {
+          "from": "[ \"$first_line\" = \"$MARKER_ORDER\" ] || reject no-marker",
+          "to": "case \"$o_body\" in *\"$MARKER_ORDER\"*) ;; *) reject no-marker ;; esac"
+        }
+      ],
+      "expect_fail": [
+        "fao-marker-line-two"
+      ]
+    },
+    {
+      "name": "702-fao-marker-prefix",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-marker-extra",
+      "edits": [
+        {
+          "from": "[ \"$first_line\" = \"$MARKER_ORDER\" ] || reject no-marker",
+          "to": "case \"$first_line\" in \"$MARKER_ORDER\"*) ;; *) reject no-marker ;; esac"
+        }
+      ],
+      "expect_fail": [
+        "fao-marker-extra-text"
+      ]
+    },
+    {
+      "name": "702-fao-scope-two-passes",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-scope-line-two",
+      "edits": [
+        {
+          "from": "[ \"$scope_lines\" -eq 1 ] || reject bad-scope-line",
+          "to": "[ \"$scope_lines\" -ge 1 ] || reject bad-scope-line"
+        }
+      ],
+      "expect_fail": [
+        "fao-scope-line-two"
+      ]
+    },
+    {
+      "name": "702-fao-scope-line-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-scope-line-none",
+      "edits": [
+        {
+          "from": "[ \"$scope_lines\" -eq 1 ] || reject bad-scope-line",
+          "to": ":"
+        },
+        {
+          "from": "valid_scope \"$scope_val\" || reject bad-scope-line",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-scope-line-none"
+      ]
+    },
+    {
+      "name": "702-fao-scope-indent",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-scope-line-indented",
+      "edits": [
+        {
+          "from": "    scope:*)",
+          "to": "    *scope:*)"
+        }
+      ],
+      "expect_fail": [
+        "fao-scope-line-indented"
+      ]
+    },
+    {
+      "name": "702-fao-scope-value-unchecked",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-scope-line-bad",
+      "edits": [
+        {
+          "from": "valid_scope \"$scope_val\" || reject bad-scope-line",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-scope-line-bad-value"
+      ]
+    },
+    {
+      "name": "702-fao-scope-mismatch-skipped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-scope-mismatch-milestone",
+      "edits": [
+        {
+          "from": "[ \"$scope_val\" = \"$scope_arg\" ] || reject scope-mismatch",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-scope-mismatch-milestone"
+      ]
+    },
+    {
+      "name": "702-fao-scope-prefix",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-scope-mismatch-prefix",
+      "edits": [
+        {
+          "from": "[ \"$scope_val\" = \"$scope_arg\" ] || reject scope-mismatch",
+          "to": "case \"$scope_val\" in \"$scope_arg\"*) ;; *) reject scope-mismatch ;; esac"
+        }
+      ],
+      "expect_fail": [
+        "fao-scope-mismatch-prefix"
+      ]
+    },
+    {
+      "name": "702-fao-scope-sorted",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-scope-mismatch-token",
+      "edits": [
+        {
+          "from": "[ \"$scope_val\" = \"$scope_arg\" ] || reject scope-mismatch",
+          "to": "[ \"$(printf '%s' \"$scope_val\" | tr ' ' '\\n' | sort | tr '\\n' ' ')\" = \"$(printf '%s' \"$scope_arg\" | tr ' ' '\\n' | sort | tr '\\n' ' ')\" ] || reject scope-mismatch"
+        }
+      ],
+      "expect_fail": [
+        "fao-scope-mismatch-token-order"
+      ]
+    },
+    {
+      "name": "702-fao-body-cr-kept",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-body-crlf",
+      "edits": [
+        {
+          "from": "first_line=\"${first_line%$'\\r'}\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-body-crlf-and-trim"
+      ]
+    },
+    {
+      "name": "702-fao-scope-untrimmed",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-body-crlf",
+      "edits": [
+        {
+          "from": "scope_val=\"$(trim \"${line#scope:}\")\"",
+          "to": "scope_val=\"${line#scope:}\""
+        }
+      ],
+      "expect_fail": [
+        "fao-body-crlf-and-trim"
+      ]
+    },
+    {
+      "name": "702-fao-expiry-skipped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-expired",
+      "edits": [
+        {
+          "from": "if [ \"$age\" -gt $((max_age * 3600)) ]; then ev_detail=\"too-old\"; reject expired; fi",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-expired-too-old"
+      ]
+    },
+    {
+      "name": "702-fao-expiry-ge",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-age-boundary",
+      "edits": [
+        {
+          "from": "if [ \"$age\" -gt $((max_age * 3600)) ]",
+          "to": "if [ \"$age\" -ge $((max_age * 3600)) ]"
+        }
+      ],
+      "expect_fail": [
+        "fao-age-boundary"
+      ]
+    },
+    {
+      "name": "702-fao-expiry-default",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-expired-too-old",
+      "edits": [
+        {
+          "from": "max_age=24",
+          "to": "max_age=48"
+        }
+      ],
+      "expect_fail": [
+        "fao-expired-too-old"
+      ]
+    },
+    {
+      "name": "702-fao-expiry-ignores-declared",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-age-declared",
+      "edits": [
+        {
+          "from": "max_age=$((10#$val))",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-age-declared-max"
+      ]
+    },
+    {
+      "name": "702-fao-future-skipped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-age-future",
+      "edits": [
+        {
+          "from": "if [ \"$age\" -lt -300 ]; then ev_detail=\"future\"; reject expired; fi",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-age-future"
+      ]
+    },
+    {
+      "name": "702-fao-future-le",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-age-future-skew",
+      "edits": [
+        {
+          "from": "if [ \"$age\" -lt -300 ]",
+          "to": "if [ \"$age\" -le -300 ]"
+        }
+      ],
+      "expect_fail": [
+        "fao-age-future-skew"
+      ]
+    },
+    {
+      "name": "702-fao-consume-comment-text",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-consume-pass",
+      "edits": [
+        {
+          "from": "Closed so no later run can act on it.'",
+          "to": "Closed.'"
+        }
+      ],
+      "expect_fail": [
+        "fao-consume-pass"
+      ]
+    },
+    {
+      "name": "702-fao-consume-order",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-consume-pass",
+      "edits": [
+        {
+          "from": "if ! \"$FORGE\" issue comment \"$n\" --body \"$comment_text\" >/dev/null 2>&1; then",
+          "to": "if ! \"$FORGE\" issue closeX \"$n\" >/dev/null 2>&1; then"
+        },
+        {
+          "from": "if ! \"$FORGE\" issue close \"$n\" >/dev/null 2>&1; then",
+          "to": "if ! \"$FORGE\" issue comment \"$n\" --body \"$comment_text\" >/dev/null 2>&1; then"
+        },
+        {
+          "from": "issue closeX \"$n\"",
+          "to": "issue close \"$n\""
+        }
+      ],
+      "expect_fail": [
+        "fao-consume-pass"
+      ]
+    },
+    {
+      "name": "702-fao-consumed-by",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-consume-pass",
+      "edits": [
+        {
+          "from": "ev_consumed_by=\"$run_id\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "fao-consume-pass"
+      ]
+    },
+    {
+      "name": "702-fao-comment-from-body",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-consume-body",
+      "edits": [
+        {
+          "from": "can act on it.' \"$MARKER_CONSUMED\"",
+          "to": "can act on it. %s' \"$MARKER_CONSUMED\""
+        },
+        {
+          "from": "\"$o_login\" \"$o_created\")\"",
+          "to": "\"$o_login\" \"$o_created\" \"$o_body\")\""
+        }
+      ],
+      "expect_fail": [
+        "fao-consume-body-inert"
+      ]
+    },
+    {
+      "name": "702-fao-consume-before-check",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-consume-reject",
+      "edits": [
+        {
+          "from": "ev_default=\"$default_branch\"",
+          "to": "ev_default=\"$default_branch\"; [ \"$mode\" != \"consume\" ] || \"$FORGE\" issue comment \"$n\" --body early >/dev/null 2>&1 || true"
+        }
+      ],
+      "expect_fail": [
+        "fao-consume-reject-writes-nothing"
+      ]
+    },
+    {
+      "name": "702-fao-comment-unguarded",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-consume-comment",
+      "edits": [
+        {
+          "from": "  fail_consume comment",
+          "to": "  :"
+        }
+      ],
+      "expect_fail": [
+        "fao-consume-comment-fails"
+      ]
+    },
+    {
+      "name": "702-fao-close-unguarded",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-consume-close",
+      "edits": [
+        {
+          "from": "  fail_consume close",
+          "to": "  :"
+        }
+      ],
+      "expect_fail": [
+        "fao-consume-close-fails"
+      ]
+    },
+    {
+      "name": "702-fao-race-skipped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-consume-race",
+      "edits": [
+        {
+          "from": "  *) fail_consume race ;;",
+          "to": "  *) ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-consume-race"
+      ]
+    },
+    {
+      "name": "702-fao-race-latest",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-consume-",
+      "edits": [
+        {
+          "from": "sort_by(.createdAt) | .[0].body // \"\"",
+          "to": "sort_by(.createdAt) | .[-1].body // \"\""
+        }
+      ],
+      "expect_fail": [
+        "fao-consume-earliest-wins",
+        "fao-consume-race"
+      ]
+    },
+    {
+      "name": "702-fao-reread-no-fail",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-consume-reread",
+      "edits": [
+        {
+          "from": "retry_read attempt_reread || fail_consume unreadable",
+          "to": "retry_read attempt_reread || true"
+        }
+      ],
+      "expect_fail": [
+        "fao-consume-reread-unreadable"
+      ]
+    },
+    {
+      "name": "702-fao-race-empty-passes",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-consume-own",
+      "edits": [
+        {
+          "from": "  *\"run=$run_id -->\"*) ;;",
+          "to": "  \"\"|*\"run=$run_id -->\"*) ;;"
+        }
+      ],
+      "expect_fail": [
+        "fao-consume-own-comment-invisible"
+      ]
+    },
+    {
+      "name": "702-fao-expiry-default-low",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-age-default",
+      "edits": [
+        {
+          "from": "max_age=24",
+          "to": "max_age=12"
+        }
+      ],
+      "expect_fail": [
+        "fao-age-default-24"
+      ]
+    },
+    {
+      "name": "702-fao-events-status-ignored",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-events-bad",
+      "edits": [
+        {
+          "from": "out=\"$(\"$FORGE\" issue label-events \"$n\" no-plan --added-and-closed 2>/dev/null)\" || return 1",
+          "to": "out=\"$(\"$FORGE\" issue label-events \"$n\" no-plan --added-and-closed 2>/dev/null)\""
+        }
+      ],
+      "expect_fail": [
+        "fao-events-bad-document"
+      ]
+    },
+    {
+      "name": "702-fao-check-writes-file",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-never-mutates",
+      "edits": [
+        {
+          "from": "ev_default=\"$default_branch\"",
+          "to": "ev_default=\"$default_branch\"; touch \"$toplevel/.fao-written\""
+        }
+      ],
+      "expect_fail": [
+        "fao-never-mutates"
+      ]
+    },
+    {
+      "name": "702-fao-check-appends-file",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-never-mutates",
+      "edits": [
+        {
+          "from": "if [ \"$mode\" = \"check\" ]; then\n  emit pass",
+          "to": "if [ \"$mode\" = \"check\" ]; then\n  printf x >> \"$toplevel/CLAUDE.md\"; emit pass"
+        }
+      ],
+      "expect_fail": [
+        "fao-never-mutates"
+      ]
+    },
+    {
+      "name": "702-fao-section-unqualified-ref",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-",
+      "edits": [
+        {
+          "from": "\"refs/remotes/origin/$default_branch^{commit}\"",
+          "to": "\"origin/$default_branch\""
+        },
+        {
+          "from": "git cat-file -e \"$commit:CLAUDE.md\"",
+          "to": "git cat-file -e \"origin/$default_branch:CLAUDE.md\""
+        },
+        {
+          "from": "git show \"$commit:CLAUDE.md\"",
+          "to": "git show \"origin/$default_branch:CLAUDE.md\""
+        }
+      ],
+      "expect_fail": [
+        "fao-section-from-remote-ref",
+        "fao-section-real-shadow-ref"
+      ]
+    },
+    {
+      "name": "702-fao-fence-word-skipped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-section-fence-word-line",
+      "edits": [
+        {
+          "from": "if [ \"$first_line\" = 1 ]; then first_line=0; continue; fi",
+          "to": "if [ \"$line\" = FENCE ]; then continue; fi"
+        }
+      ],
+      "expect_fail": [
+        "fao-section-fence-word-line"
+      ]
+    },
+    {
+      "name": "702-fao-check-writes-forge",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-never-mutates",
+      "edits": [
+        {
+          "from": "if [ \"$mode\" = \"check\" ]; then\n  emit pass",
+          "to": "if [ \"$mode\" = \"check\" ]; then\n  \"$FORGE\" issue comment \"$n\" --body early >/dev/null 2>&1; emit pass"
+        }
+      ],
+      "expect_fail": [
+        "fao-never-mutates"
+      ]
+    },
+    {
+      "name": "702-fao-order-bot-string",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-order-raw-valid",
+      "edits": [
+        {
+          "from": " and (.author_is_bot | type) == \"boolean\"",
+          "to": " and (.author_is_bot | type) == \"string\""
+        }
+      ],
+      "expect_fail": [
+        "fao-order-raw-valid"
+      ]
+    },
+    {
+      "name": "702-fao-usage-help-dropped",
+      "target": "bin/full-auto-order.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "fao-usage-help",
+      "edits": [
+        {
+          "from": "    echo \"$usage_line\"",
+          "to": "    :"
+        }
+      ],
+      "expect_fail": [
+        "fao-usage-help"
       ]
     }
   ]

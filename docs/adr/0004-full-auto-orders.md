@@ -1,6 +1,6 @@
 # ADR 0004: Full auto from an owner's order
 
-- **Status:** Accepted, 2026-12-22.
+- **Status:** Accepted, 2026-12-22; amended 2026-12-22 (#702, decision 9).
 - **Verified against:** `main` at `d8ce6ba` (v3.8.1); the files cited in Context read at that
   commit. Statements about GitHub App behaviour are the maintainer's answer to the plan's
   question Q1 on #702 and are marked *to verify in the build*; nothing here was probed live.
@@ -105,6 +105,14 @@ Four facts shape the decision.
    tested by fixtures, in the style of `bin/check-decision-record.sh`, not prompt-only reading.
    The script goes into this repo's "Governance paths", which is a maintainer edit to this repo's
    `CLAUDE.md`.
+
+   *Amended 2026-12-22 (#702):* the script is `bin/full-auto-order.sh`, with a read-only `check`
+   mode and a `consume` mode. `consume` first runs every check of `check`, and only after they all
+   pass writes the consumption comment and closes the order (decision 5), never anything else. It
+   exists because a skill is not granted `gh issue close`. Everything else in this decision
+   stands: the script is fail-closed, with a fixed stdout grammar, tested by fixtures. Its
+   governance paths also include `skills/issue-cycle/references/full-auto.md`, the file that will
+   state the order route.
 
 10. **Codex is out of scope.** `full-auto.md`'s Codex section does not change.
 

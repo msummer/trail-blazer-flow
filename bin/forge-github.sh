@@ -22,6 +22,12 @@
 #   issue label-add N L          gh issue edit N --add-label L
 #   issue label-remove N L       gh issue edit N --remove-label L
 #   issue close N                gh issue close N
+#   issue provenance N           gh api repos/{owner}/{repo}/issues/N --jq <filter>: ONE object
+#                                {number, url, is_pull_request, state, created_at, author_login,
+#                                author_is_bot, labels, body}, the author spelled as REST spells it
+#                                (an app's is expected to be `<slug>[bot]`; not yet probed live)
+#   issue body-edited N          gh api graphql, reading the issue's lastEditedAt: the timestamp, or
+#                                nothing for an issue never edited
 #   issue authors                gh api issues?state=open&per_page=100 --paginate --jq <filter>
 #   issue label-events N LABEL   gh api issues/N/events?per_page=100 --paginate --jq <filter>
 #   issue label-events N LABEL --added-and-closed
@@ -29,6 +35,7 @@
 #       added (event `labeled`) and for the issue being closed (event `closed`)
 #   issue comment-updated ID     gh api issues/comments/ID --jq '.updated_at // empty'
 #   auth check                   gh auth status (exit 127 when gh is not installed)
+#   auth whoami                  gh api user --jq '.login'
 #   repo info --json F [--jq J]  gh repo view --json F [--jq J]
 #   repo protection S B          gh api repos/S/branches/B/protection
 #   repo protection S B --rules  gh api repos/S/rules/branches/B?per_page=100
@@ -190,6 +197,24 @@ case "$group:$verb" in
     # The comment's last-edit time, or nothing when the field is absent: the empty output is what
     # lets a caller tell "never edited / unreadable" from a timestamp.
     exec gh api "repos/{owner}/{repo}/issues/comments/$3" --jq '.updated_at // empty'
+    ;;
+  issue:provenance)
+    # One object per issue, from the REST endpoint (one document, so no leading `.[] | `). The
+    # author is spelled as REST spells it: an app is expected to be `<slug>[bot]` with type Bot (not yet probed live). Labels are names
+    # only; a missing body or author becomes "". The number reaches the path only after forge.sh
+    # has checked it is digits.
+    filter='{number, url: .html_url, is_pull_request: (.pull_request != null), state, created_at, author_login: (.user.login // ""), author_is_bot: (.user.type == "Bot"), labels: [.labels[]?.name], body: (.body // "")}'
+    exec gh api "repos/{owner}/{repo}/issues/$3" --jq "$filter"
+    ;;
+  issue:body-edited)
+    # lastEditedAt is a GraphQL-only field: `gh issue view --json` has none. The owner and repo come
+    # from gh's own placeholder expansion in -F values. A never-edited issue prints nothing; a
+    # missing issue or a pull request makes gh exit non-zero, so a caller reads the exit status
+    # before the output.
+    exec gh api graphql -F owner='{owner}' -F name='{repo}' -F number="$3" -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){lastEditedAt}}}' --jq '.data.repository.issue.lastEditedAt // empty'
+    ;;
+  auth:whoami)
+    exec gh api user --jq '.login'
     ;;
   auth:check)
     command -v gh >/dev/null 2>&1 || { echo "forge-github.sh: gh (GitHub CLI) is not installed" >&2; exit 127; }
