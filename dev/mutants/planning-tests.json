@@ -2254,7 +2254,24 @@
         "forge-whoami-argv",
         "tracker-forge-argv",
         "tracker-forge-check-mode-guard",
-        "tracker-forge-decoy-not-run"
+        "tracker-forge-decoy-not-run",
+        "forge-change-checks-text",
+        "forge-change-checks-watch",
+        "forge-change-create-argv",
+        "forge-change-edit-argv",
+        "forge-change-list-merged-argv",
+        "forge-change-merge-allowed",
+        "forge-change-merge-argv",
+        "forge-change-merge-denied",
+        "forge-change-merge-doubt",
+        "forge-change-update-branch-argv",
+        "forge-change-view-jq-argv",
+        "forge-ci-run-log-argv",
+        "forge-ci-runs-argv",
+        "forge-issue-block-argv",
+        "forge-issue-comment-body-file-argv",
+        "forge-issue-create-full-argv",
+        "forge-issue-list-milestone-argv"
       ]
     },
     {
@@ -2410,7 +2427,8 @@
       "expect_fail": [
         "forge-backend-gitlab-not-installed",
         "forge-backend-missing-beside-copy",
-        "forge-backend-section-beats-known-origin"
+        "forge-backend-section-beats-known-origin",
+        "forge-host-choice"
       ]
     },
     {
@@ -2459,7 +2477,8 @@
         "forge-list-rejects-labels",
         "forge-reject-part4",
         "forge-reject-part5",
-        "forge-reject-usage"
+        "forge-reject-usage",
+        "forge-reject-part6-ci-repo"
       ]
     },
     {
@@ -2484,8 +2503,8 @@
       "filter": "forge-",
       "edits": [
         {
-          "from": "--state|--label|--without-label|--json|--limit|--jq) ;;",
-          "to": "--state|--label|--without-label|--json|--limit|--jq|--search) ;;"
+          "from": "--state|--label|--without-label|--json|--limit|--jq|--milestone) ;;",
+          "to": "--state|--label|--without-label|--json|--limit|--jq|--milestone|--search) ;;"
         }
       ],
       "expect_fail": [
@@ -2499,13 +2518,14 @@
       "filter": "forge-",
       "edits": [
         {
-          "from": "  case \"$state_val\" in\n    open) ;;\n    closed) [ \"$seen_direct\" -eq 1 ] || usage_err \"issue list: --state must be open, or closed with --direct\" ;;\n    *) usage_err \"issue list: --state must be open, or closed with --direct\" ;;\n  esac\n",
+          "from": "  case \"$state_val\" in\n    open) ;;\n    closed|all) [ \"$seen_direct\" -eq 1 ] || usage_err \"issue list: --state must be open, or closed or all with --direct\" ;;\n    *) usage_err \"issue list: --state must be open, or closed or all with --direct\" ;;\n  esac\n",
           "to": "  case \"$state_val\" in\n    *) ;;\n  esac\n"
         }
       ],
       "expect_fail": [
         "forge-list-rejects-state",
-        "forge-reject-part4"
+        "forge-reject-part4",
+        "forge-reject-part6-issue"
       ]
     },
     {
@@ -2674,7 +2694,8 @@
       "expect_fail": [
         "forge-issue-list-direct-argv",
         "forge-list-candidates-argv",
-        "forge-planning-intent-argv"
+        "forge-planning-intent-argv",
+        "forge-issue-list-milestone-argv"
       ]
     },
     {
@@ -2907,7 +2928,8 @@
         }
       ],
       "expect_fail": [
-        "forge-auth-check-argv"
+        "forge-auth-check-argv",
+        "forge-host-choice"
       ]
     },
     {
@@ -3002,7 +3024,8 @@
       "expect_fail": [
         "forge-change-list-argv",
         "forge-status-intent-argv",
-        "forge-status-retry-argv"
+        "forge-status-retry-argv",
+        "forge-change-list-merged-argv"
       ]
     },
     {
@@ -3050,7 +3073,8 @@
       "expect_fail": [
         "forge-reject-part2",
         "forge-reject-part4",
-        "forge-reject-part5"
+        "forge-reject-part5",
+        "forge-reject-part6-change"
       ]
     },
     {
@@ -3338,7 +3362,8 @@
         }
       ],
       "expect_fail": [
-        "forge-change-view-argv"
+        "forge-change-view-argv",
+        "forge-change-view-jq-argv"
       ]
     },
     {
@@ -3368,7 +3393,8 @@
         }
       ],
       "expect_fail": [
-        "forge-change-checks-none"
+        "forge-change-checks-none",
+        "forge-change-checks-text"
       ]
     },
     {
@@ -3398,7 +3424,8 @@
         }
       ],
       "expect_fail": [
-        "forge-change-checks-none"
+        "forge-change-checks-none",
+        "forge-change-checks-text"
       ]
     },
     {
@@ -3438,8 +3465,8 @@
       "filter": "forge-reject-part3",
       "edits": [
         {
-          "from": "      view|checks)",
-          "to": "      view|checks|merge)"
+          "from": "      merge)\n        [ \"$#\" -eq 6 ]",
+          "to": "      merge) ;;\n      unused-merge)\n        [ \"$#\" -eq 6 ]"
         }
       ],
       "expect_fail": [
@@ -3498,8 +3525,8 @@
       "filter": "forge-reject-part4",
       "edits": [
         {
-          "from": "closed) [ \"$seen_direct\" -eq 1 ] || usage_err \"issue list: --state must be open, or closed with --direct\" ;;",
-          "to": "closed) ;;"
+          "from": "closed|all) [ \"$seen_direct\" -eq 1 ] || usage_err \"issue list: --state must be open, or closed or all with --direct\" ;;",
+          "to": "closed|all) ;;"
         }
       ],
       "expect_fail": [
@@ -3513,7 +3540,7 @@
       "filter": "forge-reject-part4",
       "edits": [
         {
-          "from": "    *) usage_err \"issue list: --state must be open, or closed with --direct\" ;;",
+          "from": "    *) usage_err \"issue list: --state must be open, or closed or all with --direct\" ;;",
           "to": "    *) ;;"
         }
       ],
@@ -3528,8 +3555,8 @@
       "filter": "forge-reject-part4",
       "edits": [
         {
-          "from": "\" open all \"",
-          "to": "\" open all closed \""
+          "from": "\" open all merged \"",
+          "to": "\" open all merged closed \""
         }
       ],
       "expect_fail": [
@@ -3633,8 +3660,8 @@
       "filter": "forge-reject-part4",
       "edits": [
         {
-          "from": "[ \"$4\" = \"--body\" ] || usage_err \"issue comment: expected --body after the number\"",
-          "to": ":"
+          "from": "*) usage_err \"issue comment: expected --body or --body-file after the number\" ;;",
+          "to": "*) ;;"
         }
       ],
       "expect_fail": [
@@ -3663,7 +3690,7 @@
       "filter": "forge-reject-part4",
       "edits": [
         {
-          "from": "[ \"$#\" -eq 5 ] || usage_err \"issue comment <number> --body <text>\"",
+          "from": "[ \"$#\" -eq 5 ] || usage_err \"issue comment <number> (--body <text> | --body-file <path>)\"",
           "to": ":"
         }
       ],
@@ -3783,8 +3810,12 @@
       "filter": "forge-issue-list-direct-argv",
       "edits": [
         {
-          "from": "      set -- issue list\n      for l in $dl; do set -- \"$@\" --label \"$l\"; done\n      set -- \"$@\" --state \"$state\" --json \"$json\"\n",
-          "to": "      set -- issue list --state \"$state\"\n      for l in $dl; do set -- \"$@\" --label \"$l\"; done\n      set -- \"$@\" --json \"$json\"\n"
+          "from": "      set -- issue list\n",
+          "to": "      set -- issue list --state \"$state\"\n"
+        },
+        {
+          "from": "      set -- \"$@\" --state \"$state\" --json \"$json\"\n",
+          "to": "      set -- \"$@\" --json \"$json\"\n"
         }
       ],
       "expect_fail": [
@@ -4953,7 +4984,7 @@
       "filter": "forge-reject-part5",
       "edits": [
         {
-          "from": "[ \"$#\" -ge 4 ] || usage_err \"issue create --title <text> --body <text> [--label <name>]...\"",
+          "from": "[ \"$#\" -ge 4 ] || usage_err \"issue create --title <text> (--body <text> | --body-file <path>) [--label <name>]... [--milestone <title>]\"",
           "to": ":"
         }
       ],
@@ -4983,8 +5014,8 @@
       "filter": "forge-reject-part5",
       "edits": [
         {
-          "from": "[ \"$3\" = \"--body\" ] || usage_err \"issue create: expected --body after the title\"",
-          "to": ":"
+          "from": "*) usage_err \"issue create: expected --body or --body-file after the title\" ;;",
+          "to": "*) ;;"
         }
       ],
       "expect_fail": [
@@ -5043,8 +5074,8 @@
       "filter": "forge-reject-part5",
       "edits": [
         {
-          "from": "[ \"$1\" = \"--label\" ] || usage_err \"issue create: unknown argument '$1'\"",
-          "to": ":"
+          "from": "*) usage_err \"issue create: unknown argument '$1'\" ;;",
+          "to": "*) ;;"
         }
       ],
       "expect_fail": [
@@ -5238,7 +5269,7 @@
       "filter": "forge-reject-identity-verbs",
       "edits": [
         {
-          "from": "[ \"$#\" -eq 2 ] || usage_err \"auth needs a verb (check or whoami) and takes no further arguments\"",
+          "from": "[ \"$#\" -eq 2 ] || usage_err \"auth needs a verb: check [--host github|gitlab], or whoami with no further arguments\"",
           "to": "[ \"$#\" -ge 2 ] || usage_err \"auth needs a verb (check or whoami) and takes no further arguments\""
         }
       ],
@@ -7877,6 +7908,2153 @@
       ],
       "expect_fail": [
         "forge-repo-protection-argv"
+      ]
+    },
+    {
+      "name": "694-gh-comment-body-file",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-comment-body-file-argv",
+      "edits": [
+        {
+          "from": "exec gh issue comment \"$3\" --body-file \"$5\"",
+          "to": "exec gh issue comment \"$3\" --body \"$5\""
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-comment-body-file-argv"
+      ]
+    },
+    {
+      "name": "694-gh-block-flag",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-block-argv",
+      "edits": [
+        {
+          "from": "--add-blocked-by \"$4\"",
+          "to": "--add-label \"$4\""
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-block-argv"
+      ]
+    },
+    {
+      "name": "694-gh-list-milestone-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-list-milestone-argv",
+      "edits": [
+        {
+          "from": "      if [ -n \"$ms\" ]; then set -- \"$@\" --milestone \"$ms\"; fi\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-list-milestone-argv"
+      ]
+    },
+    {
+      "name": "694-gh-list-milestone-unquoted",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-list-milestone-argv",
+      "edits": [
+        {
+          "from": "--milestone \"$ms\"",
+          "to": "--milestone $ms"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-list-milestone-argv"
+      ]
+    },
+    {
+      "name": "694-gh-list-milestone-after-labels",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-list-milestone-argv",
+      "edits": [
+        {
+          "from": "      if [ -n \"$ms\" ]; then set -- \"$@\" --milestone \"$ms\"; fi\n      for l in $dl; do set -- \"$@\" --label \"$l\"; done\n",
+          "to": "      for l in $dl; do set -- \"$@\" --label \"$l\"; done\n      if [ -n \"$ms\" ]; then set -- \"$@\" --milestone \"$ms\"; fi\n"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-list-milestone-argv"
+      ]
+    },
+    {
+      "name": "694-gh-merged-all-order",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-list-merged-argv",
+      "edits": [
+        {
+          "from": "if [ \"$state\" = \"all\" ]; then",
+          "to": "if [ \"$state\" = \"all\" ] || [ \"$state\" = \"merged\" ]; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-list-merged-argv"
+      ]
+    },
+    {
+      "name": "694-gh-checks-text-json",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-checks-text",
+      "edits": [
+        {
+          "from": "out=\"$(gh pr checks \"$3\" 2>&1)\"",
+          "to": "out=\"$(gh pr checks \"$3\" --json name 2>&1)\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-checks-text"
+      ]
+    },
+    {
+      "name": "694-gh-watch-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-checks-watch",
+      "edits": [
+        {
+          "from": "exec gh pr checks \"$4\" --watch",
+          "to": "exec gh pr checks \"$4\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-checks-watch"
+      ]
+    },
+    {
+      "name": "694-gh-watch-merged-streams",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-checks-watch",
+      "edits": [
+        {
+          "from": "exec gh pr checks \"$4\" --watch",
+          "to": "exec gh pr checks \"$4\" --watch 2>&1"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-checks-watch"
+      ]
+    },
+    {
+      "name": "694-gh-create-head-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-create-argv",
+      "edits": [
+        {
+          "from": "exec gh pr create \"$@\"",
+          "to": "exec gh pr create \"${@:1:4}\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-create-argv"
+      ]
+    },
+    {
+      "name": "694-gh-edit-branch-flag",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-edit-argv",
+      "edits": [
+        {
+          "from": "exec gh pr edit \"$4\" \"$5\" \"$6\"",
+          "to": "exec gh pr edit \"$3\" \"$4\" \"$5\" \"$6\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-edit-argv"
+      ]
+    },
+    {
+      "name": "694-gh-update-branch-rebase",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-update-branch-argv",
+      "edits": [
+        {
+          "from": "exec gh pr update-branch \"$3\"",
+          "to": "exec gh pr update-branch \"$3\" --rebase"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-update-branch-argv"
+      ]
+    },
+    {
+      "name": "694-gh-merge-pin-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-argv",
+      "edits": [
+        {
+          "from": "exec gh pr merge \"$@\"",
+          "to": "exec gh pr merge \"$1\" \"$2\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-argv"
+      ]
+    },
+    {
+      "name": "694-gh-run-log-full",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-ci-run-log-argv",
+      "edits": [
+        {
+          "from": "exec gh run view \"$3\" --log-failed",
+          "to": "exec gh run view \"$3\" --log"
+        }
+      ],
+      "expect_fail": [
+        "forge-ci-run-log-argv"
+      ]
+    },
+    {
+      "name": "694-gh-repo-create-private",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-repo-create-argv",
+      "edits": [
+        {
+          "from": "exec gh repo create \"$3\" \"$4\" --source . --remote origin",
+          "to": "exec gh repo create \"$3\" --private --source . --remote origin"
+        }
+      ],
+      "expect_fail": [
+        "forge-repo-create-argv"
+      ]
+    },
+    {
+      "name": "694-gh-repo-create-no-remote",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-repo-create-argv",
+      "edits": [
+        {
+          "from": "exec gh repo create \"$3\" \"$4\" --source . --remote origin",
+          "to": "exec gh repo create \"$3\" \"$4\""
+        }
+      ],
+      "expect_fail": [
+        "forge-repo-create-argv"
+      ]
+    },
+    {
+      "name": "694-gh-repo-list-verb",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-repo-list-argv",
+      "edits": [
+        {
+          "from": "exec gh repo list",
+          "to": "exec gh repo view"
+        }
+      ],
+      "expect_fail": [
+        "forge-repo-list-argv"
+      ]
+    },
+    {
+      "name": "694-forge-create-milestone-refused",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-create-full-argv",
+      "edits": [
+        {
+          "from": "      --milestone)\n        [ \"$#\" -eq 2 ]",
+          "to": "      --no-milestone)\n        [ \"$#\" -eq 2 ]"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-create-full-argv"
+      ]
+    },
+    {
+      "name": "694-forge-title-no-spaces",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-issue-create-full-argv",
+      "edits": [
+        {
+          "from": "*[[:cntrl:]]*) return 1 ;;",
+          "to": "*[[:cntrl:][:space:]]*) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-create-full-argv"
+      ]
+    },
+    {
+      "name": "694-forge-title-dash",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "\"\"|-*) return 1 ;;\n    *[[:cntrl:]]*)",
+          "to": "\"\") return 1 ;;\n    *[[:cntrl:]]*)"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-title-control",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "    *[[:cntrl:]]*) return 1 ;;\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-body-file-dash",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "    -*) return 1 ;;\n  esac\n  [ -f \"$1\" ] && [ -r \"$1\" ]",
+          "to": "    -) return 1 ;;\n  esac\n  [ -f \"$1\" ] && [ -r \"$1\" ]"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-body-file-regular",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "[ -f \"$1\" ] && [ -r \"$1\" ]",
+          "to": "[ -e \"$1\" ] && [ -r \"$1\" ]"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-body-file-readable",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "[ -f \"$1\" ] && [ -r \"$1\" ]",
+          "to": "[ -f \"$1\" ]"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-comment-body-file-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "valid_body_file \"$5\" || usage_err \"issue comment:",
+          "to": "true || usage_err \"issue comment:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-create-body-file-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "valid_body_file \"$4\" || usage_err \"issue create:",
+          "to": "true || usage_err \"issue create:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-create-milestone-not-last",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 2 ] || usage_err \"issue create: --milestone",
+          "to": "[ \"$#\" -ge 2 ] || usage_err \"issue create: --milestone"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-create-milestone-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "valid_title \"$2\" || usage_err \"issue create:",
+          "to": "true || usage_err \"issue create:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-list-milestone-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "valid_title \"$val\" || usage_err \"issue list:",
+          "to": "true || usage_err \"issue list:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-list-milestone-twice",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "        [ \"$seen_milestone\" -eq 0 ] || usage_err \"issue list: --milestone given more than once\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-list-milestone-without-direct",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "if [ \"$seen_milestone\" -eq 1 ] && [ \"$seen_direct\" -eq 0 ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-list-all-without-direct",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "closed|all) [ \"$seen_direct\" -eq 1 ]",
+          "to": "all) ;;\n    closed) [ \"$seen_direct\" -eq 1 ]"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-block-argc",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 4 ] || usage_err \"issue block",
+          "to": "[ \"$#\" -ge 4 ] || usage_err \"issue block"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-block-number",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "valid_number \"$3\" || usage_err \"issue block:",
+          "to": "true || usage_err \"issue block:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-block-list-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "valid_number_list \"$4\" || usage_err \"issue block:",
+          "to": "true || usage_err \"issue block:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-block-leading-comma",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "\"\"|*[!0-9,]*|,*|*,|*,,*) return 1 ;;",
+          "to": "\"\"|*[!0-9,]*|*,|*,,*) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-block-trailing-comma",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "\"\"|*[!0-9,]*|,*|*,|*,,*) return 1 ;;",
+          "to": "\"\"|*[!0-9,]*|,*|*,,*) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-block-double-comma",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-issue",
+      "edits": [
+        {
+          "from": "\"\"|*[!0-9,]*|,*|*,|*,,*) return 1 ;;",
+          "to": "\"\"|*[!0-9,]*|,*|*,) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-issue"
+      ]
+    },
+    {
+      "name": "694-forge-view-number-jq-refused",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-view-jq-argv",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 5 ] || { [ \"$2\" = \"view\" ] && [ \"$#\" -eq 7 ]; } || usage_err",
+          "to": "[ \"$#\" -eq 5 ] || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-view-jq-argv"
+      ]
+    },
+    {
+      "name": "694-forge-change-number-argc",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 5 ] || { [ \"$2\" = \"view\" ] && [ \"$#\" -eq 7 ]; } || usage_err",
+          "to": "[ \"$#\" -ge 5 ] || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part3",
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-checks-number-jq",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 5 ] || { [ \"$2\" = \"view\" ] && [ \"$#\" -eq 7 ]; } || usage_err",
+          "to": "[ \"$#\" -eq 5 ] || [ \"$#\" -eq 7 ] || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-view-number-jq-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$6\" = \"--jq\" ] || usage_err \"change view:",
+          "to": "true || usage_err \"change view:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-view-number-jq-empty",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ -n \"$7\" ] || usage_err \"change view:",
+          "to": "true || usage_err \"change view:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-checks-text-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$4\" = \"--text\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-checks-text-number",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "valid_number \"$3\" || usage_err \"change checks:",
+          "to": "true || usage_err \"change checks:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-watch-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$5\" = \"--watch\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-watch-argc",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 5 ] || usage_err \"change checks --branch",
+          "to": "[ \"$#\" -ge 5 ] || usage_err \"change checks --branch"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-watch-branch",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "valid_branch \"$4\" || usage_err \"change checks:",
+          "to": "true || usage_err \"change checks:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-watch-digits",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "valid_number \"$4\" && usage_err \"change checks:",
+          "to": "false && usage_err \"change checks:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-change-create-argc",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 6 ] || [ \"$#\" -eq 8 ] || usage_err \"change create",
+          "to": "[ \"$#\" -ge 6 ] || usage_err \"change create"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-change-create-title-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$3\" = \"--title\" ] || usage_err \"change create:",
+          "to": "true || usage_err \"change create:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-change-create-title-empty",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ -n \"$4\" ] || usage_err \"change create:",
+          "to": "true || usage_err \"change create:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-change-create-body-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$5\" = \"--body-file\" ] || usage_err \"change create:",
+          "to": "true || usage_err \"change create:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-change-create-body-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "valid_body_file \"$6\" || usage_err \"change create:",
+          "to": "true || usage_err \"change create:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-change-create-head-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$7\" = \"--head\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-change-create-head-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "valid_branch \"$8\" || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-edit-branch",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "valid_branch \"$4\" || usage_err \"change edit:",
+          "to": "true || usage_err \"change edit:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-edit-digits",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "valid_number \"$4\" && usage_err \"change edit:",
+          "to": "false && usage_err \"change edit:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-edit-branch-body-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$5\" = \"--body-file\" ] || usage_err \"change edit:",
+          "to": "true || usage_err \"change edit:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-edit-branch-body-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "valid_body_file \"$6\" || usage_err \"change edit:",
+          "to": "true || usage_err \"change edit:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-edit-argc",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 4 ] || usage_err \"change edit",
+          "to": "[ \"$#\" -ge 4 ] || usage_err \"change edit"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-edit-body-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$3\" = \"--body-file\" ] || usage_err \"change edit:",
+          "to": "true || usage_err \"change edit:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-edit-body-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "valid_body_file \"$4\" || usage_err \"change edit:",
+          "to": "true || usage_err \"change edit:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-update-branch-number",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "valid_number \"$3\" || usage_err \"change update-branch:",
+          "to": "true || usage_err \"change update-branch:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-update-branch-argc",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 3 ] || usage_err \"change update-branch",
+          "to": "[ \"$#\" -ge 3 ] || usage_err \"change update-branch"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-merge-argc",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 6 ] || usage_err \"change merge",
+          "to": "[ \"$#\" -ge 6 ] || usage_err \"change merge"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-merge-number",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "valid_number \"$3\" || usage_err \"change merge:",
+          "to": "true || usage_err \"change merge:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-merge-method",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "*) usage_err \"change merge: '$4' is not --squash, --merge or --rebase\" ;;",
+          "to": "*) ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-merge-pin-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$5\" = \"--match-head-commit\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-merge-pin-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "valid_commit \"$6\" || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-merge-pin-any-length",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"${#1}\" -eq 40 ] || [ \"${#1}\" -eq 64 ]",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-merge-commit-40-only",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-argv",
+      "edits": [
+        {
+          "from": "[ \"${#1}\" -eq 40 ] || [ \"${#1}\" -eq 64 ]",
+          "to": "[ \"${#1}\" -eq 40 ]"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-argv"
+      ]
+    },
+    {
+      "name": "694-forge-commit-nonhex",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "valid_sha \"$1\" || return 1",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "694-forge-ci-verb-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "*) usage_err \"unknown ci verb '$2'\" ;;",
+          "to": "*) ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-ci-argc",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 10 ] || [ \"$#\" -eq 12 ] || usage_err",
+          "to": "[ \"$#\" -ge 10 ] || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-ci-workflow-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$1\" = \"--workflow\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-ci-workflow-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "valid_workflow \"$2\" || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-ci-workflow-empty",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "\"\"|-*|*[!A-Za-z0-9\\ ._-]*) return 1 ;;",
+          "to": "-*|*[!A-Za-z0-9\\ ._-]*) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-ci-workflow-dash",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "\"\"|-*|*[!A-Za-z0-9\\ ._-]*) return 1 ;;",
+          "to": "\"\"|*[!A-Za-z0-9\\ ._-]*) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-workflow-no-spaces",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-ci-runs-argv",
+      "edits": [
+        {
+          "from": "\"\"|-*|*[!A-Za-z0-9\\ ._-]*) return 1 ;;",
+          "to": "\"\"|-*|*[!A-Za-z0-9._-]*) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-ci-runs-argv"
+      ]
+    },
+    {
+      "name": "694-forge-ci-workflow-long",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"${#1}\" -le 100 ]",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-workflow-short",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-ci-runs-argv",
+      "edits": [
+        {
+          "from": "[ \"${#1}\" -le 100 ]",
+          "to": "[ \"${#1}\" -le 99 ]"
+        }
+      ],
+      "expect_fail": [
+        "forge-ci-runs-argv"
+      ]
+    },
+    {
+      "name": "694-forge-ci-commit-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$3\" = \"--commit\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-ci-commit-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "valid_commit \"$4\" || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-ci-event-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$5\" = \"--event\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-ci-event-any",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$6\" = \"push\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-ci-limit-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$7\" = \"--limit\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-ci-limit-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "valid_number \"$8\" || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-ci-json-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$9\" = \"--json\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-ci-fields-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "valid_fields \"${10}\" || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-ci-jq-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"${11}\" = \"--jq\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-ci-jq-empty",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ -n \"${12}\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-run-log-argc",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 3 ] || usage_err \"ci run-log",
+          "to": "[ \"$#\" -ge 3 ] || usage_err \"ci run-log"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-run-log-number",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "valid_number \"$3\" || usage_err \"ci run-log:",
+          "to": "true || usage_err \"ci run-log:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-repo-create-argc",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 6 ] || usage_err \"repo create",
+          "to": "[ \"$#\" -ge 6 ] || usage_err \"repo create"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-repo-create-dash",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "-*) usage_err \"repo create:",
+          "to": "no-such-name) usage_err \"repo create:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-repo-create-name",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "valid_name \"$3\" || valid_slug \"$3\" || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-repo-create-visibility",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "*) usage_err \"repo create: '$4' is not --private, --public or --internal\" ;;",
+          "to": "*) ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-repo-create-host-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$5\" = \"--host\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-repo-list-argc",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 4 ] || usage_err \"repo list",
+          "to": "[ \"$#\" -ge 4 ] || usage_err \"repo list"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-repo-list-host-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$3\" = \"--host\" ] || usage_err \"repo list:",
+          "to": "true || usage_err \"repo list:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-host-value",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "*) usage_err \"$1: --host must be github or gitlab\" ;;",
+          "to": "*) host_flag=\"$2\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-auth-host-verb",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 4 ] && [ \"$2\" = \"check\" ] && [ \"$3\" = \"--host\" ]",
+          "to": "[ \"$#\" -eq 4 ] && [ \"$3\" = \"--host\" ]"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-auth-host-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 4 ] && [ \"$2\" = \"check\" ] && [ \"$3\" = \"--host\" ]",
+          "to": "[ \"$#\" -eq 4 ] && [ \"$2\" = \"check\" ]"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "694-forge-host-ignored",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-host-choice",
+      "edits": [
+        {
+          "from": "if [ -n \"$host_flag\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-host-choice"
+      ]
+    },
+    {
+      "name": "694-forge-host-after-env",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-host-choice",
+      "edits": [
+        {
+          "from": "if [ -n \"$host_flag\" ]; then",
+          "to": "if [ -n \"$host_flag\" ] && [ -z \"${HARNESS_FORGE:-}\" ]; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-host-choice"
+      ]
+    },
+    {
+      "name": "694-forge-merge-check-dropped",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-denied",
+      "edits": [
+        {
+          "from": "if [ \"$group\" = \"change\" ] && [ \"$2\" = \"merge\" ]; then\n  refuse_denied_merge\nfi\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-denied"
+      ]
+    },
+    {
+      "name": "694-forge-merge-check-late",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-denied",
+      "edits": [
+        {
+          "from": "if [ \"$group\" = \"change\" ] && [ \"$2\" = \"merge\" ]; then\n  refuse_denied_merge\nfi\n",
+          "to": ""
+        },
+        {
+          "from": "exec \"$backend_file\" \"$@\"",
+          "to": "if [ \"$group\" = \"change\" ] && [ \"${2:-}\" = \"merge\" ]; then\n  refuse_denied_merge\nfi\nexec \"$backend_file\" \"$@\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-denied"
+      ]
+    },
+    {
+      "name": "694-forge-settings-project-unread",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-denied",
+      "edits": [
+        {
+          "from": "    check_merge_settings \"$top/.claude/settings.json\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-denied"
+      ]
+    },
+    {
+      "name": "694-forge-settings-local-unread",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-denied",
+      "edits": [
+        {
+          "from": "    check_merge_settings \"$top/.claude/settings.local.json\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-denied"
+      ]
+    },
+    {
+      "name": "694-forge-settings-user-unread",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-denied",
+      "edits": [
+        {
+          "from": "  check_merge_settings \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-denied"
+      ]
+    },
+    {
+      "name": "694-forge-settings-config-dir-ignored",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-denied",
+      "edits": [
+        {
+          "from": "\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json\"",
+          "to": "\"${HOME:-}/.claude/settings.json\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-denied"
+      ]
+    },
+    {
+      "name": "694-forge-settings-cwd-not-toplevel",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-denied",
+      "edits": [
+        {
+          "from": "    check_merge_settings \"$top/.claude/settings.json\"\n",
+          "to": "    check_merge_settings \"$PWD/.claude/settings.json\"\n"
+        },
+        {
+          "from": "    check_merge_settings \"$top/.claude/settings.local.json\"\n",
+          "to": "    check_merge_settings \"$PWD/.claude/settings.local.json\"\n"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-denied"
+      ]
+    },
+    {
+      "name": "694-forge-settings-gh-literal",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-denied",
+      "edits": [
+        {
+          "from": "if startswith(\"Bash(gh pr merge\") then",
+          "to": "if startswith(\"Bash(nothing\") then"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-denied"
+      ]
+    },
+    {
+      "name": "694-forge-settings-forge-literal",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-denied",
+      "edits": [
+        {
+          "from": "elif startswith(\"Bash(forge.sh change merge\") then",
+          "to": "elif startswith(\"Bash(nothing\") then"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-denied"
+      ]
+    },
+    {
+      "name": "694-forge-settings-file-printed",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-denied",
+      "edits": [
+        {
+          "from": "merge_refused \"$file has a permissions.deny entry starting ${verdict#deny }\"",
+          "to": "merge_refused \"$file has a permissions.deny entry starting ${verdict#deny } in $(tr -d '\\n' <\"$file\")\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-denied"
+      ]
+    },
+    {
+      "name": "694-forge-settings-literal-in-middle",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-allowed",
+      "edits": [
+        {
+          "from": "if startswith(\"Bash(gh pr merge\") then",
+          "to": "if contains(\"Bash(gh pr merge\") then"
+        },
+        {
+          "from": "elif startswith(\"Bash(forge.sh change merge\") then",
+          "to": "elif contains(\"Bash(forge.sh change merge\") then"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-allowed"
+      ]
+    },
+    {
+      "name": "694-forge-settings-any-key",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-allowed",
+      "edits": [
+        {
+          "from": "else [ .permissions.deny[]\n             | if",
+          "to": "else [ .. | strings\n             | if"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-allowed"
+      ]
+    },
+    {
+      "name": "694-forge-settings-empty-accepted",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "if length != 1 then \"bad\"",
+          "to": "if length == 0 then \"ok\" elif length != 1 then \"bad\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-two-documents",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "if length != 1 then \"bad\"",
+          "to": "if length == 0 then \"bad\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-unparseable-accepted",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "|| verdict=\"bad\"",
+          "to": "|| verdict=\"ok\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-not-object",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "if type != \"object\" then \"bad\"",
+          "to": "if type != \"object\" then \"ok\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-permissions-type",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "elif (.permissions | type) != \"object\" then \"bad\"",
+          "to": "elif (.permissions | type) != \"object\" then \"ok\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-deny-type",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "elif (.permissions.deny | type) != \"array\" then \"bad\"",
+          "to": "elif (.permissions.deny | type) != \"array\" then \"ok\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-deny-entry-type",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "| length) > 0 then \"bad\"",
+          "to": "| length) > 99999 then \"bad\""
+        },
+        {
+          "from": "else [ .permissions.deny[]\n             | if",
+          "to": "else [ .permissions.deny[] | strings\n             | if"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-regular-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "[ -f \"$file\" ] && [ -r \"$file\" ] ||",
+          "to": "[ -r \"$file\" ] ||"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-readable-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "[ -f \"$file\" ] && [ -r \"$file\" ] ||",
+          "to": "[ -f \"$file\" ] ||"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-dangling-link",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "[ -e \"$file\" ] || [ -L \"$file\" ] || return 0",
+          "to": "[ -e \"$file\" ] || return 0"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-parent-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "[ -d \"$dir\" ] && [ -x \"$dir\" ] ||",
+          "to": "[ -d \"$dir\" ] ||"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-jq-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "command -v jq >/dev/null 2>&1 || merge_refused",
+          "to": "true || merge_refused"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-no-home-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "[ -n \"${CLAUDE_CONFIG_DIR:-}\" ] || [ -n \"${HOME:-}\" ] \\\n    || merge_refused",
+          "to": "true || merge_refused"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-config-dir-empty",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-denied",
+      "edits": [
+        {
+          "from": "\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json\"",
+          "to": "\"${CLAUDE_CONFIG_DIR-$HOME/.claude}/settings.json\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-denied"
+      ]
+    },
+    {
+      "name": "694-forge-settings-nul-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "[ \"$total\" -eq \"$kept\" ] || merge_refused \"$file holds a NUL byte\"",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-count-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "valid_number \"$total\" && valid_number \"$kept\" \\\n    || merge_refused",
+          "to": "true || merge_refused"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-count-status",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "|| kept=\"\"",
+          "to": "|| true"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-total-status",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "|| total=\"\"",
+          "to": "|| true"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-ancestor-unwalked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "if [ -e \"$dir\" ] || [ -L \"$dir\" ] || [ \"$dir\" = \"/\" ] || [ \"$dir\" = \".\" ]; then break; fi",
+          "to": "[ -e \"$dir\" ] || [ -L \"$dir\" ] || return 0; break"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-ancestor-not-dir",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "[ -d \"$dir\" ] && [ -x \"$dir\" ] ||",
+          "to": "[ -x \"$dir\" ] ||"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-ancestor-dangling",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "if [ -e \"$dir\" ] || [ -L \"$dir\" ] ||",
+          "to": "if [ -e \"$dir\" ] ||"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-ancestor-readable-only",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-doubt",
+      "edits": [
+        {
+          "from": "[ -d \"$dir\" ] && [ -x \"$dir\" ] ||",
+          "to": "[ -d \"$dir\" ] && [ -r \"$dir\" ] ||"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-doubt"
+      ]
+    },
+    {
+      "name": "694-forge-settings-missing-dir-refused",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-allowed",
+      "edits": [
+        {
+          "from": "if [ -e \"$dir\" ] || [ -L \"$dir\" ] || [ \"$dir\" = \"/\" ] || [ \"$dir\" = \".\" ]; then break; fi",
+          "to": "break"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-allowed"
+      ]
+    },
+    {
+      "name": "694-forge-settings-crlf-kept",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-merge-allowed",
+      "edits": [
+        {
+          "from": "  verdict=\"${verdict%$'\\r'}\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-merge-allowed"
       ]
     }
   ]

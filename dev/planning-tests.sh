@@ -14883,7 +14883,15 @@ forge_claude() {
 # forge_run DIR CWD HF ARGS... — runs forge.sh (or the copy named by $forge_script_override) from
 # CWD with DIR first on PATH. HF is `unset` (HARNESS_FORGE absent) or `set:<value>` (HARNESS_FORGE
 # exported with that value, empty included). Leaves $planning_out/$planning_err/$planning_rc.
+# CLAUDE_CONFIG_DIR is unset and HOME is the fixture's, so the developer's own settings never reach
+# `change merge`'s settings check; a case sets $forge_config_dir (exported as CLAUDE_CONFIG_DIR),
+# $forge_config_empty (CLAUDE_CONFIG_DIR exported empty), $forge_no_home (HOME unset) or
+# $forge_path (the whole PATH) and resets it afterwards.
 forge_script_override=""
+forge_config_dir=""
+forge_config_empty=""
+forge_no_home=""
+forge_path=""
 forge_run() {
   local dir="$1" cwd="$2" hf="$3" script
   shift 3
@@ -14891,12 +14899,15 @@ forge_run() {
   mkdir -p "$dir/home"
   (
     cd "$cwd" || exit 97
-    unset HARNESS_FORGE
+    unset HARNESS_FORGE CLAUDE_CONFIG_DIR
     case "$hf" in
       set:*) export HARNESS_FORGE="${hf#set:}" ;;
     esac
     export HOME="$dir/home" XDG_CONFIG_HOME="$dir/home/.config" GIT_CONFIG_GLOBAL="$dir/home/.gitconfig" GIT_CONFIG_NOSYSTEM=1
-    PATH="$dir:$PATH" exec "$bash_bin" "$script" "$@"
+    if [ -n "$forge_config_dir" ]; then export CLAUDE_CONFIG_DIR="$forge_config_dir"; fi
+    if [ -n "$forge_config_empty" ]; then export CLAUDE_CONFIG_DIR=""; fi
+    if [ -n "$forge_no_home" ]; then unset HOME; fi
+    PATH="${forge_path:-$dir:$PATH}" exec "$bash_bin" "$script" "$@"
   ) >"$dir/.stdout" 2>"$dir/.stderr"
   planning_rc=$?
   planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
@@ -15288,7 +15299,7 @@ case_forge_list_rejects_search() {
   forge_reject "$dir" issue list --state open --search "is:open" --json number
 }
 
-# forge-list-rejects-state — --state is required, open only, and given once.
+# forge-list-rejects-state — --state is required, open only without --direct, and given once.
 # mutant:689-forge-state-unchecked — drops the open-only check (the backend refuses closed itself).
 # mutant:689-forge-state-once-unchecked — drops the given-once check.
 case_forge_list_rejects_state() {
@@ -15670,8 +15681,8 @@ EOF
 # --jq twice, a slug with a space or three parts or a dot part, a branch with a leading dash, `..`,
 # `?`, a space, `@{`, `#`, `%`, `{` or nothing at all (the `#`, `%` and `{` branches with and without
 # --rules), an unknown `repo protection` flag, a non-numeric label-list
-# limit, a change list that is not open or has no state, a non-numeric comment id, and an unknown
-# label-events flag.
+# limit, a change list with a state it does not take or with none, a non-numeric comment id, and an
+# unknown label-events flag.
 # mutant:690-forge-slug-unchecked — accepts any slug.
 # mutant:690-forge-branch-unchecked — accepts any branch name but the empty one.
 # mutant:690-forge-comment-id-unchecked — accepts any comment id.
@@ -15793,12 +15804,12 @@ case_forge_change_checks_none() {
 # forge-reject-part3 — every shape the part-3 verbs do not accept exits 2 from forge.sh itself,
 # empty stdout, no gh call: a non-numeric change number, a missing --json value, another flag in
 # place of --json, a field list with a space, a missing --json for checks, a non-numeric number
-# for checks, an extra argument, and `change merge` (both with a flag and in the view/checks shape),
-# which has no verb.
+# for checks, an extra argument, and `change merge` with no head pin (with a method flag, and in
+# the view/checks shape).
 # mutant:691-forge-change-number-unchecked — accepts any change number.
 # mutant:691-forge-change-json-unchecked — accepts any field list.
-# mutant:691-forge-merge-verb-added — lets `change merge` through the view/checks validation, so
-#   the five-argument shape reaches the backend, which refuses it instead of forge.sh.
+# mutant:691-forge-merge-verb-added — hands `change merge` to the backend unvalidated, so an
+#   unpinned merge reaches the CLI.
 case_forge_reject_part3() {
   local dir; dir="$(mk_fixture forge-reject-part3)"
   build_argv_gh "$dir"
@@ -15816,7 +15827,7 @@ case_forge_reject_part3() {
 # forge-issue-list-direct-argv (#692) — `issue list --direct` maps to the host's own state and
 # label filters, not a search query: each --label in the order given, then --state and --json,
 # then --limit and --jq, whatever order the caller gave the flags in; --state closed is allowed
-# here and only here.
+# only with --direct (as is all, see forge-issue-list-milestone-argv).
 # mutant:692-gh-direct-dropped — the --direct flag is accepted but the search form is still built.
 # mutant:692-gh-direct-labels-reversed — the labels come out in reverse order.
 # mutant:692-gh-direct-state-first — --state comes before the labels.
@@ -15925,10 +15936,10 @@ case_forge_issue_write_argv() {
 
 # forge-reject-part4 (#692) — every shape the part-4 additions do not accept exits 2 from forge.sh
 # itself, empty stdout, no CLI call. One row per validation clause: --direct given twice,
-# --direct with --without-label, --direct with a value, a state that is neither open nor closed,
+# --direct with --without-label, --direct with a value, a state that is not open, closed or all,
 # `change list --state closed`; a --branch with no value, an all-digit branch, a branch that is
 # not a branch name, no --json after the branch, no --jq flag where the eighth argument sits, an
-# extra argument; `change checks` with --branch; a comment with no body, an empty body, a
+# extra argument; `change checks --branch` with --json; a comment with no body, an empty body, a
 # non-numeric number, another flag in place of --body, an extra argument; a label write with no
 # label, a non-numeric number, a label that breaks the label rule, two labels; a `close` with no
 # number, a non-numeric number, an extra argument.
@@ -15936,13 +15947,13 @@ case_forge_issue_write_argv() {
 # mutant:692-forge-direct-without-label-unchecked — lets --without-label through with --direct.
 # mutant:692-forge-direct-value-taken — treats --direct as a flag with a value.
 # mutant:692-forge-closed-needs-direct-unchecked — accepts --state closed without --direct.
-# mutant:692-forge-state-unknown-accepted — accepts a state that is neither open nor closed.
+# mutant:692-forge-state-unknown-accepted — accepts a state that is not open, closed or all.
 # mutant:692-forge-change-state-closed-accepted — adds closed to the states `change list` accepts.
 # mutant:692-forge-branch-digits-accepted — drops the all-digit branch refusal.
 # mutant:692-forge-branch-json-unchecked — drops the --json check after the branch.
 # mutant:692-forge-branch-jq-unchecked — drops the check that the seventh argument is --jq.
 # mutant:692-forge-branch-argc-unchecked — drops the argument-count check of the branch form.
-# mutant:692-forge-checks-branch-accepted — lets `change checks` take the --branch form.
+# mutant:692-forge-checks-branch-accepted — lets `change checks` take `change view`'s --branch form.
 # mutant:692-forge-comment-body-empty-accepted — drops the empty-body refusal.
 # mutant:692-forge-comment-flag-unchecked — drops the --body flag check.
 # mutant:692-forge-comment-number-unchecked — drops the comment's issue-number check.
@@ -16469,7 +16480,7 @@ case_forge_issue_view_jq_argv() {
 # mutant:693-forge-label-ensure-desc-empty — accepts an empty description.
 # mutant:693-forge-create-argc-unchecked — drops the `issue create` minimum-count check.
 # mutant:693-forge-create-title-flag-unchecked — drops the --title flag check.
-# mutant:693-forge-create-body-flag-unchecked — drops the --body flag check.
+# mutant:693-forge-create-body-flag-unchecked — any flag is taken where --body or --body-file goes.
 # mutant:693-forge-create-title-empty — accepts an empty title.
 # mutant:693-forge-create-body-empty — accepts an empty body.
 # mutant:693-forge-create-label-unchecked — drops the label-name check of `issue create`.
@@ -16615,6 +16626,833 @@ case_forge_reject_identity_verbs() {
   forge_reject "$dir" issue body-edited x
   forge_reject "$dir" issue body-edited ''
   forge_reject "$dir" issue body-edited 7 8
+}
+
+# --- #694 verb-level cases: the shapes the skills need. Argument boundaries are read from the
+# recorder (build_argv_gh); every merge case runs forge.sh against the fixture's own settings files.
+
+forge_sha40="0123456789abcdef0123456789abcdef01234567"
+forge_sha64="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+# forge_call DIR EXPECTED ARGS... — one forge.sh call with HARNESS_FORGE=github: exit 0 and exactly
+# the one recorded CLI call EXPECTED.
+forge_call() {
+  local dir="$1" want="$2"
+  shift 2
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" "$@"
+  [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}[$*]: rc $planning_rc, expected 0\n"; }
+  expect_argv "$dir" "$want"
+}
+
+# forge-issue-comment-body-file-argv (#694) — `issue comment N --body-file P` hands the path on as
+# ONE argument, spaces included, under --body-file.
+# mutant:694-gh-comment-body-file — the path is sent as --body, so the comment would be the path.
+case_forge_issue_comment_body_file_argv() {
+  local dir; dir="$(mk_fixture forge-issue-comment-body-file-argv)"
+  build_argv_gh "$dir"
+  printf 'text\n' > "$dir/a body.md"
+  forge_call "$dir" '<issue><comment><7><--body-file><a body.md>' issue comment 7 --body-file 'a body.md'
+  forge_call "$dir" "<issue><comment><7><--body-file><$dir/a body.md>" issue comment 7 --body-file "$dir/a body.md"
+}
+
+# forge-issue-create-full-argv (#694) — `issue create` passes --body-file and a closing --milestone
+# through in the order given, the path and both titles as one argument each.
+# mutant:694-forge-create-milestone-refused — `issue create` has no --milestone arm.
+# mutant:694-forge-title-no-spaces — a milestone title holding a space is refused.
+case_forge_issue_create_full_argv() {
+  local dir; dir="$(mk_fixture forge-issue-create-full-argv)"
+  build_argv_gh "$dir"
+  printf 'text\n' > "$dir/a body.md"
+  forge_call "$dir" '<issue><create><--title><A title><--body-file><a body.md>' \
+    issue create --title 'A title' --body-file 'a body.md'
+  forge_call "$dir" '<issue><create><--title><T><--body-file><a body.md><--label><no-plan><--label><x><--milestone><v3.10.0 forge layer>' \
+    issue create --title T --body-file 'a body.md' --label no-plan --label x --milestone 'v3.10.0 forge layer'
+  forge_call "$dir" '<issue><create><--title><T><--body><B><--milestone><m one>' \
+    issue create --title T --body B --milestone 'm one'
+}
+
+# forge-issue-list-milestone-argv (#694) — `issue list --direct` puts --milestone first, the title
+# as ONE argument, before the labels; --state all reaches the CLI as it is.
+# mutant:694-gh-list-milestone-dropped — the title is not passed on.
+# mutant:694-gh-list-milestone-unquoted — the title arrives as several arguments.
+# mutant:694-gh-list-milestone-after-labels — --milestone comes after the labels.
+case_forge_issue_list_milestone_argv() {
+  local dir; dir="$(mk_fixture forge-issue-list-milestone-argv)"
+  build_argv_gh "$dir"
+  forge_call "$dir" '<issue><list><--milestone><v3.10.0 forge layer><--state><open><--json><number><--limit><100><--jq><.[].number>' \
+    issue list --direct --milestone 'v3.10.0 forge layer' --state open --limit 100 --json number --jq '.[].number'
+  forge_call "$dir" '<issue><list><--milestone><m one><--label><a><--state><all><--json><number>' \
+    issue list --direct --label a --state all --json number --milestone 'm one'
+  forge_call "$dir" '<issue><list><--label><test-ratchet><--state><all><--json><number,title><--limit><50>' \
+    issue list --direct --label test-ratchet --state all --limit 50 --json number,title
+}
+
+# forge-issue-block-argv (#694) — `issue block N M[,M]...` is one `issue edit` with the whole list
+# as the value of --add-blocked-by.
+# mutant:694-gh-block-flag — the list is sent as --add-label.
+case_forge_issue_block_argv() {
+  local dir; dir="$(mk_fixture forge-issue-block-argv)"
+  build_argv_gh "$dir"
+  forge_call "$dir" '<issue><edit><7><--add-blocked-by><8>' issue block 7 8
+  forge_call "$dir" '<issue><edit><7><--add-blocked-by><8,9,10>' issue block 7 8,9,10
+}
+
+# forge-change-list-merged-argv (#694) — `change list --state merged` uses the open form's order,
+# --json before --limit.
+# mutant:694-gh-merged-all-order — `merged` uses the `all` order.
+case_forge_change_list_merged_argv() {
+  local dir; dir="$(mk_fixture forge-change-list-merged-argv)"
+  build_argv_gh "$dir"
+  forge_call "$dir" '<pr><list><--state><merged><--json><number,title><--limit><30>' \
+    change list --state merged --limit 30 --json number,title
+  forge_call "$dir" '<pr><list><--state><merged><--json><number>' change list --state merged --json number
+}
+
+# forge-change-view-jq-argv (#694) — `change view N --json F --jq J` hands all of it on, the filter
+# as ONE argument.
+# mutant:694-forge-view-number-jq-refused — the number form takes no --jq.
+case_forge_change_view_jq_argv() {
+  local dir; dir="$(mk_fixture forge-change-view-jq-argv)"
+  build_argv_gh "$dir"
+  forge_call "$dir" '<pr><view><7><--json><state,headRefOid><--jq><.state + " " + .headRefOid>' \
+    change view 7 --json state,headRefOid --jq '.state + " " + .headRefOid'
+}
+
+# forge-change-checks-text (#694) — `change checks N --text` is `pr checks N` with no --json,
+# handled as the --json form is: `none` and exit 0 only for exit 1 with the no-checks stem at the
+# start, any other failure (8 while checks are pending) gh's own status with its output on stderr.
+# mutant:694-gh-checks-text-json — --text asks for the JSON form.
+case_forge_change_checks_text() {
+  local dir; dir="$(mk_fixture forge-change-checks-text)"
+  local stem="no checks reported on the 'claude/12-thing' branch"
+  build_argv_gh "$dir"
+  forge_call "$dir" '<pr><checks><77>' change checks 77 --text
+  forge_fake_gh "$dir" 1 "" "$stem"$'\n'
+  forge_run "$dir" "$dir" "set:github" change checks 77 --text
+  expect_rc 0
+  [ "$planning_out" = "none" ] || { __ok=0; __why="${__why}no checks: stdout $planning_out, expected none\n"; }
+  [ -z "$planning_err" ] || { __ok=0; __why="${__why}no checks: stderr $planning_err, expected empty\n"; }
+  forge_fake_gh "$dir" 8 $'build\tpending\n' ""
+  forge_run "$dir" "$dir" "set:github" change checks 77 --text
+  expect_rc 8
+  expect_empty_out
+  expect_err "pending"
+  forge_fake_gh "$dir" 1 "" "error: $stem"$'\n'
+  forge_run "$dir" "$dir" "set:github" change checks 77 --text
+  expect_rc 1
+  expect_empty_out
+  forge_fake_gh "$dir" 0 $'build\tpass\n' ""
+  forge_run "$dir" "$dir" "set:github" change checks 77 --text
+  expect_rc 0
+  [ "$planning_out" = $'build\tpass' ] || { __ok=0; __why="${__why}pass: stdout $planning_out, expected the CLI's row\n"; }
+}
+
+# forge-change-checks-watch (#694) — `change checks --branch B --watch` is `pr checks B --watch`
+# with the CLI's stdout, stderr and status untouched: its no-checks answer stays in its own words
+# and on its own stream, and pending's status 8 is the caller's.
+# mutant:694-gh-watch-dropped — --watch is not passed on.
+# mutant:694-gh-watch-merged-streams — the CLI's stderr is folded into stdout.
+case_forge_change_checks_watch() {
+  local dir; dir="$(mk_fixture forge-change-checks-watch)"
+  local stem="no checks reported on the 'claude/12-thing' branch"
+  build_argv_gh "$dir"
+  forge_call "$dir" '<pr><checks><claude/12-thing><--watch>' change checks --branch claude/12-thing --watch
+  forge_fake_gh "$dir" 1 "" "$stem"$'\n'
+  forge_run "$dir" "$dir" "set:github" change checks --branch claude/12-thing --watch
+  expect_rc 1
+  expect_empty_out
+  expect_err "$stem"
+  forge_fake_gh "$dir" 8 $'table\n' $'warning\n'
+  forge_run "$dir" "$dir" "set:github" change checks --branch claude/12-thing --watch
+  expect_rc 8
+  [ "$planning_out" = "table" ] || { __ok=0; __why="${__why}watch stdout: $planning_out, expected table\n"; }
+  [ "$planning_err" = "warning" ] || { __ok=0; __why="${__why}watch stderr: $planning_err, expected warning\n"; }
+}
+
+# forge-change-create-argv (#694) — `change create` is `pr create` with --title, --body-file and
+# the optional --head as given. --head takes any acceptable branch name, digits only included.
+# mutant:694-gh-create-head-dropped — only the title and body reach the CLI.
+case_forge_change_create_argv() {
+  local dir; dir="$(mk_fixture forge-change-create-argv)"
+  build_argv_gh "$dir"
+  printf 'text\n' > "$dir/a body.md"
+  forge_call "$dir" '<pr><create><--title><A title (#7)><--body-file><a body.md>' \
+    change create --title 'A title (#7)' --body-file 'a body.md'
+  forge_call "$dir" '<pr><create><--title><T><--body-file><a body.md><--head><claude/7-a#b>' \
+    change create --title T --body-file 'a body.md' --head 'claude/7-a#b'
+  forge_call "$dir" '<pr><create><--title><T><--body-file><a body.md><--head><123>' \
+    change create --title T --body-file 'a body.md' --head 123
+}
+
+# forge-change-edit-argv (#694) — `change edit` is `pr edit`, the branch as the bare argument when
+# --branch names one, and no argument before --body-file when it does not.
+# mutant:694-gh-edit-branch-flag — the --branch flag itself is handed to the CLI.
+case_forge_change_edit_argv() {
+  local dir; dir="$(mk_fixture forge-change-edit-argv)"
+  build_argv_gh "$dir"
+  printf 'text\n' > "$dir/a body.md"
+  forge_call "$dir" '<pr><edit><--body-file><a body.md>' change edit --body-file 'a body.md'
+  forge_call "$dir" '<pr><edit><claude/7-x><--body-file><a body.md>' \
+    change edit --branch claude/7-x --body-file 'a body.md'
+}
+
+# forge-change-update-branch-argv (#694) — `change update-branch N` is `pr update-branch N`.
+# mutant:694-gh-update-branch-rebase — the backend adds --rebase.
+case_forge_change_update_branch_argv() {
+  local dir; dir="$(mk_fixture forge-change-update-branch-argv)"
+  build_argv_gh "$dir"
+  forge_call "$dir" '<pr><update-branch><9>' change update-branch 9
+}
+
+# forge-change-merge-argv (#694) — with no settings file at all, `change merge` is `pr merge` with
+# the number, the method and the head pin (40 or 64 hex digits) as given, and a failing CLI's status
+# is the caller's.
+# mutant:694-gh-merge-pin-dropped — the head pin is not passed on.
+# mutant:694-forge-merge-commit-40-only — a 64-digit pin is refused.
+case_forge_change_merge_argv() {
+  local dir m; dir="$(mk_fixture forge-change-merge-argv)"
+  build_argv_gh "$dir"
+  for m in --squash --merge --rebase; do
+    forge_call "$dir" "<pr><merge><7><$m><--match-head-commit><$forge_sha40>" \
+      change merge 7 "$m" --match-head-commit "$forge_sha40"
+  done
+  forge_call "$dir" "<pr><merge><7><--squash><--match-head-commit><$forge_sha64>" \
+    change merge 7 --squash --match-head-commit "$forge_sha64"
+  forge_fake_gh "$dir" 1 "" $'head changed\n'
+  forge_run "$dir" "$dir" "set:github" change merge 7 --squash --match-head-commit "$forge_sha40"
+  expect_rc 1
+  expect_err "head changed"
+}
+
+# forge-ci-runs-argv (#694) — `ci runs` is `run list` with its flags in the order given, the
+# workflow name as ONE argument up to 100 characters.
+# mutant:694-forge-workflow-no-spaces — a workflow name holding a space is refused.
+# mutant:694-forge-workflow-short — the length limit is below 100.
+case_forge_ci_runs_argv() {
+  local dir long; dir="$(mk_fixture forge-ci-runs-argv)"
+  long="$(printf 'w%.0s' $(seq 1 100))"
+  build_argv_gh "$dir"
+  forge_call "$dir" "<run><list><--workflow><CI build v1.2_x-y><--commit><$forge_sha40><--event><push><--limit><20><--json><databaseId,status,conclusion><--jq><.[0]>" \
+    ci runs --workflow 'CI build v1.2_x-y' --commit "$forge_sha40" --event push --limit 20 --json databaseId,status,conclusion --jq '.[0]'
+  forge_call "$dir" "<run><list><--workflow><$long><--commit><$forge_sha64><--event><push><--limit><1><--json><status>" \
+    ci runs --workflow "$long" --commit "$forge_sha64" --event push --limit 1 --json status
+}
+
+# forge-ci-run-log-argv (#694) — `ci run-log ID` is `run view ID --log-failed`.
+# mutant:694-gh-run-log-full — the whole log is asked for, not the failed steps'.
+case_forge_ci_run_log_argv() {
+  local dir; dir="$(mk_fixture forge-ci-run-log-argv)"
+  build_argv_gh "$dir"
+  forge_call "$dir" '<run><view><12345><--log-failed>' ci run-log 12345
+}
+
+# forge-repo-create-argv (#694) — `repo create` passes the name and the visibility flag given,
+# adds `--source . --remote origin`, and keeps --host from the CLI.
+# mutant:694-gh-repo-create-private — the visibility is always --private.
+# mutant:694-gh-repo-create-no-remote — the source and remote flags are dropped.
+case_forge_repo_create_argv() {
+  local dir v; dir="$(mk_fixture forge-repo-create-argv)"
+  build_argv_gh "$dir"
+  for v in --private --public --internal; do
+    forge_call "$dir" "<repo><create><demo><$v><--source><.><--remote><origin>" \
+      repo create demo "$v" --host github
+  done
+  forge_call "$dir" '<repo><create><acme/demo.x><--private><--source><.><--remote><origin>' \
+    repo create acme/demo.x --private --host github
+}
+
+# forge-repo-list-argv (#694) — `repo list --host github` is `repo list`, without the --host pair.
+# mutant:694-gh-repo-list-verb — the backend runs `repo view`.
+case_forge_repo_list_argv() {
+  local dir; dir="$(mk_fixture forge-repo-list-argv)"
+  build_argv_gh "$dir"
+  forge_call "$dir" '<repo><list>' repo list --host github
+}
+
+# forge-host-choice (#694) — --host names the backend over every other rung: a HARNESS_FORGE value
+# (the other host, or a bad one), a `## Forge` section and a gitlab origin, and no origin or
+# repository at all. `--host gitlab`, with no such backend installed, exits 3 with no CLI call even
+# when HARNESS_FORGE says github.
+# mutant:694-forge-host-ignored — --host is consumed and then not used.
+# mutant:694-forge-host-after-env — HARNESS_FORGE is tried before --host.
+case_forge_host_choice() {
+  local dir repo hf; dir="$(mk_fixture forge-host-choice)"
+  build_argv_gh "$dir"
+  repo="$(forge_mk_repo "$dir" work https://gitlab.com/o/r.git)"
+  forge_claude "$repo" $'## Forge\n\n```\nhost: gitlab\n```'
+  for hf in unset set:gitlab set:bogus; do
+    rm -f "$dir/.argv-calls"
+    forge_run "$dir" "$repo" "$hf" auth check --host github
+    expect_rc 0
+    expect_argv "$dir" '<auth><status>'
+  done
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" unset repo list --host github
+  expect_rc 0
+  expect_argv "$dir" '<repo><list>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" auth check --host gitlab
+  expect_rc 3
+  expect_empty_out
+  expect_err "backend 'gitlab' is not installed"
+  forge_run "$dir" "$dir" "set:github" repo create demo --private --host gitlab
+  expect_rc 3
+  forge_run "$dir" "$dir" "set:github" repo list --host gitlab
+  expect_rc 3
+  if [ -e "$dir/.argv-calls" ]; then __ok=0; __why="${__why}--host gitlab: the CLI was called\n"; fi
+}
+
+# forge-reject-part6-issue (#694) — every shape the issue additions do not accept exits 2 from
+# forge.sh itself, no CLI call. One row per validation clause:
+#   --body-file, for a comment and a create: missing file, directory, empty value, a readable file
+#     whose name starts with a dash, an unreadable file (not run as root), --body and --body-file
+#     together, another flag in its place;
+#   issue create: no body value for --body-file; --milestone with no value, not last, given twice,
+#     empty, with a leading dash, with a newline;
+#   issue list: --milestone without --direct, twice, empty, leading dash, control character, no
+#     value; --state all without --direct;
+#   issue block: no list, no number, a non-numeric issue, an empty, non-numeric, leading-comma,
+#     trailing-comma or double-comma list, a second list argument.
+# mutant:694-forge-body-file-dash — accepts a file name starting with a dash.
+# mutant:694-forge-body-file-regular — drops the regular-file test, so a directory is accepted.
+# mutant:694-forge-body-file-readable — drops the readable test.
+# mutant:694-forge-comment-body-file-unchecked — `issue comment` takes any --body-file value.
+# mutant:694-forge-create-body-file-unchecked — `issue create` takes any --body-file value.
+# mutant:694-forge-create-milestone-not-last — anything may follow --milestone.
+# mutant:694-forge-create-milestone-unchecked — `issue create` takes any title.
+# mutant:694-forge-list-milestone-unchecked — `issue list` takes any title.
+# mutant:694-forge-list-milestone-twice — --milestone may be repeated.
+# mutant:694-forge-list-milestone-without-direct — --milestone needs no --direct.
+# mutant:694-forge-list-all-without-direct — --state all needs no --direct.
+# mutant:694-forge-title-dash — a title may start with a dash.
+# mutant:694-forge-title-control — a title may hold a control character.
+# mutant:694-forge-block-argc — `issue block` takes extra arguments.
+# mutant:694-forge-block-number — the blocked issue need not be a number.
+# mutant:694-forge-block-list-unchecked — any blocker list is accepted.
+# mutant:694-forge-block-leading-comma — the list may start with a comma.
+# mutant:694-forge-block-trailing-comma — the list may end with a comma.
+# mutant:694-forge-block-double-comma — the list may hold an empty element.
+case_forge_reject_part6_issue() {
+  local dir; dir="$(mk_fixture forge-reject-part6-issue)"
+  build_argv_gh "$dir"
+  printf 'text\n' > "$dir/body"
+  printf 'text\n' > "$dir/-body"
+  mkdir -p "$dir/adir"
+  forge_reject "$dir" issue comment 7 --body-file nofile
+  expect_err "forge.sh: issue comment: --body-file 'nofile' is not a readable file"
+  forge_reject "$dir" issue comment 7 --body-file adir
+  forge_reject "$dir" issue comment 7 --body-file ''
+  forge_reject "$dir" issue comment 7 --body-file -body
+  forge_reject "$dir" issue comment 7 --body x --body-file body
+  forge_reject "$dir" issue create --title t --body-file nofile
+  expect_err "forge.sh: issue create: --body-file 'nofile' is not a readable file"
+  forge_reject "$dir" issue create --title t --body-file adir
+  forge_reject "$dir" issue create --title t --body-file ''
+  forge_reject "$dir" issue create --title t --body-file -body
+  forge_reject "$dir" issue create --title t --body-file
+  forge_reject "$dir" issue create --title t --body x --body-file body
+  forge_reject "$dir" issue create --title t --body-file body --body x
+  # As root a mode of 000 stops no read, so the row would assert nothing.
+  printf 'text\n' > "$dir/noread"
+  chmod 000 "$dir/noread"
+  if [ ! -r "$dir/noread" ]; then
+    forge_reject "$dir" issue comment 7 --body-file noread
+  fi
+  forge_reject "$dir" issue create --title t --body b --milestone
+  forge_reject "$dir" issue create --title t --body b --milestone m --label x
+  forge_reject "$dir" issue create --title t --body b --milestone m --milestone n
+  forge_reject "$dir" issue create --title t --body b --milestone ''
+  forge_reject "$dir" issue create --title t --body b --milestone -m
+  forge_reject "$dir" issue create --title t --body b --milestone $'a\nb'
+  forge_reject "$dir" issue list --state open --milestone m --json number
+  forge_reject "$dir" issue list --direct --milestone m --milestone n --state open --json number
+  forge_reject "$dir" issue list --direct --milestone '' --state open --json number
+  forge_reject "$dir" issue list --direct --milestone -m --state open --json number
+  forge_reject "$dir" issue list --direct --milestone $'a\tb' --state open --json number
+  forge_reject "$dir" issue list --direct --state open --json number --milestone
+  forge_reject "$dir" issue list --state all --json number
+  forge_reject "$dir" issue block 7
+  forge_reject "$dir" issue block
+  forge_reject "$dir" issue block x 8
+  forge_reject "$dir" issue block 7 ''
+  forge_reject "$dir" issue block 7 x
+  forge_reject "$dir" issue block 7 ,8
+  forge_reject "$dir" issue block 7 8,
+  forge_reject "$dir" issue block 7 8,,9
+  forge_reject "$dir" issue block 7 '8, 9'
+  forge_reject "$dir" issue block 7 8 9
+}
+
+# forge-reject-part6-change (#694) — every shape the change additions do not accept exits 2 from
+# forge.sh itself, no CLI call. One row per validation clause:
+#   view by number: an empty --jq, another flag for --jq, --jq with no filter, an extra argument;
+#   checks: --text misspelt, a non-numeric number with --text, --jq on the --json form; --branch
+#     with no --watch, another flag for --watch, an all-digit, dash-led or malformed branch, an
+#     extra argument;
+#   create: no body file, --title not first or empty, --body in place of --body-file, a missing
+#     body file, --head misspelt, without a value or with a malformed branch, an extra argument;
+#   edit: no arguments, a number, another flag, a missing body file, an extra argument, --branch
+#     with no branch, an all-digit or malformed branch;
+#   update-branch: no number, a non-numeric one, an extra argument;
+#   merge: no method, two methods, no pin, an unknown method, a non-numeric number, another flag
+#     for --match-head-commit, a pin of 39 or 41 digits, upper-case or non-hex, an extra argument.
+# mutant:694-forge-change-number-argc — the number form takes extra arguments.
+# mutant:694-forge-checks-number-jq — `change checks N --json F` takes a --jq pair too.
+# mutant:694-forge-change-create-argc — `change create` takes extra arguments.
+# mutant:694-forge-edit-argc — `change edit` without --branch takes extra arguments.
+# mutant:694-forge-view-number-jq-flag — the sixth argument of the number form need not be --jq.
+# mutant:694-forge-view-number-jq-empty — an empty filter is accepted.
+# mutant:694-forge-checks-text-flag — any fourth argument of `change checks N X` is accepted.
+# mutant:694-forge-checks-text-number — the number of the --text form is not checked.
+# mutant:694-forge-watch-flag — any fifth argument of the --branch form is accepted.
+# mutant:694-forge-watch-argc — the --branch form takes extra arguments.
+# mutant:694-forge-watch-branch — the watched branch is not checked.
+# mutant:694-forge-watch-digits — an all-digit branch is accepted.
+# mutant:694-forge-change-create-title-flag — --title need not come first.
+# mutant:694-forge-change-create-title-empty — an empty title is accepted.
+# mutant:694-forge-change-create-body-flag — --body-file is not required by name.
+# mutant:694-forge-change-create-body-unchecked — any --body-file value is accepted.
+# mutant:694-forge-change-create-head-flag — the seventh argument need not be --head.
+# mutant:694-forge-change-create-head-unchecked — any head branch is accepted.
+# mutant:694-forge-edit-branch — the edited branch is not checked.
+# mutant:694-forge-edit-digits — an all-digit branch is accepted.
+# mutant:694-forge-edit-branch-body-flag — the fifth argument need not be --body-file.
+# mutant:694-forge-edit-branch-body-unchecked — any body file is accepted with --branch.
+# mutant:694-forge-edit-body-flag — the third argument need not be --body-file.
+# mutant:694-forge-edit-body-unchecked — any body file is accepted without --branch.
+# mutant:694-forge-update-branch-number — the number is not checked.
+# mutant:694-forge-update-branch-argc — extra arguments are accepted.
+# mutant:694-forge-merge-argc — extra arguments are accepted.
+# mutant:694-forge-merge-number — the number is not checked.
+# mutant:694-forge-merge-method — any method argument is accepted.
+# mutant:694-forge-merge-pin-flag — the pin need not be named --match-head-commit.
+# mutant:694-forge-merge-pin-unchecked — any pin value is accepted.
+# mutant:694-forge-merge-pin-any-length — a pin of any length is accepted.
+# mutant:694-forge-commit-nonhex — a pin need not be lower-case hexadecimal.
+case_forge_reject_part6_change() {
+  local dir m p; dir="$(mk_fixture forge-reject-part6-change)"
+  build_argv_gh "$dir"
+  printf 'text\n' > "$dir/body"
+  forge_reject "$dir" change view 7 --json state --jq ''
+  forge_reject "$dir" change view 7 --json state --bogus .state
+  forge_reject "$dir" change view 7 --json state --jq
+  forge_reject "$dir" change checks 7 --txt
+  forge_reject "$dir" change checks 7x --text
+  forge_reject "$dir" change checks --branch b
+  forge_reject "$dir" change checks --branch b --text
+  forge_reject "$dir" change checks --branch 123 --watch
+  forge_reject "$dir" change checks --branch -x --watch
+  forge_reject "$dir" change checks --branch 'a b' --watch
+  forge_reject "$dir" change checks --branch b --watch extra
+  forge_reject "$dir" change create --title t
+  forge_reject "$dir" change create --bogus t --body-file body
+  forge_reject "$dir" change create --title '' --body-file body
+  forge_reject "$dir" change create --title t --body body
+  forge_reject "$dir" change create --title t --body-file nofile
+  forge_reject "$dir" change create --title t --body-file body --base main
+  forge_reject "$dir" change create --title t --body-file body --head
+  forge_reject "$dir" change create --title t --body-file body --head -x
+  forge_reject "$dir" change create --title t --body-file body --head a..b
+  forge_reject "$dir" change create --title t --body-file body --head b extra
+  forge_reject "$dir" change checks 7 --json a --jq .x
+  forge_reject "$dir" change view 7 --json a --jq .x extra
+  forge_reject "$dir" change edit
+  forge_reject "$dir" change edit --body-file body extra
+  forge_reject "$dir" change edit 7 --body-file body
+  forge_reject "$dir" change edit --body body
+  forge_reject "$dir" change edit --body-file nofile
+  forge_reject "$dir" change edit --branch --body-file body
+  forge_reject "$dir" change edit --branch 123 --body-file body
+  forge_reject "$dir" change edit --branch a..b --body-file body
+  forge_reject "$dir" change edit --branch b --body body
+  forge_reject "$dir" change edit --branch b --body-file nofile
+  forge_reject "$dir" change update-branch
+  forge_reject "$dir" change update-branch x
+  forge_reject "$dir" change update-branch 7 --rebase
+  forge_reject "$dir" change merge 7 --match-head-commit "$forge_sha40"
+  forge_reject "$dir" change merge 7 --squash --rebase --match-head-commit "$forge_sha40"
+  forge_reject "$dir" change merge 7 --squash --rebase "$forge_sha40"
+  forge_reject "$dir" change merge 7 --squash
+  forge_reject "$dir" change merge 7 --auto --match-head-commit "$forge_sha40"
+  forge_reject "$dir" change merge x --squash --match-head-commit "$forge_sha40"
+  forge_reject "$dir" change merge 7 --squash --match-head "$forge_sha40"
+  for p in "${forge_sha40%?}" "${forge_sha40}0" "${forge_sha64%?}" "${forge_sha64}0" \
+    ABCDEF0123456789ABCDEF0123456789ABCDEF01 g123456789abcdef0123456789abcdef01234567 ''; do
+    forge_reject "$dir" change merge 7 --squash --match-head-commit "$p"
+  done
+  for m in --admin --auto; do
+    forge_reject "$dir" change merge 7 --squash --match-head-commit "$forge_sha40" "$m"
+  done
+}
+
+# forge-reject-part6-ci-repo (#694) — every shape `ci`, `repo create`, `repo list` and `--host` do
+# not accept exits 2 from forge.sh itself, no CLI call. One row per validation clause:
+#   ci: no verb, an unknown verb; runs with too few or an odd number of arguments, each flag
+#     misplaced, a workflow that is empty, dash-led, outside the grammar or 101 characters, a commit
+#     that is short or upper-case, an event other than push, a non-numeric limit, a bad field list,
+#     another flag for --jq, an empty --jq; run-log with no id, a non-numeric one, an extra argument;
+#   repo create: a wrong argument count, no --host, a dash-led slug, a name that is neither a name
+#     nor a slug, another visibility, a misspelt --host, a bad host;
+#   repo list: no --host, a misspelt one, a bad host, an extra argument;
+#   auth: a bad or missing --host value, a misspelt flag, --host on whoami, --host before check.
+# mutant:694-forge-ci-verb-unchecked — any `ci` verb is accepted.
+# mutant:694-forge-ci-workflow-flag — --workflow need not come first.
+# mutant:694-forge-ci-workflow-unchecked — any workflow name is accepted.
+# mutant:694-forge-ci-argc — `ci runs` takes extra arguments.
+# mutant:694-forge-ci-workflow-empty — an empty workflow name is accepted.
+# mutant:694-forge-ci-workflow-long — the length limit is dropped.
+# mutant:694-forge-ci-workflow-dash — a leading dash is accepted.
+# mutant:694-forge-ci-commit-flag — --commit is not required by name.
+# mutant:694-forge-ci-commit-unchecked — any commit value is accepted.
+# mutant:694-forge-ci-event-flag — --event is not required by name.
+# mutant:694-forge-ci-event-any — any event is accepted.
+# mutant:694-forge-ci-limit-flag — --limit is not required by name.
+# mutant:694-forge-ci-limit-unchecked — any limit is accepted.
+# mutant:694-forge-ci-json-flag — --json is not required by name.
+# mutant:694-forge-ci-fields-unchecked — any field list is accepted.
+# mutant:694-forge-ci-jq-flag — the eleventh argument need not be --jq.
+# mutant:694-forge-ci-jq-empty — an empty filter is accepted.
+# mutant:694-forge-run-log-argc — extra arguments are accepted.
+# mutant:694-forge-run-log-number — the run id is not checked.
+# mutant:694-forge-repo-create-argc — extra arguments are accepted.
+# mutant:694-forge-repo-create-dash — a slug may start with a dash.
+# mutant:694-forge-repo-create-name — any name is accepted.
+# mutant:694-forge-repo-create-visibility — any visibility argument is accepted.
+# mutant:694-forge-repo-create-host-flag — --host is not required by name.
+# mutant:694-forge-repo-list-argc — extra arguments are accepted.
+# mutant:694-forge-repo-list-host-flag — --host is not required by name.
+# mutant:694-forge-host-value — any --host value is accepted.
+# mutant:694-forge-auth-host-verb — `auth whoami` takes --host too.
+# mutant:694-forge-auth-host-flag — --host is not required by name after `auth check`.
+case_forge_reject_part6_ci_repo() {
+  local dir long s; dir="$(mk_fixture forge-reject-part6-ci-repo)"
+  s="$forge_sha40"
+  long="$(printf 'w%.0s' $(seq 1 101))"
+  build_argv_gh "$dir"
+  forge_reject "$dir" ci
+  forge_reject "$dir" ci list
+  forge_reject "$dir" ci runs
+  forge_reject "$dir" ci runs --workflow w --commit "$s" --event push --limit 1
+  forge_reject "$dir" ci runs --workflow w --commit "$s" --event push --limit 1 --json a extra
+  forge_reject "$dir" ci runs --flow w --commit "$s" --event push --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow '' --commit "$s" --event push --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow -w --commit "$s" --event push --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow 'a/b' --commit "$s" --event push --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow "$long" --commit "$s" --event push --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow w --sha "$s" --event push --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow w --commit abc123 --event push --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow w --commit ABCDEF0123456789ABCDEF0123456789ABCDEF01 --event push --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow w --commit "$s" --on push --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow w --commit "$s" --event pull_request --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow w --commit "$s" --event push --max 1 --json a
+  forge_reject "$dir" ci runs --workflow w --commit "$s" --event push --limit x --json a
+  forge_reject "$dir" ci runs --workflow w --commit "$s" --event push --limit 1 --fields a
+  forge_reject "$dir" ci runs --workflow w --commit "$s" --event push --limit 1 --json 'a b'
+  forge_reject "$dir" ci runs --workflow w --commit "$s" --event push --limit 1 --json a --template x
+  forge_reject "$dir" ci runs --workflow w --commit "$s" --event push --limit 1 --json a --jq ''
+  forge_reject "$dir" ci run-log
+  forge_reject "$dir" ci run-log x
+  forge_reject "$dir" ci run-log 7 --log
+  forge_reject "$dir" repo create
+  forge_reject "$dir" repo create demo --private
+  forge_reject "$dir" repo create demo --private --host github extra
+  forge_reject "$dir" repo create -o/demo --private --host github
+  forge_reject "$dir" repo create 'a b' --private --host github
+  forge_reject "$dir" repo create -demo --private --host github
+  forge_reject "$dir" repo create demo --secret --host github
+  forge_reject "$dir" repo create demo --private --on github
+  forge_reject "$dir" repo create demo --private --host bitbucket
+  forge_reject "$dir" repo list
+  forge_reject "$dir" repo list --on github
+  forge_reject "$dir" repo list --host ''
+  forge_reject "$dir" repo list --host github extra
+  forge_reject "$dir" auth check --host GitHub
+  forge_reject "$dir" auth check --host
+  forge_reject "$dir" auth check --on github
+  forge_reject "$dir" auth check --host github extra
+  forge_reject "$dir" auth whoami --host github
+  forge_reject "$dir" auth --host github check
+}
+
+# forge_settings FILE TEXT — writes one settings file, making its directory.
+forge_settings() {
+  mkdir -p "${1%/*}"
+  printf '%s' "$2" > "$1"
+}
+
+# forge_merge DIR CWD — one well-formed `change merge` from CWD, the recorder's log cleared first.
+forge_merge() {
+  rm -f "$1/.argv-calls"
+  forge_run "$1" "$2" "set:github" change merge 7 --squash --match-head-commit "$forge_sha40"
+}
+
+# forge_merge_refused DIR CWD NEEDLE — the merge is refused: exit 5, empty stdout, no CLI call, one
+# stderr line, from forge.sh, holding NEEDLE.
+forge_merge_refused() {
+  forge_merge "$1" "$2"
+  [ "$planning_rc" -eq 5 ] || { __ok=0; __why="${__why}refused [$3]: rc $planning_rc, expected 5\n"; }
+  [ -z "$planning_out" ] || { __ok=0; __why="${__why}refused [$3]: stdout '$planning_out', expected empty\n"; }
+  if [ -e "$1/.argv-calls" ]; then __ok=0; __why="${__why}refused [$3]: the CLI was called\n"; fi
+  case "$planning_err" in
+    *$'\n'*) __ok=0; __why="${__why}refused [$3]: more than one stderr line\n" ;;
+    "forge.sh: change merge refused: "*) ;;
+    *) __ok=0; __why="${__why}refused [$3]: stderr is not the refusal line\n" ;;
+  esac
+  expect_err "$3"
+}
+
+# forge_merge_allowed DIR CWD LABEL — the merge reaches the CLI.
+forge_merge_allowed() {
+  forge_merge "$1" "$2"
+  [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}allowed [$3]: rc $planning_rc, expected 0\n"; }
+  expect_argv "$1" "<pr><merge><7><--squash><--match-head-commit><$forge_sha40>"
+}
+
+# forge-change-merge-denied (#694) — `change merge` exits 5, naming the file and the literal, when
+# any one of the project settings file, the project's local one (both under the git toplevel, from
+# a subdirectory too) or the user-level one (CLAUDE_CONFIG_DIR, else HOME/.claude) has a
+# permissions.deny entry starting with either merge literal. No other entry's text is printed. The
+# check runs after the argument check (a malformed merge still exits 2) and before the backend
+# choice (a bad HARNESS_FORGE still exits 5).
+# mutant:694-forge-merge-check-dropped — the settings check is not run.
+# mutant:694-forge-merge-check-late — the check runs only after a backend is chosen.
+# mutant:694-forge-settings-project-unread — the project settings file is not read.
+# mutant:694-forge-settings-local-unread — the local settings file is not read.
+# mutant:694-forge-settings-user-unread — the user-level file is not read.
+# mutant:694-forge-settings-config-dir-ignored — CLAUDE_CONFIG_DIR is ignored.
+# mutant:694-forge-settings-config-dir-empty — an empty CLAUDE_CONFIG_DIR is used as it is, not
+#   replaced by HOME/.claude.
+# mutant:694-forge-settings-cwd-not-toplevel — the project files are looked for under the current
+#   directory, so a run from a subdirectory misses them.
+# mutant:694-forge-settings-gh-literal — a deny of the host CLI's merge is not recognised.
+# mutant:694-forge-settings-forge-literal — a deny of the layer's merge is not recognised.
+# mutant:694-forge-settings-file-printed — the refusal line carries the file's own text.
+case_forge_change_merge_denied() {
+  local dir repo file lit; dir="$(mk_fixture forge-change-merge-denied)"
+  build_argv_gh "$dir"
+  repo="$(forge_mk_repo "$dir" work)"
+  mkdir -p "$repo/sub/deeper"
+  forge_merge_allowed "$dir" "$repo" "no settings file"
+  for file in "$repo/.claude/settings.json" "$repo/.claude/settings.local.json" "$dir/home/.claude/settings.json"; do
+    for lit in 'Bash(gh pr merge' 'Bash(forge.sh change merge'; do
+      forge_settings "$file" "{\"permissions\":{\"allow\":[\"Bash(ls:*)\"],\"deny\":[\"Bash(git push --force:*)\",\"$lit:*)\"]}}"
+      forge_merge_refused "$dir" "$repo" "${file#"$dir"} has a permissions.deny entry starting $lit"
+      case "$planning_err" in
+        *"push --force"*) __ok=0; __why="${__why}another entry's text was printed\n" ;;
+      esac
+      rm -f "$file"
+    done
+  done
+  forge_settings "$repo/.claude/settings.json" '{"permissions":{"deny":["Bash(gh pr merge *)","Bash(forge.sh change merge)"]}}'
+  forge_merge_refused "$dir" "$repo" "starting Bash(forge.sh change merge and Bash(gh pr merge"
+  forge_merge_refused "$dir" "$repo/sub/deeper" "/work/.claude/settings.json has"
+  # After the argument check, before the backend choice.
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$repo" "set:github" change merge 7 --squash
+  expect_rc 2
+  forge_run "$dir" "$repo" "set:bogus" change merge 7 --squash --match-head-commit "$forge_sha40"
+  expect_rc 5
+  rm -f "$repo/.claude/settings.json"
+  # CLAUDE_CONFIG_DIR replaces HOME/.claude.
+  forge_settings "$dir/cfg/settings.json" '{"permissions":{"deny":["Bash(gh pr merge:*)"]}}'
+  forge_config_dir="$dir/cfg"
+  forge_merge_refused "$dir" "$repo" "/cfg/settings.json has"
+  forge_no_home=1
+  forge_merge_refused "$dir" "$repo" "/cfg/settings.json has"
+  forge_no_home=""
+  rm -f "$dir/cfg/settings.json"
+  forge_settings "$dir/home/.claude/settings.json" '{"permissions":{"deny":["Bash(gh pr merge:*)"]}}'
+  forge_merge_allowed "$dir" "$repo" "CLAUDE_CONFIG_DIR set, the deny is in HOME only"
+  forge_config_dir=""
+  # An empty CLAUDE_CONFIG_DIR counts as unset.
+  forge_config_empty=1
+  forge_merge_refused "$dir" "$repo" "/home/.claude/settings.json has"
+  forge_config_empty=""
+  # Outside a repository the user-level file is still read.
+  forge_merge_refused "$dir" "$dir" "/home/.claude/settings.json has"
+}
+
+# forge-change-merge-doubt (#694) — `change merge` exits 5 when it cannot establish that nothing
+# denies it: a settings file that is empty, does not parse, holds two documents, is not an object,
+# has a `permissions` or `permissions.deny` of the wrong type or a deny entry that is not a string;
+# a file that holds a NUL byte, or whose bytes `tr` and `wc` cannot count; a settings path that is a
+# directory or a dangling link; a path whose nearest existing ancestor is a dangling link, a regular
+# file or a directory that cannot be searched, a readable one several levels up included (an
+# unreadable file and the unsearchable directories are not run as root); no jq; neither
+# CLAUDE_CONFIG_DIR nor HOME.
+# mutant:694-forge-settings-nul-unchecked — a file holding a NUL byte is handed to jq.
+# mutant:694-forge-settings-count-unchecked — a byte count that is not a number is not looked for.
+# mutant:694-forge-settings-count-status — a failing `tr` whose output still counts right passes.
+# mutant:694-forge-settings-total-status — a failing count of the whole file whose output is right
+#   passes.
+# mutant:694-forge-settings-ancestor-unwalked — only the immediate parent is looked at, so a missing
+#   one counts as holding no file.
+# mutant:694-forge-settings-ancestor-not-dir — an existing ancestor that is not a directory passes.
+# mutant:694-forge-settings-ancestor-dangling — the walk steps over a dangling link.
+# mutant:694-forge-settings-ancestor-readable-only — an ancestor that can be read but not searched
+#   passes.
+# mutant:694-forge-settings-empty-accepted — a file with no document passes.
+# mutant:694-forge-settings-two-documents — only the first document is judged.
+# mutant:694-forge-settings-unparseable-accepted — a jq failure passes.
+# mutant:694-forge-settings-not-object — a top level that is not an object passes.
+# mutant:694-forge-settings-permissions-type — a `permissions` of the wrong type passes.
+# mutant:694-forge-settings-deny-type — a `deny` of the wrong type passes.
+# mutant:694-forge-settings-deny-entry-type — a deny entry that is not a string is skipped.
+# mutant:694-forge-settings-regular-unchecked — a directory is handed to jq.
+# mutant:694-forge-settings-readable-unchecked — an unreadable file is handed to jq.
+# mutant:694-forge-settings-dangling-link — a dangling link counts as no file.
+# mutant:694-forge-settings-parent-unchecked — a directory that cannot be searched counts as holding
+#   no file.
+# mutant:694-forge-settings-jq-unchecked — a missing jq is not looked for.
+# mutant:694-forge-settings-no-home-unchecked — neither variable set is not looked for.
+case_forge_change_merge_doubt() {
+  local dir repo file body; dir="$(mk_fixture forge-change-merge-doubt)"
+  build_argv_gh "$dir"
+  repo="$(forge_mk_repo "$dir" work)"
+  file="$repo/.claude/settings.json"
+  for body in '' '{"permissions":' '{} {"permissions":{"deny":["Bash(gh pr merge:*)"]}}' '[]' 'null' \
+    '"text"' '{"permissions":"x"}' '{"permissions":[]}' '{"permissions":false}' \
+    '{"permissions":{"deny":{}}}' '{"permissions":{"deny":"Bash(ls:*)"}}' \
+    '{"permissions":{"deny":false}}' '{"permissions":{"deny":["Bash(ls:*)",1]}}'; do
+    forge_settings "$file" "$body"
+    forge_merge_refused "$dir" "$repo" "/work/.claude/settings.json is not a JSON object"
+  done
+  rm -f "$file"
+  mkdir -p "$file"
+  forge_merge_refused "$dir" "$repo" "/work/.claude/settings.json is not a readable file"
+  rmdir "$file"
+  ln -s "$dir/nowhere" "$file"
+  forge_merge_refused "$dir" "$repo" "/work/.claude/settings.json is not a readable file"
+  rm -f "$file"
+  # As root a mode of 000 stops no read, so these two rows would assert nothing.
+  forge_settings "$file" '{}'
+  chmod 000 "$file"
+  if [ ! -r "$file" ]; then
+    forge_merge_refused "$dir" "$repo" "/work/.claude/settings.json is not a readable file"
+  fi
+  chmod 600 "$file"
+  chmod 000 "$repo/.claude"
+  if [ ! -x "$repo/.claude" ]; then
+    forge_merge_refused "$dir" "$repo" "/work/.claude cannot be searched"
+  fi
+  chmod 700 "$repo/.claude"
+  forge_merge_allowed "$dir" "$repo" "the file is readable again"
+  # A NUL byte. The files are written through printf's format, since forge_settings' argument
+  # cannot hold one.
+  for body in '{}\000{"permissions":{"deny":["Bash(gh pr merge:*)"]}}' \
+    '{"permissions":{"deny":[]}}\000garbage' '{}\000\000\000'; do
+    printf "$body" > "$file"
+    forge_merge_refused "$dir" "$repo" "/work/.claude/settings.json holds a NUL byte"
+  done
+  # A byte count that cannot be trusted: a `wc` that prints no number, a `tr` that passes the bytes
+  # through and then fails, and a `wc` whose first call counts right and then fails.
+  forge_settings "$file" '{}'
+  mkdir -p "$dir/badwc" "$dir/badtr" "$dir/badtotal"
+  printf '#!%s\nprintf "x\\n"\n' "$bash_bin" > "$dir/badwc/wc"
+  printf '#!%s\ncat\nexit 1\n' "$bash_bin" > "$dir/badtr/tr"
+  printf '#!%s\n%q "$@"\n[ -e %q ] && exit 0\n: > %q\nexit 1\n' \
+    "$bash_bin" "$(command -v wc)" "$dir/badtotal/ran" "$dir/badtotal/ran" > "$dir/badtotal/wc"
+  chmod +x "$dir/badwc/wc" "$dir/badtr/tr" "$dir/badtotal/wc"
+  for body in badwc badtr badtotal; do
+    forge_path="$dir/$body:$dir:$PATH"
+    forge_merge_refused "$dir" "$repo" "/work/.claude/settings.json could not be checked for a NUL byte"
+    forge_path=""
+  done
+  # The nearest existing ancestor of a settings path must be a directory that can be searched.
+  rm -rf "$repo/.claude"
+  ln -s "$dir/nowhere" "$repo/.claude"
+  forge_merge_refused "$dir" "$repo" "/work/.claude cannot be searched as a directory"
+  rm -f "$repo/.claude"
+  : > "$repo/.claude"
+  chmod 700 "$repo/.claude"
+  forge_merge_refused "$dir" "$repo" "/work/.claude cannot be searched as a directory"
+  rm -f "$repo/.claude"
+  # A link into a locked directory, then the same directory named by CLAUDE_CONFIG_DIR, then a
+  # locked HOME: in the last two the immediate parent cannot even be looked at.
+  forge_settings "$dir/locked/in/settings.json" '{"permissions":{"deny":["Bash(gh pr merge:*)"]}}'
+  forge_settings "$dir/home/.claude/settings.json" '{"permissions":{"deny":["Bash(gh pr merge:*)"]}}'
+  ln -s "$dir/locked/in" "$repo/.claude"
+  chmod 000 "$dir/locked"
+  if [ ! -x "$dir/locked" ]; then
+    forge_merge_refused "$dir" "$repo" "/work/.claude cannot be searched as a directory"
+    rm -f "$repo/.claude"
+    forge_config_dir="$dir/locked/in"
+    forge_merge_refused "$dir" "$repo" "/locked cannot be searched as a directory"
+    forge_config_dir=""
+  fi
+  chmod 700 "$dir/locked"
+  rm -f "$repo/.claude"
+  chmod 000 "$dir/home"
+  if [ ! -x "$dir/home" ]; then
+    forge_merge_refused "$dir" "$repo" "/home cannot be searched as a directory"
+  fi
+  chmod 700 "$dir/home"
+  # Mode 600 is readable and not searchable, and the locked directory is several levels above the
+  # settings file.
+  forge_settings "$dir/listonly/in/a/b/settings.json" '{"permissions":{"deny":["Bash(gh pr merge:*)"]}}'
+  chmod 600 "$dir/listonly"
+  if [ ! -x "$dir/listonly" ]; then
+    forge_config_dir="$dir/listonly/in/a/b"
+    forge_merge_refused "$dir" "$repo" "/listonly cannot be searched as a directory"
+    forge_config_dir=""
+  fi
+  chmod 700 "$dir/listonly"
+  # No jq: the recorder alone on PATH.
+  forge_path="$dir"
+  forge_merge_refused "$dir" "$repo" "jq is not installed"
+  forge_path=""
+  forge_no_home=1
+  forge_merge_refused "$dir" "$repo" "neither CLAUDE_CONFIG_DIR nor HOME is set"
+  forge_no_home=""
+}
+
+# forge-change-merge-allowed (#694) — the check refuses only for the two literals at the start of a
+# permissions.deny string: the text in `allow`, in another key or later in a deny string, an
+# unrelated deny, a broader deny (a known limit) and empty or absent permissions all pass. So does a
+# user-level path that is missing from some directory down, under one that can be searched
+# (relative, absolute with doubled and trailing slashes, or `/` itself), and a jq that ends its
+# lines with CRLF.
+# mutant:694-forge-settings-literal-in-middle — a literal anywhere in a deny string refuses.
+# mutant:694-forge-settings-any-key — the literal is looked for in the whole file.
+# mutant:694-forge-settings-missing-dir-refused — a missing directory refuses.
+# mutant:694-forge-settings-crlf-kept — a carriage return is left on jq's verdict.
+case_forge_change_merge_allowed() {
+  local dir repo file body; dir="$(mk_fixture forge-change-merge-allowed)"
+  build_argv_gh "$dir"
+  repo="$(forge_mk_repo "$dir" work)"
+  file="$repo/.claude/settings.json"
+  for body in '{}' '{"permissions":{}}' '{"permissions":null}' '{"permissions":{"deny":null}}' \
+    '{"permissions":{"deny":[]}}' \
+    '{"permissions":{"allow":["Bash(gh pr merge:*)","Bash(forge.sh change merge:*)"],"deny":["Bash(rm -rf:*)"]}}' \
+    '{"permissions":{"ask":["Bash(gh pr merge:*)"]},"note":"Bash(forge.sh change merge:*)"}' \
+    '{"permissions":{"deny":["Bash(echo Bash(gh pr merge:*)","xBash(forge.sh change merge:*)"]}}' \
+    '{"permissions":{"deny":["Bash(gh pr:*)","Bash(gh:*)","Bash(forge.sh:*)","Bash(forge.sh change:*)"]}}'; do
+    forge_settings "$file" "$body"
+    forge_settings "$repo/.claude/settings.local.json" "$body"
+    forge_settings "$dir/home/.claude/settings.json" "$body"
+    forge_merge_allowed "$dir" "$repo" "$body"
+  done
+  for body in cfg "$dir/none//deeper/" /; do
+    forge_config_dir="$body"
+    forge_merge_allowed "$dir" "$repo" "CLAUDE_CONFIG_DIR=$body"
+    forge_config_dir=""
+  done
+  # A jq that ends its lines with CRLF, as on Git Bash.
+  mkdir -p "$dir/crlf"
+  {
+    printf '#!%s\nset -o pipefail\n' "$bash_bin"
+    printf 'real=%q\n' "$(command -v jq)"
+    cat <<'EOF'
+"$real" "$@" | awk '{ printf "%s\r\n", $0 }'
+EOF
+  } > "$dir/crlf/jq"
+  chmod +x "$dir/crlf/jq"
+  [ "$(printf '{}' | "$dir/crlf/jq" -r '"x"')" = $'x\r' ] \
+    || { __ok=0; __why="${__why}the CRLF jq stub does not write a carriage return\n"; }
+  forge_path="$dir/crlf:$dir:$PATH"
+  forge_merge_allowed "$dir" "$repo" "a jq writing CRLF"
+  forge_path=""
 }
 
 # tk_forge_unusable DIR MODE — run tracker-sync.sh in MODE (empty for a sync, or `page`) with
@@ -19144,6 +19982,29 @@ cases=(
   "forge-provenance-argv|case_forge_provenance_argv|#702: issue provenance is one REST call to the issue's endpoint with the object-building filter as one argument"
   "forge-body-edited-argv|case_forge_body_edited_argv|#702: issue body-edited is one GraphQL call with gh's own owner and repo placeholders and the issue number"
   "forge-reject-identity-verbs|case_forge_reject_identity_verbs|#702: every shape the three new verbs do not accept exits 2 from forge.sh itself with no CLI call"
+  "forge-issue-comment-body-file-argv|case_forge_issue_comment_body_file_argv|#694: issue comment --body-file hands the path on as one argument"
+  "forge-issue-create-full-argv|case_forge_issue_create_full_argv|#694: issue create passes --body-file and a closing --milestone through in order"
+  "forge-issue-list-milestone-argv|case_forge_issue_list_milestone_argv|#694: issue list --direct puts --milestone first as one argument and accepts --state all"
+  "forge-issue-block-argv|case_forge_issue_block_argv|#694: issue block is one issue edit --add-blocked-by with the whole list"
+  "forge-change-list-merged-argv|case_forge_change_list_merged_argv|#694: change list --state merged puts --json before --limit"
+  "forge-change-view-jq-argv|case_forge_change_view_jq_argv|#694: change view by number passes --jq on as one argument"
+  "forge-change-checks-text|case_forge_change_checks_text|#694: change checks --text is the text form with the same none and status handling"
+  "forge-change-checks-watch|case_forge_change_checks_watch|#694: change checks --branch --watch leaves the CLI's streams and status untouched"
+  "forge-change-create-argv|case_forge_change_create_argv|#694: change create passes the title, body file and optional head through"
+  "forge-change-edit-argv|case_forge_change_edit_argv|#694: change edit names the change by branch or not at all"
+  "forge-change-update-branch-argv|case_forge_change_update_branch_argv|#694: change update-branch is pr update-branch"
+  "forge-change-merge-argv|case_forge_change_merge_argv|#694: change merge is pr merge with the method and head pin, status passed through"
+  "forge-ci-runs-argv|case_forge_ci_runs_argv|#694: ci runs is run list with its flags in order, the workflow name one argument"
+  "forge-ci-run-log-argv|case_forge_ci_run_log_argv|#694: ci run-log is run view --log-failed"
+  "forge-repo-create-argv|case_forge_repo_create_argv|#694: repo create adds --source . --remote origin and never passes --host on"
+  "forge-repo-list-argv|case_forge_repo_list_argv|#694: repo list is repo list, without the --host pair"
+  "forge-host-choice|case_forge_host_choice|#694: --host names the backend over every other rung"
+  "forge-reject-part6-issue|case_forge_reject_part6_issue|#694: every unaccepted shape of the issue additions exits 2 with no CLI call"
+  "forge-reject-part6-change|case_forge_reject_part6_change|#694: every unaccepted shape of the change additions exits 2 with no CLI call"
+  "forge-reject-part6-ci-repo|case_forge_reject_part6_ci_repo|#694: every unaccepted shape of ci, repo create, repo list and --host exits 2 with no CLI call"
+  "forge-change-merge-denied|case_forge_change_merge_denied|#694: a merge deny in any of the three settings files refuses change merge with exit 5"
+  "forge-change-merge-doubt|case_forge_change_merge_doubt|#694: change merge exits 5 whenever the settings cannot be established"
+  "forge-change-merge-allowed|case_forge_change_merge_allowed|#694: only the two literals at the start of a deny string refuse change merge"
   "tracker-forge-unusable|case_tracker_forge_unusable|page and sync modes exit 2 before any query or write when the forge backend is unusable"
   "tracker-forge-decoy-not-run|case_tracker_forge_decoy_not_run|tracker-sync.sh runs forge.sh from its own directory only, never a decoy on PATH"
   "tracker-forge-check-mode-guard|case_tracker_forge_check_mode_guard|narrative and cycle-note modes make no forge call and still succeed with an unusable backend"

@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #694: `bin/forge.sh` gains the verbs and shapes the skills will need (`--body-file`, `change merge`
+  pinned to a head commit, `ci runs`, `--host` and more). `change merge` exits 5 while a settings file
+  denies merging. Nothing uses them until the skills move; no consumer step yet.
 - #694: `hooks/agent-boundary.sh` now denies `glab`, `forge.sh` and the `forge-<name>.sh` backends to the
   implementer and verifier, next to `git` and `gh`, including a script of that name in your own project.
   No consumer step.

@@ -104,7 +104,7 @@ rule, and otherwise leaves it to the sandbox. `templates/codex.rules` has three 
   `.git/index.lock`.
 - **Forbidden** — a port of `templates/repo-settings.json`'s bare deny entries (the ones with no
   `git -C` prefix, which Codex's rules can't express at all): `gh pr merge`, `forge.sh change merge`
-  (the merge verb the forge layer does not have yet, denied in advance), `git push --force`
+  (the forge layer's merge verb, which no skill runs yet), `git push --force`
   (and `-f`, `--force-with-lease`), `git reset --hard`, `git clean`, `rm -rf`, `git branch -D
   main`, `git push origin main`, `codex-scheduled-run.sh` — a scheduled Codex run is launched
   by launchd, never from inside a session (see "Scheduling unattended runs (macOS)" below) — and
