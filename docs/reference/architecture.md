@@ -14,9 +14,9 @@
 │   ├── plugin.json               # plugin manifest (semver version field — bump it to publish an update)
 │   └── marketplace.json          # this repo doubles as its own marketplace
 ├── agents/
-│   ├── planner.md                # read-only planning subagent (Opus 5.5)
-│   ├── implementer.md            # code-writing subagent (Sonnet 5.5); no git/gh, mechanically enforced (hooks/agent-boundary.sh)
-│   └── verifier.md               # plan-conformance reviewer (Opus 5.5); fresh context; restores anything it mutates; read-only git only, no gh, mechanically enforced
+│   ├── planner.md                # read-only planning subagent (Opus 5.6)
+│   ├── implementer.md            # code-writing subagent (Sonnet 5.6); no git/gh, mechanically enforced (hooks/agent-boundary.sh)
+│   └── verifier.md               # plan-conformance reviewer (Opus 5.6); fresh context; restores anything it mutates; read-only git only, no gh, mechanically enforced
 ├── skills/
 │   ├── project-kickoff/SKILL.md  # greenfield on-ramp: interview → brief + CLAUDE.md + repo + backlog
 │   ├── project-kickoff/references/dependencies.md  # recording the backlog's dependencies as native GitHub links (read on demand)
@@ -102,9 +102,9 @@ Three capability tiers, each placed where it pays:
 | Role | Model | Why |
 |------|-------|-----|
 | **Orchestrator** (the main session) | most capable available | judgment calls: proposing answers to open questions, verifying premises with measurements, reconciling staged files vs. reports, deciding when something is a blocker |
-| **planner** subagent | Opus 5.5 | codebase research and design; one dispatch per issue, read-only |
-| **implementer** subagent | Sonnet 5.5 | execution of a fully-resolved plan; cheap enough to run often (and in parallel) |
-| **verifier** subagent | Opus 5.5 | adversarial plan-conformance review of the diff with fresh context — the generator/critic split; judgment-heavy, so it gets the stronger model |
+| **planner** subagent | Opus 5.6 | codebase research and design; one dispatch per issue, read-only |
+| **implementer** subagent | Sonnet 5.6 | execution of a fully-resolved plan; cheap enough to run often (and in parallel) |
+| **verifier** subagent | Opus 5.6 | adversarial plan-conformance review of the diff with fresh context — the generator/critic split; judgment-heavy, so it gets the stronger model |
 
 Two consequences are baked into the skills:
 1. **Ambiguity is resolved top-down, before execution.** Plans classify questions
@@ -120,7 +120,7 @@ Two consequences are baked into the skills:
 
 This repo **is the plugin and its own marketplace** (`.claude-plugin/plugin.json` +
 `marketplace.json`): skills + agents versioned together, installable per-project, with the
-agent model pins (`planner: claude-opus-5-5`, `implementer: claude-sonnet-5-5`, `verifier: claude-opus-5-5`) travelling with
+agent model pins (`planner: claude-opus-5-6`, `implementer: claude-sonnet-5-6`, `verifier: claude-opus-5-6`) travelling with
 the plugin. Install/update flow is in the README's [Getting started](../../README.md#getting-started)
 and [Updating](../../README.md#updating).
 

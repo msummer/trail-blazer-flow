@@ -50,9 +50,9 @@ work and hands focused jobs to three subagents:
 
 | Agent | Model | Job |
 |---|---|---|
-| **planner** | Opus 5.5 | Reads the codebase (read-only) and writes a plan for one issue: acceptance criteria, steps, risks, open questions |
-| **implementer** | Sonnet 5.5 | Writes the code and tests for an approved plan. It cannot run `git` or `gh` (a hook enforces this) |
-| **verifier** | Opus 5.5 | Reviews the diff against the plan with fresh context, including a small mutation test of the new tests. Nothing is pushed until it passes |
+| **planner** | Opus 5.6 | Reads the codebase (read-only) and writes a plan for one issue: acceptance criteria, steps, risks, open questions |
+| **implementer** | Sonnet 5.6 | Writes the code and tests for an approved plan. It cannot run `git` or `gh` (a hook enforces this) |
+| **verifier** | Opus 5.6 | Reviews the diff against the plan with fresh context, including a small mutation test of the new tests. Nothing is pushed until it passes |
 
 **You have two gates: approving the plan and merging the PR.** By default both are yours. Each one
 can be delegated to the harness through a policy you write into your repo's `CLAUDE.md` (see
@@ -77,9 +77,8 @@ Anything specific to your project lives in your repo:
 ## Prerequisites
 
 - **Claude Code 2.1.85 or newer**, on a Pro or Max subscription. Your account needs access to the
-  models the agents pin: `claude-opus-5-5` and `claude-sonnet-5-5`. A Claude Code release older
-  than 2.1.284 doesn't recognise `claude-sonnet-5-5`: it logs an `unrecognized_model` notice and
-  still sends the ID to the API as-is.
+  models the agents pin: `claude-opus-5-6` and `claude-sonnet-5-6`. Claude Code 2.1.354 is the
+  first release that recognises them; use it or newer.
 - **`gh`** (GitHub CLI), authenticated (`gh auth status`).
 - **`jq`** and **`bash`**. macOS and Linux work out of the box. On Windows, run Claude Code under
   Git Bash or WSL (see [Windows](#windows)).
@@ -678,7 +677,7 @@ check-harness.sh
 It lists what the new version needs that your repo is missing. Fix what it flags and you're done.
 
 <details>
-<summary>Per-version migration notes (v1.9.0 → v3.8.1)</summary>
+<summary>Per-version migration notes (v1.9.0 → v3.9.0)</summary>
 
 For older history, see `CHANGELOG.md`'s archive (the "README.md: per-repo migration notes, v1.9.0
 to v2.7.7" subsection).
@@ -809,6 +808,11 @@ tracker from the checkout that created it: run `tracker-sync.sh page` and publis
 `page=` file to the tracker's URL.
 
 **v3.8.0 → v3.8.1**: nothing to re-copy.
+
+**v3.8.1 → v3.9.0** — Precondition: your account must have access to `claude-opus-5-6` and
+`claude-sonnet-5-6`, the agents' new models (#701), and Claude Code must be 2.1.354 or newer;
+otherwise stay on v3.8.1. The implementer also pins `effort: high`, which keeps it at the level
+Sonnet 5.5 ran at by default (per #701, Sonnet 5.6 defaults to medium).
 
 </details>
 

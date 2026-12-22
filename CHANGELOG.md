@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #701: planner and verifier move to `claude-opus-5-6`, implementer to `claude-sonnet-5-6` plus a new
+  `effort: high` pin (Sonnet 5.5's default level; #701 says 5.6 defaults to medium). Precondition:
+  access to both models and Claude Code 2.1.354 or newer.
 - #693: forge layer part 5: `tracker-sync.sh`, `codex-scheduled-run.sh`, `setup-labels.sh` and
   `harness-stop.sh` call `gh` only through `bin/forge.sh`; new verbs `issue create`, `label ensure`,
   `milestone list`, `snapshot ...` (no allow entry). `tracker-sync.sh` now exits 2 with no usable
