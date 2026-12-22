@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #702: adds `bin/full-auto-order.sh` (a fail-closed check of a full-auto order, with a `consume`
+  mode) and three `forge.sh` read verbs. Inert until the issue-cycle route lands. Consumer step:
+  the `Bash(full-auto-order.sh:*)` grant; on Codex, re-run `codex-setup.sh`.
 - #681: every Claude Code subagent dispatch now runs in the foreground (`issue-implementer`'s new
   "Foreground dispatch"), so worktree rounds are batch-synchronous. Consumer step: headless callers
   set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` plus a caller-side timeout.

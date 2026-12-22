@@ -58,6 +58,8 @@ prefix_rule(pattern = ["forge.sh", "issue", "view"], decision = "allow", justifi
 prefix_rule(pattern = ["forge.sh", "issue", "authors"], decision = "allow", justification = "forge layer read verb, gated by host_executable below")
 prefix_rule(pattern = ["forge.sh", "issue", "label-events"], decision = "allow", justification = "forge layer read verb, gated by host_executable below")
 host_executable(name = "forge.sh", paths = ["@PLUGIN_BIN@/forge.sh"])
+prefix_rule(pattern = ["full-auto-order.sh"], decision = "allow", justification = "harness script gated by host_executable below")
+host_executable(name = "full-auto-order.sh", paths = ["@PLUGIN_BIN@/full-auto-order.sh"])
 prefix_rule(pattern = ["harness-lock.sh"], decision = "allow", justification = "harness script gated by host_executable below")
 host_executable(name = "harness-lock.sh", paths = ["@PLUGIN_BIN@/harness-lock.sh"])
 prefix_rule(pattern = ["harness-status.sh"], decision = "allow", justification = "harness script gated by host_executable below")

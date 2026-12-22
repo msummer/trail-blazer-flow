@@ -8,12 +8,13 @@ The forge layer is the one place the harness talks to the code host
 ([ADR 0003](../adr/0003-forge-layer.md)). A harness script runs `bin/forge.sh <group> <verb> …`
 instead of calling `gh` itself; `forge.sh` validates the call, chooses the backend, and runs that
 backend, `bin/forge-<name>.sh`, which turns the verb into the host's own command. Today there is one
-backend, GitHub (`bin/forge-github.sh`), and eleven scripts on the layer:
+backend, GitHub (`bin/forge-github.sh`), and twelve scripts on the layer:
 `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`, `bin/harness-status.sh`, the doctor,
 `bin/check-harness.sh`, the merge path, `bin/merge-floor.sh` and `bin/check-decision-record.sh`, the
 post-merge cleanup, `bin/cleanup-after-merge.sh`, the tracker projection, `bin/tracker-sync.sh`, the
 Codex wrapper, `bin/codex-scheduled-run.sh`, label setup, `bin/setup-labels.sh`, and the stop switch,
-`bin/harness-stop.sh`. No `bin/` script but the backend runs the host's own CLI.
+`bin/harness-stop.sh`, and the full-auto order check, `bin/full-auto-order.sh`. No `bin/` script but
+the backend runs the host's own CLI.
 The GitHub backend issues the same `gh` argument lists the script used to issue inline, retries
 included (the retries stay in the caller). A new verb, argument value or output shape is recorded
 here in the same pull request that adds it.
@@ -34,7 +35,10 @@ forge.sh issue comment <number> --body <text>
 forge.sh issue label-add <number> <label>
 forge.sh issue label-remove <number> <label>
 forge.sh issue close <number>
+forge.sh issue provenance <number>
+forge.sh issue body-edited <number>
 forge.sh auth check
+forge.sh auth whoami
 forge.sh repo info --json <fields> [--jq <filter>]
 forge.sh repo protection <owner/name> <branch> [--rules]
 forge.sh label list --json <fields> [--limit <n>] [--jq <filter>]
@@ -72,6 +76,9 @@ the PATH (see "Own-directory resolution").
 | `issue label-add` | `<number> <label>` | stdout is not part of the contract |
 | `issue label-remove` | `<number> <label>` | stdout is not part of the contract |
 | `issue close` | `<number>` | stdout is not part of the contract |
+| `issue provenance` | `<number>` | one JSON object, `{number, url, is_pull_request, state, created_at, author_login, author_is_bot, labels, body}`: the issue's number and url, whether the number names a pull request, its state, creation time (UTC, `YYYY-MM-DDTHH:MM:SSZ`), the author's login as the forge spells it (`""` when absent; an app's login is expected to be `<slug>[bot]`, not yet probed live for an app-authored issue) and whether it is a bot, the label names as an array, and the body (`""` when absent) |
+| `issue body-edited` | `<number>` | the time the issue's body was last edited, one timestamp, or nothing at all for a body never edited. The call fails (non-zero exit) for a number that names no issue or names a pull request, so a caller reads the exit status before the output |
+| `auth whoami` | none | the login the forge CLI is authenticated as, one line |
 | `auth check` | none | whatever the forge CLI's own status command prints (for GitHub, gh's account and token-scope report, passed through unchanged; discard it and never log it); the exit status says whether the forge CLI is installed and authenticated |
 | `repo info` | `--json <fields>` (required, once); `--jq <filter>` (at most once) | the repository's requested fields as JSON; with `--jq`, whatever the filter prints |
 | `repo protection` | `<owner/name> <branch>`, then optionally `--rules` | the branch's protection document as JSON; with `--rules`, the JSON array of rules in force on the branch. The call fails when there is no such document |
@@ -100,7 +107,8 @@ Argument rules, all checked by `forge.sh` before any backend runs:
   a filter, in that order, and a branch of digits only is refused (it would read as a number).
   `issue comment` takes the number, `--body` and a non-empty text; `issue create` takes `--title` and
   `--body`, each with a non-empty text, then any number of `--label <name>`; `issue label-add` and
-  `issue label-remove` take the number and one label; `issue close` takes the number alone.
+  `issue label-remove` take the number and one label; `issue close`, `issue provenance` and `issue body-edited` take the number alone, and `auth whoami`
+  takes nothing.
   `<fields>` is a comma-separated list of
   `[A-Za-z0-9_,]` characters; the field **names** are not checked here, so an unsupported field
   reaches the backend and the host rejects it.
@@ -205,7 +213,7 @@ reads `stop=unknown` (exit 4) where it used to ask `gh` directly; set either one
 `forge.sh` runs `forge-<name>.sh` from its own directory only, and `find-planning-work.sh`,
 `find-implementation-work.sh`, `harness-status.sh`, `check-harness.sh`, `merge-floor.sh`,
 `check-decision-record.sh`, `cleanup-after-merge.sh`, `tracker-sync.sh`, `codex-scheduled-run.sh`,
-`setup-labels.sh` and `harness-stop.sh` each run `forge.sh` from
+`setup-labels.sh`, `harness-stop.sh` and `full-auto-order.sh` each run `forge.sh` from
 their own directory only (`harness-status.sh` finds its other siblings on the PATH first, never
 `forge.sh`): a same-named file earlier on the PATH, such as one a
 subagent wrote into the workspace, is never run. A fixture that copies a script copies the forge
@@ -226,7 +234,10 @@ files beside it.
 | `issue label-add` | `gh issue edit <number> --add-label <label>` |
 | `issue label-remove` | `gh issue edit <number> --remove-label <label>` |
 | `issue close` | `gh issue close <number>` |
+| `issue provenance` | `gh api "repos/{owner}/{repo}/issues/<number>" --jq <filter>`, the filter building the one object above from the REST document (`.html_url`, `.pull_request != null`, `.user.login`, `.user.type == "Bot"`, the label names) |
+| `issue body-edited` | `gh api graphql -F owner='{owner}' -F name='{repo}' -F number=<number> -f query=<query> --jq '.data.repository.issue.lastEditedAt // empty'`, the query reading that one field |
 | `issue create` | `gh issue create` with the arguments as given (`--title`, `--body`, each `--label`) |
+| `auth whoami` | `gh api user --jq '.login'` |
 | `auth check` | `gh auth status`; exit 127 with a stderr message, without calling `gh`, when `gh` is not on the PATH |
 | `repo info` | `gh repo view --json <fields>`, then `--jq <filter>` if given |
 | `repo protection` | `gh api "repos/<owner/name>/branches/<branch>/protection"`; with `--rules`, `gh api "repos/<owner/name>/rules/branches/<branch>?per_page=100"` |
@@ -275,7 +286,10 @@ covers), `change list --state all` and `change view --branch`. The same holds fo
 which `tracker-sync.sh`, `codex-scheduled-run.sh` and `setup-labels.sh` run under their own entries
 (`harness-stop.sh` reads through the already-granted `issue list`). `cleanup-after-merge.sh` runs the
 write verbs as a subprocess under its own `Bash(cleanup-after-merge.sh:*)` entry, as it ran the
-`gh` writes before.
+`gh` writes before. The same holds for the verbs #702 adds: `auth whoami`, `issue provenance` and
+`issue body-edited`, which only `full-auto-order.sh` runs, under its own `Bash(full-auto-order.sh:*)`
+entry; its `consume` mode also runs the write verbs `issue comment` and `issue close`, only after
+every check has passed.
 
 The merge verb is denied before it exists. `templates/repo-settings.json` lists
 `Bash(forge.sh change merge:*)` under `deny`, as it does `Bash(gh pr merge:*)`, and

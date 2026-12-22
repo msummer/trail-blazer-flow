@@ -46,6 +46,7 @@
 │   ├── harness-stop.sh            # read-only maintainer stop switch: GitHub label or local file (#310)
 │   ├── governance-paths.sh        # merge floor's governance-path classifier + doctor's --check validator + tracker's --paths display read (#331)
 │   ├── merge-floor.sh             # read-only, fail-closed merge floor for one PR: every mechanical check of the issue-cycle merge pass, one verdict + evidence (#550)
+│   ├── full-auto-order.sh         # fail-closed full-auto order check (ADR 0004, #702): `check` is read-only; `consume` writes only the consumption comment and the close, after a full pass; nothing calls it yet
 │   ├── reserve-paths.sh           # read-only Autonomy reserve matcher: the diff's reserved paths for the verifier, and the doctor's --check validator + schema-path scan (#552)
 │   ├── tracker-sync.sh            # read-only projection of issue state, PRs, milestones and dependencies into one snapshot file for the tracker skill, and a cycle note document from the dispatch ledger (#622, #650)
 │   ├── changelog-merge.sh         # full auto's changelog route: reads the "Append-only changelog" section, and builds a merge-from-base commit (git objects only) that settles a lane's one inserted changelog block (#631)

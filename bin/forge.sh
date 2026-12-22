@@ -18,7 +18,10 @@
 #   forge.sh issue label-add <number> <label>
 #   forge.sh issue label-remove <number> <label>
 #   forge.sh issue close <number>
+#   forge.sh issue provenance <number>
+#   forge.sh issue body-edited <number>
 #   forge.sh auth check
+#   forge.sh auth whoami
 #   forge.sh repo info --json <fields> [--jq <filter>]
 #   forge.sh repo protection <owner/name> <branch> [--rules]
 #   forge.sh label list --json <fields> [--limit <n>] [--jq <filter>]
@@ -68,7 +71,7 @@ script_dir="$(cd "$forge_dir" && pwd)"
 
 usage_err() {
   echo "forge.sh: $1" >&2
-  echo "forge.sh: usage: forge.sh issue list|view|create|authors|label-events|comment-updated|comment|label-add|label-remove|close ... | auth check | repo info|protection ... | label list|ensure ... | milestone list ... | snapshot branch|checks|tree|blob|issues|changes ... | change list|view|checks ... | backend (see docs/reference/forge.md)" >&2
+  echo "forge.sh: usage: forge.sh issue list|view|create|authors|label-events|comment-updated|comment|label-add|label-remove|close|provenance|body-edited ... | auth check|whoami | repo info|protection ... | label list|ensure ... | milestone list ... | snapshot branch|checks|tree|blob|issues|changes ... | change list|view|checks ... | backend (see docs/reference/forge.md)" >&2
   exit 2
 }
 
@@ -377,11 +380,19 @@ case "$group" in
         [ "$#" -eq 3 ] || usage_err "issue close <number>"
         valid_number "$3" || usage_err "issue close: '$3' is not an issue number"
         ;;
+      provenance|body-edited)
+        [ "$#" -eq 3 ] || usage_err "issue $verb <number>"
+        valid_number "$3" || usage_err "issue $verb needs an issue number, got '$3'"
+        ;;
       *) usage_err "unknown issue verb '$verb'" ;;
     esac
     ;;
   auth)
-    [ "$#" -eq 2 ] && [ "$2" = "check" ] || usage_err "auth check takes no further arguments"
+    [ "$#" -eq 2 ] || usage_err "auth needs a verb (check or whoami) and takes no further arguments"
+    case "$2" in
+      check|whoami) ;;
+      *) usage_err "unknown auth verb '$2'" ;;
+    esac
     ;;
   repo)
     [ "$#" -ge 2 ] || usage_err "repo needs a verb"
