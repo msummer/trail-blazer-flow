@@ -1,6 +1,6 @@
 # ADR 0004: Full auto from an owner's order
 
-- **Status:** Proposed, 2026-12-22.
+- **Status:** Accepted, 2026-12-22.
 - **Verified against:** `main` at `d8ce6ba` (v3.8.1); the files cited in Context read at that
   commit. Statements about GitHub App behaviour are the maintainer's answer to the plan's
   question Q1 on #702 and are marked *to verify in the build*; nothing here was probed live.
