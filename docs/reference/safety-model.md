@@ -5,15 +5,15 @@
 > [README](../../README.md) — the [index](README.md#where-each-section-lives) says which file holds it.
 
 The implementer subagent can edit files and run the build tool, but does **no** git or network —
-the orchestrator does all git/GitHub. The **git/gh** half of that is mechanically enforced, not
+the orchestrator does all git/GitHub. The **git and code-host** half of that is mechanically enforced, not
 just prompt convention (#235, review F3): a second plugin-shipped `PreToolUse` hook,
 `hooks/agent-boundary.sh` (its full contract is further down in this section), denies any Bash
-command whose command-position word resolves to `git`/`gh` for the implementer subagent. The
-**network** half remains a prompt-level rule, except that since #551 the same hook denies a deploy
-or cloud CLI (below), and the forge layer's verbs (`forge.sh`, #689) are not denied until a
-later part of ADR 0003 (see "Known gaps"); blocking network access in general by command pattern is not
-enforceable without also breaking dependency installs during verification, so #235 left it out of
-scope. The verifier subagent writes nothing
+command whose command-position word resolves to `git`, `gh`, `glab`, the forge layer's `forge.sh` or a
+`forge-<name>.sh` backend (#694) for the implementer subagent. The
+**network** half remains a prompt-level rule, except that the same hook denies those code-host
+commands and, since #551, a deploy or cloud CLI (below); blocking network access in general by
+command pattern is not enforceable without also breaking dependency installs during verification,
+so #235 left it out of scope. The verifier subagent writes nothing
 durable: its mutation
 probe edits an already-tracked file inside the tree under review, runs the tests, restores it
 with `git restore <file>` (working tree only — never a commit, ref, or push), and re-checks
@@ -181,9 +181,11 @@ retained as insurance against a future de-namespacing). For the implementer role
 (exit 2, one stderr line, empty stdout) any Bash command whose parsed command-position word
 resolves, case-insensitively and after skipping a leading shell reserved word (`if`/`then`/`elif`/
 `else`/`do`/`while`/`until`/`!`/`coproc`), an `eval` or `trap` string argument, or a zsh precommand modifier
-(`noglob`/`nocorrect`/`repeat N`), to `git` or `gh`, regardless of `git`
-subcommand — the implementer needs neither (see "Known gaps" below for the remaining residuals). For the verifier role it
-denies `gh` outright and denies `git` unless the resolved subcommand is one of `status diff log show
+(`noglob`/`nocorrect`/`repeat N`), to `git` or to a code-host word, regardless of
+subcommand — the implementer needs none of them (see "Known gaps" below for the remaining residuals). The
+code-host words (#694) are `gh`, `glab`, `forge.sh` and a backend file `forge-<name>.sh`, matched on the
+command word's basename, case-folded; the deny names the word. For the verifier role it
+denies every code-host word outright and denies `git` unless the resolved subcommand is one of `status diff log show
 rev-parse ls-files merge-base blame grep restore`; an unlisted subcommand, a global option before the
 subcommand, a bare `git`, and (since #505) a `git` behind a
 command prefix the scan cannot follow (`GIT_PAGER="less -R" git log`) all
@@ -197,8 +199,8 @@ command word built entirely at run time
 (`$G pr merge 5`) and an ANSI-C-quoted command word (`$'gh' pr merge 5`) are residuals like
 `$(which git) push`, in "Known gaps". Since #505,
 a command prefix the scan cannot follow — a quoted or escaped assignment value split at a space
-(`X="a b" gh …`) — denies, for the verifier too, when a later word in the same segment is `git` or `gh`,
-or a `.claude` path segment. `env` is a prefix word like any other: the walk follows none of its options,
+(`X="a b" gh …`) — denies, for the verifier too, when a later word in the same segment is `git`, a
+code-host word, or a `.claude` path segment. `env` is a prefix word like any other: the walk follows none of its options,
 and reads no quote-bearing option or assignment after a prefix word, which are residuals in "Known gaps";
 the over-blocks and the residuals are in the two lists below. Since #518, a dash option of `nice`, `sudo`,
 `stdbuf`, `exec`, `xargs` or `time` followed by a word reads the rest of the segment after that word the
@@ -206,8 +208,8 @@ same way, because the option's separate value would otherwise be taken for the c
 (`nice -n 5 gh pr merge 5` and `sudo -u root gh …` deny; the verifier's `nice -n 5 git status` denies
 too); the over-blocks and residuals are in the two lists below. Since #576, `bash`, `sh`, `zsh`, `ksh` and
 `dash` count as value words here too (this hook only; `push-guard` keeps its own interpreter-option rule), so
-`bash -o pipefail -c 'gh pr merge 5'` denies, and so does a `-c` string that names `gh`, `git` or a `.claude`
-path after its first word (`bash -c 'echo gh'`); a `+`-led option (`bash +O extglob -c 'gh pr merge 5'`) is
+`bash -o pipefail -c 'gh pr merge 5'` denies, and so does a `-c` string that names `git`, a code-host word or
+a `.claude` path after its first word (`bash -c 'echo gh'`); a `+`-led option (`bash +O extglob -c 'gh pr merge 5'`) is
 not read; the over-blocks and residuals are in the two lists below. Since
 #340, both roles ALSO deny a Bash command that puts a `.claude`-segment path in a write position —
 a `>`-family redirect target, an argument to `tee`/`cp`/`mv`/`cd`/`pushd`, or an in-place `sed`'s
@@ -256,7 +258,8 @@ malformed stdin, another tool, or `tool_input.command` absent — is "no opinion
 stdout, empty stderr), the same convention `git-c-guard.sh` uses; a blocked call's stderr names the
 role and the command it blocked, since a subagent can't answer a permission prompt the way an
 interactive session could. Pinned by fixture cases in `dev/hook-tests.sh`, including the same
-never-executes-anything guarantee (a booby-trapped `git`/`gh`/`rm` on `PATH` proves nothing runs)
+never-executes-anything guarantee (a booby-trapped `git`, `gh`, `glab`, `forge.sh` or `rm` on `PATH`
+proves nothing runs)
 and the same fail-open properties as the guard hook: the plugin disabled, `disableAllHooks: true`,
 no `jq` on `PATH`, an unresolved `${CLAUDE_PLUGIN_ROOT}` on Windows, or a Claude Code that omits
 `agent_type` all leave this hook silent — but unlike the guard hook (whose non-firing degrades to
@@ -730,7 +733,7 @@ that hook exists to stop.
 | Hooks (role/session) | Class | Example (exit 0) | Issue |
 |---|---|---|---|
 | `agent-boundary` (implementer), `push-guard` (every session), `claude-dir-guard` (implementer) | An append assignment before the command: `NAME+=value` is not read as an assignment, so it is taken for the command word | `A+=1 gh pr merge 5`; `A+=1 git push origin main`; `A+=1 apply_patch < x.patch` | #555 |
-| `agent-boundary` (implementer, verifier), `push-guard` (every session) | A guarded word split by the continuation itself: the raw-input fast path looks for the literal `git`, `gh` or `claude` (and, for `agent-boundary`, a deploy word) before the scan joins the lines, so the call exits unseen when nothing else in the payload names one | `g\<LF>h pr merge 5` (`agent-boundary`, a bare `implementer` agent type and a payload naming none of git, gh, claude or a deploy word). `gi\<LF>t push origin main` (`push-guard`) | #556 |
+| `agent-boundary` (implementer, verifier), `push-guard` (every session) | A guarded word split by the continuation itself: the raw-input fast path looks for the literal `git`, `gh` or `claude` (and, for `agent-boundary`, `glab`, `forge` or a deploy word) before the scan joins the lines, so the call exits unseen when nothing else in the payload names one | `g\<LF>h pr merge 5` (`agent-boundary`, a bare `implementer` agent type and a payload naming none of git, gh, glab, forge, claude or a deploy word). `gi\<LF>t push origin main` (`push-guard`) | #556 |
 | `agent-boundary` (implementer, verifier), `push-guard` (every session), `claude-dir-guard` (implementer) | zsh's short `if [[ cond ]] cmd` form, with no `; then`: the word after the closing `]]` is not read as a command word (the `; then` and `&&` forms are denied, and `claude-dir-guard` still denies an inline patch behind the form whose header names `.claude`) | `if [[ -n x ]] gh pr merge 5` (`agent-boundary`). `if [[ -n x ]] git push origin main` (`push-guard`). `if [[ -n x ]] apply_patch < x.patch` (`claude-dir-guard`) | #573 |
 | `agent-boundary` (implementer, verifier), `push-guard` (every session), `claude-dir-guard` (implementer) | A command behind text the segmenter cuts apart: a break character (`;` `&` `\|` `(` `)` `{` `}` or a backtick) inside a quoted, dollar-quoted or backslash-escaped span, a command substitution inside a quoted value or glued to a word, a mixed-quote or escaped-quote assignment value, or a quote left open at a line end. The scan is quote-blind and cuts at every break character, so the command word sits in a segment that starts with junk. A push alias behind a command substitution in git's option slot is in this class, and so is a push behind a backtick glued to other text in that slot (a `$(` or `${` substitution, or a backtick that starts a word or follows a double quote, in front of `push` itself is denied, see "Known over-blocks") | `X="a;b c" gh pr merge 5`; `X="a<LF>b" gh pr merge 5`; `X="a'"'b c' gh pr merge 5`; `exec -a "x<LF>y" gh pr merge 5` (`agent-boundary`). `X="a;b c" git push origin main`; `X="a<LF>$(true<LF>)b" git push origin main`; `X="a'"'b c' git push origin main`; `git -C "$(pwd)" zqp origin main`, with `alias.zqp = push`; `` git -C ~/`pwd` push origin main `` (`push-guard`). `X='a;b c' apply_patch < x.patch` (`claude-dir-guard`) | #572, #557 |
 | `claude-dir-guard` (implementer) | A path-qualified prefix word is not recognised as a prefix word (a bare `env apply_patch < x.patch` is denied) | `/usr/bin/env apply_patch < x.patch`; `/usr/bin/nice apply_patch < x.patch` | #562 |
@@ -761,7 +764,6 @@ that hook exists to stop.
 | `claude-dir-guard` (implementer) | A path whose `.claude` segment sits behind a symlink: the hook opens no path, so it sees only the spelled segments | Edit `file_path` `/repo/link/settings.json`, with `link` a symlink to a `.claude` directory | #327 |
 | `claude-dir-guard` (implementer) | A write tool outside `GUARDED_TOOLS` and the hook's matcher | `MultiEdit` `file_path` `/repo/.claude/settings.json` | #327 |
 | `planner-guard` (planner) | An allowlisted git read whose run is steered by the repo's own git config: a `diff=<driver>` textconv or external-diff driver, or a `core.fsmonitor` program | `git diff`; `git status` | #407 |
-| `agent-boundary` (implementer, verifier) | The forge layer's verbs (#689): the hook denies `git` and `gh` command words, and `forge.sh` is neither, so an implementer or verifier whose allow-list inherits the four per-verb `forge.sh` entries can read issues through it (a network read). The write verbs (#692) and the verbs added by #693 (`issue create`, `label ensure`, `milestone list`, the `snapshot` verbs) have no allow entry, so what stops that same subagent running one is that missing entry alone. Blocking `forge.sh` and `glab` is a later part of ADR 0003 | `forge.sh issue list --state open --json number` | #689 |
 
 **Known over-blocks.** Commands a hook denies (exit 2, one stderr line, empty stdout) although they do not do
 what that hook exists to stop. The usual remedy is to write file content through the Write/Edit tools instead
@@ -773,13 +775,14 @@ scan, or, for `push-guard` and `agent-boundary`, to run the command from a termi
 | `agent-boundary` (implementer), `push-guard` (every session), `claude-dir-guard` (implementer) | A line of a multi-line command is judged as a command, so a heredoc body that only holds one is denied: a line starting with `git`/`gh`, a shell keyword before it, a case variant | `cat > f <<'EOF'<LF>git push<LF>EOF`; `cat > f <<'EOF'<LF>then gh pr merge 5<LF>EOF`; `cat > f <<'EOF'<LF>Git push notes<LF>EOF` (`agent-boundary`). `cat > f <<'EOF'<LF>git push origin main<LF>EOF` (`push-guard`). `cat > f <<'EOF'<LF>apply_patch is the shim<LF>EOF` (`claude-dir-guard`) | #398 |
 | the same three | Quoted prose after a segment break: the scan is quote-blind, so the word after a `;` inside quotes is a command word | `echo "a; git push"`; `echo "a; Git push"` (`agent-boundary`). `echo "a; git push origin main"` (`push-guard`). ``git commit -m "See `apply_patch` docs"``; `git commit -m "fix; apply_patch now works"` (`claude-dir-guard`) | #398 |
 | `agent-boundary` (implementer, verifier), `push-guard` (every session), `claude-dir-guard` (implementer) | A run of lines a trailing backslash joins is judged once more as one line, quote-blind, heredoc-blind and without counting backslash parity (an escaped backslash joins too), so heredoc or quoted text whose continued lines spell a guarded command denies; every line is still judged on its own too | `cat > f <<'EOF'<LF>X=a\<LF>b gh pr merge 5<LF>EOF` (`agent-boundary`). `cat > deploy.sh <<'EOF'<LF>git push origin \<LF>  main<LF>EOF` (`push-guard`). `cat > f <<'EOF'<LF>apply_\<LF>patch < x.patch<LF>EOF` (`claude-dir-guard`) | #556 |
-| `agent-boundary` (implementer) | The command word is case-folded, so a distinct program named `GIT`, `GH` or `CP` on a case-sensitive filesystem is denied | `GIT status`; `CP x .claude/y` | #398 |
+| `agent-boundary` (implementer) | The command word is case-folded, so a distinct program named `GIT`, `GH`, `GLAB` or `CP` on a case-sensitive filesystem is denied | `GIT status`; `CP x .claude/y` | #398 |
 | `agent-boundary` (implementer) | A `.claude` segment in a write position, however harmless: quoted prose, a copy out of `.claude`, a `cd` into it, an input redirect from it | `echo "tip: append with >> .claude/LESSONS.md"`; `cp .claude/settings.json /tmp/s.bak`; `cd .claude`; `tee /tmp/x < .claude/x` | #340 |
 | `agent-boundary` (implementer) | A vocabulary command word that shares a call with any `.claude` mention, even a read | `python3 -c "json.load(open('.claude/settings.json'))"`; `cat .claude/x && python3 -m pytest`; `awk 'NR<5' .claude/x` | #387 |
 | `agent-boundary` (implementer, verifier), `push-guard` (every session) | A command prefix the scan cannot follow: the rest of the segment is scanned for the guarded word | `MSG="fix the gh flow" ./run.sh` (implementer); `GIT_PAGER="less -R" git log` (verifier). `X="a b" git push origin feature/x` | #505, #449 |
 | `agent-boundary` (verifier), `push-guard` (every session) | A dash option of `nice`, `sudo`, `stdbuf`, `exec`, `xargs` or `time` followed by a word: its separate value is not skipped, so the rest of the segment is scanned | `nice -n 5 git status`; `nice -n 5 git push origin feature/x` | #518 |
 | `push-guard` (every session) | A quoted value of an interpreter option, or an option the walk cannot classify, makes it scan the `-c` string (the unquoted `bash -O extglob -c 'git push origin feature/x'` is no opinion) | `bash -O "extglob" -c 'git push origin feature/x'` | #569, #537 |
-| `agent-boundary` (implementer, verifier) | A dash option of `bash`, `sh`, `zsh`, `ksh` or `dash` followed by a word reads the rest of the segment after that word, so a `-c` string that names `gh`, `git` or a `.claude` path after its first word is denied, and so is the verifier's read-only git in a `-c` string behind a value option | `bash -c 'echo gh'`; `bash --norc script.sh gh` (implementer). `bash -o pipefail -c "time git log"` (verifier) | #576 |
+| `agent-boundary` (implementer, verifier) | A dash option of `bash`, `sh`, `zsh`, `ksh` or `dash` followed by a word reads the rest of the segment after that word, so a `-c` string that names `git`, a code-host word or a `.claude` path after its first word is denied, and so is the verifier's read-only git in a `-c` string behind a value option | `bash -c 'echo gh'`; `bash --norc script.sh gh` (implementer). `bash -o pipefail -c "time git log"` (verifier) | #576 |
+| `agent-boundary` (implementer, verifier) | A forge layer script (`forge.sh` or a backend) read as a command word, or found by the scan of a segment tail or `-c` string, though nothing runs it: a syntax check, a heredoc line or a backtick span that starts with the name. A project's own script named `forge-<name>.sh` is denied too, since the name is all the hook reads | `bash -n bin/forge.sh`; `cat > notes.md <<'EOF'<LF>forge.sh issue list<LF>EOF`; ``echo "see `forge.sh issue list`"``; `bash -c 'cat bin/forge.sh'`; `bash dev/forge-release.sh` | #694 |
 | `agent-boundary` (implementer, verifier) | A listed CLI outside the carve-out table, or a carved one that the veto, a prefix word, a lost tail, a `run` or `run-script` word before it (or bare `bun <cli>`) cancels; after `npm`, `pnpm`, `yarn` or `bun`, a script name that contains `deploy` anywhere, whatever the script does, and, on the word after a dash option, which the read also passes on as a possible option value, the same test plus the listed-CLI test on the word and on its path's basename, so a workspace or directory named for a listed CLI, or a listed CLI after a flag and a subcommand off the stop list, denies; a script named exactly for a listed CLI, whatever it does; a heredoc line, or quoted prose after a break character, that starts with a listed CLI; a listed word in a segment tail the scan cannot follow | `terraform plan`; `supabase --debug start`; `terraform -chdir=infra validate`; `sudo supabase status`; `supabase start && echo $?`; `supabase start; echo --prod`; `npm run supabase start`; `command -v vercel`; `npm run predeploy-check`; `npm run deploy-docs`; `npm run test:deploy`; `pnpm deploy` (pnpm's own local command); `pnpm --filter deploy-tools test`; `pnpm --filter stripe test`; `pnpm -C infra/terraform test`; `npm -g rebuild stripe`; `npm run stripe`; `bash -c "npm install stripe"`; `cat > notes.md <<'EOF'<LF>aws keys live in ~/.aws<LF>EOF`; `echo "a; aws keys"`; `echo "The fly.io app (fly deploy) is manual"` | #551, #605 |
 | `push-guard` (every session) | A `$(` or `${` substitution in git's option slot, or a backtick that starts a word there or follows a double quote, on a line that names `push`: any such push, whatever its destination, and a git command that is not a push but shares the line with the word. A markdown code span that holds only git and its global options is cut the same way when its text ends in a space, a double quote or a `$` before the closing backtick, such as `` `git -C <path>` `` (the `<` and `>` read as spaces) or `` `git -C "$dir"` `` | `git -C "$(pwd)" push origin feature/x`; `git -C "$(pwd)" log --grep push`; `git -C "$(pwd)" status && git push origin feature/x`; ``echo '- `git -C <path>` selects the repository to push from'`` | #572 |
 | `agent-boundary` (implementer, verifier), `push-guard` (every session) | The awk scan exits non-zero (an awk abort, a resource limit, a killed process, or a host where `awk` cannot run): the hook denies every command that reaches the scan, with the fixed line `(blocked: command scan failed)`, instead of judging only the lines the scan printed before it stopped. A call that a hook's raw-input fast path exits before the scan is unaffected | `git status`, with an `awk` on `PATH` that exits 2 (`agent-boundary` verifier; `push-guard`) | #559 |
@@ -791,7 +794,7 @@ scan, or, for `push-guard` and `agent-boundary`, to run the command from a termi
 | `push-guard` (every session) | Alias lookup: a `!` alias, an alias that expands to `push`, a push-ish subsection alias, or config the hook cannot read denies every non-push git segment | `git up`, with `alias.up = !git pull`; `git status`, with `alias.status = push`; `git status`, with `[alias "x"]` and `command = push`; `HOME=/tmp git status` | #448 |
 | `push-guard` (every session, Codex payload) | The workdir check denies a `workdir` that is a variable or `undefined`, any directory but the session checkout, and a foreign `workdir` in any call of the last 1 MiB of the rollout, finished or not | `git push origin feature/x`, with `workdir: dir`, `workdir: undefined`, `workdir: "/repo/sub"`, or an earlier call with `workdir: "/somewhere/else"` | #494 |
 | `push-guard` (every session) | A command over 131072 bytes whose payload names git (its text, `cwd` or transcript path), whatever it does (the deny names the limit); a depth-0 config line over 2048 bytes | `cat > notes.md <<'EOF'<LF>`, then prose that mentions git, then `<LF>EOF`, 131073 bytes in all; `git push`, with a 2100-character config line | #556, #543, #517, #435 |
-| `agent-boundary` (implementer, verifier) | A command over 131072 bytes, whatever it does, or over 2048 bytes when it carries a carriage return, such as a CRLF heredoc from Git Bash (the deny names the limit); a payload naming none of git, gh, claude or a deploy word leaves through the fast path first and gets no opinion | `cat > notes.md <<'EOF'<LF>`, then prose, then `<LF>EOF`, 131073 bytes in all; the same heredoc with CRLF line endings, 2049 bytes in all | #543, #535 |
+| `agent-boundary` (implementer, verifier) | A command over 131072 bytes, whatever it does, or over 2048 bytes when it carries a carriage return, such as a CRLF heredoc from Git Bash (the deny names the limit); a payload naming none of git, gh, glab, forge, claude or a deploy word leaves through the fast path first and gets no opinion | `cat > notes.md <<'EOF'<LF>`, then prose, then `<LF>EOF`, 131073 bytes in all; the same heredoc with CRLF line endings, 2049 bytes in all | #543, #535 |
 | `claude-dir-guard` (implementer) | A Bash call that names the shim, holds `Begin Patch`, holds `"Edit"` or `"Write"` as a whole JSON string, or carries a backslash before an `n` as the JSON payload escapes it (a backslash-newline, or the literal text `\\n`), and has a line, or a run of lines a trailing backslash joins, over 2000 bytes, or a text over 1000000 bytes (counted in bytes) | `echo apply_patch` followed by 2100 characters on one line; `echo apply_patch` followed by more than 1000000 bytes of lines; `echo` followed by 2100 characters on one line, in a call whose `description` is exactly `Edit`; `echo` and three 800-character lines, each but the last ending in a backslash; `printf 'a\\nb' && echo` followed by 2100 characters | #457, #556 |
 | `claude-dir-guard` (implementer) | A path it cannot classify or that merely looks like `.claude`: a relative path, a case variant, a backslash it rewrites, a checkout that lives under a `.claude` directory | Edit `file_path` `src/main.rs`; `/repo/.Claude/x`; `/repo/foo\.claude\bar`; `/repo/.claude/worktrees/w/src/a.rs` | #327 |
 | `claude-dir-guard` (implementer) | An `apply_patch` call whose `cwd` is under `.codex`, or whose hunk has a context line starting `*** ` | `apply_patch` with `cwd` `…/.codex/sub` and `*** Add File: a.txt`; an `*** Update File: /repo/a.txt` hunk with the context line ` *** note` | #407 |
@@ -1058,10 +1061,11 @@ whether the label exists and whether the declared record is present.
 
 Two honest caveats. First, the implementer/verifier "no git, no gh" rule is mechanically
 enforced, not just prompt convention (#235, review F3): the settings allow-list must still permit
-`git`/`gh` for the orchestrator, and permission grants are session-wide — but a second
+`git` and the code-host commands for the orchestrator, and permission grants are session-wide — but a second
 plugin-shipped `PreToolUse` hook, `hooks/agent-boundary.sh`, reads each Bash call's `agent_type`
 and denies (exit 2, before permission rules are even evaluated) any command whose command-position
-word resolves to `git`/`gh` for the implementer, or to `gh`/a non-read-only `git` subcommand for
+word resolves to `git` or a code-host word (`gh`, `glab`, `forge.sh`, a `forge-<name>.sh` backend) for the
+implementer, or to a code-host word or a non-read-only `git` subcommand for
 the verifier; see "Safety model" for the full contract, including its live-probe record
 (2026-09-08, Claude Code 2.1.263: the namespaced `agent_type` spelling, and this hook's `deny`
 beating `git-c-guard.sh`'s `allow` on the same call) and its no-opinion edges (the main

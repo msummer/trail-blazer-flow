@@ -51,7 +51,7 @@ work and hands focused jobs to three subagents:
 | Agent | Model | Job |
 |---|---|---|
 | **planner** | Opus 5.6 | Reads the codebase (read-only) and writes a plan for one issue: acceptance criteria, steps, risks, open questions |
-| **implementer** | Sonnet 5.6 | Writes the code and tests for an approved plan. It cannot run `git` or `gh` (a hook enforces this) |
+| **implementer** | Sonnet 5.6 | Writes the code and tests for an approved plan. It cannot run `git`, `gh`, `glab` or `forge.sh` (a hook enforces this) |
 | **verifier** | Opus 5.6 | Reviews the diff against the plan with fresh context, including a small mutation test of the new tests. Nothing is pushed until it passes |
 
 **You have two gates: approving the plan and merging the PR.** By default both are yours. Each one
@@ -598,8 +598,8 @@ The short version (full detail in
 [docs/reference/safety-model.md](docs/reference/safety-model.md)):
 
 - **The implementer and verifier can't touch git history or GitHub.** Plugin hooks deny their
-  `git`/`gh` commands (the verifier gets a read-only `git` subset) and their `Edit`/`Write` calls
-  under `.claude/`.
+  `git`, `gh`, `glab` and `forge.sh` commands (the verifier gets a read-only `git` subset) and their
+  `Edit`/`Write` calls under `.claude/`.
 - **Nothing reaches the default branch directly.** Work happens on `claude/<n>-<slug>` branches.
   A hook denies any push to the default branch in every session, including yours.
 - **Nothing is pushed until the verifier passes.** Before the PR's commit, the orchestrator re-runs

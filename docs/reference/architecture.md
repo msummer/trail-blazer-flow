@@ -15,8 +15,8 @@
 │   └── marketplace.json          # this repo doubles as its own marketplace
 ├── agents/
 │   ├── planner.md                # read-only planning subagent (Opus 5.6)
-│   ├── implementer.md            # code-writing subagent (Sonnet 5.6); no git/gh, mechanically enforced (hooks/agent-boundary.sh)
-│   └── verifier.md               # plan-conformance reviewer (Opus 5.6); fresh context; restores anything it mutates; read-only git only, no gh, mechanically enforced
+│   ├── implementer.md            # code-writing subagent (Sonnet 5.6); no git, gh, glab or forge.sh, mechanically enforced (hooks/agent-boundary.sh)
+│   └── verifier.md               # plan-conformance reviewer (Opus 5.6); fresh context; restores anything it mutates; read-only git only, no gh, glab or forge.sh, mechanically enforced
 ├── skills/
 │   ├── project-kickoff/SKILL.md  # greenfield on-ramp: interview → brief + CLAUDE.md + repo + backlog
 │   ├── project-kickoff/references/dependencies.md  # recording the backlog's dependencies as native GitHub links (read on demand)
@@ -56,7 +56,7 @@
 ├── hooks/                        # plugin-shipped Claude Code hooks — never on the Bash PATH, never invoked by the model
 │   ├── hooks.json                 # registers the five PreToolUse hooks below
 │   ├── git-c-guard.sh             # approves only the exact git -C <worktree> <subcommand> forms worktree-parallel mode issues
-│   ├── agent-boundary.sh          # mechanically denies git/gh Bash commands, a Bash write into .claude/, and a deploy or cloud CLI, for the implementer/verifier subagents (#235, #340, #387, #551)
+│   ├── agent-boundary.sh          # mechanically denies git, gh, glab and forge.sh (and backend) Bash commands, a Bash write into .claude/, and a deploy or cloud CLI, for the implementer/verifier subagents (#235, #340, #387, #551, #694)
 │   ├── push-guard.sh              # mechanically denies any git push whose destination is the default branch, every session (#260), or whose target repository it can't resolve (#292), or that it cannot finish analysing within its time budget (#435), or that carries command-line git config (#439), or that runs a git alias that may push (#448)
 │   ├── claude-dir-guard.sh        # mechanically denies an implementer/verifier Edit, Write, apply_patch, or apply_patch-shaped Bash call into any .claude/.codex path (#327, #407)
 │   └── planner-guard.sh           # mechanically enforces the planner subagent's read-only boundary (allowlist; fails closed) (#407)

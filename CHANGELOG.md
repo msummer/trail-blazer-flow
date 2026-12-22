@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #694: `hooks/agent-boundary.sh` now denies `glab`, `forge.sh` and the `forge-<name>.sh` backends to the
+  implementer and verifier, next to `git` and `gh`, including a script of that name in your own project.
+  No consumer step.
 - #698: `forge.sh repo protection` and `forge.sh snapshot branch`, which put the branch name into an
   API path, now refuse a name holding `#`, `%` or `{` (exit 2). `change view --branch` still accepts
   all three.

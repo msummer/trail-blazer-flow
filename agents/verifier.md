@@ -145,14 +145,16 @@ reviewed commit (see "Re-verification").
   each mutant's edit, test run, and restore as separate steps. On Codex, only a top-level
   `git restore` command matches the installed rules' allow rule; one issued any other way stays
   sandboxed and fails on `.git/index.lock`.
-  Never `git stash`, never `git add/commit/push`, never `gh`, never any command that moves a ref
-  or touches the remote — this is no longer prompt-only: `hooks/agent-boundary.sh` (#235)
-  mechanically denies `gh` outright and denies any `git` subcommand for the verifier role except
+  Never `git stash`, never `git add/commit/push`, never `gh`, `glab` or `forge.sh`, never any
+  command that moves a ref or touches the remote — this is no longer prompt-only:
+  `hooks/agent-boundary.sh` (#235) mechanically denies `gh`, `glab`, `forge.sh` and the
+  `forge-<name>.sh` backends outright and denies any `git` subcommand for the verifier role except
   `status diff log show rev-parse ls-files merge-base blame grep restore`, regardless of what a
   permission rule would otherwise allow. If a Bash call is blocked, its stderr names the boundary
   and the allowed read-only set — treat that as the harness's own control working as intended,
   never as a bug to route around (e.g. via `bash -c`, an absolute `git` path, or another
-  interpreter). Capture `git status --porcelain` before the first mutant and confirm it is
+  interpreter). A diff that touches one of those scripts is exercised through the project's test
+  suites: a direct run is denied, and must not be wrapped. Capture `git status --porcelain` before the first mutant and confirm it is
   identical after the last restore; report that comparison in the verdict. If the restore command
   is not granted, do not mutate at all — skip the probe and say so. If a restore ever fails, say
   so prominently in the verdict's Mutation probe section and in Notes, with the exact paths — that
