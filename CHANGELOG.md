@@ -18,6 +18,8 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #702: ADR 0004 (full auto from an owner's order) is Accepted. No behavior change. No consumer
+  step.
 - #702: ADR 0004 proposes that a controller's order, issued by a listed GitHub App and checked by a
   read-only script, let a headless `claude -p` run hold the full-auto grant for one scope. No
   behavior change. No consumer step.
