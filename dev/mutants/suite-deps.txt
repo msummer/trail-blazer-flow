@@ -45,6 +45,7 @@ dev/planning-tests.sh       bin/harness-stop.sh
 dev/planning-tests.sh       bin/reconcile-ledger.sh
 dev/planning-tests.sh       bin/merge-floor.sh
 dev/planning-tests.sh       bin/tracker-sync.sh
+dev/planning-tests.sh       bin/setup-labels.sh
 dev/planning-tests.sh       bin/governance-paths.sh
 dev/planning-tests.sh       templates/tracker/*
 
@@ -59,8 +60,11 @@ dev/cleanup-tests.sh        bin/forge-*.sh
 dev/lock-tests.sh           bin/harness-lock.sh
 dev/lock-tests.sh           .claude-plugin/plugin.json
 
-# stop-tests.sh runs bin/harness-stop.sh only.
+# stop-tests.sh runs bin/harness-stop.sh, which reaches its stub gh through bin/forge.sh and its
+# GitHub backend.
 dev/stop-tests.sh           bin/harness-stop.sh
+dev/stop-tests.sh           bin/forge.sh
+dev/stop-tests.sh           bin/forge-*.sh
 
 # mutant-driver-tests.sh runs dev/mutant-driver.sh itself — belt-and-suspenders alongside
 # the driver's own target/registry-file claim rules, which already select this suite's records on

@@ -33,7 +33,8 @@
 #
 # EXIT CODES: 0 = ready (or absent); 1 = malformed section or skip (a query failed, the snapshot
 # was too large, or it could not be built); 2 = usage or environment error (an unknown argument,
-# not inside a git repository, jq or gh missing) with a stderr reason and no stdout.
+# not inside a git repository, jq or gh missing, or — page and sync modes only — no usable forge
+# backend, checked once before any query) with a stderr reason and no stdout.
 #
 # STDOUT, sync mode:
 #   no section:  tracker=absent                      (exit 0; no gh call, nothing written)
@@ -67,8 +68,10 @@
 #   result=skip with reason=query-failed site=repo, and an unusable repo name is
 #   reason=bad-repo-name (both exit 1). Page mode does not need a well-formed section.
 #
-# READ-ONLY toward GitHub: only `gh repo view`, `gh issue list`, `gh pr list` and GET `gh api`
-# calls (a declared file is read through GET git/trees and git/blobs at the default branch's
+# READ-ONLY toward GitHub: every forge call goes through bin/forge.sh, found in this script's own
+# directory and never on PATH, and is a read verb (`repo info`, `milestone list`, `snapshot ...`),
+# which the GitHub backend maps to a repo view, an issue or PR list, or a GET API call (a declared
+# file is read through GET git/trees and git/blobs at the default branch's
 # commit; its path is only compared as data inside jq, never put in a URL, argv or shell). The only files written are state.json, index.html,
 # last-cycle.json and short-lived temp files in <dir>.
 # No retry: any failed call fails closed and the next sync heals it; GitHub stays the source of
@@ -143,7 +146,6 @@ LBL_NO_PLAN="no-plan"
 LBL_TRIAGED_HELD="triaged-held"
 MAX_BYTES=1000000
 BASELINE_MAX_BYTES=65536
-CI_PER_PAGE=100
 OPEN_LIMIT=1000
 CLOSED_LIMIT=500
 PR_LIMIT=200
@@ -208,6 +210,9 @@ if [ -z "$top" ]; then
   exit 2
 fi
 script_dir="$(cd "$(dirname "$0")" && pwd -P)"
+# FORGE — every read from the code forge goes through bin/forge.sh (ADR 0003), resolved from THIS
+# script's own directory only, never from PATH.
+FORGE="$script_dir/forge.sh"
 
 # --- the "Tracker" section --------------------------------------------------------------------
 # tracker_state is absent|present|malformed; tracker_url / tracker_reason carry the detail.
@@ -471,6 +476,16 @@ if ! command -v gh >/dev/null 2>&1; then
   exit 2
 fi
 
+# Page and sync modes read the forge: check the backend once, before anything is created or
+# queried, so an unusable one ends the run with forge.sh's own message instead of being reported as
+# a failed read. Narrative and cycle-note modes make no forge call and skip the check.
+if [ "$mode" = "page" ] || [ "$mode" = "sync" ]; then
+  if ! "$FORGE" backend >/dev/null; then
+    echo "tracker-sync.sh: no usable forge backend — see the forge.sh message above; nothing was queried or written" >&2
+    exit 2
+  fi
+fi
+
 # --- the output directory ---------------------------------------------------------------------
 common="$(git rev-parse --git-common-dir 2>/dev/null)"
 if [ -z "$common" ]; then
@@ -497,7 +512,7 @@ if [ "$mode" = "page" ]; then
     present) echo "url=$tracker_url" ;;
     malformed) echo "reason=$tracker_reason" ;;
   esac
-  if ! out="$(gh repo view --json nameWithOwner 2>/dev/null)"; then skip "query-failed site=repo"; fi
+  if ! out="$("$FORGE" repo info --json nameWithOwner 2>/dev/null)"; then skip "query-failed site=repo"; fi
   nwo="$(jq -r '.nameWithOwner // empty' <<<"$out" 2>/dev/null)"
   name="${nwo#*/}"
   case "$name" in
@@ -632,7 +647,7 @@ rm -f "$dir/state.json"
 
 q_fail() { skip "query-failed site=$1"; }
 
-if ! out="$(gh repo view --json nameWithOwner,url,defaultBranchRef 2>/dev/null)"; then q_fail repo; fi
+if ! out="$("$FORGE" repo info --json nameWithOwner,url,defaultBranchRef 2>/dev/null)"; then q_fail repo; fi
 printf '%s\n' "$out" > "$work/repo.json"
 nwo="$(jq -r '.nameWithOwner // empty' "$work/repo.json" 2>/dev/null)"
 default_branch="$(jq -r '.defaultBranchRef.name // empty' "$work/repo.json" 2>/dev/null)"
@@ -641,11 +656,11 @@ case "$nwo" in
 esac
 [ -n "$default_branch" ] || q_fail repo
 
-if ! out="$(gh api "repos/$nwo/milestones?state=open&per_page=100" 2>/dev/null)"; then q_fail milestones; fi
+if ! out="$("$FORGE" milestone list "$nwo" 2>/dev/null)"; then q_fail milestones; fi
 printf '%s\n' "$out" > "$work/milestones.json"
 jq -e 'type == "array"' "$work/milestones.json" >/dev/null 2>&1 || q_fail milestones
 
-if ! out="$(gh issue list --state open --limit "$OPEN_LIMIT" --json "$ISSUE_FIELDS" 2>/dev/null)"; then q_fail issues-open; fi
+if ! out="$("$FORGE" snapshot issues --state open --limit "$OPEN_LIMIT" --json "$ISSUE_FIELDS" 2>/dev/null)"; then q_fail issues-open; fi
 printf '%s\n' "$out" > "$work/open.json"
 jq -e 'type == "array"' "$work/open.json" >/dev/null 2>&1 || q_fail issues-open
 open_n="$(jq 'length' "$work/open.json")"
@@ -658,7 +673,7 @@ nums="$(jq -r '.[] | .number' "$work/milestones.json" 2>/dev/null)"
 while IFS= read -r mnum; do
   [ -n "$mnum" ] || continue
   i=$((i + 1))
-  if ! out="$(gh issue list --state closed --milestone "$mnum" --limit "$CLOSED_LIMIT" --json "$ISSUE_FIELDS" 2>/dev/null)"; then q_fail issues-closed; fi
+  if ! out="$("$FORGE" snapshot issues --state closed --milestone "$mnum" --limit "$CLOSED_LIMIT" --json "$ISSUE_FIELDS" 2>/dev/null)"; then q_fail issues-closed; fi
   printf '%s\n' "$out" > "$work/closed-$i.json"
   jq -e 'type == "array"' "$work/closed-$i.json" >/dev/null 2>&1 || q_fail issues-closed
   n="$(jq 'length' "$work/closed-$i.json")"
@@ -672,7 +687,7 @@ else
   printf '[]\n' > "$work/closed.json"
 fi
 
-if ! out="$(gh pr list --state all --limit "$PR_LIMIT" --json "$PR_FIELDS" 2>/dev/null)"; then q_fail prs; fi
+if ! out="$("$FORGE" snapshot changes --state all --limit "$PR_LIMIT" --json "$PR_FIELDS" 2>/dev/null)"; then q_fail prs; fi
 printf '%s\n' "$out" > "$work/prs.json"
 jq -e 'type == "array"' "$work/prs.json" >/dev/null 2>&1 || q_fail prs
 
@@ -681,7 +696,7 @@ jq -e 'type == "array"' "$work/prs.json" >/dev/null 2>&1 || q_fail prs
 # cleared (no governance-path reason) only when its file list is complete and well-formed and the
 # classifier prints verdict=none; every other outcome leaves the reason on. Paths go to jq as data
 # and to the classifier's stdin only; none is stored, printed or put in argv.
-if ! out="$(gh pr list --state open --limit "$GOV_PR_LIMIT" --json "$GOV_FIELDS" </dev/null 2>/dev/null)"; then q_fail pr-files; fi
+if ! out="$("$FORGE" snapshot changes --state open --limit "$GOV_PR_LIMIT" --json "$GOV_FIELDS" </dev/null 2>/dev/null)"; then q_fail pr-files; fi
 printf '%s\n' "$out" > "$work/pr-files.json"
 jq -e 'type == "array"' "$work/pr-files.json" >/dev/null 2>&1 || q_fail pr-files
 GOV_JQ='
@@ -710,7 +725,7 @@ for gn in $gov_candidates; do
 done
 jq -n -c --arg s "$gov_clear" '[$s | splits(" +") | select(length > 0) | tonumber]' > "$work/gov-clear.json" || skip "build-failed"
 
-if ! out="$(gh api "repos/$nwo/branches/$default_branch" 2>/dev/null)"; then q_fail branch; fi
+if ! out="$("$FORGE" snapshot branch "$nwo" "$default_branch" 2>/dev/null)"; then q_fail branch; fi
 printf '%s\n' "$out" > "$work/branch.json"
 main_sha="$(jq -r '.commit.sha // empty' "$work/branch.json" 2>/dev/null)"
 [ -n "$main_sha" ] || q_fail branch
@@ -720,7 +735,7 @@ main_sha="$(jq -r '.commit.sha // empty' "$work/branch.json" 2>/dev/null)"
 case "$main_sha" in
   ""|*[!0-9a-f]*) q_fail ci ;;
 esac
-if ! out="$(gh api "repos/$nwo/commits/$main_sha/check-runs?per_page=$CI_PER_PAGE" 2>/dev/null)"; then q_fail ci; fi
+if ! out="$("$FORGE" snapshot checks "$nwo" "$main_sha" 2>/dev/null)"; then q_fail ci; fi
 printf '%s\n' "$out" > "$work/ci.json"
 jq -e 'type == "object" and ((.check_runs | type) == "array") and ((.total_count | type) == "number")' \
   "$work/ci.json" >/dev/null 2>&1 || q_fail ci
@@ -761,7 +776,7 @@ if [ -f "$bl" ]; then
 fi
 
 # Health: the latest run per check name decides CI (never response order); a check whose newest
-# run is outside the first CI_PER_PAGE returned is not seen.
+# run is outside the first 100 returned (the forge verb fixes the page size) is not seen.
 jq -n -c \
   --slurpfile ci "$work/ci.json" \
   --slurpfile bl "$work/baseline.json" \
@@ -946,7 +961,7 @@ if [ "$sec_n" -gt 0 ]; then
     40|64) : ;;
     *) q_fail tree ;;
   esac
-  if ! out="$(gh api "repos/$nwo/git/trees/$tree_sha?recursive=1" </dev/null 2>/dev/null)"; then q_fail tree; fi
+  if ! out="$("$FORGE" snapshot tree "$nwo" "$tree_sha" </dev/null 2>/dev/null)"; then q_fail tree; fi
   printf '%s\n' "$out" > "$work/tree.json"
   jq -e '(.tree | type) == "array"' "$work/tree.json" >/dev/null 2>&1 || q_fail tree
   si=0
@@ -970,7 +985,7 @@ if [ "$sec_n" -gt 0 ]; then
       if [ "$esize" -gt "$MAX_FILE_BYTES" ]; then warn_tok="section-too-large"; fi
     fi
     if [ -z "$warn_tok" ]; then
-      if ! out="$(gh api "repos/$nwo/git/blobs/$esha" </dev/null 2>/dev/null)"; then q_fail section; fi
+      if ! out="$("$FORGE" snapshot blob "$nwo" "$esha" </dev/null 2>/dev/null)"; then q_fail section; fi
       printf '%s\n' "$out" > "$work/blob-$si.json"
       jq -e '.encoding == "base64" and ((.content | type) == "string")' "$work/blob-$si.json" >/dev/null 2>&1 || q_fail section
       if ! jq -r '.content | gsub("[\r\n]"; "")' "$work/blob-$si.json" 2>/dev/null | base64 --decode > "$work/sec-$si.md" 2>/dev/null; then q_fail section; fi
@@ -1001,7 +1016,7 @@ if [ "$sec_n" -gt 0 ]; then
     '([$o[0][].number, $c[0][].number]) as $have
      | [$s[0][].rows[].issues[]] | unique | map(select(. as $n | any($have[]; . == $n) | not)) | .[0:$max]' 2>/dev/null)" || skip "build-failed"
   if [ "$want" != "[]" ]; then
-    if ! out="$(gh issue list --state closed --limit "$REF_LIMIT" --json "$ISSUE_FIELDS" </dev/null 2>/dev/null)"; then q_fail issues-refs; fi
+    if ! out="$("$FORGE" snapshot issues --state closed --limit "$REF_LIMIT" --json "$ISSUE_FIELDS" </dev/null 2>/dev/null)"; then q_fail issues-refs; fi
     printf '%s\n' "$out" > "$work/refs-all.json"
     jq -e 'type == "array"' "$work/refs-all.json" >/dev/null 2>&1 || q_fail issues-refs
     jq -c --argjson want "$want" '[.[] | select(.number as $n | any($want[]; . == $n))]' "$work/refs-all.json" > "$work/refs.json" || q_fail issues-refs
@@ -1018,7 +1033,7 @@ case "$recent_day" in
   [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) : ;;
   *) skip "build-failed" ;;
 esac
-if ! out="$(gh issue list --state closed --search "is:issue closed:>=$recent_day" --limit "$RECENT_LIMIT" --json "$RECENT_FIELDS" 2>/dev/null)"; then q_fail issues-recent; fi
+if ! out="$("$FORGE" snapshot issues --state closed --closed-since "$recent_day" --limit "$RECENT_LIMIT" --json "$RECENT_FIELDS" 2>/dev/null)"; then q_fail issues-recent; fi
 printf '%s\n' "$out" > "$work/recent.json"
 jq -e 'type == "array"' "$work/recent.json" >/dev/null 2>&1 || q_fail issues-recent
 recent_trunc=false

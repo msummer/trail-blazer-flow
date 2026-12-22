@@ -13100,7 +13100,7 @@ tk_claude() {
 run_tracker() {
   local dir="$1"
   shift
-  ( cd "$dir/work" && PATH="$dir/tbin:$PATH" "$bash_bin" "$root/bin/tracker-sync.sh" "$@" ) >"$dir/.stdout" 2>"$dir/.stderr"
+  ( cd "$dir/work" && HARNESS_FORGE="${tk_forge-github}" PATH="$dir/tbin:$PATH" "$bash_bin" "$root/bin/tracker-sync.sh" "$@" ) >"$dir/.stdout" 2>"$dir/.stderr"
   planning_rc=$?
   planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
   planning_err="$(cat "$dir/.stderr" 2>/dev/null || true)"
@@ -13112,7 +13112,7 @@ run_tracker_locale() {
   local dir="$1"
   shift
   printf '%s\n' 'shopt -u globasciiranges 2>/dev/null' > "$dir/bash-env"
-  ( cd "$dir/work" && LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 BASH_ENV="$dir/bash-env" PATH="$dir/tbin:$PATH" "$bash_bin" "$root/bin/tracker-sync.sh" "$@" ) >"$dir/.stdout" 2>"$dir/.stderr"
+  ( cd "$dir/work" && HARNESS_FORGE="${tk_forge-github}" LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 BASH_ENV="$dir/bash-env" PATH="$dir/tbin:$PATH" "$bash_bin" "$root/bin/tracker-sync.sh" "$@" ) >"$dir/.stdout" 2>"$dir/.stderr"
   planning_rc=$?
   planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
   planning_err="$(cat "$dir/.stderr" 2>/dev/null || true)"
@@ -14502,7 +14502,7 @@ case_tracker_recent_truncated() {
 tk_note() {
   local dir="$1" rid="$2"
   printf '%s' "$3" > "$dir/.ledger"
-  ( cd "$dir/work" && PATH="$dir/tbin:$PATH" "$bash_bin" "$root/bin/tracker-sync.sh" cycle-note "$rid" - < "$dir/.ledger" ) >"$dir/.stdout" 2>"$dir/.stderr"
+  ( cd "$dir/work" && HARNESS_FORGE="${tk_forge-github}" PATH="$dir/tbin:$PATH" "$bash_bin" "$root/bin/tracker-sync.sh" cycle-note "$rid" - < "$dir/.ledger" ) >"$dir/.stdout" 2>"$dir/.stderr"
   planning_rc=$?
   planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
   planning_err="$(cat "$dir/.stderr" 2>/dev/null || true)"
@@ -16067,6 +16067,529 @@ case_forge_status_decoy_forge_not_run() {
   if [ -e "$dir/.decoy-ran" ]; then __ok=0; __why="${__why}the decoy forge.sh on PATH ran\n"; fi
 }
 
+# tracker_forge_argv_sync — the exact, ordered argument lists of a full tracker sync over
+# tk_section_env's fixture (two open milestones, one declared section, references to read), one
+# line per call as <arg><arg>...: the repo read, the milestone list, the open issue list, one
+# closed-issue list per milestone, the PR list, the open-PR file list, the default branch, the CI
+# check runs on its commit, the repo tree, the declared file's blob, the references list and the
+# recent-closed search. The --search value is ONE argument.
+tracker_forge_argv_sync() {
+  local f='number,title,url,state,stateReason,labels,milestone,blockedBy'
+  local pf='number,url,state,headRefName,title,author,isDraft,mergedAt,mergedBy,body,statusCheckRollup,latestReviews'
+  printf '%s\n' \
+    '<repo><view><--json><nameWithOwner,url,defaultBranchRef>' \
+    '<api><repos/o/r/milestones?state=open&per_page=100>' \
+    "<issue><list><--state><open><--limit><1000><--json><$f>" \
+    "<issue><list><--state><closed><--milestone><1><--limit><500><--json><$f>" \
+    "<issue><list><--state><closed><--milestone><2><--limit><500><--json><$f>" \
+    "<pr><list><--state><all><--limit><200><--json><$pf>" \
+    '<pr><list><--state><open><--limit><50><--json><number,changedFiles,files>' \
+    '<api><repos/o/r/branches/main>' \
+    '<api><repos/o/r/commits/0123456789abcdef0123456789abcdef01234567/check-runs?per_page=100>' \
+    '<api><repos/o/r/git/trees/89abcdef0123456789abcdef0123456789abcdef?recursive=1>' \
+    "<api><repos/o/r/git/blobs/$(tk_sha 1)>" \
+    "<issue><list><--state><closed><--limit><500><--json><$f>" \
+    '<issue><list><--state><closed><--search><is:issue closed:>=2025-12-19><--limit><200><--json><number,title,url,state,stateReason,closedAt>'
+}
+
+# tracker-forge-argv — a full sync and a page run reach gh with exactly the argument lists the
+# script's own call sites have always sent, in order (the recorder wraps the Part 17 stub, which
+# answers as before). Written green against the inline calls, kept green after they moved behind
+# bin/forge.sh.
+# mutant:693-tracker-since-dropped — the recent-closed query drops its closed-since filter.
+# mutant:693-tracker-milestone-dropped — the per-milestone closed-issue list drops --milestone.
+# mutant:693-tracker-pr-limit — the PR list asks for a different limit.
+case_tracker_forge_argv() {
+  local dir; dir="$(mk_fixture tracker-forge-argv)"
+  build_tracker_env "$dir"
+  tk_section_env "$dir"
+  floor_record_gh "$dir"
+  run_tracker "$dir"
+  expect_rc 0
+  expect_argv_log "$dir" "$(tracker_forge_argv_sync)"
+  rm -f "$dir/.argv-calls"
+  run_tracker "$dir" page
+  expect_rc 0
+  expect_argv_log "$dir" '<repo><view><--json><nameWithOwner>'
+}
+
+# forge-setup-labels-argv — bin/setup-labels.sh run end to end against a gh whose label list is
+# empty: for each create_or_update line, in file order, one label list and then one label create
+# with the line's own name, colour and description. The expected calls are derived from those lines
+# at run time, so a reordered, dropped or edited line shows as drift. Written green against the
+# inline calls, kept green after they moved behind bin/forge.sh.
+# mutant:693-labels-create-colour — `label ensure` creates with the description where the colour goes.
+# mutant:693-labels-list-limit — the existing-label read asks for a different --limit.
+case_forge_setup_labels_argv() {
+  local dir expected="" n c d; dir="$(mk_fixture forge-setup-labels-argv)"
+  build_argv_gh "$dir"
+  while IFS=$'\t' read -r n c d; do
+    expected="$expected<label><list><--limit><200><--json><name><--jq><.[].name>
+<label><create><$n><--color><$c><--description><$d>
+"
+  done < <(sed -nE 's/^create_or_update "([^"]+)" +"([^"]*)" +"(.*)"$/\1\t\2\t\3/p' "$root/bin/setup-labels.sh")
+  expected="${expected%$'\n'}"
+  [ -n "$expected" ] || { __ok=0; __why="${__why}no create_or_update lines extracted\n"; return; }
+  (
+    cd "$dir" || exit 97
+    export HOME="$dir/home" HARNESS_FORGE=github
+    PATH="$dir:$PATH" exec "$bash_bin" "$root/bin/setup-labels.sh"
+  ) >"$dir/.stdout" 2>"$dir/.stderr"
+  planning_rc=$?
+  planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
+  planning_err="$(cat "$dir/.stderr" 2>/dev/null || true)"
+  expect_rc 0
+  expect_argv_log "$dir" "$expected"
+  [ -z "$planning_err" ] || { __ok=0; __why="${__why}stderr not empty: $planning_err\n"; }
+  grep -qxF -- "Labels are set up." <<<"$planning_out" || { __ok=0; __why="${__why}stdout lacks 'Labels are set up.'\n"; }
+}
+
+# --- #693 verb-level cases: the part-5 verbs reach gh with exactly the argument lists the inline
+# calls they replace always sent. -------------------------------------------------------------
+
+# forge-milestone-list-argv (#693) — `milestone list S` is one REST read of the open milestones,
+# 100 to the page, the slug spliced into the path.
+# mutant:693-gh-milestone-state — the read asks for closed milestones.
+case_forge_milestone_list_argv() {
+  local dir; dir="$(mk_fixture forge-milestone-list-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" milestone list o/r
+  expect_rc 0
+  expect_argv "$dir" '<api><repos/o/r/milestones?state=open&per_page=100>'
+}
+
+# forge-snapshot-api-argv (#693) — the four `snapshot` reads of one repository, each a single REST
+# read with the slug and the branch or id spliced into the path: the branch, the check runs of a
+# commit (100 to the page), the repository tree of a tree id (recursive) and one blob.
+# mutant:693-gh-snapshot-branch-protection — `snapshot branch` reads the protection path.
+# mutant:693-gh-snapshot-checks-page — the check-runs read drops its page size.
+# mutant:693-gh-snapshot-tree-flat — the tree read drops recursive=1.
+# mutant:693-gh-snapshot-blob-path — the blob read asks for trees.
+case_forge_snapshot_api_argv() {
+  local dir sha; dir="$(mk_fixture forge-snapshot-api-argv)"
+  sha="0123456789abcdef0123456789abcdef01234567"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" snapshot branch o/r claude/7-x
+  expect_rc 0
+  expect_argv "$dir" '<api><repos/o/r/branches/claude/7-x>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" snapshot checks o/r "$sha"
+  expect_rc 0
+  expect_argv "$dir" "<api><repos/o/r/commits/$sha/check-runs?per_page=100>"
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" snapshot tree o/r "$sha"
+  expect_rc 0
+  expect_argv "$dir" "<api><repos/o/r/git/trees/$sha?recursive=1>"
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" snapshot blob o/r "$sha"
+  expect_rc 0
+  expect_argv "$dir" "<api><repos/o/r/git/blobs/$sha>"
+}
+
+# forge-snapshot-issues-argv (#693) — `snapshot issues` is `issue list --state S` with the optional
+# milestone, then --limit, then --json, in that order. --closed-since becomes ONE search argument,
+# `is:issue closed:>=<date>`, between the state and the limit; a milestone is its own flag pair.
+# mutant:693-gh-issues-limit-last — --json comes before --limit.
+# mutant:693-gh-issues-milestone-dropped — the milestone flag pair is dropped.
+# mutant:693-gh-issues-since-split — the search value arrives as two arguments.
+# mutant:693-gh-issues-since-dropped — the closed-since search is dropped.
+case_forge_snapshot_issues_argv() {
+  local dir; dir="$(mk_fixture forge-snapshot-issues-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" snapshot issues --state open --limit 1000 --json number,title
+  expect_rc 0
+  expect_argv "$dir" '<issue><list><--state><open><--limit><1000><--json><number,title>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" snapshot issues --state closed --milestone 7 --limit 500 --json number
+  expect_rc 0
+  expect_argv "$dir" '<issue><list><--state><closed><--milestone><7><--limit><500><--json><number>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" snapshot issues --state closed --closed-since 2025-12-19 --limit 200 --json number,closedAt
+  expect_rc 0
+  expect_argv "$dir" '<issue><list><--state><closed><--search><is:issue closed:>=2025-12-19><--limit><200><--json><number,closedAt>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" snapshot issues --state closed --limit 500 --json number
+  expect_rc 0
+  expect_argv "$dir" '<issue><list><--state><closed><--limit><500><--json><number>'
+}
+
+# forge-snapshot-changes-argv (#693) — `snapshot changes` is `pr list --state S --limit N --json F`,
+# the limit before the field list for both states.
+# mutant:693-gh-changes-json-first — --json comes before --limit.
+# mutant:693-gh-changes-state-fixed — the state is always open.
+case_forge_snapshot_changes_argv() {
+  local dir; dir="$(mk_fixture forge-snapshot-changes-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" snapshot changes --state all --limit 200 --json number,url
+  expect_rc 0
+  expect_argv "$dir" '<pr><list><--state><all><--limit><200><--json><number,url>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" snapshot changes --state open --limit 50 --json number,changedFiles,files
+  expect_rc 0
+  expect_argv "$dir" '<pr><list><--state><open><--limit><50><--json><number,changedFiles,files>'
+}
+
+# forge-setup-labels-decoy-not-run (#693) — setup-labels.sh runs forge.sh from its own directory
+# only: a decoy forge.sh in a directory first on PATH, which would touch a sentinel and exit 0
+# without a label call, never runs, and the labels are still listed and created through the real one.
+# mutant:693-labels-forge-from-path — the script looks forge.sh up on PATH first.
+case_forge_setup_labels_decoy_not_run() {
+  local dir; dir="$(mk_fixture forge-setup-labels-decoy-not-run)"
+  build_argv_gh "$dir"
+  mkdir -p "$dir/decoy"
+  printf '#!%s\ntouch %q\nexit 0\n' "$bash_bin" "$dir/.decoy-ran" > "$dir/decoy/forge.sh"
+  chmod +x "$dir/decoy/forge.sh"
+  (
+    cd "$dir" || exit 97
+    export HOME="$dir/home" HARNESS_FORGE=github
+    PATH="$dir/decoy:$dir:$PATH" exec "$bash_bin" "$root/bin/setup-labels.sh"
+  ) >"$dir/.stdout" 2>"$dir/.stderr"
+  planning_rc=$?
+  planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
+  planning_err="$(cat "$dir/.stderr" 2>/dev/null || true)"
+  expect_rc 0
+  if [ -e "$dir/.decoy-ran" ]; then __ok=0; __why="${__why}the decoy forge.sh on PATH ran\n"; fi
+  [ -s "$dir/.argv-calls" ] || { __ok=0; __why="${__why}the real forge.sh never reached the CLI\n"; }
+}
+
+# build_label_gh DIR — an executable DIR/gh for the `label ensure` cases: it records each call's
+# argv in DIR/.argv-calls, answers `label list` from DIR/labels.txt (exit DIR/list-rc when that file
+# exists), and answers `label edit` and `label create` with a one-word line (exit DIR/write-rc when
+# that file exists), so a case sees which write ran and what status the caller got back.
+build_label_gh() {
+  local dir="$1"
+  printf '#!%s\n' "$bash_bin" > "$dir/gh"
+  printf 'd=%q\n' "$dir" >> "$dir/gh"
+  cat >> "$dir/gh" <<'EOF'
+{ printf '<%s>' "$@"; printf '\n'; } >> "$d/.argv-calls"
+case "$1 $2" in
+  "label list")
+    if [ -f "$d/list-rc" ]; then echo "stub: label list failed" >&2; exit "$(< "$d/list-rc")"; fi
+    if [ -f "$d/labels.txt" ]; then cat "$d/labels.txt"; fi
+    exit 0 ;;
+  "label edit"|"label create")
+    printf '%s-ran\n' "$2"
+    if [ -f "$d/write-rc" ]; then echo "stub: label write failed" >&2; exit "$(< "$d/write-rc")"; fi
+    exit 0 ;;
+esac
+exit 1
+EOF
+  chmod +x "$dir/gh"
+}
+
+# forge-label-ensure-argv (#693) — `label ensure NAME --color C --description D` reads the existing
+# label names (200 at most, names only), then updates NAME when its name is among them (the whole
+# line, not a prefix or suffix; a carriage return at a line end is ignored) and creates it
+# otherwise, a failed read counting as "not among them". The write's own stdout, stderr and status
+# are the caller's, and the description is one argument however many words it holds.
+# mutant:693-gh-label-ensure-always-create — the label is created whatever the list holds.
+# mutant:693-gh-label-ensure-partial-match — the name is matched as a substring of a line.
+# mutant:693-gh-label-ensure-cr-kept — the carriage return at a line end is not stripped.
+# mutant:693-gh-label-ensure-list-fails-aborts — a failed list read aborts instead of creating.
+# mutant:693-gh-label-ensure-write-status-swallowed — the write is not exec'd and its status is lost.
+# mutant:693-gh-label-ensure-edit-colour — the update passes the description where the colour goes.
+case_forge_label_ensure_argv() {
+  local dir list want; dir="$(mk_fixture forge-label-ensure-argv)"
+  build_label_gh "$dir"
+  list='<label><list><--limit><200><--json><name><--jq><.[].name>'
+  # absent: a create, the write's own line as stdout
+  printf 'other\nplan-approved-x\nxplan-approved\n' > "$dir/labels.txt"
+  forge_run "$dir" "$dir" "set:github" label ensure plan-approved --color 1D76DB --description "Plan approved; ready (now)"
+  expect_rc 0
+  [ "$planning_out" = "create-ran" ] || { __ok=0; __why="${__why}absent: stdout '$planning_out', expected create-ran\n"; }
+  expect_argv_log "$dir" "$list
+<label><create><plan-approved><--color><1D76DB><--description><Plan approved; ready (now)>"
+  # present: an edit
+  rm -f "$dir/.argv-calls"
+  printf 'other\nplan-approved\n' > "$dir/labels.txt"
+  forge_run "$dir" "$dir" "set:github" label ensure plan-approved --color 1D76DB --description "Plan approved"
+  expect_rc 0
+  [ "$planning_out" = "edit-ran" ] || { __ok=0; __why="${__why}present: stdout '$planning_out', expected edit-ran\n"; }
+  expect_argv_log "$dir" "$list
+<label><edit><plan-approved><--color><1D76DB><--description><Plan approved>"
+  # present with a carriage return at the line end
+  rm -f "$dir/.argv-calls"
+  printf 'other\r\nplan-approved\r\n' > "$dir/labels.txt"
+  forge_run "$dir" "$dir" "set:github" label ensure plan-approved --color 1D76DB --description "Plan approved"
+  expect_rc 0
+  [ "$planning_out" = "edit-ran" ] || { __ok=0; __why="${__why}CR: stdout '$planning_out', expected edit-ran\n"; }
+  # the list read fails: still a create
+  rm -f "$dir/.argv-calls"
+  printf '1' > "$dir/list-rc"
+  forge_run "$dir" "$dir" "set:github" label ensure plan-approved --color 1D76DB --description "Plan approved"
+  expect_rc 0
+  [ "$planning_out" = "create-ran" ] || { __ok=0; __why="${__why}list failure: stdout '$planning_out', expected create-ran\n"; }
+  expect_argv_log "$dir" "$list
+<label><create><plan-approved><--color><1D76DB><--description><Plan approved>"
+  rm -f "$dir/list-rc"
+  # the write fails: its status and stderr reach the caller
+  rm -f "$dir/.argv-calls"
+  printf 'other\n' > "$dir/labels.txt"
+  printf '3' > "$dir/write-rc"
+  forge_run "$dir" "$dir" "set:github" label ensure plan-approved --color 1D76DB --description "Plan approved"
+  expect_rc 3
+  expect_err "stub: label write failed"
+}
+
+# forge-issue-create-argv (#693) — `issue create` is `issue create --title T --body B` followed by
+# one --label per label given, in the order given; the title and the body are one argument each
+# however many lines and words they hold, and the CLI's own stdout (the new issue's url), stderr and
+# status are the caller's.
+# mutant:693-gh-create-labels-dropped — the labels are not passed on.
+# mutant:693-gh-create-body-unquoted — the body is not quoted, so it arrives as several arguments.
+# mutant:693-gh-create-exec-dropped — the create is not exec'd and its status is lost.
+case_forge_issue_create_argv() {
+  local dir; dir="$(mk_fixture forge-issue-create-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" issue create --title "A title with words" --body $'first line `x`\nsecond  line' --label needs-human --label no-plan
+  expect_rc 0
+  expect_argv "$dir" $'<issue><create><--title><A title with words><--body><first line `x`\nsecond  line><--label><needs-human><--label><no-plan>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" issue create --title T --body B
+  expect_rc 0
+  expect_argv "$dir" '<issue><create><--title><T><--body><B>'
+  forge_fake_gh "$dir" 0 $'https://example.invalid/o/r/issues/12\n' ""
+  forge_run "$dir" "$dir" "set:github" issue create --title T --body B --label x
+  expect_rc 0
+  [ "$planning_out" = "https://example.invalid/o/r/issues/12" ] \
+    || { __ok=0; __why="${__why}create stdout: expected the CLI's url line, got $planning_out\n"; }
+  forge_fake_gh "$dir" 1 "" $'boom: label missing\n'
+  forge_run "$dir" "$dir" "set:github" issue create --title T --body B --label x
+  expect_rc 1
+  expect_err "boom: label missing"
+}
+
+# forge-issue-view-jq-argv (#693) — `issue view N --json F --jq J` hands all of it to the CLI in
+# that order, and the form without --jq is unchanged.
+# mutant:693-gh-view-jq-dropped — the --jq pair is not passed on.
+case_forge_issue_view_jq_argv() {
+  local dir; dir="$(mk_fixture forge-issue-view-jq-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" issue view 7 --json state --jq .state
+  expect_rc 0
+  expect_argv "$dir" '<issue><view><7><--json><state><--jq><.state>'
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" issue view 7 --json state
+  expect_rc 0
+  expect_argv "$dir" '<issue><view><7><--json><state>'
+}
+
+# forge-reject-part5 (#693) — every shape the part-5 verbs do not accept exits 2 from forge.sh
+# itself, empty stdout, no CLI call. One row per validation clause:
+#   milestone: no verb, an unknown verb, no slug, a bad slug, an extra argument;
+#   snapshot: no verb, an unknown verb; branch with no branch, a bad slug, a branch with a space,
+#     a leading dash, `..`; checks, tree and blob with a wrong argument count, a bad slug, an
+#     upper-case id, an empty id and a non-hex id;
+#   snapshot issues: too few arguments, an unknown state, --state not first (with and without a
+#     valid state in second place), --limit before the filters or misspelt, a non-numeric limit,
+#     --jq in place of --json, a field list with a space, an extra argument, --closed-since with
+#     --state open, a malformed date (short, and with a space in it),
+#     a non-numeric milestone, --milestone with --closed-since, a repeated --milestone, a repeated
+#     --closed-since;
+#   snapshot changes: a wrong argument count, a state other than open or all, --state not first
+#     (with and without a valid state in second place), --limit first or misspelt, a non-numeric
+#     limit, --jq in place of --json, a field list with a space;
+#   label ensure: a wrong argument count, a bad name, a leading-dash name, a misspelt --color, a
+#     colour of five, seven and non-hex characters (and with a leading #), a misspelt --description,
+#     an empty description;
+#   issue create: no arguments, no body, --body first, a misspelt --title or --body, an empty
+#     title, an empty body, a bad label, an unknown trailing flag, a trailing --label with no value;
+#   issue view: six arguments, --jq misspelt, an empty --jq.
+# mutant:693-forge-milestone-verb-unchecked — accepts any milestone verb.
+# mutant:693-forge-milestone-slug-unchecked — drops the milestone slug check.
+# mutant:693-forge-milestone-argc-unchecked — drops the milestone argument-count check.
+# mutant:693-forge-snapshot-verb-unchecked — accepts any snapshot verb.
+# mutant:693-forge-snapshot-branch-unchecked — drops the snapshot branch name check.
+# mutant:693-forge-snapshot-slug-unchecked — drops the slug check of the id-taking snapshot reads.
+# mutant:693-forge-snapshot-sha-upper — accepts upper-case hexadecimal ids.
+# mutant:693-forge-snapshot-sha-empty — accepts an empty id.
+# mutant:693-forge-snapshot-sha-nonhex — drops the id check.
+# mutant:693-forge-snapshot-argc-unchecked — drops the id-taking snapshot argument-count check.
+# mutant:693-forge-issues-state-unchecked — accepts any state for `snapshot issues`.
+# mutant:693-forge-issues-state-first-unchecked — drops the check that --state comes first.
+# mutant:693-forge-issues-limit-flag-unchecked — drops the check that --limit follows the filters.
+# mutant:693-forge-issues-json-flag-unchecked — drops the check that --json follows --limit.
+# mutant:693-forge-issues-limit-unchecked — drops the `snapshot issues` limit check.
+# mutant:693-forge-issues-fields-unchecked — drops the `snapshot issues` field-list check.
+# mutant:693-forge-issues-since-open — accepts --closed-since with --state open.
+# mutant:693-forge-issues-date-unchecked — drops the date check.
+# mutant:693-forge-issues-date-loose — accepts any 10-character date shape.
+# mutant:693-forge-issues-milestone-unchecked — drops the milestone number check.
+# mutant:693-forge-issues-argc-unchecked — drops the trailing-argument check of `snapshot issues`.
+# mutant:693-forge-changes-state-unchecked — accepts any state for `snapshot changes`.
+# mutant:693-forge-changes-state-first-unchecked — drops the check that --state comes first.
+# mutant:693-forge-changes-limit-flag-unchecked — drops the check that --limit follows --state.
+# mutant:693-forge-changes-json-flag-unchecked — drops the check that --json follows --limit.
+# mutant:693-forge-changes-limit-unchecked — drops the `snapshot changes` limit check.
+# mutant:693-forge-changes-fields-unchecked — drops the `snapshot changes` field-list check.
+# mutant:693-forge-changes-argc-unchecked — drops the `snapshot changes` argument-count check.
+# mutant:693-forge-label-ensure-argc-unchecked — drops the `label ensure` argument-count check.
+# mutant:693-forge-label-ensure-name-unchecked — drops the `label ensure` name check.
+# mutant:693-forge-label-ensure-color-flag-unchecked — drops the --color flag check.
+# mutant:693-forge-label-ensure-desc-flag-unchecked — drops the --description flag check.
+# mutant:693-forge-label-ensure-colour-short — accepts a colour of five characters, not six.
+# mutant:693-forge-label-ensure-colour-long — accepts a colour of six or more characters.
+# mutant:693-forge-label-ensure-colour-nonhex — accepts any six characters as a colour.
+# mutant:693-forge-label-ensure-desc-empty — accepts an empty description.
+# mutant:693-forge-create-argc-unchecked — drops the `issue create` minimum-count check.
+# mutant:693-forge-create-title-flag-unchecked — drops the --title flag check.
+# mutant:693-forge-create-body-flag-unchecked — drops the --body flag check.
+# mutant:693-forge-create-title-empty — accepts an empty title.
+# mutant:693-forge-create-body-empty — accepts an empty body.
+# mutant:693-forge-create-label-unchecked — drops the label-name check of `issue create`.
+# mutant:693-forge-create-trailing-unchecked — accepts an unknown trailing flag.
+# mutant:693-forge-create-label-value-unchecked — drops the check that --label has a value.
+# mutant:693-forge-view-argc-unchecked — drops the `issue view` argument-count check.
+# mutant:693-forge-view-jq-flag-unchecked — drops the check that the sixth argument is --jq.
+# mutant:693-forge-view-jq-empty — accepts an empty --jq filter.
+case_forge_reject_part5() {
+  local dir sha; dir="$(mk_fixture forge-reject-part5)"
+  sha="0123456789abcdef0123456789abcdef01234567"
+  build_argv_gh "$dir"
+  forge_reject "$dir" milestone
+  forge_reject "$dir" milestone create o/r
+  forge_reject "$dir" milestone list
+  forge_reject "$dir" milestone list 'o/r/x'
+  forge_reject "$dir" milestone list o/r extra
+  forge_reject "$dir" snapshot
+  forge_reject "$dir" snapshot bogus o/r x
+  forge_reject "$dir" snapshot branch o/r
+  forge_reject "$dir" snapshot branch bad x
+  forge_reject "$dir" snapshot branch o/r 'a b'
+  forge_reject "$dir" snapshot branch o/r -x
+  forge_reject "$dir" snapshot branch o/r a..b
+  forge_reject "$dir" snapshot checks o/r
+  forge_reject "$dir" snapshot tree ../r "$sha"
+  forge_reject "$dir" snapshot blob o/r "$sha" extra
+  forge_reject "$dir" snapshot checks o/r ABCDEF
+  forge_reject "$dir" snapshot tree o/r ''
+  forge_reject "$dir" snapshot blob o/r xyz
+  forge_reject "$dir" snapshot issues --state open --limit 5 --json
+  forge_reject "$dir" snapshot issues --state merged --limit 5 --json number
+  forge_reject "$dir" snapshot issues --limit 5 --state open --json number
+  forge_reject "$dir" snapshot issues --bogus open --limit 5 --json number
+  forge_reject "$dir" snapshot issues --state open --bogus 5 --json number
+  forge_reject "$dir" snapshot issues --state open --json number --limit 5
+  forge_reject "$dir" snapshot issues --state open --limit x --json number
+  forge_reject "$dir" snapshot issues --state open --limit 5 --jq number
+  forge_reject "$dir" snapshot issues --state open --limit 5 --json 'a b'
+  forge_reject "$dir" snapshot issues --state open --limit 5 --json number extra
+  forge_reject "$dir" snapshot issues --state open --closed-since 2025-01-01 --limit 5 --json number
+  forge_reject "$dir" snapshot issues --state closed --closed-since 2025-1-1 --limit 5 --json number
+  forge_reject "$dir" snapshot issues --state closed --closed-since '2025-01-0 ' --limit 5 --json number
+  forge_reject "$dir" snapshot issues --state closed --closed-since 2025-01-01x --limit 5 --json number
+  forge_reject "$dir" snapshot issues --state closed --milestone x --limit 5 --json number
+  forge_reject "$dir" snapshot issues --state closed --milestone 1 --closed-since 2025-01-01 --limit 5 --json number
+  forge_reject "$dir" snapshot issues --state closed --milestone 1 --milestone 2 --limit 5 --json number
+  forge_reject "$dir" snapshot issues --state closed --closed-since 2025-01-01 --closed-since 2025-01-02 --limit 5 --json number
+  forge_reject "$dir" snapshot changes --state all --limit 5
+  forge_reject "$dir" snapshot changes --state closed --limit 5 --json number
+  forge_reject "$dir" snapshot changes --limit 5 --state all --json number
+  forge_reject "$dir" snapshot changes --bogus all --limit 5 --json number
+  forge_reject "$dir" snapshot changes --state all --bogus 5 --json number
+  forge_reject "$dir" snapshot changes --state all --limit x --json number
+  forge_reject "$dir" snapshot changes --state all --limit 5 --jq number
+  forge_reject "$dir" snapshot changes --state all --limit 5 --json 'a b'
+  forge_reject "$dir" snapshot changes --state all --limit 5 --json number extra
+  forge_reject "$dir" label ensure plan-approved --color 1D76DB
+  forge_reject "$dir" label ensure 'a b' --color 1D76DB --description d
+  forge_reject "$dir" label ensure -x --color 1D76DB --description d
+  forge_reject "$dir" label ensure plan-approved --colour 1D76DB --description d
+  forge_reject "$dir" label ensure plan-approved --color 1D76D --description d
+  forge_reject "$dir" label ensure plan-approved --color 1D76DB0 --description d
+  forge_reject "$dir" label ensure plan-approved --color 1D76DZ --description d
+  forge_reject "$dir" label ensure plan-approved --color '#1D76DB' --description d
+  forge_reject "$dir" label ensure plan-approved --color 1D76DB --desc d
+  forge_reject "$dir" label ensure plan-approved --color 1D76DB --description ''
+  forge_reject "$dir" issue create
+  forge_reject "$dir" issue create --title t
+  forge_reject "$dir" issue create --body b --title t
+  forge_reject "$dir" issue create --bogus t --body b
+  forge_reject "$dir" issue create --title t --bogus b
+  forge_reject "$dir" issue create --title '' --body b
+  forge_reject "$dir" issue create --title t --body ''
+  forge_reject "$dir" issue create --title t --body b --label 'a b'
+  forge_reject "$dir" issue create --title t --body b --assignee x
+  forge_reject "$dir" issue create --title t --body b --label
+  forge_reject "$dir" issue view 7 --json state extra
+  forge_reject "$dir" issue view 7 --json state --bogus .state
+  forge_reject "$dir" issue view 7 --json state --jq ''
+}
+
+# tk_forge_unusable DIR MODE — run tracker-sync.sh in MODE (empty for a sync, or `page`) with
+# HARNESS_FORGE=bogus: exit 2, empty stdout, nothing written (no .git/trail-blazer, no snapshot, no
+# page), no CLI call, forge.sh's own message plus tracker-sync's own line on stderr.
+tk_forge_unusable() {
+  local dir="$1" mode="$2"
+  rm -rf "$dir/work/.git/trail-blazer"
+  rm -f "$dir/.gh-calls"
+  tk_forge=bogus
+  if [ -n "$mode" ]; then run_tracker "$dir" "$mode"; else run_tracker "$dir"; fi
+  unset tk_forge
+  expect_rc 2
+  expect_empty_out
+  expect_err "HARNESS_FORGE"
+  expect_err "tracker-sync.sh: no usable forge backend"
+  expect_no_log "$dir/.gh-calls"
+  [ ! -e "$dir/work/.git/trail-blazer" ] || { __ok=0; __why="${__why}${mode:-sync}: .git/trail-blazer was created\n"; }
+}
+
+# tracker-forge-unusable (#693) — page and sync modes check the forge backend once, up front: with
+# HARNESS_FORGE=bogus each exits 2 with empty stdout before anything is created or queried, instead
+# of reporting a failed read (exit 1, a skip line).
+# mutant:693-tracker-nocheck — deletes the up-front backend check, so the first read fails as a
+#   skip (exit 1, result=skip on stdout).
+# mutant:693-tracker-check-sync-only — the check is skipped in page mode.
+# mutant:693-tracker-check-page-only — the check is skipped in sync mode.
+case_tracker_forge_unusable() {
+  local dir; dir="$(mk_fixture tracker-forge-unusable)"
+  build_tracker_env "$dir"
+  tk_forge_unusable "$dir" ""
+  tk_forge_unusable "$dir" page
+}
+
+# tracker-forge-decoy-not-run (#693) — forge.sh is found in the script's own directory, never on
+# PATH: a decoy forge.sh in the PATH directory that would touch a sentinel and print an empty list
+# never runs, and the sync still reaches the CLI stub through the real one.
+# mutant:693-tracker-forge-from-path — the script looks forge.sh up on PATH first.
+case_tracker_forge_decoy_not_run() {
+  local dir; dir="$(mk_fixture tracker-forge-decoy-not-run)"
+  build_tracker_env "$dir"
+  printf '#!%s\ntouch %q\nexit 0\n' "$bash_bin" "$dir/.decoy-ran" > "$dir/tbin/forge.sh"
+  chmod +x "$dir/tbin/forge.sh"
+  run_tracker "$dir"
+  expect_rc 0
+  expect_floor_line "result=ready"
+  if [ -e "$dir/.decoy-ran" ]; then __ok=0; __why="${__why}the decoy forge.sh on PATH ran\n"; fi
+  [ -s "$dir/.gh-calls" ] || { __ok=0; __why="${__why}the real forge.sh never reached the CLI stub\n"; }
+}
+
+# tracker-forge-check-mode-guard (#693) — narrative and cycle-note modes make no forge call, so an
+# unusable backend does not stop them: with HARNESS_FORGE=bogus a narrative run over an existing
+# snapshot and a cycle-note run both still succeed and run no CLI.
+# mutant:693-tracker-check-all-modes — the up-front check runs in every mode, narrative and
+#   cycle-note included.
+case_tracker_forge_check_mode_guard() {
+  local dir; dir="$(mk_fixture tracker-forge-check-mode-guard)"
+  build_tracker_env "$dir"
+  tk_claude "$dir" "$(printf 'url: https://example.invalid/artifact/abc\nnarrative: on\ncycle-note: on')"
+  run_tracker "$dir"
+  expect_rc 0
+  rm -f "$dir/.gh-calls"
+  tk_forge=bogus
+  run_tracker "$dir" narrative
+  expect_rc 0
+  expect_floor_line "doc=narrative"
+  expect_floor_line "result=ready"
+  tk_note "$dir" run-20260102T030405Z-42 '14 planner plan-posted 0
+'
+  unset tk_forge
+  expect_rc 0
+  expect_floor_line "doc=last-cycle"
+  expect_floor_line "result=ready"
+  expect_no_log "$dir/.gh-calls"
+}
+
 # ---------------------------------------------------------------------------------------------
 # name|fn|desc
 cases=(
@@ -16481,6 +17004,20 @@ cases=(
   "forge-status-bogus-exits-2|case_forge_status_bogus_exits_2|harness-status.sh exits 2 before any query, discovery or stop check when the backend is unusable"
   "forge-impl-decoy-forge-not-run|case_forge_impl_decoy_forge_not_run|find-implementation-work.sh runs forge.sh from its own directory only, never a decoy on PATH"
   "forge-status-decoy-forge-not-run|case_forge_status_decoy_forge_not_run|harness-status.sh runs forge.sh from its own directory only, never a decoy on PATH"
+  "tracker-forge-argv|case_tracker_forge_argv|a full tracker sync and a page run reach gh with the exact ordered argument lists the script has always sent"
+  "forge-setup-labels-argv|case_forge_setup_labels_argv|setup-labels.sh run end to end lists then creates each label in file order with its own name, colour and description"
+  "forge-setup-labels-decoy-not-run|case_forge_setup_labels_decoy_not_run|setup-labels.sh runs forge.sh from its own directory only, never a decoy on PATH"
+  "forge-milestone-list-argv|case_forge_milestone_list_argv|milestone list is one REST read of the open milestones, 100 to the page"
+  "forge-snapshot-api-argv|case_forge_snapshot_api_argv|snapshot branch, checks, tree and blob are one REST read each with the slug and the id spliced into the path"
+  "forge-snapshot-issues-argv|case_forge_snapshot_issues_argv|snapshot issues puts the state, the optional milestone or closed-since search, then --limit before --json"
+  "forge-snapshot-changes-argv|case_forge_snapshot_changes_argv|snapshot changes is pr list --state S --limit N --json F for both states"
+  "forge-label-ensure-argv|case_forge_label_ensure_argv|label ensure lists the names then edits a label that is among them and creates one that is not, a failed list counting as absent, the write's status the caller's"
+  "forge-issue-create-argv|case_forge_issue_create_argv|issue create keeps the title and body as one argument each and the labels in order, and returns the CLI's own url line, stderr and status"
+  "forge-issue-view-jq-argv|case_forge_issue_view_jq_argv|issue view hands --json and --jq to the CLI in order, and the form without --jq is unchanged"
+  "forge-reject-part5|case_forge_reject_part5|every shape the part-5 verbs do not accept exits 2 from forge.sh itself with no gh call"
+  "tracker-forge-unusable|case_tracker_forge_unusable|page and sync modes exit 2 before any query or write when the forge backend is unusable"
+  "tracker-forge-decoy-not-run|case_tracker_forge_decoy_not_run|tracker-sync.sh runs forge.sh from its own directory only, never a decoy on PATH"
+  "tracker-forge-check-mode-guard|case_tracker_forge_check_mode_guard|narrative and cycle-note modes make no forge call and still succeed with an unusable backend"
 )
 
 # MEASURED MUTANTS (#275/#281) — #281 replaced #275's exclusion-based $planC test

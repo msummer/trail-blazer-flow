@@ -100,7 +100,8 @@ be overwritten by this repo's snapshot, and the page's `repo` field makes that v
 
 `tracker-sync.sh` (sync), `tracker-sync.sh page`, `tracker-sync.sh narrative` and `tracker-sync.sh cycle-note <run-id> -`. Exit 0 = ready or absent; 1 = malformed
 section or skip; 2 = usage or environment error (unknown argument, not in a git repository, `jq`
-or `gh` missing). Output goes to `<absolute git-common-dir>/trail-blazer/tracker/`, never into the
+or `gh` missing, or, in page and sync modes, no usable forge backend — see
+[forge.md](forge.md)'s "The up-front check"). Output goes to `<absolute git-common-dir>/trail-blazer/tracker/`, never into the
 tracked tree.
 
 Sync prints, one `key=value` per line:
@@ -112,7 +113,8 @@ Sync prints, one `key=value` per line:
 | ready | `tracker=present`, `url=`, `dir=`, `file=<dir>/state.json`, `collection=harness`, `doc=state`, `issues=<n>`, `milestones=<m>`, `truncated=<true\|false>`, `checked=<checkedAt>`, then one `warn=<token> section=<id>` line per dropped section (tokens `section-missing`, `section-too-large`, `section-no-heading`, `section-empty`, in declaration order), then `result=ready` |
 | skip (exit 1) | `result=skip`, then `reason=query-failed site=<repo\|milestones\|issues-open\|issues-closed\|issues-recent\|prs\|pr-files\|branch\|ci\|tree\|section\|issues-refs>`, `reason=too-large bytes=<n>` or `reason=build-failed` |
 
-Every `gh` call is a read (`repo view`, `issue list`, `pr list`, GET `api`), and none is retried:
+Every forge call is a read (`forge.sh repo info`, `milestone list`, `snapshot issues|changes|branch|checks|tree|blob`),
+and none is retried:
 any failure fails closed, removes `state.json` (a stale one from an earlier run included) and
 skips, so a partial or outdated snapshot is never pushed. A snapshot over 1,000,000 bytes is
 skipped the same way.

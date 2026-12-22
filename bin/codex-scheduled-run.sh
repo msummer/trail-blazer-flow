@@ -69,9 +69,9 @@
 #      preflight-failed reason=lock-status-unreadable.
 #   Every sibling call's combined output is appended to preflight.log in the run directory.
 #
-# OWN-DIRECTORY SIBLINGS ONLY: codex-setup.sh, harness-stop.sh and harness-lock.sh are invoked only
-# as "$script_dir/<name>.sh" — never resolved off PATH — so a same-named script earlier on
-# launchd's PATH is never run. This deliberately differs from bin/harness-status.sh and
+# OWN-DIRECTORY SIBLINGS ONLY: codex-setup.sh, harness-stop.sh, harness-lock.sh and forge.sh (the
+# failure-tracking calls below) are invoked only as "$script_dir/<name>.sh" — never resolved off
+# PATH — so a same-named script earlier on launchd's PATH is never run. This deliberately differs from bin/harness-status.sh and
 # bin/reconcile-ledger.sh, which try PATH first (#408).
 #
 # WATCHDOG: polls codex's own liveness in 1-second slices (macOS has no `timeout`/`gtimeout`
@@ -82,9 +82,10 @@
 # second. If codex exits first, the watchdog notices on its next poll and returns; at worst, one
 # already-started 1-second poll outlives it briefly and ends on its own.
 #
-# GH BOUND (#443): every `gh` call this wrapper makes — the harness-stop.sh preflight query at
-# step 5 above, and each of the four failure-tracking calls below — runs through one runner,
-# `bounded_run`, bounded by TBF_CODEX_GH_TIMEOUT seconds (default 120). It polls in the same
+# GH BOUND (#443): every forge call this wrapper makes — the harness-stop.sh preflight query at
+# step 5 above, and each of the failure-tracking calls below (through bin/forge.sh, which replaces
+# itself with the forge CLI, so the CLI is the runner's own child process) — runs through one
+# runner, `bounded_run`, bounded by TBF_CODEX_GH_TIMEOUT seconds (default 120). It polls in the same
 # 1-second-slice style as the watchdog above: at the bound it sends TERM, then polls for up to a
 # fixed 5-second grace, then sends KILL. The KILL step is not optional here: `finish` (below)
 # disables TERM/INT before running the tracking calls, and an ignored signal disposition is
@@ -123,10 +124,14 @@
 #
 # FAILURE TRACKING (I3, #428): runs once inside `finish`, after record.txt's first 7 lines are
 # written and prune_runs has run — never on an exit-2 path, and never while a session is running.
-# `gh` is resolved once, at preflight step 0, to one absolute path (gh_bin), off the PATH already
-# scrubbed at startup (#444, see "PATH SCRUB" above) — so a `gh` a sandboxed Codex session could
-# have planted in the workspace it controls is never on that PATH to begin with, let alone the one
-# this step executes.
+# The forge CLI is reached through bin/forge.sh, found in this script's own directory, and resolved
+# by its backend off the PATH already scrubbed at startup (#444, see "PATH SCRUB" above) — so a `gh`
+# a sandboxed Codex session could have planted in the workspace it controls is never on that PATH
+# to begin with. Preflight step 0 still resolves `gh` once (gh_bin), but only as the presence check
+# that the guards below read; the calls themselves do not run it by that path. After preflight
+# step 5 the wrapper records which forge backend `forge.sh backend` chose (tracking_forge) and
+# exports it as HARNESS_FORGE before the tracking calls, so a session that edits CLAUDE.md's
+# `## Forge` section or the repository's origin cannot steer them to another backend.
 #   - completed: nothing happens unless the local state below already says streak=failing, in
 #     which case one `gh issue comment` posts a body starting "Recovered: ..." and the state moves
 #     to streak=recovered. A completed run with no failing streak makes no GitHub call at all.
@@ -147,8 +152,9 @@
 #   trail-blazer/runs/<run id>/record.txt — never stderr.log's or last-message.md's own text, a
 #   hostname, or an absolute path. A `usage-limit` hint line is added only when stderr.log exists
 #   and contains that phrase (case-insensitive); the phrase itself is never quoted into the body.
-#   The only `gh` subcommands this step ever runs are `issue view`, `issue create` and
-#   `issue comment`, each run through `bounded_run` (bounded by TBF_CODEX_GH_TIMEOUT, #443), with
+#   The only forge verbs this step ever runs are `issue view`, `issue create` and
+#   `issue comment` (the `gh issue` subcommands of the same names), each run through `bounded_run`
+#   (bounded by TBF_CODEX_GH_TIMEOUT, #443), with
 #   `< /dev/null` on stdin and gh's own stderr going straight to this wrapper's own stderr (the
 #   local launchd log) — never `gh pr`, `gh api`, `gh label`, `issue edit` or `issue close`, and no
 #   label is ever removed.
@@ -356,6 +362,9 @@ case "$#" in
 esac
 
 script_dir="$(cd "$(dirname "$0")" && pwd)"
+# FORGE — the failure-tracking calls go through bin/forge.sh (ADR 0003), resolved from THIS script's
+# own directory only, never from PATH.
+FORGE="$script_dir/forge.sh"
 
 if ! command -v git >/dev/null 2>&1; then
   echo "codex-scheduled-run.sh: git not found on PATH" >&2
@@ -406,19 +415,20 @@ rc=""
 ended_at=""
 
 # Failure-tracking globals (I3, #428) — st_issue/st_streak are read_track_state's own output;
-# tracking/tracking_issue are track_outcome's own output, read back by finish. gh_bin and the
-# bounded_run globals below (#443) are pre-declared here, safe-by-default (empty/false), BEFORE
-# the TERM/INT traps are installed below: preflight step 0 is what actually resolves gh_bin, off
-# the PATH already scrubbed at startup (#444), but a signal landing in the window between the
-# traps going live and step 0 running would otherwise reach track_outcome with gh_bin unbound
-# under `set -u`, killing the wrapper with rc 127 and no record/summary line at all instead of the
-# ordinary died-mid-run path.
+# tracking/tracking_issue are track_outcome's own output, read back by finish. gh_bin, tracking_forge
+# and the bounded_run globals below (#443) are pre-declared here, safe-by-default (empty/false),
+# BEFORE the TERM/INT traps are installed below: preflight step 0 is what actually resolves gh_bin
+# (off the PATH already scrubbed at startup, #444) and the step after preflight step 5 sets
+# tracking_forge, but a signal landing in the window between the traps going live and those
+# steps would otherwise reach track_outcome with either unbound under `set -u`, killing the wrapper
+# with rc 127 and no record/summary line at all instead of the ordinary died-mid-run path.
 st_issue=""
 st_streak=""
 tracking=""
 tracking_issue=""
 TRACK_TITLE="Scheduled Codex runs are failing"
 gh_bin=""
+tracking_forge=""
 bounded_pid=""
 bounded_rc=""
 bounded_timed_out=false
@@ -621,7 +631,7 @@ trap 'on_wrapper_signal 2' INT
 # --- failure tracking on GitHub (I3, #428) --------------------------------------------------
 #
 # Everything below is called only from `finish`, after record.txt already has its outcome
-# committed to disk. Every `gh` call runs through `bounded_run capture` (#443, above), bounded by
+# committed to disk. Every forge call runs through `bounded_run capture` (#443, above), bounded by
 # TBF_CODEX_GH_TIMEOUT: the child always gets `< /dev/null` on stdin, its stdout is read back into
 # $bounded_out for the calls that need it (create, view), and gh's own stderr goes straight to
 # this wrapper's own stderr, exactly as before.
@@ -706,7 +716,7 @@ track_body() {
 # issue exists when one may already have been created.
 track_create() {
   local outcome="$1" reason="$2" out gh_rc n line
-  bounded_run capture "$run_dir/gh.out" "$gh_bin" issue create --title "$TRACK_TITLE" \
+  bounded_run capture "$run_dir/gh.out" "$FORGE" issue create --title "$TRACK_TITLE" \
       --body "$(track_body "$outcome" "$reason")" --label needs-human --label no-plan
   if $bounded_timed_out; then
     tracking="failed:create-timeout"
@@ -750,15 +760,20 @@ EOF
 }
 
 # track_outcome OUTCOME REASON — the failure-tracking step itself (I3, #428). Sets the globals
-# $tracking and $tracking_issue, read back by `finish`. Every branch that can call `gh` checks the
-# gh guard (empty gh_bin — the startup PATH scrub, #444, means an unresolved `gh` is now the only
-# way this guard can fire) first and returns without executing anything when it fails — the
+# $tracking and $tracking_issue, read back by `finish`. Every branch that can call the forge checks
+# the gh guard (empty gh_bin — the startup PATH scrub, #444, means an unresolved `gh` is now the
+# only way this guard can fire; the calls themselves run bin/forge.sh, not gh_bin) first and
+# returns without executing anything when it fails — the
 # OPEN)/transition-if/streak=recovered-write/exit-code lines below are each kept on their own line,
 # on purpose, so a mutant touching any one of them stays textually distinct from the others.
 track_outcome() {
   local outcome="$1" reason="$2"
   tracking=none
   tracking_issue=""
+  # The backend chosen at preflight (below, after step 5) is the one every tracking call uses: the
+  # sandboxed session can edit the repository's CLAUDE.md and its git config, which the backend
+  # choice would otherwise re-read when the calls run after it.
+  if [ -n "$tracking_forge" ]; then export HARNESS_FORGE="$tracking_forge"; fi
   case "$outcome" in
     skipped-stop|skipped-busy)
       return
@@ -774,7 +789,7 @@ track_outcome() {
       fi
       local body gh_rc
       body="Recovered: scheduled Codex run \`${run_dir##*/}\` completed (started $started_at, ended $ended_at UTC); record \`trail-blazer/runs/${run_dir##*/}/record.txt\`."
-      bounded_run capture "$run_dir/gh.out" "$gh_bin" issue comment "$st_issue" --body "$body"
+      bounded_run capture "$run_dir/gh.out" "$FORGE" issue comment "$st_issue" --body "$body"
       if $bounded_timed_out; then
         tracking="failed:comment-timeout"
         echo "codex-scheduled-run.sh: tracking: the recovery comment on issue #$st_issue did not finish within ${gh_timeout}s — it may already have been posted" >&2
@@ -814,7 +829,7 @@ track_outcome() {
   fi
 
   local st gh_rc
-  bounded_run capture "$run_dir/gh.out" "$gh_bin" issue view "$st_issue" --json state --jq .state
+  bounded_run capture "$run_dir/gh.out" "$FORGE" issue view "$st_issue" --json state --jq .state
   if $bounded_timed_out; then
     tracking="failed:view-timeout"
     echo "codex-scheduled-run.sh: tracking: gh issue view #$st_issue did not finish within ${gh_timeout}s" >&2
@@ -833,7 +848,7 @@ track_outcome() {
         return
       fi
       local gh_rc2
-      bounded_run capture "$run_dir/gh.out" "$gh_bin" issue comment "$st_issue" \
+      bounded_run capture "$run_dir/gh.out" "$FORGE" issue comment "$st_issue" \
           --body "$(track_body "$outcome" "$reason" 'Failing again after a recovery.')"
       if $bounded_timed_out; then
         tracking="failed:comment-timeout"
@@ -865,9 +880,11 @@ track_outcome() {
 
 # --- preflight -----------------------------------------------------------------------------
 
-# 0. Resolve `gh` for the failure-tracking step (I3, #428), before any session exists, off the PATH
-# already scrubbed at startup (#444) — a `gh` a sandboxed Codex session could have planted is never
-# on this PATH to begin with, so no further check is needed here.
+# 0. Check that `gh` resolves for the failure-tracking step (I3, #428), before any session exists,
+# off the PATH already scrubbed at startup (#444) — a `gh` a sandboxed Codex session could have
+# planted is never on this PATH to begin with, so no further check is needed here. gh_bin is only
+# this presence check now: the tracking calls run bin/forge.sh, whose backend resolves `gh` itself
+# off the same PATH.
 gh_bin="$(command -v gh 2>/dev/null || true)"
 
 # 1. The PATH scrub above already ran, before any external command. Report it here if it refused
@@ -944,6 +961,11 @@ case "$stop_rc" in
   3|4) finish skipped-stop "$stop_reason" ;;
   *) finish preflight-failed "harness-stop-exit-$stop_rc" ;;
 esac
+
+# Record the forge backend now, before any session exists, so track_outcome can pin it. The
+# harness-stop.sh run above already needed a usable one; if this call somehow fails, the value stays
+# empty and the tracking calls choose a backend themselves, as they would have.
+tracking_forge="$("$FORGE" backend 2>>"$run_dir/preflight.log")" || tracking_forge=""
 
 # 6. the sibling harness-lock.sh status.
 lock_out="$("$script_dir/harness-lock.sh" status 2>&1)"

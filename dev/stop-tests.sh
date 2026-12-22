@@ -13,9 +13,13 @@
 # bin/harness-stop.sh (`PATH="$tbin"`, no fallback to this developer's or CI runner's own PATH).
 # bin/harness-stop.sh itself needs exactly five external commands — `git`, `jq`, `gh`, `sleep`,
 # `cat` (the last only inside its own `usage()`, reached by `--help` or an unknown argument; cd,
-# pwd, printf, case/if/test are shell builtins) — so `tbin/` holds up to those five, built fresh
-# per fixture: `git`/`cat` are always symlinks to this machine's real binaries (resolved once, at
-# the top of this file, via `command -v`); `jq` is either the same real-binary symlink ("ok",
+# pwd, printf, case/if/test are shell builtins) — plus `bash`, which the two forge scripts it
+# reaches (bin/forge.sh, then bin/forge-github.sh, both `#!/usr/bin/env bash`) are found through,
+# so `tbin/` holds up to those six, built fresh
+# per fixture: `git`/`cat`/`bash` are always symlinks to this machine's real binaries (resolved
+# once, at the top of this file, via `command -v`); every fixture runs with HARNESS_FORGE=github
+# unless a case sets `stop_forge`, because a fixture repo has no github.com origin for forge.sh to
+# read; `jq` is either the same real-binary symlink ("ok",
 # `build_normal_env`'s default JQMODE) or simply absent ("none", for the jq-missing cases); `sleep`
 # is always the stub `build_stub_sleep_at` writes (so no fixture ever waits a real 30s); `gh` is
 # either the stub `build_stub_gh_at` writes ("ok"), or simply absent ("none", for the gh-missing
@@ -267,6 +271,7 @@ build_normal_env() {
   mkdir -p "$tbin"
   ln -s "$real_git" "$tbin/git"
   ln -s "$real_cat" "$tbin/cat"
+  ln -s "$bash_bin" "$tbin/bash"
   case "$jqmode" in
     ok) ln -s "$real_jq" "$tbin/jq" ;;
     none) : ;;
@@ -286,6 +291,7 @@ build_nm_env() {
   build_git_recorder_at "$tbin" "$datadir"
   ln -s "$real_jq" "$tbin/jq"
   ln -s "$real_cat" "$tbin/cat"
+  ln -s "$bash_bin" "$tbin/bash"
   build_stub_sleep_at "$tbin" "$datadir"
   build_stub_gh_at "$tbin" "$datadir"
   for t in rm mv touch mkdir dirname; do
@@ -308,7 +314,7 @@ run_stop() {
   local dir="$1" tbin="$2"; shift 2
   local orig; orig="$(pwd)"
   cd "$dir" || { stop_rc=90; stop_out="cd $dir failed"; stop_stdout=""; stop_stderr=""; return; }
-  PATH="$tbin" HOME="$dir/home" XDG_CONFIG_HOME="$dir/xdgcfg" \
+  PATH="$tbin" HOME="$dir/home" XDG_CONFIG_HOME="$dir/xdgcfg" HARNESS_FORGE="${stop_forge-github}" \
     "$bash_bin" "$root/bin/harness-stop.sh" "$@" > "$dir/.stop-out" 2> "$dir/.stop-err"
   stop_rc=$?
   cd "$orig" || true
@@ -326,7 +332,7 @@ run_stop_nm() {
   local repo="$1" tbin="$2" outdir="$3"; shift 3
   local orig; orig="$(pwd)"
   cd "$repo" || { stop_rc=90; stop_out="cd $repo failed"; stop_stdout=""; stop_stderr=""; return; }
-  PATH="$tbin" HOME="$repo/home" XDG_CONFIG_HOME="$repo/xdgcfg" \
+  PATH="$tbin" HOME="$repo/home" XDG_CONFIG_HOME="$repo/xdgcfg" HARNESS_FORGE="${stop_forge-github}" \
     "$bash_bin" "$root/bin/harness-stop.sh" "$@" > "$outdir/.stop-out" 2> "$outdir/.stop-err"
   stop_rc=$?
   cd "$orig" || true
@@ -865,6 +871,66 @@ case_json_field_rejected() {
   grep -qF -- 'Unknown JSON field: "bogusField"' <<<"$out" || { __ok=0; __why="${__why}missing gh's own rejection line, got: $out\n"; }
 }
 
+# 24. gh-argv-exact — the one query reaches the CLI with exactly one argument list, `issue list
+# --label harness-stop --state open --json number,title,url --limit 20`, as ONE logged line (the
+# stub logs "$*"; state-open-explicit pins the flag spelling, this one pins the whole line and that
+# exactly one call ran).
+case_gh_argv_exact() {
+  local dir; dir="$(mk_repo gh-argv-exact)"
+  local tbin="$tmpbase/gh-argv-exact-bin" datadir="$tmpbase/gh-argv-exact-data"
+  mkdir -p "$tbin" "$datadir"
+  build_normal_env "$tbin" "$datadir" ok
+  run_stop "$dir" "$tbin"
+  expect_rc 0
+  expect_first_line "stop=false"
+  local log; log="$(< "$datadir/.gh-calls")"
+  [ "$log" = "issue list --label harness-stop --state open --json number,title,url --limit 20" ] \
+    || { __ok=0; __why="${__why}call log: expected the one exact query line, got: $log\n"; }
+}
+
+# 25. forge-unusable-fails-closed — with HARNESS_FORGE=bogus the forge layer finds no backend, so
+# neither attempt reaches the CLI: the existing two-attempt path ends in stop=unknown, exit 4,
+# reason=github-query-unavailable, with the one retry sleep between the attempts, no CLI call, and
+# forge.sh's own message on stderr. It is never stop=false: an unusable backend must not read as
+# "no stop label set".
+# mutant:693-stop-fail-open — the query falls back to an empty list when the forge call fails.
+case_forge_unusable_fails_closed() {
+  local dir; dir="$(mk_repo forge-unusable-fails-closed)"
+  local tbin="$tmpbase/forge-unusable-fails-closed-bin" datadir="$tmpbase/forge-unusable-fails-closed-data"
+  mkdir -p "$tbin" "$datadir"
+  build_normal_env "$tbin" "$datadir" ok
+  stop_forge=bogus
+  run_stop "$dir" "$tbin"
+  unset stop_forge
+  expect_rc 4
+  expect_first_line "stop=unknown"
+  expect_out "reason=github-query-unavailable"
+  expect_absent_out "stop=false"
+  expect_absent_out "route="
+  expect_sleep_calls "$datadir" 1
+  [ ! -e "$datadir/.gh-calls" ] || { __ok=0; __why="${__why}the CLI was called: $(< "$datadir/.gh-calls")\n"; }
+  expect_err "no usable forge backend"
+  expect_err "HARNESS_FORGE"
+}
+
+# 26. forge-decoy-never-runs — forge.sh is found in the script's own directory, never on PATH: a
+# decoy forge.sh in tbin/ (which is the whole PATH) that would answer with an empty list and leave
+# a sentinel never runs, and the real one still reaches the CLI stub once.
+# mutant:693-stop-forge-from-path — the script looks forge.sh up on PATH instead.
+case_forge_decoy_never_runs() {
+  local dir; dir="$(mk_repo forge-decoy-never-runs)"
+  local tbin="$tmpbase/forge-decoy-never-runs-bin" datadir="$tmpbase/forge-decoy-never-runs-data"
+  mkdir -p "$tbin" "$datadir"
+  build_normal_env "$tbin" "$datadir" ok
+  printf '#!%s\nprintf x > %q\nprintf "[]\\n"\nexit 0\n' "$bash_bin" "$datadir/.decoy-ran" > "$tbin/forge.sh"
+  chmod +x "$tbin/forge.sh"
+  run_stop "$dir" "$tbin"
+  expect_rc 0
+  expect_first_line "stop=false"
+  [ ! -e "$datadir/.decoy-ran" ] || { __ok=0; __why="${__why}the decoy forge.sh on PATH ran\n"; }
+  expect_gh_list_calls "$datadir" 1
+}
+
 # ---------------------------------------------------------------------------------------------
 # name|fn|desc
 cases=(
@@ -891,6 +957,9 @@ cases=(
   "never-mutates|case_never_mutates|booby-trapped rm/mv/touch/mkdir/dirname, a recording git, and the logging gh stub, across a stop-set and a stop-absent fixture: byte-identical tree listing, gh calls all issue-list, git calls all rev-parse --git-common-dir, no trap ever invoked"
   "github-multi-document|case_github_multi_document|two concatenated JSON array documents (is_json_array sees only the last, but jq length then prints two lines): stop=unknown, exit 4, reason=github-query-unavailable, no route= line, no stop=false, no retry"
   "json-field-rejected|case_json_field_rejected|stub self-test: an unsupported --json field is rejected the way real gh rejects it"
+  "gh-argv-exact|case_gh_argv_exact|the one query reaches the CLI as exactly one call with the exact argument list"
+  "forge-unusable-fails-closed|case_forge_unusable_fails_closed|HARNESS_FORGE=bogus: stop=unknown, exit 4, reason=github-query-unavailable, one sleep, no CLI call, forge.sh's message on stderr, never stop=false"
+  "forge-decoy-never-runs|case_forge_decoy_never_runs|a decoy forge.sh on PATH never runs: forge.sh is found in the script's own directory only"
 )
 
 matched=0

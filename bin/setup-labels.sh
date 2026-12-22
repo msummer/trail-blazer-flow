@@ -65,23 +65,19 @@
 # revises on its next run. Approval and the implementation states ARE labels (unambiguous signals;
 # `building` aside: informational only).
 #
-# Requires: gh (authenticated). Run once per repo.
+# Requires: gh (authenticated), reached through bin/forge.sh. Run once per repo.
 set -euo pipefail
 
+# Every forge call goes through bin/forge.sh, found beside this script and never on PATH. The label
+# verb `label ensure` updates a label whose name is among the existing ones and creates it
+# otherwise (a failed read of the existing names counts as "not among them"); a failed write is its
+# exit status, which `set -e` turns into an abort at that label, so a 422 on a too-long description
+# still stops the run there (#362).
+FORGE="$(cd "$(dirname "$0")" && pwd)/forge.sh"
+
 create_or_update() {
-  local name="$1" color="$2" desc="$3" existing
-  # Capture first, then a here-string membership test (#255) — not `gh label list | tr ... |
-  # grep -qx ...`, whose `grep -qx` would exit on its first match and could send the upstream `gh`
-  # a SIGPIPE, which `set -euo pipefail` would then report as a failed pipeline even on a genuine
-  # match. The capture itself stays inside the `if` condition (`if existing="$(...)" && grep ...;
-  # then`), preserving today's `set -e` exemption: a failing `gh label list` still falls through to
-  # the `else` (create) branch instead of aborting the whole script, exactly as the old pipeline's
-  # non-zero exit status did.
-  if existing="$(gh label list --limit 200 --json name --jq '.[].name' | tr -d '\r')" && grep -qx -- "$name" <<<"$existing"; then
-    gh label edit "$name" --color "$color" --description "$desc"
-  else
-    gh label create "$name" --color "$color" --description "$desc"
-  fi
+  local name="$1" color="$2" desc="$3"
+  "$FORGE" label ensure "$name" --color "$color" --description "$desc"
 }
 
 create_or_update "plan-proposed"   "0E8A16" "Planner posted a plan; awaiting human review (comment to request changes)"
