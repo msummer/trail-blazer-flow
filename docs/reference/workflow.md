@@ -263,7 +263,7 @@ hands the implementer one issue at a time (a full-auto run's waves, below, are t
 shape). When 2+ approved plans have pairwise **disjoint Affected areas**
 (production + test files), the orchestrator may create one git worktree per issue and dispatch up
 to **4 implementers concurrently**, acting as their **supervisor**: it tracks each worktree in an
-in-context table, handles each completion as it arrives instead of waiting for the batch,
+in-context table, dispatches each round's batch as foreground calls in one message and handles the returned reports one at a time,
 checkpoints a dead subagent's worktree *before* re-dispatching it under the same retry ladder and
 resume cap as sequential mode, and defers the blocking CI watches until no implementer is still
 running. Only the implementer dispatches fan out — the mechanical checks, the verifier, and the

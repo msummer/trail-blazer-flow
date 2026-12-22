@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #681: every Claude Code subagent dispatch now runs in the foreground (`issue-implementer`'s new
+  "Foreground dispatch"), so worktree rounds are batch-synchronous. Consumer step: headless callers
+  set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` plus a caller-side timeout.
 - #702: ADR 0004 (full auto from an owner's order) is Accepted. No behavior change. No consumer
   step.
 - #702: ADR 0004 proposes that a controller's order, issued by a listed GitHub App and checked by a
