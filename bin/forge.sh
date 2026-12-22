@@ -113,14 +113,24 @@ valid_slug() {
   return 0
 }
 
-# valid_branch VALUE — a branch name as git itself accepts one, minus what could alter the API path
-# it is spliced into: not empty, no leading dash, no whitespace or control character, none of
-# ~ ^ : ? * [ and backslash, no `..` and no `@{`.
+# valid_branch VALUE — refuses an empty value, a leading dash, any whitespace or control character,
+# any of ~ ^ : ? * [ and backslash, `..` and `@{`; accepts every other value.
 valid_branch() {
   case "$1" in
     ""|-*|*..*|*"@{"*) return 1 ;;
     *[[:space:][:cntrl:]]*) return 1 ;;
     *"~"*|*"^"*|*":"*|*"?"*|*"*"*|*"["*|*"\\"*) return 1 ;;
+  esac
+  return 0
+}
+
+# valid_path_branch VALUE — valid_branch, for a branch that is spliced into an API path: it also
+# refuses `#` (starts a URL fragment), `%` (starts an encoded sequence) and `{` (can start a
+# `gh api` placeholder). A `/` is accepted.
+valid_path_branch() {
+  valid_branch "$1" || return 1
+  case "$1" in
+    *"#"*|*"%"*|*"{"*) return 1 ;;
   esac
   return 0
 }
@@ -401,7 +411,7 @@ case "$group" in
       protection)
         [ "$#" -eq 4 ] || [ "$#" -eq 5 ] || usage_err "repo protection <owner/name> <branch> [--rules]"
         valid_slug "$3" || usage_err "repo protection: '$3' is not an owner/name slug"
-        valid_branch "$4" || usage_err "repo protection: '$4' is not an acceptable branch name"
+        valid_path_branch "$4" || usage_err "repo protection: '$4' is not an acceptable branch name"
         if [ "$#" -eq 5 ] && [ "$5" != "--rules" ]; then
           usage_err "repo protection: '$5' is not --rules"
         fi
@@ -440,7 +450,7 @@ case "$group" in
       branch)
         [ "$#" -eq 4 ] || usage_err "snapshot branch <owner/name> <branch>"
         valid_slug "$3" || usage_err "snapshot branch: '$3' is not an owner/name slug"
-        valid_branch "$4" || usage_err "snapshot branch: '$4' is not an acceptable branch name"
+        valid_path_branch "$4" || usage_err "snapshot branch: '$4' is not an acceptable branch name"
         ;;
       checks|tree|blob)
         [ "$#" -eq 4 ] || usage_err "snapshot $2 <owner/name> <sha>"

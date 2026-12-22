@@ -16,6 +16,12 @@ and fixture/case comments, or, for a migrated mutant, its `dev/mutants/*.json` r
 CLAUDE.md's Conventions). At release time, retitle the `##
 Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
+## Unreleased
+
+- #698: `forge.sh repo protection` and `forge.sh snapshot branch`, which put the branch name into an
+  API path, now refuse a name holding `#`, `%` or `{` (exit 2). `change view --branch` still accepts
+  all three.
+
 ## v3.9.0
 
 This release moves the agents to `claude-opus-5-6` (planner, verifier) and `claude-sonnet-5-6`

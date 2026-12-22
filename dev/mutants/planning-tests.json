@@ -4473,7 +4473,7 @@
       "filter": "forge-reject-part5",
       "edits": [
         {
-          "from": "valid_branch \"$4\" || usage_err \"snapshot branch: '$4' is not an acceptable branch name\"",
+          "from": "valid_path_branch \"$4\" || usage_err \"snapshot branch: '$4' is not an acceptable branch name\"",
           "to": ":"
         }
       ],
@@ -7769,6 +7769,114 @@
       ],
       "expect_fail": [
         "fao-section-doubt-ctrl-tab"
+      ]
+    },
+    {
+      "name": "698-forge-path-branch-hash",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part",
+      "edits": [
+        {
+          "from": "    *\"#\"*|*\"%\"*|*\"{\"*) return 1 ;;",
+          "to": "    *\"%\"*|*\"{\"*) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part2",
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "698-forge-path-branch-percent",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part",
+      "edits": [
+        {
+          "from": "    *\"#\"*|*\"%\"*|*\"{\"*) return 1 ;;",
+          "to": "    *\"#\"*|*\"{\"*) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part2",
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "698-forge-path-branch-brace",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part",
+      "edits": [
+        {
+          "from": "    *\"#\"*|*\"%\"*|*\"{\"*) return 1 ;;",
+          "to": "    *\"#\"*|*\"%\"*) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part2",
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "698-forge-protection-branch-loose",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part2",
+      "edits": [
+        {
+          "from": "valid_path_branch \"$4\" || usage_err \"repo protection:",
+          "to": "valid_branch \"$4\" || usage_err \"repo protection:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part2"
+      ]
+    },
+    {
+      "name": "698-forge-snapshot-branch-loose",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part5",
+      "edits": [
+        {
+          "from": "valid_path_branch \"$4\" || usage_err \"snapshot branch:",
+          "to": "valid_branch \"$4\" || usage_err \"snapshot branch:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part5"
+      ]
+    },
+    {
+      "name": "698-forge-change-view-branch-strict",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-view-branch-argv",
+      "edits": [
+        {
+          "from": "valid_branch \"$4\" || usage_err \"change view:",
+          "to": "valid_path_branch \"$4\" || usage_err \"change view:"
+        }
+      ],
+      "expect_fail": [
+        "forge-change-view-branch-argv"
+      ]
+    },
+    {
+      "name": "698-gh-protection-slash-encoded",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-repo-protection-argv",
+      "edits": [
+        {
+          "from": "exec gh api \"repos/$3/branches/$4/protection\"",
+          "to": "exec gh api \"repos/$3/branches/${4//\\//%2F}/protection\""
+        }
+      ],
+      "expect_fail": [
+        "forge-repo-protection-argv"
       ]
     }
   ]

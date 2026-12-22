@@ -119,10 +119,15 @@ Argument rules, all checked by `forge.sh` before any backend runs:
 - `--search` is not an argument. A caller states intent (a state and labels); the backend builds
   whatever query language its host needs.
 - `<owner/name>` is exactly two parts of `[A-Za-z0-9._-]` joined by one `/`, neither part empty,
-  `.` or `..`. `<branch>` is not empty, does not start with `-`, and holds no whitespace, control
-  character, `~ ^ : ? * [` or backslash, no `..` and no `@{` (the version-control tool refuses every
-  one of those in a branch name too). Both are spliced into a request path, so a value that could
-  widen or redirect it is refused. `<comment-id>` is digits only. `<sha>` is lowercase hexadecimal digits only, `<hex6>` is exactly six
+  `.` or `..`. A slug is spliced into a request path, so a value that could widen or redirect it is
+  refused.
+- `<branch>`, for `repo protection`, `snapshot branch` and `change view --branch` alike, is not
+  empty, does not start with `-`, and holds no whitespace, control character, `~ ^ : ? * [` or
+  backslash, no `..` and no `@{` (the version-control tool refuses every one of those in a branch
+  name too). `repo protection` and `snapshot branch` put the branch into a request path, so they
+  also refuse `#`, `%` and `{`, although git allows all three. A `/` is accepted and sent as
+  written. `change view --branch` passes the branch as an argument and accepts `#`, `%` and `{`.
+- `<comment-id>` is digits only. `<sha>` is lowercase hexadecimal digits only, `<hex6>` is exactly six
   hexadecimal digits, and `<YYYY-MM-DD>` is exactly that shape of digits and two dashes. The fifth argument of
   `issue label-events`, when present, is exactly `--added-and-closed`, and the last argument of
   `repo protection`, when present, is exactly `--rules`.
