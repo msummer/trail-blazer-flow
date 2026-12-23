@@ -290,6 +290,135 @@ p_1_10_class()         { printf 'case "$x" in *[[:space:]]*) : ;; esac\n' | appe
 p_1_10_explicit_script() { printf 'case "$x" in *[!0-9]*) : ;; esac\n' | append "$1/bin/codex-scheduled-run.sh"; }
 p_1_10_comment()       { printf '# example only: case "$x" in *[a-z]*) : ;; esac (comment text, not code)\n' | append "$1/bin/harness-version.sh"; }
 p_1_10_test_bracket()  { printf '[ "$a" = "b-c" ] || :\n' | append "$1/bin/harness-version.sh"; }
+# p_1_11* (#695) — pin assertion 1.11, no gh or glab command outside the forge backends. Each
+# plants one call: in one scanned place, or in one shape. `gh extension list` uses a subcommand the
+# assertion does not list, so it is caught by the command-position rule alone; the wrapper cases
+# are caught by the other rule alone, one per kind of next word. The quoting cases put the call
+# behind a construct the quote walk has to get through: an escaped quote, a backslash in single
+# quotes, a nested parenthesis, a closed substitution, a '#' that is no comment. The controls plant
+# shapes the assertion must leave alone.
+# mutant:695-sc-111-line-start — a command at a line start is no longer in command position.
+# mutant:695-sc-111-separators — no separator puts the next word in command position.
+# mutant:695-sc-111-paren — a '(' no longer puts the next word in command position.
+# mutant:695-sc-111-paren-word — any '(' counts, so a permission literal is read as a call.
+# mutant:695-sc-111-reentry-paren — a dollar-paren inside double quotes stays hidden text.
+# mutant:695-sc-111-reentry-backtick — a backtick inside double quotes stays hidden text.
+# mutant:695-sc-111-paren-depth — a subshell's ')' closes the substitution around it.
+# mutant:695-sc-111-paren-pop — a quoted dollar-paren substitution never closes.
+# mutant:695-sc-111-backtick-pop — a quoted backtick substitution never closes.
+# mutant:695-sc-111-subst-placeholder — a closed substitution leaves its ')' behind, which reads as a case arm.
+# mutant:695-sc-111-backslash — an escaped quote ends the string.
+# mutant:695-sc-111-single-backslash — a backslash escapes inside single quotes too.
+# mutant:695-sc-111-comment-cut — a trailing comment is read as code.
+# mutant:695-sc-111-comment-boundary — any unquoted '#' ends the line.
+# mutant:695-sc-111-elsewhere — only command position is checked, so no wrapped call is seen.
+# mutant:695-sc-111-next-subcommand — a wrapped call's subcommand no longer counts.
+# mutant:695-sc-111-subcommand-boundary — a word that only starts with a subcommand counts as one.
+# mutant:695-sc-111-next-option — a wrapped call's option no longer counts.
+# mutant:695-sc-111-next-variable — a wrapped call's unquoted variable no longer counts.
+# mutant:695-sc-111-next-quoted — a wrapped call's quoted argument no longer counts.
+# mutant:695-sc-111-path — a path-qualified gh is not a command word.
+# mutant:695-sc-111-glab — glab is not a command word.
+# mutant:695-sc-111-word-end — gh needs nothing after it, so a case pattern is read as a call.
+# mutant:695-sc-111-word-end-eol — gh at the end of a line is not a command word.
+# mutant:695-sc-111-backend-glob — the backend exclusion also swallows bin/forge.sh.
+# mutant:695-sc-111-json-mode — JSON is read as shell code, where a command value is a string.
+# mutant:695-sc-111-json-unescape — a command value keeps its JSON escapes, so its strings stop hiding text.
+# mutant:695-sc-111-fence — no fence is tracked, so fenced code is read as prose.
+# mutant:695-sc-111-fence-indent — an indented fence is not recognised.
+# mutant:695-sc-111-fence-reset — fence state carries into the next file.
+# mutant:695-sc-111-heading — the comment filter also drops Markdown headings.
+# mutant:695-sc-111-span — a backtick directly followed by gh is not a hit.
+# mutant:695-sc-111-chained — a call chained inside a span is not a hit.
+# mutant:695-sc-111-exempt-file — an exempt span text is exempt in every file, once each.
+# mutant:695-sc-111-exempt-text — any one span is exempt in a file the table names.
+# mutant:695-sc-111-exempt-once — an exempt span may be repeated.
+# mutant:695-sc-111-scan-status — a scan that did not finish is judged by the hits it printed.
+# mutant:695-sc-111-hooks-unscanned — hooks/ is left out of the scan.
+# mutant:695-sc-111-exempt-required — an exempt span that is absent is a hit.
+p_1_11()               { printf 'gh extension list\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_separator()     { printf 'true && gh extension list\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_semicolon()     { printf 'true; gh extension list\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_pipe()          { printf 'true | gh extension list\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_brace()         { printf '{ gh extension list; }\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_bang()          { printf '! gh extension list\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_case_arm()      { printf 'case x in x) gh extension list ;; esac\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_subst()         { printf 'x="$(gh extension list)"\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_backtick()      { printf 'x="`gh extension list`"\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_nested_paren()  { printf 'x="$( (true); gh extension list)"\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_after_subst()   { printf 'y="$(date)" z="`date`"; gh extension list\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_escaped_quote() { printf 'x="a\\"b"; gh extension list\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_single_backslash() { printf '%s\n' "x='a\\'; gh extension list" | append "$1/bin/harness-status.sh"; }
+p_1_11_hash()          { printf 'n=${#x}; gh extension list\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_wrapper()       { printf 'bounded_run capture /dev/null gh pr view 5\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_wrapper_variable()      { printf 'exec gh "$@"\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_wrapper_bare_variable() { printf 'exec gh $args\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_wrapper_option()        { printf 'exec gh --version\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_path()          { printf '/usr/local/bin/gh extension list\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_glab()          { printf 'glab mr list\n' | append "$1/bin/harness-status.sh"; }
+p_1_11_dispatcher()    { printf 'gh extension list\n' | append "$1/bin/forge.sh"; }
+p_1_11_no_extension()  { printf '#!/usr/bin/env bash\ngh extension list\n' > "$1/bin/tool"; }
+p_1_11_hook()          { printf 'gh extension list\n' | append "$1/hooks/git-c-guard.sh"; }
+p_1_11_hooks_json() {
+  edit "$1/hooks/hooks.json" 's#"command": "bash \\"${CLAUDE_PLUGIN_ROOT}/hooks/git-c-guard.sh\\""#"command": "gh extension list"#'
+}
+# A top-level "command" key no other assertion reads: its value holds the call inside an escaped
+# string, which is hidden only if the value is unescaped before the quote walk.
+p_1_11_hooks_json_control() {
+  local f="$1/hooks/hooks.json"
+  awk 'NR == 1 { print; print "  \"command\": \"echo \\\"x; gh extension list\\\"\","; next } { print }' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+}
+p_1_11_skill_fence()   { printf '\n```bash\ngh extension list\n```\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
+p_1_11_skill_span()    { printf '\nThen run `gh extension list`.\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
+p_1_11_agent_fence()   { printf '\n  ```bash\n  gh extension list\n  ```\n' | append "$1/agents/planner.md"; }
+p_1_11_agent_span()    { printf '\nThen run `gh extension list`.\n' | append "$1/agents/planner.md"; }
+p_1_11_span_chained()  { printf '\nThen run `git push && gh extension list`.\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
+p_1_11_span_chained_pipe()      { printf '\nThen run `echo x | gh extension list`.\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
+p_1_11_span_chained_semicolon() { printf '\nThen run `cd x; gh extension list`.\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
+# The dollar-paren also trips 4.15, hence that case's two-id expected set.
+p_1_11_span_chained_subst()     { printf '\nThen run `x=$(gh api user)`.\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
+p_1_11_span_wrapped()  { printf '\nThen run `gh\nextension list` once.\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
+p_1_11_span_heading()  { printf '\n## Run `gh extension list`\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
+p_1_11_exempt_twice()     { printf '\nThe canary is `gh --version`.\n' | append "$1/agents/planner.md"; }
+p_1_11_exempt_elsewhere() { printf '\nThe canary is `gh --version`.\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
+p_1_11_exempt_reworded()  { edit "$1/skills/project-kickoff/references/dependencies.md" 's/--add-blocked-by <m>/--add-blokced-by <m>/'; }
+p_1_11_exempt_absent()    { edit "$1/agents/planner.md" 's/`gh --version`/the version canary/'; }
+# An unreadable file makes awk exit non-zero. Root reads it anyway, so run this suite unprivileged.
+p_1_11_scan_failed()   { printf 'x\n' > "$1/bin/tool"; chmod 000 "$1/bin/tool"; }
+p_1_11_shell_control() {
+  append "$1/bin/harness-status.sh" <<'EOF'
+command -v gh >/dev/null 2>&1 || :
+for tool in jq gh git; do :; done
+echo "run gh pr view; gh auth login" >&2
+printf 'run: gh pr view\n'
+for t in "$(date)" gh jq; do :; done
+allow="Bash(gh pr merge:*)"
+case "$allow" in
+  gh|glab) : ;;
+esac
+true # then run gh pr view
+cat <<'USAGE'
+  Bash(gh pr view:*)
+  see the gh repository page
+USAGE
+EOF
+}
+p_1_11_markdown_control() {
+  append "$1/skills/issue-implementer/references/worktree-mode.md" <<'EOF'
+
+Use the `gh` CLI. The deny is `Bash(gh pr merge:*)`. Run gh pr view by hand only if told.
+
+```bash
+true # then run gh pr view
+```
+EOF
+}
+# An unclosed fence in one file, then an unformatted line in a later one: find walks agents/ before
+# skills/, so a fence state carried across files would read that prose line as fenced code.
+p_1_11_fence_reset() {
+  printf '\n  ```text\n' | append "$1/agents/planner.md"
+  printf '\ngh extension list\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"
+}
 p_1_1_hooks()          { printf 'if [\n' | append "$1/hooks/git-c-guard.sh"; }
 p_1_6()                { printf 'eval "$x"\n' | append "$1/hooks/git-c-guard.sh"; }
 p_1_6_comment() {
@@ -460,9 +589,9 @@ p_4_41_extraction() { edit "$1/bin/find-planning-work.sh" 's/\$planC/\$plnC/g'; 
 # that file (the header prose spells this shape "-wt-<n>", never the bracket form).
 p_4_42_extraction() { edit "$1/hooks/git-c-guard.sh" 's/PATH_ERE/PATH_RE/g'; }
 p_4_42_drift()      { edit "$1/hooks/push-guard.sh" 's/-wt-\[0-9\]/-wt-[0-8]/'; }
-# p_4_44 (#308) — append a line applying no-auto-approve via --label to bin/harness-status.sh
-# (the append helper p_1_1/p_1_7 already use, proving an append there trips nothing else besides
-# what it's meant to), so assertion 4.44 clause (a)'s ERE scan finds a match in bin/*.sh.
+# p_4_44 (#308) — append a line applying no-auto-approve via --label to bin/harness-status.sh, so
+# assertion 4.44 clause (a)'s ERE scan finds a match in bin/*.sh. The line is a bare gh command, so
+# 1.11 flags it too.
 p_4_44() { printf 'gh issue create --title x --label no-auto-approve\n' | append "$1/bin/harness-status.sh"; }
 # p_4_44_label_add / p_4_49_label_remove / p_4_50_label_add (#694) — the same labels named by the
 # forge layer's label verbs, appended to a skill reference (unbudgeted, and outside 1.9's scan).
@@ -556,11 +685,10 @@ p_4_48_no_skill_mention() { edit "$1/skills/issue-implementer/SKILL.md" 's/needs
 # bin/setup-labels.sh creates (clause a's membership half). p_4_49_extraction renames the
 # STOP_LABEL identifier throughout bin/harness-stop.sh so the gate's anchored extraction of the
 # literal "STOP_LABEL=" prefix comes back empty (clause a's extraction half). p_4_49_applied
-# appends a line applying the stop label via --add-label to bin/harness-status.sh (the append
-# target p_4_44/p_1_1/p_1_7 already use, proving an append there trips nothing ELSE besides what
-# it's meant to), so clause (b)'s ERE scan finds a match in bin/*.sh — since #355, that same bare
-# 'gh issue edit ...' line at command position ALSO trips assertion 1.9 (the unguarded-write
-# scan), so the 4.49-applied case row's expected set below is {1.9 4.49}, not {4.49} alone.
+# appends a line applying the stop label via --add-label to bin/harness-status.sh, so clause (b)'s
+# ERE scan finds a match in bin/*.sh. That same bare 'gh issue edit ...' line also trips assertion
+# 1.9 (the unguarded-write scan) and 1.11 (the call scan), so the 4.49-applied case row expects all
+# three.
 p_4_49_drift()      { edit "$1/bin/harness-stop.sh" 's/^STOP_LABEL="harness-stop"$/STOP_LABEL="harness-stpo"/'; }
 p_4_49_extraction() { edit "$1/bin/harness-stop.sh" 's/STOP_LABEL/STOP_LBEL/g'; }
 p_4_49_applied()    { printf 'gh issue edit 1 --add-label harness-stop\n' | append "$1/bin/harness-status.sh"; }
@@ -575,11 +703,9 @@ p_4_49_applied()    { printf 'gh issue edit 1 --add-label harness-stop\n' | appe
 # leaving it the only '--label no-plan' line lacking the token (clause c, forge kind).
 # p_4_50_missing_search_token is the --search kind of clause (c): it appends a `--search "` line
 # naming 'is:issue label:no-plan' without the token to bin/harness-status.sh. p_4_50_applied appends a line
-# applying the triaged-held label via --add-label to bin/harness-status.sh (the same append target
-# p_4_44/p_1_1/p_1_7/p_4_49_applied already prove trips nothing ELSE besides what each is meant
-# to), so clause (d)'s ERE scan finds a match in bin/*.sh — since #355, that same bare 'gh issue
-# edit ...' line at command position ALSO trips assertion 1.9, so the 4.50-applied case row's
-# expected set below is {1.9 4.50}, not {4.50} alone.
+# applying the triaged-held label via --add-label to bin/harness-status.sh, so clause (d)'s ERE
+# scan finds a match in bin/*.sh. That same bare 'gh issue edit ...' line also trips assertions 1.9
+# and 1.11, so the 4.50-applied case row expects all three.
 p_4_50_extraction()     { edit "$1/bin/harness-status.sh" 's/TRIAGED_HELD_LABEL/TRIAGED_HELD_LBEL/g'; }
 p_4_50_drift()          { edit "$1/bin/harness-status.sh" 's/^TRIAGED_HELD_LABEL="triaged-held"$/TRIAGED_HELD_LABEL="triaged-hled"/'; }
 p_4_50_missing_token()  { edit "$1/bin/harness-status.sh" 's/^    --state open --label no-plan --without-label "\$TRIAGED_HELD_LABEL" \\$/    --state open --label no-plan \\/'; }
@@ -634,7 +760,8 @@ p_4_53_extraction()     { edit "$1/hooks/claude-dir-guard.sh" 's/GUARDED_TOOLS/G
 # p_4_54_* (#486) — nobody reads the informational `building` label. p_4_54_not_created changes
 # characters inside the label name on bin/setup-labels.sh's create_or_update line (not a suffix),
 # so the label is no longer created: 4.54 clause (a) and, because the doctor loop still names it,
-# 4.6. p_4_54_search_reader appends a `label:building` search qualifier to bin/harness-status.sh.
+# 4.6. p_4_54_search_reader appends a `label:building` search qualifier, in a gh command (so 1.11
+# flags it too), to bin/harness-status.sh.
 # p_4_54_filter_reader_skill appends a `--label building` list filter to the unbudgeted
 # worktree-mode.md (so 4.14 stays quiet). p_4_54_quoted_literal appends a quoted "building" to
 # bin/harness-status.sh (a jq/shell test of the name). p_4_54_sweep_reworded respells the
@@ -969,8 +1096,8 @@ cases=(
   "1.5|1.5|p_1_5|append a bare, unchecked 'git branch -D' to bin/harness-status.sh"
   "1.5-guarded||p_1_5_guarded|control: the same delete with a '|| true' fallback is not flagged"
   "1.8|1.8|p_1_8|pad one create_or_update description in bin/setup-labels.sh past GitHub's 100-character limit (characters inserted inside the quoted field) -- measured: \"1.8 label description(s) in bin/setup-labels.sh exceed GitHub's 100-character limit — gh label create/edit returns HTTP 422 and setup-labels.sh aborts there: multi-pr(147)\" (79 pass, 1 fail)"
-  "1.9|1.9|p_1_9|append a bare, unchecked 'gh issue close' to bin/harness-status.sh (#355)"
-  "1.9-guarded||p_1_9_guarded|control: the same write with a '|| true' fallback is not flagged"
+  "1.9|1.9 1.11|p_1_9|append a bare, unchecked 'gh issue close' to bin/harness-status.sh (#355), which is also a gh command outside the backends"
+  "1.9-guarded|1.11|p_1_9_guarded|the same write with a '|| true' fallback passes 1.9; only 1.11 flags it"
   "1.9-forge-comment|1.9|p_1_9_forge_comment|append a bare '\"\$FORGE\" issue comment' to bin/harness-status.sh (#692)"
   "1.9-forge-close|1.9|p_1_9_forge_close|append a bare '\"\$FORGE\" issue close' to bin/harness-status.sh (#692)"
   "1.9-forge-label-add|1.9|p_1_9_forge_label_add|append a bare '\"\$FORGE\" issue label-add' to bin/harness-status.sh (#692)"
@@ -983,6 +1110,49 @@ cases=(
   "1.10-explicit-script|1.10|p_1_10_explicit_script|append a [!0-9] range to bin/codex-scheduled-run.sh, which uses explicit lists and has no export"
   "1.10-comment||p_1_10_comment|control: a single #-comment naming a bracket range is not flagged"
   "1.10-test-bracket||p_1_10_test_bracket|control: a [ ] test with a quoted hyphenated operand is not flagged"
+  "1.11|1.11|p_1_11|append 'gh extension list' at a line start in bin/harness-status.sh (#695)"
+  "1.11-separator|1.11|p_1_11_separator|the call after '&&'"
+  "1.11-semicolon|1.11|p_1_11_semicolon|the call after ';'"
+  "1.11-pipe|1.11|p_1_11_pipe|the call after '|'"
+  "1.11-brace|1.11|p_1_11_brace|the call after '{'"
+  "1.11-bang|1.11|p_1_11_bang|the call after '!'"
+  "1.11-case-arm|1.11|p_1_11_case_arm|the call after a case arm's ')'"
+  "1.11-subst|1.11|p_1_11_subst|the call in a dollar-paren substitution inside double quotes"
+  "1.11-backtick|1.11|p_1_11_backtick|the call in a backtick substitution inside double quotes"
+  "1.11-subst-nested-paren|1.11|p_1_11_nested_paren|the call after a subshell inside a quoted substitution"
+  "1.11-after-subst|1.11|p_1_11_after_subst|the call after both kinds of quoted substitution have closed"
+  "1.11-escaped-quote|1.11|p_1_11_escaped_quote|the call after a string holding an escaped quote"
+  "1.11-single-quoted-backslash|1.11|p_1_11_single_backslash|the call after a single-quoted string ending in a backslash"
+  "1.11-after-hash|1.11|p_1_11_hash|the call on a line whose earlier '#' starts no comment"
+  "1.11-wrapper|1.11|p_1_11_wrapper|a wrapper's argument followed by a listed subcommand"
+  "1.11-wrapper-variable|1.11|p_1_11_wrapper_variable|a wrapper's argument followed by a quoted variable"
+  "1.11-wrapper-bare-variable|1.11|p_1_11_wrapper_bare_variable|a wrapper's argument followed by an unquoted variable"
+  "1.11-wrapper-option|1.11|p_1_11_wrapper_option|a wrapper's argument followed by an option"
+  "1.11-path|1.11|p_1_11_path|a path-qualified gh"
+  "1.11-glab|1.11|p_1_11_glab|a glab call"
+  "1.11-dispatcher|1.11|p_1_11_dispatcher|a call in bin/forge.sh, which is not a backend"
+  "1.11-no-extension|1.11|p_1_11_no_extension|a call in a new extensionless file in bin/"
+  "1.11-hook|1.11|p_1_11_hook|a call in hooks/git-c-guard.sh"
+  "1.11-hooks-json|1.11 2.7|p_1_11_hooks_json|a hooks.json handler command replaced by a gh call, which also leaves that hook script unregistered"
+  "1.11-hooks-json-control||p_1_11_hooks_json_control|control: a gh call inside an escaped string of a hooks.json command value"
+  "1.11-skill-fence|1.11|p_1_11_skill_fence|a call in a fenced block of a skill reference"
+  "1.11-skill-span|1.11|p_1_11_skill_span|a call in an inline span of a skill reference"
+  "1.11-agent-fence|1.11|p_1_11_agent_fence|a call in an indented fenced block of an agent file"
+  "1.11-agent-span|1.11|p_1_11_agent_span|a call in an inline span of an agent file"
+  "1.11-span-chained|1.11|p_1_11_span_chained|a span chaining the call after '&&'"
+  "1.11-span-chained-pipe|1.11|p_1_11_span_chained_pipe|a span chaining the call after '|'"
+  "1.11-span-chained-semicolon|1.11|p_1_11_span_chained_semicolon|a span chaining the call after ';'"
+  "1.11-span-chained-subst|1.11 4.15|p_1_11_span_chained_subst|a span holding the call in a dollar-paren substitution"
+  "1.11-span-wrapped|1.11|p_1_11_span_wrapped|a span wrapped after gh, its subcommand on the next line"
+  "1.11-span-heading|1.11|p_1_11_span_heading|a span in a Markdown heading, which is not a shell comment line"
+  "1.11-exempt-twice|1.11|p_1_11_exempt_twice|a second copy of an exempt span in its own file"
+  "1.11-exempt-elsewhere|1.11|p_1_11_exempt_elsewhere|an exempt span text in a file it is not exempt in"
+  "1.11-exempt-reworded|1.11|p_1_11_exempt_reworded|an exempt span reworded inside one word"
+  "1.11-exempt-absent||p_1_11_exempt_absent|control: an exempt span removed from its file"
+  "1.11-scan-failed|1.11|p_1_11_scan_failed|a file the scan cannot read fails closed"
+  "1.11-shell-control||p_1_11_shell_control|control: presence checks, tool lists, message strings, permission literals, a case pattern, heredoc text and a trailing comment"
+  "1.11-markdown-control||p_1_11_markdown_control|control: a bare gh span, a permission-literal span, unformatted prose and a comment inside a fence"
+  "1.11-fence-reset||p_1_11_fence_reset|control: a fence left open in one file does not carry into the next"
   "1.1-hooks|1.1|p_1_1_hooks|append a stray 'if [' to hooks/git-c-guard.sh (proves the glob extension)"
   "1.6|1.6|p_1_6|append a bare 'eval \"\$x\"' line to hooks/git-c-guard.sh"
   "1.6-comment||p_1_6_comment|control: a single #-comment naming eval is not flagged"
@@ -1123,7 +1293,7 @@ cases=(
   "4.41-extraction|4.41|p_4_41_extraction|rename the \$planC binding in bin/find-planning-work.sh so the gate's extraction comes back empty -- measured: \"4.41 bin/find-planning-work.sh's or bin/find-implementation-work.sh's '... as \$planC' line didn't match (structure changed) — extraction failed\""
   "4.42-extraction|4.42|p_4_42_extraction|rename hooks/git-c-guard.sh's PATH_ERE identifier to PATH_RE (both declaration and use, characters changed inside the token) so the gate's anchored extraction comes back empty -- measured: \"4.42 hooks/git-c-guard.sh's or hooks/push-guard.sh's PATH_ERE='...' line didn't match (structure changed) — extraction failed\""
   "4.42-drift|4.42|p_4_42_drift|alter one character inside hooks/push-guard.sh's own PATH_ERE value (the digit class [0-9] -> [0-8]), so it no longer agrees with hooks/git-c-guard.sh's -- measured: \"4.42 PATH_ERE predicate disagrees: hooks/git-c-guard.sh has '^([A-Za-z]:/|/|\\.\\./)([A-Za-z0-9._ +-]+/)*[A-Za-z0-9._+-]+-wt-[0-9]+/?\$', hooks/push-guard.sh has '^([A-Za-z]:/|/|\\.\\./)([A-Za-z0-9._ +-]+/)*[A-Za-z0-9._+-]+-wt-[0-8]+/?\$'\""
-  "4.44|4.44|p_4_44|append a line applying no-auto-approve via --label to bin/harness-status.sh -- measured failing set: {4.44} (70 pass, 1 fail)"
+  "4.44|1.11 4.44|p_4_44|append a line applying no-auto-approve via --label to bin/harness-status.sh; the planted gh command also trips 1.11"
   "4.44-label-add|4.44|p_4_44_label_add|append a forge.sh issue label-add of no-auto-approve to a skill reference"
   "4.49-label-remove|4.49|p_4_49_label_remove|append a forge.sh issue label-remove of the stop label to a skill reference"
   "4.50-label-add|4.50|p_4_50_label_add|append a forge.sh issue label-add of the triaged-held label to a skill reference"
@@ -1150,12 +1320,12 @@ cases=(
   "4.48-no-skill-mention|4.48|p_4_48_no_skill_mention|replace every occurrence of 'needs-human' in skills/issue-implementer/SKILL.md with a near-miss spelling (characters changed inside the token, not a suffix) -- measured: \"4.48 ESCALATION_LABEL value ('needs-human') not found in skills/issue-implementer/SKILL.md\" (74 pass, 1 fail)"
   "4.49-drift|4.49|p_4_49_drift|alter one character inside bin/harness-stop.sh's own STOP_LABEL value (characters changed inside the token, not a suffix) so it is no longer among the labels bin/setup-labels.sh creates -- measured: \"4.49 STOP_LABEL ('harness-stpo') is not among the labels bin/setup-labels.sh creates\" (75 pass, 1 fail)"
   "4.49-extraction|4.49|p_4_49_extraction|rename STOP_LABEL to STOP_LBEL throughout bin/harness-stop.sh (both the declaration and its usage()-text use site) so the gate's anchored extraction comes back empty -- measured: \"4.49 bin/harness-stop.sh's STOP_LABEL=\\\"...\\\" line didn't match (structure changed) — extraction failed\" (75 pass, 1 fail)"
-  "4.49-applied|1.9 4.49|p_4_49_applied|append 'gh issue edit 1 --add-label harness-stop' to bin/harness-status.sh — since #355 (assertion 1.9), this same bare unguarded write also trips the new gh-issue-write scan -- measured failing set: {1.9 4.49} (79 pass, 2 fail)"
+  "4.49-applied|1.9 1.11 4.49|p_4_49_applied|append 'gh issue edit 1 --add-label harness-stop' to bin/harness-status.sh — the same bare unguarded write also trips the gh-issue-write scan (1.9) and the call scan (1.11)"
   "4.50-extraction|4.50|p_4_50_extraction|rename TRIAGED_HELD_LABEL to TRIAGED_HELD_LBEL throughout bin/harness-status.sh (both the declaration and its list_followups() use site) so the gate's anchored extraction comes back empty -- measured: \"4.50 bin/harness-status.sh's TRIAGED_HELD_LABEL=\\\"...\\\" line didn't match (structure changed) — extraction failed\" (77 pass, 1 fail)"
   "4.50-drift|4.50|p_4_50_drift|alter one character inside bin/harness-status.sh's own TRIAGED_HELD_LABEL value (characters changed inside the token, not a suffix) so it is no longer among the labels bin/setup-labels.sh creates -- measured: \"4.50 TRIAGED_HELD_LABEL ('triaged-hled') is not among the labels bin/setup-labels.sh creates\" (77 pass, 1 fail)"
   "4.50-missing-token|4.50|p_4_50_missing_token|delete the --without-label \"\$TRIAGED_HELD_LABEL\" token from list_followups()'s own forge intent line in bin/harness-status.sh, the only '--label no-plan' intent line in that script -- \"4.50 1 of 1 held-follow-up query lines in bin/harness-status.sh lack the triaged-held exclusion\""
   "4.50-missing-search-token|4.50|p_4_50_missing_search_token|append a --search \" line naming 'is:issue label:no-plan' without the -label:\$TRIAGED_HELD_LABEL token to bin/harness-status.sh, the --search kind of clause (c) -- \"4.50 1 of 2 held-follow-up query lines in bin/harness-status.sh lack the triaged-held exclusion\""
-  "4.50-applied|1.9 4.50|p_4_50_applied|append 'gh issue edit 1 --add-label triaged-held' to bin/harness-status.sh — since #355 (assertion 1.9), this same bare unguarded write also trips the new gh-issue-write scan -- measured failing set: {1.9 4.50} (79 pass, 2 fail)"
+  "4.50-applied|1.9 1.11 4.50|p_4_50_applied|append 'gh issue edit 1 --add-label triaged-held' to bin/harness-status.sh — the same bare unguarded write also trips the gh-issue-write scan (1.9) and the call scan (1.11)"
   "4.51-extraction|4.51|p_4_51_extraction|rename STOP_ROUTE_PREFIX to STOP_ROUTE_PREFX throughout bin/harness-status.sh (both the declaration and its jq --arg use site) so the gate's anchored extraction comes back empty -- measured: \"4.51 a STOP_*_PREFIX or STOP_STATE_{SET,CLEAR,UNKNOWN} declaration didn't match (structure changed) in bin/harness-status.sh — extraction failed\" (78 pass, 1 fail)"
   "4.51-drift|4.51|p_4_51_drift|alter one character inside bin/harness-status.sh's own STOP_STATE_UNKNOWN value (characters removed inside the token, not a suffix) so the stop=<state> concatenation no longer appears as a fixed string in bin/harness-stop.sh -- measured: \"4.51 bin/harness-stop.sh is missing one or more of bin/harness-status.sh's own stop-grammar tokens as fixed strings: 'stop=unkown'\" (78 pass, 1 fail)"
   "4.52-token-without-record|4.52|p_4_52_token_without_record|append a '# mutant:ghost' comment to dev/planning-tests.sh: a comment-side token with no dev/mutants/*.json record naming it"
@@ -1165,7 +1335,7 @@ cases=(
   "4.53-stale-guard|4.53|p_4_53_stale_guard|append NotebookEdit to hooks/claude-dir-guard.sh's own GUARDED_TOOLS value without either role ever gaining that tool: a GUARDED_TOOLS member on neither role's tools: line"
   "4.53-extraction|4.53|p_4_53_extraction|rename GUARDED_TOOLS to GUARDED_TOLS throughout hooks/claude-dir-guard.sh so the gate's anchored extraction comes back empty"
   "4.54-not-created|4.6 4.54|p_4_54_not_created|alter characters inside the building label name on bin/setup-labels.sh's create_or_update line: the label is no longer created while the doctor loop still names it"
-  "4.54-search-reader|4.54|p_4_54_search_reader|append a gh issue list --search with a label:building qualifier to bin/harness-status.sh: a search-qualifier reader in bin/"
+  "4.54-search-reader|1.11 4.54|p_4_54_search_reader|append a gh issue list --search with a label:building qualifier to bin/harness-status.sh: a search-qualifier reader in bin/"
   "4.54-filter-reader-skill|4.54|p_4_54_filter_reader_skill|append a gh issue list --label building filter to skills/issue-implementer/references/worktree-mode.md: a list-filter reader in a skill reference"
   "4.54-quoted-literal|4.54|p_4_54_quoted_literal|append x=\"building\" to bin/harness-status.sh: a quoted label-name literal in a script"
   "4.54-sweep-reworded|4.54|p_4_54_sweep_reworded|respell the step-0 sweep line's filter as -l in skills/issue-implementer/SKILL.md: the sanctioned whole line no longer appears, so the exemption is dead (clause (d) only)"

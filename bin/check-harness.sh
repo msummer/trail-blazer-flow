@@ -2,7 +2,8 @@
 #
 # check-harness.sh — preflight "doctor" for the issue-workflow harness.
 #
-# Checks everything mechanical the harness needs in a repo: gh/jq, the git remote, the lifecycle
+# Checks everything mechanical the harness needs in a repo: gh/jq, the git remote, the forge
+# backend and what chose it (`forge.sh backend --how`, #695), the lifecycle
 # labels, executable scripts, a CLAUDE.md with a verification section and a size guideline,
 # LESSONS.md, the toolchain allow-list (checked against the three-file settings union — see
 # below — read exclusively through jq, never a raw-text grep/sed/awk of any settings* path
@@ -293,7 +294,9 @@ fi
 # Every read from the code forge below goes through bin/forge.sh (ADR 0003), resolved from this
 # script's own directory only, never from PATH. The backend is checked once, first: an unusable one
 # (an origin host forge.sh does not recognise, a bad HARNESS_FORGE value) is one FAIL naming the
-# fix, and every forge-dependent check below takes its existing "gh not ready" branch.
+# fix, and every forge-dependent check below takes its existing "gh not ready" branch. A usable one
+# is reported with what chose it, asked of forge.sh (`backend --how`, #695) rather than worked out
+# here; an answer this script does not recognise is a WARN.
 FORGE="$(cd "$(dirname "$0")" && pwd)/forge.sh"
 gh_ready=false
 forge_err="$("$FORGE" backend 2>&1 >/dev/null)" && forge_rc=0 || forge_rc=$?
@@ -302,6 +305,12 @@ if [ "$forge_rc" -ne 0 ]; then
   forge_why="${forge_why#forge.sh: no usable forge backend — }"
   bad "no usable forge backend — ${forge_why:-forge.sh could not choose one}; see docs/reference/forge.md"
 else
+  case "$("$FORGE" backend --how 2>/dev/null || true)" in
+    "github env") ok "forge backend: github (chosen by the HARNESS_FORGE environment variable)" ;;
+    "github section") ok "forge backend: github (chosen by the '## Forge' section of CLAUDE.md)" ;;
+    "github origin") ok "forge backend: github (chosen by the origin remote's host)" ;;
+    *) wrn "forge backend: could not tell how it was chosen" ;;
+  esac
   "$FORGE" auth check >/dev/null 2>&1 && auth_rc=0 || auth_rc=$?
   case "$auth_rc" in
     0)

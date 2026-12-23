@@ -610,7 +610,8 @@ generic subagents need:
     `HARNESS_FORGE` environment variable, when set to `github` or `gitlab`, wins over both. It is
     read by `bin/forge.sh` only (see [forge.md](forge.md)); the doctor reaches it through
     `forge.sh backend`, so a malformed section or an unrecognised `origin` host is a doctor
-    `FAIL` naming the cause. This repo's own `CLAUDE.md` needs none: its `origin` is on github.com.
+    `FAIL` naming the cause, and for a usable backend the doctor's `PASS` line names the backend
+    and what chose it. This repo's own `CLAUDE.md` needs none: its `origin` is on github.com.
 15. **Full auto orders** (optional) — a section titled exactly "Full auto orders" at any heading
     depth, whose first fenced block (a backtick fence opened at column 0) names the app logins
     that may order a full-auto run and may declare how old an order can be (#702, ADR 0004):

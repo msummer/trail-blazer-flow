@@ -851,7 +851,8 @@ If you want merges, or had already lifted the `gh pr merge` deny, merging stays 
 `"Bash(gh pr merge:*)"` nor `"Bash(forge.sh change merge:*)"` (re-copying the block puts both
 back). A broader deny such as `Bash(gh pr:*)` or `Bash(gh:*)` no longer blocks merging by
 itself after this upgrade, so if you rely on one, add `"Bash(forge.sh change merge:*)"` to
-`permissions.deny`. On Codex, re-run `bin/codex-setup.sh`.
+`permissions.deny`. On Codex, re-run `bin/codex-setup.sh`. Then run `check-harness.sh`: it names
+each missing `forge.sh` entry and prints the forge backend and what chose it.
 
 </details>
 

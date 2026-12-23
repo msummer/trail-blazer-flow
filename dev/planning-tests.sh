@@ -15122,6 +15122,62 @@ case_forge_backend_not_a_repo() {
   expect_no_backend "$dir" "$dir/plain" unset "none"
 }
 
+# expect_how DIR CWD HF EXPECTED — `forge.sh backend --how` prints exactly EXPECTED and exits 0,
+# and in the same fixture plain `backend` still prints the name alone.
+expect_how() {
+  forge_run "$1" "$2" "$3" backend --how
+  [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}backend --how ($3 in $2): rc $planning_rc, expected 0\n"; }
+  [ "$planning_out" = "$4" ] || { __ok=0; __why="${__why}backend --how ($3 in $2): stdout '$planning_out', expected '$4'\n"; }
+  expect_backend "$1" "$2" "$3" "${4%% *}"
+}
+
+# forge-backend-how-env — `backend --how` names HARNESS_FORGE as what chose the backend, in a
+# repository whose `## Forge` section and github.com origin would each have answered too.
+# mutant:689-forge-env-skip — with the rung skipped the section decides.
+# mutant:695-forge-how-env-unmarked — the env rung records no source.
+# mutant:695-forge-plain-backend-changed — plain `backend` prints the source too.
+case_forge_backend_how_env() {
+  local dir repo; dir="$(mk_fixture forge-backend-how-env)"
+  repo="$(forge_mk_repo "$dir" repo "https://github.com/o/r.git")"
+  forge_claude "$repo" "$(printf '## Forge\n\n```\nhost: github\n```')"
+  expect_how "$dir" "$repo" "set:github" "github env"
+}
+
+# forge-backend-how-section — `backend --how` names the `## Forge` section, in a repository whose
+# github.com origin would have answered too.
+# mutant:689-forge-section-skip — with the rung skipped the origin decides.
+# mutant:695-forge-how-section-unmarked — the section rung records no source.
+case_forge_backend_how_section() {
+  local dir repo; dir="$(mk_fixture forge-backend-how-section)"
+  repo="$(forge_mk_repo "$dir" repo "https://github.com/o/r.git")"
+  forge_claude "$repo" "$(printf '## Forge\n\n```\nhost: github\n```')"
+  expect_how "$dir" "$repo" unset "github section"
+}
+
+# forge-backend-how-origin — with neither an override nor a section, `backend --how` names the
+# origin host.
+case_forge_backend_how_origin() {
+  local dir repo; dir="$(mk_fixture forge-backend-how-origin)"
+  repo="$(forge_mk_repo "$dir" repo "https://github.com/o/r.git")"
+  expect_how "$dir" "$repo" unset "github origin"
+}
+
+# forge-backend-how-none — with no usable backend, `backend --how` exits 3 with empty stdout and
+# the message naming all three remedies.
+# mutant:689-forge-empty-host-github — a missing origin host reads as github.
+# mutant:695-forge-no-backend-prints — the refusal writes to stdout too.
+case_forge_backend_how_none() {
+  local dir; dir="$(mk_fixture forge-backend-how-none)"
+  mkdir -p "$dir/plain"
+  forge_run "$dir" "$dir/plain" unset backend --how
+  [ "$planning_rc" -eq 3 ] || { __ok=0; __why="${__why}backend --how: rc $planning_rc, expected 3\n"; }
+  [ -z "$planning_out" ] || { __ok=0; __why="${__why}backend --how: stdout '$planning_out', expected empty\n"; }
+  expect_err "HARNESS_FORGE"
+  expect_err "## Forge"
+  expect_err "origin"
+  expect_err "none"
+}
+
 # forge-backend-found-in-own-dir — forge.sh runs forge-github.sh from its own directory, never a
 # same-named decoy earlier on PATH: the decoy writes a sentinel and the real backend's gh call is
 # the only recorded one.
@@ -15271,10 +15327,11 @@ case_forge_gh_failure_passes_through() {
 
 # forge-reject-usage — shapes forge.sh does not accept exit 2 with a message from forge.sh itself,
 # empty stdout and no gh call: no arguments, an unknown group, an unknown verb, an extra `authors`
-# argument, a non-numeric issue number for view and label-events, a view without --json, and a
-# label-events label that breaks the label rule.
+# argument, a non-numeric issue number for view and label-events, a view without --json, a
+# label-events label that breaks the label rule, and `backend` with anything but a lone --how.
 # mutant:689-forge-label-unchecked — accepts any label name, so the label-events case is not refused.
 # mutant:689-forge-verb-unchecked — turns the unknown-verb arm into a pass-through.
+# mutant:695-forge-how-any-argument — accepts any second argument to `backend`.
 case_forge_reject_usage() {
   local dir; dir="$(mk_fixture forge-reject-usage)"
   build_argv_gh "$dir"
@@ -15287,6 +15344,8 @@ case_forge_reject_usage() {
   forge_reject "$dir" issue label-events x plan-approved
   forge_reject "$dir" issue label-events 7 'a b'
   forge_reject "$dir" backend now
+  forge_reject "$dir" backend --other
+  forge_reject "$dir" backend --how extra
 }
 
 # forge-list-rejects-search — a raw --search is not part of the contract: exit 2 from forge.sh.
@@ -19920,6 +19979,10 @@ cases=(
   "forge-backend-gitlab-not-installed|case_forge_backend_gitlab_not_installed|a gitlab.com origin exits 3 saying the backend is not installed"
   "forge-backend-no-origin|case_forge_backend_no_origin|a repository with no origin and no section exits 3"
   "forge-backend-not-a-repo|case_forge_backend_not_a_repo|outside any repository with no override exits 3"
+  "forge-backend-how-env|case_forge_backend_how_env|backend --how names HARNESS_FORGE over a section and an origin, and plain backend prints only the name"
+  "forge-backend-how-section|case_forge_backend_how_section|backend --how names the Forge section over an origin, and plain backend prints only the name"
+  "forge-backend-how-origin|case_forge_backend_how_origin|backend --how names the origin host, and plain backend prints only the name"
+  "forge-backend-how-none|case_forge_backend_how_none|backend --how with no usable backend exits 3 with empty stdout and the usual message"
   "forge-backend-found-in-own-dir|case_forge_backend_found_in_own_dir|forge.sh runs forge-github.sh from its own directory, never a decoy on PATH"
   "forge-backend-missing-beside-copy|case_forge_backend_missing_beside_copy|a copy of forge.sh with no backend beside it exits 3 not installed"
   "forge-list-initial-argv|case_forge_list_initial_argv|the needs_initial_plan intent maps to one gh issue list call with one search-string argument"

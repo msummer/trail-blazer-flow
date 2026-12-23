@@ -49,13 +49,14 @@
 #   forge.sh ci runs --workflow <name> --commit <sha> --event push --limit <n> --json <fields>
 #                    [--jq <filter>]
 #   forge.sh ci run-log <run-id>
-#   forge.sh backend
+#   forge.sh backend [--how]
 #
 # This script validates the verb and its arguments (anything else exits 2 with a reason on stderr
 # and nothing on stdout), chooses the backend, and runs forge-<backend>.sh — found in THIS script's
 # own directory, never on PATH — with the arguments unchanged (except `--host` and its value,
 # consumed here), so the backend's stdout, stderr and exit status are the caller's. `backend`
-# prints the chosen backend's name and runs nothing else.
+# prints the chosen backend's name and runs nothing else; `backend --how` prints the name, a space
+# and the rung below that chose it: `env`, `section` or `origin`.
 #
 # `change merge` also reads the Claude Code settings files and refuses (exit 5, the backend not
 # run) while one of them denies merging, or when it cannot tell — see refuse_denied_merge below.
@@ -91,7 +92,7 @@ script_dir="$(cd "$forge_dir" && pwd)"
 
 usage_err() {
   echo "forge.sh: $1" >&2
-  echo "forge.sh: usage: forge.sh issue list|view|create|authors|label-events|comment-updated|comment|label-add|label-remove|block|close|provenance|body-edited ... | auth check|whoami | repo info|protection|create|list ... | label list|ensure ... | milestone list ... | snapshot branch|checks|tree|blob|issues|changes ... | change list|view|checks|create|edit|update-branch|merge ... | ci runs|run-log ... | backend (see docs/reference/forge.md)" >&2
+  echo "forge.sh: usage: forge.sh issue list|view|create|authors|label-events|comment-updated|comment|label-add|label-remove|block|close|provenance|body-edited ... | auth check|whoami | repo info|protection|create|list ... | label list|ensure ... | milestone list ... | snapshot branch|checks|tree|blob|issues|changes ... | change list|view|checks|create|edit|update-branch|merge ... | ci runs|run-log ... | backend [--how] (see docs/reference/forge.md)" >&2
   exit 2
 }
 
@@ -447,7 +448,7 @@ verb=""
 host_flag=""
 case "$group" in
   backend)
-    [ "$#" -eq 1 ] || usage_err "backend takes no arguments"
+    [ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [ "$2" = "--how" ]; } || usage_err "backend takes no argument but --how"
     ;;
   issue)
     [ "$#" -ge 2 ] || usage_err "issue needs a verb"
@@ -799,6 +800,10 @@ elif [ -n "${HARNESS_FORGE:-}" ]; then
   esac
 fi
 
+# Which rung answered, for `backend --how` (--host never reaches `backend`).
+how=""
+[ -z "$backend" ] || how="env"
+
 if [ -z "$backend" ]; then
   top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
   cm=""
@@ -862,6 +867,8 @@ if [ -z "$backend" ]; then
   fi
 fi
 
+[ -n "$how" ] || [ -z "$backend" ] || how="section"
+
 if [ -z "$backend" ]; then
   url="$(git remote get-url origin 2>/dev/null || true)"
   case "$url" in
@@ -891,6 +898,13 @@ fi
 backend_file="$script_dir/forge-$backend.sh"
 if [ ! -f "$backend_file" ] || [ ! -x "$backend_file" ]; then
   no_backend "backend '$backend' is not installed (no executable forge-$backend.sh beside forge.sh)"
+fi
+
+[ -n "$how" ] || how="origin"
+
+if [ "$group" = "backend" ] && [ "$#" -eq 2 ]; then
+  printf '%s %s\n' "$backend" "$how"
+  exit 0
 fi
 
 if [ "$group" = "backend" ]; then
