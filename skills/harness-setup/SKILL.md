@@ -49,7 +49,7 @@ else. Then resolve what you can directly:
   `.claude/settings.json` (or `.claude/settings.local.json` for a machine-specific grant —
   subagents cannot answer permission prompts, so a missing entry silently stalls them
   mid-implementation). Edit the file once the user confirms the tools.
-- `gh` auth / `jq` / branch protection → these are the human's to fix; state the command or
+- forge CLI auth / `jq` / branch protection → these are the human's to fix; state the command or
   setting and move on.
 
 Re-run the script after fixes; it is idempotent.
@@ -86,9 +86,9 @@ it without guessing?"**:
 6. **Merge autonomy policy (optional)** — if a section titled exactly "Merge autonomy
    policy" exists, the `issue-cycle` merge pass may merge PRs that meet its conditions (a
    non-configurable hard floor still applies on top — see the plugin README). Activation is
-   a **double opt-in**: the section alone does nothing until the human also lifts the
-   `Bash(gh pr merge:*)` deny in `.claude/settings.json`. Both halves are theirs — unlike
-   the step-1 allow-list additions, never lift that deny yourself, even if asked to finish
+   a **double opt-in**: the section alone does nothing until the human also lifts both merge
+   denies, `Bash(gh pr merge:*)` and `Bash(forge.sh change merge:*)`, in `.claude/settings.json`.
+   Both halves are theirs — unlike the step-1 allow-list additions, never lift a deny yourself, even if asked to finish
    the setup. Explain the semantics either way: no section means no autonomous merges, and
    every PR merge stays manual, UNLESS item 9's "Autonomy mode" declares `mode: autonomous`,
    which reads a missing section as present for harness PRs only (as does an `issue-cycle` full-auto grant, typed or ordered, for one run's named scope). Report which halves are in place: a policy section with the
@@ -178,7 +178,7 @@ Summarise for the user:
 - Doctor results (after fixes) — anything still WARN/FAIL and who owns it.
 - CLAUDE.md verdict — satisfies the contract / draft pending review / gaps named, trim
   proposals if any — and which autonomy policies exist: plan auto-approval (and what it
-  allows), and merge autonomy (and whether the `gh pr merge` deny has been lifted, i.e.
+  allows), and merge autonomy (and whether both merge denies have been lifted, i.e.
   whether the double opt-in is complete) — the test-suite ratchet (present or absent, and
   whether its measurement command actually runs) — and Autonomy mode (off / autonomous with its
   effective kickback budget / inert).

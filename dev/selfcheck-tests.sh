@@ -464,6 +464,11 @@ p_4_42_drift()      { edit "$1/hooks/push-guard.sh" 's/-wt-\[0-9\]/-wt-[0-8]/'; 
 # (the append helper p_1_1/p_1_7 already use, proving an append there trips nothing else besides
 # what it's meant to), so assertion 4.44 clause (a)'s ERE scan finds a match in bin/*.sh.
 p_4_44() { printf 'gh issue create --title x --label no-auto-approve\n' | append "$1/bin/harness-status.sh"; }
+# p_4_44_label_add / p_4_49_label_remove / p_4_50_label_add (#694) — the same labels named by the
+# forge layer's label verbs, appended to a skill reference (unbudgeted, and outside 1.9's scan).
+p_4_44_label_add()    { printf 'forge.sh issue label-add 1 no-auto-approve\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
+p_4_49_label_remove() { printf 'forge.sh issue label-remove <number> harness-stop\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
+p_4_50_label_add()    { printf 'forge.sh issue label-add "$n" triaged-held\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
 # p_2_7_cdg_matcher / p_2_7_plg_matcher (#327; retargeted #407) — since #407's Bash apply_patch-
 # shim amendment widened claude-dir-guard.sh's own matcher to the SAME string planner-guard.sh's
 # fifth handler carries, '"matcher": "Bash|Edit|Write|apply_patch"' now appears TWICE in
@@ -639,7 +644,7 @@ p_4_53_extraction()     { edit "$1/hooks/claude-dir-guard.sh" 's/GUARDED_TOOLS/G
 # count catches it. p_4_54_reader_in_sweep_file appends a non-sanctioned --label reader to SKILL.md
 # itself (the exemption is the whole line, not the file), and p_4_54_sanctioned_elsewhere appends
 # the sanctioned literal to worktree-mode.md (the exemption is that file only).
-# p_4_54_setter_control appends the --remove-label setter shape, which no clause may flag.
+# p_4_54_setter_control appends the setter shapes, which no clause may flag.
 # mutant:486-sc-454-exempt-anyline — dropping 4.54's whole-line equality exempts every hit in
 # SKILL.md; killed by 4.54-reader-in-sweep-file.
 # mutant:486-sc-454-exempt-anyfile — dropping 4.54's file check exempts the sanctioned line in any
@@ -653,10 +658,10 @@ p_4_54_search_reader()         { printf 'gh issue list --search "is:open label:b
 p_4_54_filter_reader_skill()   { printf 'gh issue list --label building --json number\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
 p_4_54_quoted_literal()        { printf 'x="building"\n' | append "$1/bin/harness-status.sh"; }
 p_4_54_sweep_reworded()        { edit "$1/skills/issue-implementer/SKILL.md" 's/--label building --limit 100/-l building --limit 100/'; }
-p_4_54_sweep_duplicated()      { printf '%s\n' "gh issue list --state open --label building --limit 100 --json number --jq '.[].number'" | append "$1/skills/issue-implementer/SKILL.md"; }
+p_4_54_sweep_duplicated()      { printf '%s\n' "forge.sh issue list --direct --state open --label building --limit 100 --json number --jq '.[].number'" | append "$1/skills/issue-implementer/SKILL.md"; }
 p_4_54_reader_in_sweep_file()  { printf 'gh issue list --label building --json number\n' | append "$1/skills/issue-implementer/SKILL.md"; }
-p_4_54_sanctioned_elsewhere()  { printf '%s\n' "gh issue list --state open --label building --limit 100 --json number --jq '.[].number'" | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
-p_4_54_setter_control()        { printf 'gh issue edit 1 --remove-label building\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
+p_4_54_sanctioned_elsewhere()  { printf '%s\n' "forge.sh issue list --direct --state open --label building --limit 100 --json number --jq '.[].number'" | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
+p_4_54_setter_control()        { printf 'gh issue edit 1 --remove-label building\nforge.sh issue label-add 1 building\nforge.sh issue label-remove 1 building\n' | append "$1/skills/issue-implementer/references/worktree-mode.md"; }
 p_2_6()               { drop "$1/templates/repo-settings.json" '"Bash\(git -C \* clean\*\)"'; }
 p_3_4()               { edit "$1/agents/planner.md" 's/retries=<k>/retries=<kk>/'; }
 p_4_2_empty_desc() {
@@ -894,12 +899,22 @@ p_5_14_short_circuit() {
 p_5_14_escline() {
   edit "$1/bin/reconcile-ledger.sh" 's/(\$refuse\[\] | escline)/$refuse[]/'
 }
-p_4_20_missing_grant() { drop "$1/templates/repo-settings.json" '"Bash\(gh pr edit:\*\)"'; }
+# mutant:694-sc-454-setter-flagged — 4.54 reads the forge label-add setter as a reader.
+# mutant:694-sc-420-merge-deny-unchecked — 4.20 no longer requires the gh merge deny.
+# mutant:694-sc-420-forge-deny-unchecked — 4.20 no longer requires the forge.sh merge deny.
+# mutant:694-sc-420-verb-direction-off — a skill verb with no allow entry passes.
+# mutant:694-sc-420-grant-direction-off — an allow entry no skill names passes.
+# mutant:694-sc-444-label-verb-unseen — 4.44 reads only the --label/--add-label shapes.
+# mutant:694-sc-449-label-verb-unseen — 4.49 reads only the flag shapes.
+# mutant:694-sc-450-label-verb-unseen — 4.50 reads only the flag shapes.
+p_4_20_missing_grant() { drop "$1/templates/repo-settings.json" '"Bash\(forge\.sh change edit:\*\)"'; }
 p_4_20_orphan_grant() {
   local f="$1/templates/repo-settings.json"
-  awk '{print} /"Bash\(gh pr edit:\*\)",/ && !done {print "      \"Bash(gh pr close:*)\","; done=1}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  awk '{print} /"Bash\(forge\.sh change edit:\*\)",/ && !done {print "      \"Bash(forge.sh change close:*)\","; done=1}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
-p_4_20_hyphen_missing_grant() { drop "$1/templates/repo-settings.json" '"Bash\(gh pr update-branch:\*\)"'; }
+p_4_20_hyphen_missing_grant() { drop "$1/templates/repo-settings.json" '"Bash\(forge\.sh change update-branch:\*\)"'; }
+p_4_20_merge_deny_dropped() { drop "$1/templates/repo-settings.json" '"Bash\(gh pr merge:\*\)"'; }
+p_4_20_forge_merge_deny_dropped() { drop "$1/templates/repo-settings.json" '"Bash\(forge\.sh change merge:\*\)"'; }
 p_5_1()               { edit "$1/bin/reconcile-ledger.sh" 's/blocked incomplete died/blocked incomplete/'; }
 p_5_2()               { edit "$1/bin/reconcile-ledger.sh" 's/stage-skipped issue/stage_skipped issue/'; }
 p_5_5()               { edit "$1/bin/merge-floor.sh" '/^ARCHIVE_JQ=/s/sort_by(.createdAt) | //'; }
@@ -982,7 +997,7 @@ cases=(
   "2.1-hooks|2.1 2.7|p_2_1_hooks|prepend a stray '{' to hooks/hooks.json (invalid JSON; blanks 2.7's jq read too, now against reworked 2.7) -- re-measured post-#235: '2.7 hooks/hooks.json structure: .hooks.PreToolUse extraction failed or came back empty (structure changed)'"
   "2.4-missing-grant|2.4|p_2_4_missing_grant|drop the Bash(harness-status.sh:*) allow entry"
   "2.4-orphan-grant|2.4|p_2_4_orphan_grant|add an allow entry for a bin/ script that doesn't exist"
-  "2.4-verb-grants-dropped|2.4|p_2_4_verb_grants_dropped|drop every per-verb Bash(forge.sh <verb>:*) allow entry, leaving bin/forge.sh with no grant of either form"
+  "2.4-verb-grants-dropped|2.4 4.20|p_2_4_verb_grants_dropped|drop every per-verb Bash(forge.sh <verb>:*) entry, leaving bin/forge.sh with no grant of either form; the forge.sh change entries 4.20 pairs with the skills go with them"
   "2.4-blanket-with-verbs|2.4|p_2_4_blanket_with_verbs|add a blanket Bash(forge.sh:*) entry alongside the per-verb ones, which would grant every verb including any later write verb"
   "2.4-backend-grant|2.4|p_2_4_backend_grant|add an allow entry for the backend bin/forge-github.sh, which is exempt from the bijection and must never be granted"
   "2.4-verb-orphan|2.4|p_2_4_verb_orphan|add a per-verb allow entry for a bin/ script that doesn't exist"
@@ -1024,9 +1039,11 @@ cases=(
   "4.17|4.17|p_4_17|rename the multi-pr marker in cleanup-after-merge.sh so the script and the docs disagree"
   "4.18|4.18 5.8|p_4_18|rename the verifier status-line needle in bin/merge-floor.sh so the writer and the checker disagree (also renames stage=verifier inside PROVENANCE_JQ, so 5.8's unrenamed fixtures no longer match)"
   "4.19|4.19 5.5 5.6 5.7|p_4_19|rename the verifier-verdict marker throughout bin/merge-floor.sh so the writer and the checker disagree (also renames both needles inside ARCHIVE_JQ, so 5.5/5.6/5.7 no longer match the unrenamed fixtures and fail alongside it)"
-  "4.20-missing-grant|4.20|p_4_20_missing_grant|drop the Bash(gh pr edit:*) allow entry while a skill still names 'gh pr edit'"
-  "4.20-orphan-grant|4.20|p_4_20_orphan_grant|add a Bash(gh pr close:*) allow entry no skill names"
-  "4.20-hyphen-missing-grant|4.20|p_4_20_hyphen_missing_grant|drop the Bash(gh pr update-branch:*) allow entry while a skill still names 'gh pr update-branch' (hyphenated subcommand)"
+  "4.20-missing-grant|4.20|p_4_20_missing_grant|drop the Bash(forge.sh change edit:*) allow entry while a skill still names 'forge.sh change edit'"
+  "4.20-orphan-grant|4.20|p_4_20_orphan_grant|add a Bash(forge.sh change close:*) allow entry no skill names"
+  "4.20-hyphen-missing-grant|4.20|p_4_20_hyphen_missing_grant|drop the Bash(forge.sh change update-branch:*) allow entry while a skill still names 'forge.sh change update-branch' (hyphenated verb)"
+  "4.20-merge-deny-dropped|4.20|p_4_20_merge_deny_dropped|drop the Bash(gh pr merge:*) deny entry: the merge exception must stay denied under both spellings"
+  "4.20-forge-merge-deny-dropped|4.20|p_4_20_forge_merge_deny_dropped|drop the Bash(forge.sh change merge:*) deny entry: the merge exception must stay denied under both spellings"
   "4.21|4.21|p_4_21|re-case 'Autonomy reserve' to 'Autonomy Reserve' in agents/verifier.md so the case-sensitive marker no longer matches"
   "4.22|4.22|p_4_22|re-case 'Post-merge verification' to 'Post-Merge Verification' in skills/issue-cycle/SKILL.md so the case-sensitive marker no longer matches"
   "4.24-tag-pin|4.24|p_4_24_tag_pin|rewrite the checkout SHA pin back to the mutable @v4 tag"
@@ -1107,6 +1124,9 @@ cases=(
   "4.42-extraction|4.42|p_4_42_extraction|rename hooks/git-c-guard.sh's PATH_ERE identifier to PATH_RE (both declaration and use, characters changed inside the token) so the gate's anchored extraction comes back empty -- measured: \"4.42 hooks/git-c-guard.sh's or hooks/push-guard.sh's PATH_ERE='...' line didn't match (structure changed) — extraction failed\""
   "4.42-drift|4.42|p_4_42_drift|alter one character inside hooks/push-guard.sh's own PATH_ERE value (the digit class [0-9] -> [0-8]), so it no longer agrees with hooks/git-c-guard.sh's -- measured: \"4.42 PATH_ERE predicate disagrees: hooks/git-c-guard.sh has '^([A-Za-z]:/|/|\\.\\./)([A-Za-z0-9._ +-]+/)*[A-Za-z0-9._+-]+-wt-[0-9]+/?\$', hooks/push-guard.sh has '^([A-Za-z]:/|/|\\.\\./)([A-Za-z0-9._ +-]+/)*[A-Za-z0-9._+-]+-wt-[0-8]+/?\$'\""
   "4.44|4.44|p_4_44|append a line applying no-auto-approve via --label to bin/harness-status.sh -- measured failing set: {4.44} (70 pass, 1 fail)"
+  "4.44-label-add|4.44|p_4_44_label_add|append a forge.sh issue label-add of no-auto-approve to a skill reference"
+  "4.49-label-remove|4.49|p_4_49_label_remove|append a forge.sh issue label-remove of the stop label to a skill reference"
+  "4.50-label-add|4.50|p_4_50_label_add|append a forge.sh issue label-add of the triaged-held label to a skill reference"
   "5.14-reasons-unread|5.14|p_5_14_reasons_unread|rename degraded_reasons -> degraded_raesons throughout bin/reconcile-ledger.sh (characters swapped, not a suffix) so the script's own read targets a key no fixture sets -- measured: c1, c2, c3, c4, c6, c8, c9, c10, and c11 all collapse to the same 'unspecified' line, and c7 goes silent/rc=0 instead of dying (see the perturbation function's own comment above for the full mechanism)"
   "5.14-status-filter|5.14|p_5_14_status_filter|rewrite the \"status.\" exclusion literal to \"stat_us.\" inside bin/reconcile-ledger.sh's own jq program (characters changed inside the token) so a genuine status.<key> reason no longer matches the exclusion -- measured: c3 (status.-only reasons no longer stay silent) and c4 (both reasons refuse instead of only the planning one) fail"
   "5.14-backstop|5.14|p_5_14_backstop|rewrite the degraded:true equality test from == true to == \"yes\" inside bin/reconcile-ledger.sh so a real JSON true no longer satisfies it -- measured: c5 (a degraded:true document with empty degraded_reasons goes back to silent/rc=0) fails alone"
@@ -1152,7 +1172,7 @@ cases=(
   "4.54-sweep-duplicated|4.54|p_4_54_sweep_duplicated|append a second copy of the sanctioned sweep line to skills/issue-implementer/SKILL.md: the exemption covers exactly one line (clause (d) only)"
   "4.54-reader-in-sweep-file|4.54|p_4_54_reader_in_sweep_file|append a --label building reader to skills/issue-implementer/SKILL.md itself: the exemption is the sanctioned whole line, not the file"
   "4.54-sanctioned-elsewhere|4.54|p_4_54_sanctioned_elsewhere|append the sanctioned sweep line to skills/issue-implementer/references/worktree-mode.md: the exemption holds only in skills/issue-implementer/SKILL.md"
-  "4.54-setter-control||p_4_54_setter_control|control: append the --remove-label building setter shape to worktree-mode.md; no 4.54 clause may flag a setter"
+  "4.54-setter-control||p_4_54_setter_control|control: append the building setter shapes (--remove-label, issue label-add, issue label-remove) to worktree-mode.md; no 4.54 clause may flag a setter"
 )
 
 # ---------------------------------------------------------------------------------------------

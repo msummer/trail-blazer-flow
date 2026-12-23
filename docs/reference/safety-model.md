@@ -998,7 +998,7 @@ surfaces any comment the re-approval itself newly covered** — one whose `cover
 flips to `true` and whose `createdAt` postdates the `approval.approved_at` captured before
 dispatch — quoted verbatim in the PR body and the run summary and flagged as covered by the
 re-approval but **not** implemented, so the human decides whether the PR is still what they want;
-the residual race between that re-check and `gh pr create` itself
+the residual race between that re-check and `forge.sh change create` itself
 is a named, out-of-scope honest limit. Since #206, the merge pass's hard floor goes further: it
 reads that same uncovered `trusted_post_plan` set at merge time, from the identical fresh
 `find-implementation-work.sh --issue <n>` run it already makes for the plan-binding check above

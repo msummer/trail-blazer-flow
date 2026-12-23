@@ -55,10 +55,10 @@ the run.
   `claude/<n>-<slug>` branch → one PR. Merging belongs to the human — or, on Claude Code only,
   where CLAUDE.md defines a merge autonomy policy (declared, or implied by "Autonomy mode" —
   README contract item 9) or a human's `issue-cycle` full-auto grant covers the PR, and the human
-  has lifted the default `gh pr merge` deny, to the
+  has lifted both default merge denies (`Bash(gh pr merge:*)`, `Bash(forge.sh change merge:*)`), to the
   `issue-cycle` skill's merge pass, the sole place any harness merge authority exists. On Codex
   the merge pass never runs — see the Codex pointer above.
-- **The subagent writes code; you do every git and `gh` command.** This holds after a verifier
+- **The subagent writes code; you do every git and `forge.sh` command.** This holds after a verifier
   `fail` and after red CI, too: you never edit a source, test, or doc file yourself to resolve a
   finding or a CI failure — you re-dispatch the implementer (step 2e), and once the kickback
   budget is spent, the issue takes the blocked path (step 2f). Your own edits are harness
@@ -241,8 +241,8 @@ every citing site names its stage and reason.
    evidence verbatim, and states what releases it: removing `needs-human`.
 2. Post it and label the issue:
 ```bash
-gh issue comment <number> --body-file <tempfile>
-gh issue edit <number> --add-label needs-human
+forge.sh issue comment <number> --body-file <tempfile>
+forge.sh issue label-add <number> needs-human
 ```
 3. **Continue with the next issue (step 2g)** — never wait on an answer.
 
@@ -271,14 +271,14 @@ deliberate: this mechanism has no comment-level de-dup guard (unlike the hold ke
 
 **Permission-denied.** A tool call denied because nobody can answer a permission prompt (e.g. an
 unattended `claude -p --permission-prompts none` session) is escalated the same way, never routed
-around — cited at step 2e's `gh pr edit` denial, reason `permission-denied`. On a Codex unattended
+around — cited at step 2e's `change edit` denial, reason `permission-denied`. On a Codex unattended
 run, every orchestrator-side rejection is escalated this way, at any stage — see
 `docs/reference/codex.md`'s "Unattended runs (`codex exec`)" for the full rule. Two other
 permission-denied shapes keep their pre-existing behaviour, deliberately NOT this mechanism: the
 retry ladder's `sleep`-denied fallback (one immediate retry, then report "backoff unavailable"
 into the run report — see "Retry ladder" above) and step 2e's collapse skip (no `git
 merge-base`/`reset --soft` grants — skip the collapse, add the `feat:` commit on top of the WIP
-trail instead). Honest limit: escalating itself needs `gh issue comment`/`gh issue edit` — if
+trail instead). Honest limit: escalating itself needs `issue comment`/`issue label-add` — if
 either of those is what's denied instead, there is no durable record to post; the stop is
 summary-only that run.
 
@@ -315,11 +315,12 @@ Its one printed line, `<version> <sha>`, is pasted verbatim as `Harness version:
 every dispatch prompt below and carried into every durable artifact this run produces.
 
 ```bash
-gh auth status                 # must be authenticated
+forge.sh auth check            # must exit 0 (authenticated)
 git status --porcelain         # see the dirty-tree rules below
 git fetch origin
 ```
-Determine the repo's default branch (e.g. via `gh repo view --json defaultBranchRef`); use it
+A denied `forge.sh auth check` means the settings lack the `forge.sh` entries: STOP (journal `reason=preflight`), name `check-harness.sh`.
+Determine the repo's default branch (e.g. via `forge.sh repo info --json defaultBranchRef`); use it
 everywhere this doc says "the default branch".
 
 **Dirty tree → crash recovery or stop.** If `git status --porcelain` is non-empty (ignoring
@@ -355,9 +356,9 @@ in the summary.
 **Stale `building` labels → sweep**, in both modes (cleanup, never a status decision; best
 effort, see "Labels involved"):
 ```bash
-gh issue list --state open --label building --limit 100 --json number --jq '.[].number'
+forge.sh issue list --direct --state open --label building --limit 100 --json number --jq '.[].number'
 ```
-then `gh issue edit <n> --remove-label building` for each number printed.
+then `forge.sh issue label-remove <n> building` for each number printed.
 
 **Sync & hygiene:** run `cleanup-after-merge.sh --fix` (fast-forwards the default branch when
 checked out — check it out first if you aren't on it and the tree is clean; prunes merged
@@ -402,7 +403,7 @@ a. **Run `find-implementation-work.sh --issue <number>`**, fresh — never step 
 Take `plan`, `trusted_post_plan`, `untrusted_post_plan`, `approval`, and `binding_line` **from
 this run's single `plan_selection` entry** — never by re-reading the thread yourself or applying
 the trust rule from memory. Also **fetch the issue text**
-(`gh issue view <number> --json number,title,body,url,comments`) for the body/title; match the
+(`forge.sh issue view <number> --json number,title,body,url,comments`) for the body/title; match the
 entry's comments back to that fetched thread by `url` (falling back to author + `createdAt` when a
 `url` is null): `plan` is the approved plan comment. `trusted_post_plan` already excludes
 harness-authored records (any comment containing `<!-- verifier-verdict -->` or
@@ -450,7 +451,7 @@ someone forged a harness-authored record — call either out too).
     is never skipped: `find-implementation-work.sh`'s batch search excludes any issue without
     `plan-approved`, so this hold cannot repeat across scheduled runs, and keying it would
     suppress a genuine *second* withdrawal notice after a re-approval.
-  - **Every other `false` reason:** `gh issue edit <number> --remove-label plan-approved`, then
+  - **Every other `false` reason:** `forge.sh issue label-remove <number> plan-approved`, then
     post a deliberately unmarked, revision-triggering comment (no marker — the next planner run
     should act on it) naming the reason (`approval.reason`), the plan comment's URL if there is
     one, and the approval timestamp if there is one (`approval.approved_at`). When `reason` is
@@ -462,7 +463,7 @@ someone forged a harness-authored record — call either out too).
 - **unknown — the verdict is unknown because a GitHub API call failed**, covering `reason`
   `approval-unreadable`, `plan-edit-unreadable`, or `decision-edit-unreadable` (#230),
   this issue having **no** `plan_selection` entry
-  at all (its `gh issue view` failed inside the discovery script), or the discovery script itself
+  at all (its issue read failed inside the discovery script), or the discovery script itself
   exiting non-zero or returning unparseable JSON.
   **Retry once before concluding unknown (any of the three triggers above).** An unknown verdict
   is an API failure, not a fact about the approval, so re-check once before concluding it:
@@ -494,7 +495,7 @@ someone forged a harness-authored record — call either out too).
   `covered_by_approval_reason` is `"decision-edit-unreadable"`.
   **De-dup guard:** before posting, run this one-line, substitution-free command to print the
   newest maintainer-authored hold key already on the issue, or `none`:
-  `gh issue view <n> --json comments --jq '[.comments[] | select(((.authorAssociation // "") | ascii_upcase) as $a | (["OWNER","MEMBER","COLLABORATOR"] | index($a)) != null) | select((.body // "") | contains("<!-- harness-hold:"))] | sort_by(.createdAt) | last | ((.body // "") | split("\n") | map(select(startswith("<!-- harness-hold:"))) | last // "none")' | tr -d '\r'`
+  `forge.sh issue view <n> --json comments --jq '[.comments[] | select(((.authorAssociation // "") | ascii_upcase) as $a | (["OWNER","MEMBER","COLLABORATOR"] | index($a)) != null) | select((.body // "") | contains("<!-- harness-hold:"))] | sort_by(.createdAt) | last | ((.body // "") | split("\n") | map(select(startswith("<!-- harness-hold:"))) | last // "none")' | tr -d '\r'`
   If the printed line is byte-identical to the key you are about to post, **skip the comment** —
   a prior run already recorded this same hold — and say so in the summary, citing the prior hold;
   otherwise post. At most one such comment per issue per run.
@@ -526,7 +527,8 @@ Build a slug from the title (lowercase; non-alphanumerics → hyphens; trim; ~40
   re-cut the branch. If checkout fails because the branch is checked out in another worktree,
   sweep it per step 0's stale-worktree sweep, then retry. Say so in the summary.
 - **Any non-wip commit** → real prior work: escalate per "Durable escalation" above, stage `2b`.
-  If an OPEN PR exists, reason `branch-has-open-pr`, quoting the PR URL as evidence (the
+  If an OPEN PR exists (`forge.sh change view --branch <branch> --json state,url`), reason
+  `branch-has-open-pr`, quoting the PR URL as evidence (the
   `pr-open` label was probably removed by mistake — release text: if the PR is this issue's,
   re-add `pr-open`, then remove `needs-human`). Otherwise reason `branch-has-committed-work`,
   quoting the branch's non-wip commit list as the evidence — reusing or discarding committed
@@ -557,7 +559,7 @@ c. **Dispatch the `implementer` subagent** (Claude Code: Task tool; Codex: `spaw
    itself fails, retry per the "Resilient dispatch" ladder rather than treating it as a blocker.
 
    **Before the first dispatch** for this issue (not a resume relaunch, kickback, or retry), run
-   `gh issue edit <number> --add-label building` — best effort; record whether it succeeded, as
+   `forge.sh issue label-add <number> building` — best effort; record whether it succeeded, as
    step 2g removes only what this run added.
 
    **Checkpoint on `status: complete`:** run the LESSONS.md dispatch guard's compare first, then
@@ -593,7 +595,7 @@ e. **Dispatch the `verifier` subagent** (Claude Code: Task tool; Codex: `spawn_a
    literals. Exit 0 with a last line `verdict=reserved|none|absent` → dispatch; a permission
    denial → "Permission-denied" above; anything else → no dispatch, escalate per "Durable
    escalation" (stage `2e`, reason `reserve-unreadable`), quoting the script's stderr line.
-   - **Verdict `pass`:** archive it first, then carry it. Archive: `gh issue comment <number>
+   - **Verdict `pass`:** archive it first, then carry it. Archive: `forge.sh issue comment <number>
      --body-file <tempfile>`, whose temp file's first line is exactly `<!-- verifier-verdict -->`,
      second line is exactly `<!-- verifier-verdict-branch: claude/<number>-<slug> -->` (this
      PR's head branch, from step 2b — the key the merge floor matches on, so a multi-PR issue's
@@ -667,7 +669,7 @@ git status --porcelain   # review this list
      - **`true` but `plan.url` differs from the one captured at step 2a (#238)** — a *different*
        plan comment was posted and approved while you worked: a change of plan, not a
        re-approval. Take the same blocked path as the first `false` branch below (step 2f, plus
-       `gh issue edit <number> --remove-label plan-approved` and the newly-arrived comments
+       `forge.sh issue label-remove <number> plan-approved` and the newly-arrived comments
        reported in the blocker comment and step 3 summary), with the reason "a different plan was
        approved after dispatch" rather than "approval no longer covers the implemented plan".
        Removing the label here is deliberate: the fresh approval belongs to a plan this branch did
@@ -677,8 +679,8 @@ git status --porcelain   # review this list
        **unknown** branch below.
      - **`false`, every reason except `approval-label-absent`** — a same-run revision landed
        after dispatch: unchanged — do NOT commit or push: take step 2f's blocked path (reason:
-       "approval no longer covers the implemented plan"), additionally `gh issue edit <number>
-       --remove-label plan-approved`, and report the newly-arrived comments the diff below finds
+       "approval no longer covers the implemented plan"), additionally `forge.sh issue
+       label-remove <number> plan-approved`, and report the newly-arrived comments the diff below finds
        (if any) in the blocker comment and step 3 summary instead of a PR body, since no PR
        exists.
      - **`false` — `approval-label-absent` (#229) — the approval was revoked while the
@@ -744,9 +746,9 @@ git status --porcelain   # review this list
 ```bash
 git commit -m "feat: <concise title> (#<number>)"   # use the project's commit convention
 git push -u origin "claude/<number>-<slug>"
-gh pr create --title "<concise title> (#<number>)" --body-file <tempfile>
-gh issue edit <number> --add-label pr-open
-gh issue edit <number> --remove-label building   # its own call, never combined with pr-open
+forge.sh change create --title "<concise title> (#<number>)" --body-file <tempfile>
+forge.sh issue label-add <number> pr-open
+forge.sh issue label-remove <number> building   # its own call, never combined with pr-open
 ```
      The PR body (the temp file) must include: a one-paragraph summary; `Closes #<number>`; the
      files changed; the verification results; **the verifier's own closing status line, pasted
@@ -779,12 +781,13 @@ gh issue edit <number> --remove-label building   # its own call, never combined 
      `<!-- harness-multi-pr -->` in a maintainer comment — as the same opt-out.
 
      **File the plan's follow-ups.** File each entry whose justification names a concrete failure
-     a user of this software would experience — `gh issue create --label no-plan`, with
+     a user of this software would experience — `forge.sh issue create --title "<title>"
+     --body-file <tempfile> --label no-plan`, with
      the body opening `<!-- harness-follow-up: PR #<pr-number> -->`, then that justification
      quoted and a reference to this PR; then refresh the PR body: rewrite the body you composed
-     above with the new issue numbers added, and apply it with `gh pr edit --body-file
-     <tempfile>` — arg-less, from the issue's branch, resolves the PR from the branch, or pass
-     the URL `gh pr create` printed if you're not on it — and note the numbers in your summary
+     above with the new issue numbers added, and apply it with `forge.sh change edit --body-file
+     <tempfile>` — with no `--branch` it resolves the current branch's PR, so pass
+     `--branch "claude/<number>-<slug>"` if you're not on it — and note the numbers in your summary
      too. Nobody human wrote these, so the label holds them out of planning entirely until a
      human triages the issue and removes it; the marker names the PR they came from.
      `no-auto-approve` is a separate, human-only veto — the harness never applies it to a
@@ -793,11 +796,12 @@ gh issue edit <number> --remove-label building   # its own call, never combined 
      file it; record the decline in the PR body (title plus one line of why) so the judgement
      reaches the reviewer instead of becoming an issue nobody triages.
 
-     **Watch CI** so a red run doesn't sit unnoticed (`gh pr checks "claude/<number>-<slug>"
-     --watch`); record the outcome (pass / fail / no checks configured) for the summary table.
+     **Watch CI** so a red run doesn't sit unnoticed (`forge.sh change checks --branch
+     "claude/<number>-<slug>" --watch`); record the outcome (pass / fail / no checks configured —
+     here never `none` but the host's own "no checks reported" text, non-zero; not a fail).
 
      **Red CI → one bounded fix attempt** (as safe as the kickback loop; the PR isn't merged
-     yet). Classify the failure first (`gh run view <run-id> --log-failed`):
+     yet). Classify the failure first (`forge.sh ci run-log <run-id>`):
      - **Caused by this PR** → re-dispatch the **implementer** (per the ladder if the dispatch
        fails) with the plan, its report, the failing log excerpt, and *"Fix ONLY this CI failure.
        Do not expand scope. Return your report."* On return, run the guard's compare, then
@@ -806,9 +810,9 @@ gh issue edit <number> --remove-label building   # its own call, never combined 
        `Previously reviewed commit: <sha>` naming the pushed `feat:` commit); once
        it confirms, archive its fresh verdict the same way as any other pass (above), then
        refresh the PR body — rewrite it with the fresh verdict's closing status line and
-       `Mutation probe:` line replacing the superseded ones — and apply it with `gh pr edit
-       --body-file <tempfile>`, so
-       the body describes the tree the head commit actually carries. A permission-denied `gh pr
+       `Mutation probe:` line replacing the superseded ones — and apply it with `forge.sh change
+       edit --body-file <tempfile>`, so
+       the body describes the tree the head commit actually carries. A permission-denied `change
        edit` does not stop this flow: report it loudly, flag the PR as needing a manual body
        update before autonomous merge, and continue below. Amend the ci-fix checkpoint if one was
        created (`git commit --amend -m "fix: <what> (CI, #<number>)"`), otherwise commit empty
@@ -817,7 +821,7 @@ gh issue edit <number> --remove-label building   # its own call, never combined 
        CI re-runs; watch again. **Maximum ONE CI-fix attempt per issue** (not counted toward the
        kickback limit). Escalate exactly once, when the watch concludes: still red → escalate per
        "Durable escalation" above (stage `2e`, reason `ci-red-after-fix`), quoting the failing log
-       excerpt (plus the denied `gh pr edit` command, if any); green but `gh pr edit` was denied
+       excerpt (plus the denied `change edit` command, if any); green but `change edit` was denied
        above → escalate instead (reason `permission-denied`), quoting the exact denied command.
        Either way, move to the next issue (step 2g) — the PR stays open, `pr-open` unchanged.
      - **Not caused by this PR** (infra flake, unrelated breakage, quota) → don't burn the
@@ -842,13 +846,13 @@ if git diff --cached --quiet; then
 else
   git commit -m "wip: blocked — <short reason> (#<number>)"                # local only, not pushed
 fi
-gh issue comment <number> --body-file <tempfile>            # blocker explanation (incl. verifier findings, if any)
-gh issue edit <number> --add-label impl-blocked
+forge.sh issue comment <number> --body-file <tempfile>      # blocker explanation (incl. verifier findings, if any)
+forge.sh issue label-add <number> impl-blocked
 git checkout <default-branch>
 ```
 
 g. If this run added `building` and step 2e didn't already remove it,
-   `gh issue edit <number> --remove-label building` (best effort). Then move to the next issue
+   `forge.sh issue label-remove <number> building` (best effort). Then move to the next issue
    (back to step 2a).
 
 ### 3. Summarise

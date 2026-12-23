@@ -132,16 +132,16 @@ must be resolved here, because the backlog is written against these decisions.
 Once the brief is approved, get the project onto GitHub:
 
 ```bash
-gh auth status          # if not authenticated, ask the user to run:  ! gh auth login
+forge.sh auth check --host github   # if not authenticated, ask the user to run:  ! gh auth login
 ```
 
 Then, **with the user**, establish the repo:
 
 - **New repo:** confirm name, visibility (private by default unless they say otherwise), and
-  owner/org, then `gh repo create <name> --private --source . --remote origin` (initialise local
-  git first with `git init` + an initial commit if the directory isn't a repo yet). Confirm the
+  owner/org, then `forge.sh repo create <name> --private --host github` (it sets `origin`; initialise
+  local git first with `git init` + an initial commit if the directory isn't a repo yet). Confirm the
   default branch name.
-- **Existing empty repo:** confirm which one (`gh repo list`), wire it up as `origin` if it
+- **Existing empty repo:** confirm which one (`forge.sh repo list --host github`), wire it up as `origin` if it
   isn't already, and verify it has no conflicting content.
 
 Repo-creation and auth commands are interactive and the human is present, so a permission prompt
@@ -167,7 +167,7 @@ user to review and commit; **never commit or push without explicit approval**):
    plus the non-obvious — not a tour of the planned tree. If the user opted into plan
    auto-approval during the interview, include the "Plan auto-approval policy" section they
    agreed to; otherwise leave it out (absent section = manual approvals, bar a human's full-auto grant).
-5. **The issue backlog** (`gh issue create`, in dependency order). Shape:
+5. **The issue backlog** (`forge.sh issue create --title "<title>" --body-file <tempfile>`, in dependency order). Shape:
    - **Issue #1 is the walking skeleton:** stand up the project skeleton, wire the toolchain,
      and make a thin end-to-end slice (e.g. "app boots / one endpoint returns / one test runs")
      **with the verification commands green**. Its acceptance criteria are what turns

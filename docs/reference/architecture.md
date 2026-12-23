@@ -90,8 +90,8 @@ session's PATH — that is why the per-repo permission entries are portable bare
 (`Bash(check-harness.sh:*)`) rather than machine-specific plugin-cache paths. Codex has no such
 PATH (#408, ADR 0002 P5): `bin/codex-setup.sh` gates each script that calls `gh` (directly, through
 `forge.sh`, or through `harness-status.sh`) or writes `.git` by its absolute install path instead — `forge.sh`
-per read verb, and never a `forge-*.sh` backend, which only `forge.sh` runs, from its own
-directory — except
+per verb (never its merge verb, which is forbidden), and never a `forge-*.sh` backend, which only
+`forge.sh` runs, from its own directory — except
 `bin/codex-scheduled-run.sh` (#427), which the installed rules file `forbidden`s outright rather
 than gating: a scheduled Codex run must never be launched from inside a session — see
 `docs/reference/codex.md`.

@@ -1017,38 +1017,41 @@ else
   bad "4.19 markers missing from:$missing"
 fi
 
-# 4.20 — bijection: 'gh pr <sub>' invocations named in skills/*/SKILL.md and
-# skills/*/references/*.md <-> 'Bash(gh pr <sub>:*)' allow entries in
+# 4.20 — bijection: 'forge.sh change <verb>' invocations named in skills/*/SKILL.md and
+# skills/*/references/*.md <-> 'Bash(forge.sh change <verb>:*)' allow entries in
 # templates/repo-settings.json, with 'merge' as the single documented exception (merge is only
 # ever reached through the deny-lifted merge pass — see the merge pass's activation contract —
-# never a plain allow grant). Both extractions take a hyphenated subcommand (e.g.
-# 'update-branch') whole, on either side, rather than stopping at the hyphen. Report both
-# directions separately, like 2.4, plus a clause that Bash(gh pr merge:*) is still present in
-# permissions.deny (mirrors 4.13's 'seed' clause), so the exception can't be used to quietly hide
-# a granted merge.
-skill_pr_subs="$(grep -ohE 'gh pr [a-z][a-z-]*' "$root"/skills/*/SKILL.md "$root"/skills/*/references/*.md 2>/dev/null \
-  | sed -E 's/^gh pr //' \
+# never a plain allow grant). Both extractions take a hyphenated verb (e.g. 'update-branch')
+# whole, on either side, rather than stopping at the hyphen. Report both directions separately,
+# like 2.4, plus a clause that BOTH merge denies, Bash(gh pr merge:*) and
+# Bash(forge.sh change merge:*), are still present in permissions.deny (mirrors 4.13's 'seed'
+# clause), so the exception can't be used to quietly hide a granted merge. Reads one line at a
+# time, so a verb wrapped onto the next line is not seen; 'change' verbs only (#695 widens it).
+skill_ch_verbs="$(grep -ohE 'forge\.sh change [a-z][a-z-]*' "$root"/skills/*/SKILL.md "$root"/skills/*/references/*.md 2>/dev/null \
+  | sed -E 's/^forge\.sh change //' \
   | sort -u)"
-allow_pr_subs="$(jq -r '.permissions.allow[]? // empty' "$settings_json" 2>/dev/null \
-  | grep -oE '^Bash\(gh pr [a-z][a-z-]*:' \
-  | sed -E 's/^Bash\(gh pr //; s/:$//' \
+allow_ch_verbs="$(jq -r '.permissions.allow[]? // empty' "$settings_json" 2>/dev/null \
+  | grep -oE '^Bash\(forge\.sh change [a-z][a-z-]*:' \
+  | sed -E 's/^Bash\(forge\.sh change //; s/:$//' \
   | sort -u)"
-skill_pr_subs_noexc="$(comm -23 <(_lines "$skill_pr_subs") <(_lines "merge"))"
-subs_without_grant="$(comm -23 <(_lines "$skill_pr_subs_noexc") <(_lines "$allow_pr_subs"))"
-grants_without_sub="$(comm -13 <(_lines "$skill_pr_subs_noexc") <(_lines "$allow_pr_subs"))"
-deny_has_merge="no"
+skill_ch_verbs_noexc="$(comm -23 <(_lines "$skill_ch_verbs") <(_lines "merge"))"
+verbs_without_grant="$(comm -23 <(_lines "$skill_ch_verbs_noexc") <(_lines "$allow_ch_verbs"))"
+grants_without_verb="$(comm -13 <(_lines "$skill_ch_verbs_noexc") <(_lines "$allow_ch_verbs"))"
 # Capture-then-test (#255), not `jq` piped into `grep`'s quiet mode: that early-exit reader exits
 # on its first match, which can send jq SIGPIPE and, under this file's `set -uo pipefail`, turn a
 # genuine match into a reported pipeline failure. Capturing first removes the pipe entirely.
-deny_pr_raw="$(jq -r '.permissions.deny[]? // empty' "$settings_json" 2>/dev/null)"
-grep -qxF 'Bash(gh pr merge:*)' <<<"$deny_pr_raw" && deny_has_merge="yes"
-if [ -z "$subs_without_grant" ] && [ -z "$grants_without_sub" ] && [ "$deny_has_merge" = "yes" ]; then
-  ok "4.20 'gh pr <sub>' <-> templates/repo-settings.json allow-list bijection holds ('merge' excepted, still denied)"
+deny_merge_raw="$(jq -r '.permissions.deny[]? // empty' "$settings_json" 2>/dev/null)"
+missing_merge_deny=""
+for d_420 in 'Bash(gh pr merge:*)' 'Bash(forge.sh change merge:*)'; do
+  grep -qxF -- "$d_420" <<<"$deny_merge_raw" || missing_merge_deny="$missing_merge_deny $d_420"
+done
+if [ -z "$verbs_without_grant" ] && [ -z "$grants_without_verb" ] && [ -z "$missing_merge_deny" ]; then
+  ok "4.20 'forge.sh change <verb>' <-> templates/repo-settings.json allow-list bijection holds ('merge' excepted, both merge denies present)"
 else
   msg="4.20 bijection broken:"
-  [ -n "$subs_without_grant" ] && msg="$msg gh pr subcommand(s) named in skills/ with no allow entry: $(printf '%s' "$subs_without_grant" | tr '\n' ' ');"
-  [ -n "$grants_without_sub" ] && msg="$msg allow entry(ies) for a gh pr subcommand no skill names: $(printf '%s' "$grants_without_sub" | tr '\n' ' ');"
-  [ "$deny_has_merge" = "yes" ] || msg="$msg Bash(gh pr merge:*) missing from permissions.deny — the 'merge' exception must stay denied;"
+  [ -n "$verbs_without_grant" ] && msg="$msg forge.sh change verb(s) named in skills/ with no allow entry: $(printf '%s' "$verbs_without_grant" | tr '\n' ' ');"
+  [ -n "$grants_without_verb" ] && msg="$msg allow entry(ies) for a forge.sh change verb no skill names: $(printf '%s' "$grants_without_verb" | tr '\n' ' ');"
+  [ -z "$missing_merge_deny" ] || msg="$msg missing from permissions.deny:$missing_merge_deny — the 'merge' exception must stay denied;"
   bad "$msg"
 fi
 
@@ -1655,7 +1658,7 @@ fi
 #     plan's follow-ups* hold. Proves only that the filing instruction still names the label
 #     literal; it proves nothing about the body marker, the explanatory prose around it, or
 #     whether the instruction is ever followed.
-noauto_ere='(^|[[:space:]])--(add-)?label[[:space:]=]+["'"'"']?no-auto-approve'
+noauto_ere='((^|[[:space:]])--(add-)?label[[:space:]=]+|issue label-add[[:space:]]+[^[:space:]]+[[:space:]]+)["'"'"']?no-auto-approve'
 bad_list=""
 for f in "$root"/skills/*/SKILL.md "$root"/skills/*/references/*.md "$root"/agents/*.md "$root"/bin/*.sh; do
   [ -f "$f" ] || continue
@@ -1811,7 +1814,7 @@ else
   elif ! grep -qx -- "$stop_label" <<<"$setup_labels_created_449"; then
     bad "4.49 STOP_LABEL ('$stop_label') is not among the labels bin/setup-labels.sh creates"
   else
-    stop_ere='(^|[[:space:]])--(add-|remove-)?label[[:space:]=]+["'"'"']?'"$stop_label"
+    stop_ere='((^|[[:space:]])--(add-|remove-)?label[[:space:]=]+|issue label-(add|remove)[[:space:]]+[^[:space:]]+[[:space:]]+)["'"'"']?'"$stop_label"
     bad_list_449=""
     for f_449 in "$root"/skills/*/SKILL.md "$root"/skills/*/references/*.md "$root"/agents/*.md "$root"/bin/*.sh; do
       [ -f "$f_449" ] || continue
@@ -1873,7 +1876,7 @@ else
     elif [ "$anchor_lines_450" -ne "$with_token_450" ]; then
       bad "4.50 $((anchor_lines_450 - with_token_450)) of $anchor_lines_450 held-follow-up query lines in bin/harness-status.sh lack the triaged-held exclusion (-label:\$TRIAGED_HELD_LABEL on a --search line, --without-label \"\$TRIAGED_HELD_LABEL\" on a forge --state line)"
     else
-      th_ere='(^|[[:space:]])--(add-|remove-)?label[[:space:]=]+["'"'"']?'"$th_label"
+      th_ere='((^|[[:space:]])--(add-|remove-)?label[[:space:]=]+|issue label-(add|remove)[[:space:]]+[^[:space:]]+[[:space:]]+)["'"'"']?'"$th_label"
       bad_list_450=""
       for f_450 in "$root"/skills/*/SKILL.md "$root"/skills/*/references/*.md "$root"/agents/*.md "$root"/bin/*.sh; do
         [ -f "$f_450" ] || continue
@@ -2052,7 +2055,8 @@ fi
 #     bin/*.sh, and hooks/*.sh, with two alternatives: the search qualifier `label:building`
 #     (optionally quoted) and the list filter `--label building` (bare or `=` form, optionally
 #     quoted); a longer label sharing the prefix (`building-x`) is not a hit. The setter shapes
-#     `--add-label`/`--remove-label` do not match, by construction. Every hit is a violation
+#     (`issue label-add`/`label-remove`, and `--add-label`/`--remove-label`) do not match, by
+#     construction. Every hit is a violation
 #     except one line: in skills/issue-implementer/SKILL.md, a line byte-equal to the step-0
 #     sweep's own listing command (sanctioned_454 below) — the sweep removes leftovers and
 #     decides nothing.
@@ -2066,7 +2070,7 @@ fi
 # building") is not machine-detectable, and pinning prose is forbidden. dev/*.sh is out of scope
 # by construction — this assertion's own ERE source line is never scanned.
 bl_454="building"
-sanctioned_454="gh issue list --state open --label building --limit 100 --json number --jq '.[].number'"
+sanctioned_454="forge.sh issue list --direct --state open --label building --limit 100 --json number --jq '.[].number'"
 labels_454="$(sed -nE 's/^create_or_update "([^"]+)".*/\1/p' "$root/bin/setup-labels.sh")"
 if [ -z "$labels_454" ]; then
   bad "4.54 bin/setup-labels.sh's create_or_update lines didn't match (structure changed) — extraction failed"
@@ -2423,7 +2427,7 @@ fi
 # runs the guard before posting, and not the ascending/comma-separated spelling of <prs> (prose,
 # unpinnable under CLAUDE.md's machine-parsed-artifacts rule).
 # skills/issue-planner/SKILL.md's only other `--json` occurrence bearing
-# `comments` is `gh issue view <number> --json number,title,body,url,labels,comments`, which does
+# `comments` is `forge.sh issue view <number> --json number,title,body,url,labels,comments`, which does
 # not match `--json comments --jq `, so the selection below is a plain positive match, exactly
 # like 5.12's.
 plan="$root/skills/issue-planner/SKILL.md"
@@ -2526,8 +2530,8 @@ fi
 # runs the guard before posting, and not the <reason>/<ids> spelling rules (prose, unpinnable
 # under CLAUDE.md's machine-parsed-artifacts rule) — the same limits 5.11's comment states.
 # skills/issue-implementer/SKILL.md currently carries no other `--json comments --jq `
-# line (its only `--json` occurrences are `gh repo view --json defaultBranchRef` and `gh issue
-# view <number> --json number,title,body,url,comments`), so a plain positive
+# line (its other `--json` occurrences, such as `forge.sh issue view <number> --json
+# number,title,body,url,comments`, do not spell `--json comments --jq `), so a plain positive
 # `grep -F -- '--json comments --jq '` selects the new guard line with exactly one match; a wrong
 # count, an empty extraction, or a program not starting with `[.comments[` all FAIL loudly rather
 # than skip. A fresh file variable is used rather than reusing $impl (assigned only inside

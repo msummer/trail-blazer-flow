@@ -34,7 +34,7 @@ amendment (5), the same Codex CLI version, macOS).
 | The default Codex TUI's managed `app-server` daemon | **Not supported** | `harness-lock.sh acquire` refuses an owner whose command line names `app-server` — that daemon outlives every session it serves, so a lock recorded against it would never be reclaimed |
 | `codex exec` and scheduled unattended runs (a macOS LaunchAgent running `bin/codex-scheduled-run.sh`) | **Supported** | Held live at the #429 gate (ADR 0002 amendment (5)): a full plan, implement, verify and PR pass; stall escalation of a missing planner report; a forced-denial escalation; kill and signed-out re-entry; the stop switch between stages; no merge call; natural LaunchAgent fires with no overlap. Every merge stays by hand — see "Scheduling unattended runs (macOS)" and "Unattended runs (`codex exec`)" below |
 | Worktree-parallel mode | **Not supported** | A worktree's gitdir is read-only in the sandbox, and `git-c-guard`'s allow is ignored under Codex's own rules — see "Worktree mode" below |
-| The merge pass and merge autonomy | **Not supported** | Every merge on Codex is by hand; `gh pr merge` is additionally `forbidden` by the installed rules, verified live at the gate |
+| The merge pass and merge autonomy | **Not supported** | Every merge on Codex is by hand; `gh pr merge` is additionally `forbidden` by the installed rules, verified live at the gate, and so is `forge.sh change merge` |
 | Autonomy mode | **Not supported** | Read as absent on Codex: no implied auto-approval, no `--carry-over`, no serial train |
 | `project-kickoff` and standalone `test-ratchet` | **Supported, not live-verified** | Codex path added after the v3.0.0 gate (#415) — see "`project-kickoff` on Codex" and "Standalone `test-ratchet` on Codex" below; never run live on Codex |
 | The live tracker (`tracker` skill) | **Not supported** | Codex has no `Artifact`/`ArtifactData` tools: the skill and the `issue-cycle` tracker step print one skip line and change nothing. `tracker-sync.sh` is gated like the other `gh`-calling scripts, but nothing on Codex pushes its snapshot |
@@ -94,8 +94,8 @@ Codex's rules format (`.rules` files, `prefix_rule`/`host_executable`, matched b
 sandbox** when it matches an `allow` rule, refuses it outright when it matches a `forbidden`
 rule, and otherwise leaves it to the sandbox. `templates/codex.rules` has three sections:
 
-- **Allow** — the harness's own git/`gh` usage: `git add`, `commit`, `push`, `fetch`, `pull`,
-  `checkout`, `switch`, `restore`, `reset --soft`, and `gh` (widened from the issue's own
+- **Allow** — the harness's own git usage: `git add`, `commit`, `push`, `fetch`, `pull`,
+  `checkout`, `switch`, `restore`, `reset --soft` (widened from the issue's own
   list per the maintainer's ADVISORY Q1 decision — the orchestrator skills also issue `git
   checkout <default-branch>`, `git pull --ff-only`, and `git restore --staged`, none of which the
   narrower list would have covered). `restore` covers every form, so the verifier's top-level
@@ -104,7 +104,7 @@ rule, and otherwise leaves it to the sandbox. `templates/codex.rules` has three 
   `.git/index.lock`.
 - **Forbidden** — a port of `templates/repo-settings.json`'s bare deny entries (the ones with no
   `git -C` prefix, which Codex's rules can't express at all): `gh pr merge`, `forge.sh change merge`
-  (the forge layer's merge verb, which no skill runs yet), `git push --force`
+  (the forge layer's merge verb), `git push --force`
   (and `-f`, `--force-with-lease`), `git reset --hard`, `git clean`, `rm -rf`, `git branch -D
   main`, `git push origin main`, `codex-scheduled-run.sh` — a scheduled Codex run is launched
   by launchd, never from inside a session (see "Scheduling unattended runs (macOS)" below) — and
@@ -115,9 +115,11 @@ rule, and otherwise leaves it to the sandbox. `templates/codex.rules` has three 
   or write inside `.git` (`changelog-merge.sh`, `check-decision-record.sh`, `check-harness.sh`, `cleanup-after-merge.sh`,
   `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh`, `harness-lock.sh`, `harness-status.sh`,
   `harness-stop.sh`, `merge-floor.sh`, `reconcile-ledger.sh`, `setup-labels.sh`, `tracker-sync.sh`) each get an `allow` rule on their
-  bare name — `forge.sh` one rule per read verb instead (`forge.sh issue list`, `issue view`,
-  `issue authors`, `issue label-events`), never a bare-name rule that would grant every verb — **plus** a
-  `host_executable` pin to this install's own absolute `bin/` path. A forge backend
+  bare name — `forge.sh` one rule per verb instead (the settings template's `forge.sh` allow
+  entries, plus `forge.sh repo create` and `forge.sh repo list`; see
+  [forge.md](forge.md#permissions)), never a bare-name rule that would grant every verb — **plus** a
+  `host_executable` pin to this install's own absolute `bin/` path. The host CLI itself has no allow
+  rule: the skills reach the forge through `forge.sh` only. A forge backend
   (`forge-github.sh`) is never gated: only `forge.sh` runs it, from its own directory. The pin
   matters: an ungated bare-name rule matches *any* file with that basename, anywhere — including
   one a subagent writes into the workspace — so every `.sh` ALLOW rule in the installed file is
@@ -743,21 +745,19 @@ nothing but this repo's own files.
 ## Honest limits
 
 - **The per-verb `forge.sh` rules are not verified live (#689).** The rules file allows
-  `forge.sh` through four three-token `prefix_rule`s (`forge.sh issue list`, `issue view`,
-  `issue authors`, `issue label-events`) plus a `host_executable` pin; the live gate (G10) covered
-  one-token rules only, so whether Codex matches a multi-token prefix beside a pinned executable
-  is unconfirmed. No skill calls `forge.sh` itself yet, and `find-planning-work.sh`,
-  `find-implementation-work.sh`, `harness-status.sh`, `check-harness.sh`, `merge-floor.sh`,
-  `check-decision-record.sh`, `cleanup-after-merge.sh`, `tracker-sync.sh`, `setup-labels.sh`
-  and `harness-stop.sh` reach it from inside their own gated runs, and `codex-scheduled-run.sh` runs it
-  itself, from its own directory.
+  `forge.sh` through three-token `prefix_rule`s, one per verb, plus a `host_executable` pin; the
+  live gate (G10) covered one-token rules only, so whether Codex matches a multi-token prefix
+  beside a pinned executable is unconfirmed. Every forge call a skill makes on Codex now depends on
+  these rules (#694): a call that did not match would run inside the sandbox. The harness scripts
+  (`find-planning-work.sh`, `merge-floor.sh` and the rest) reach `forge.sh` from inside their own
+  gated runs, and `codex-scheduled-run.sh` runs it itself, from its own directory.
 - **No merge autonomy.** Per [ADR 0002](../adr/0002-codex-compatibility.md) decision 4, Codex
   support ships without merge autonomy or Autonomy mode: interactive sessions are supervised, and
   scheduled unattended `codex exec` runs (since the #429 gate) plan, implement, verify and open
   PRs, but never merge. The hook layer is Codex's entire enforcement floor (the sandbox adds
   nothing for a subagent — it can't be made read-only, and an allow rule that lets the
-  orchestrator's `git`/`gh` through lets every agent's through, ADR 0002 amendment 2026-09-26,
-  P2/P3).
+  orchestrator's `git` or `forge.sh` calls through lets every agent's through, ADR 0002 amendment
+  2026-09-26, P2/P3).
 - **Forbidden rules match by prefix, the same coarse shape as the Claude template's bare deny
   entries.** `git push origin --force`, `rm -fr`, `--force-with-lease=<ref>`, anything behind a
   redirection or a `bash -c` wrapper, and every `git -C <path> ...` form (which Codex's rules
@@ -811,10 +811,10 @@ nothing but this repo's own files.
   `.git/info/exclude`) — `codex-setup.sh` never edits `.gitignore` itself. The generated agent
   TOMLs and `.codex/config.toml` carry no machine-specific paths and may be committed.
 - **`project-kickoff` and standalone `test-ratchet` are not live-verified on Codex.** Their Codex
-  paths (#415) postdate the v3.0.0 gate. The only rule-matched commands they issue are `gh`,
-  `git`, and (kickoff only) the gated `setup-labels.sh`/`check-harness.sh`, through the same
+  paths (#415) postdate the v3.0.0 gate. The only rule-matched commands they issue are `forge.sh`
+  verbs, `git`, and (kickoff only) the gated `setup-labels.sh`/`check-harness.sh`, through the same
   installed rules as every other skill, but neither run has been exercised live, including
-  `gh repo create`'s own remote write, whether `.claude/` is writable in the sandbox, and the
+  `forge.sh repo create`'s own remote write, whether `.claude/` is writable in the sandbox, and the
   standalone ratchet's measurement command under the sandbox.
 
 ## Running the skills on Codex
@@ -841,7 +841,7 @@ Report the resolved root once, in the run summary.
 
 - **Gated** (run outside the sandbox only through the installed rules — see "Rules" above):
   `changelog-merge.sh`, `check-decision-record.sh`, `check-harness.sh`, `cleanup-after-merge.sh`,
-  `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh` (its four read verbs),
+  `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh` (per verb, see "Rules"),
   `harness-lock.sh`, `harness-status.sh`,
   `harness-stop.sh`, `merge-floor.sh`, `reconcile-ledger.sh`, `setup-labels.sh`, `tracker-sync.sh`.
 - **Ungated** (run sandboxed): `harness-version.sh`, `governance-paths.sh`, `reserve-paths.sh`,
@@ -884,7 +884,7 @@ are their own calls with literal tokens, never chained:
 
 ### One simple command per call
 
-Every git write, `gh` call, and gated script is its own simple command: no pipe, `&&`/`;` chain,
+Every git write and gated script call (`forge.sh` included) is its own simple command: no pipe, `&&`/`;` chain,
 redirection, heredoc, command substitution, or variable (see "Script reach" above). Read-only git
 (`status`, `log`, `diff`, `rev-parse`, `merge-base`, `worktree list`) needs no rule and runs
 exactly as the skill already writes it. Never run `bash <path>`, and never fold a variable or
@@ -905,11 +905,11 @@ form of each composite the skills use elsewhere:
   (e.g. `/tmp/tbf-ledger-<run-id>.txt`) with a single redirect, never a multi-line heredoc; then
   run `<plugin root>/bin/reconcile-ledger.sh /tmp/tbf-ledger-<run-id>.txt` as its own call.
 - **A `--body-file`** — write the body to its own file under `/tmp`, in its own call, before the
-  `gh`/script call that reads it.
-- **`gh … --jq … | tr -d '\r'` reads** — issue the `gh … --jq …` call alone, without the trailing
-  pipe (the strip only guards a CRLF transport this path never carries).
+  script call that reads it.
+- **`forge.sh … --jq … | tr -d '\r'` reads** — issue the `forge.sh … --jq …` call alone, without
+  the trailing pipe (the strip only guards a CRLF transport this path never carries).
 - **A command written across lines with a trailing `\`** (for example `test-ratchet`'s
-  `gh issue list` and `gh issue create`) — issue it as one line.
+  `forge.sh issue list` and `forge.sh issue create`) — issue it as one line.
 
 Body and ledger files always land under `/tmp` (a writable root under the sandbox — see the ADR),
 in a command of their own, before the command that reads them.
@@ -982,8 +982,9 @@ merge is the human's." List the PRs exactly as usual. `mode: autonomous` is read
 no implied auto-approval or merge-autonomy section, no `--carry-over`, no serial train, and a
 kickback budget of 2 (the skill's own default). A declared "Plan auto-approval policy" still
 applies — every PR still waits for a human merge either way. A full-auto invocation on Codex
-narrows the run to its scope only: no grant, no worktrees, no merges, and one report line saying so (an `order:` token is not honoured: the rules file forbids `full-auto-order.sh`). `gh pr merge` is additionally
-`forbidden` by the installed rules (see "Rules" above) — the mechanical backstop behind this.
+narrows the run to its scope only: no grant, no worktrees, no merges, and one report line saying so (an `order:` token is not honoured: the rules file forbids `full-auto-order.sh`). `gh pr merge` and
+`forge.sh change merge` are additionally `forbidden` by the installed rules (see "Rules" above) —
+the mechanical backstop behind this.
 
 ### `harness-setup` on Codex
 
@@ -1024,19 +1025,20 @@ still applies.
 3. **Steps 1–3 (Intake, Interview, Synthesize):** `AskUserQuestion` is a Claude Code tool — ask
    each batched round as one numbered chat message, recommendation-first. Skip the voice-input
    nudge: nothing in this repo verifies the Codex CLI offers voice input.
-4. **Step 4:** run `gh auth status` alone; on failure the maintainer runs `gh auth login` in a
+4. **Step 4:** run `<plugin root>/bin/forge.sh auth check --host github` alone; on failure the
+   maintainer runs `gh auth login` in a
    normal terminal. Before any `git add`, run `git check-ignore -q
    .codex/rules/trail-blazer-flow.rules` alone: a non-zero exit means the rules file isn't
    excluded, so STOP and give the maintainer item 1's `.git/info/exclude` step — never commit it.
    New repo: the directory is already a repo from item 1 above — if it has no commit yet,
-   `git add -A` then `git commit -m "…"`, then `gh repo create <name> --private --source .
-   --remote origin` as one line. Existing empty repo: `git remote add origin <url>` has no allow
+   `git add -A` then `git commit -m "…"`, then `<plugin root>/bin/forge.sh repo create <name>
+   --private --host github` as one line. Existing empty repo: `git remote add origin <url>` has no allow
    rule, so the maintainer runs it in a normal terminal.
 5. **Step 5:** `.claude/settings.json` is still laid down (Codex never reads it, but a Claude Code
    clone needs it; the main session's own write gets no opinion from `claude-dir-guard.sh` — if it
    fails, say so and leave it to the maintainer). Labels: `<plugin root>/bin/setup-labels.sh`. Each
-   issue: write the body to its own `/tmp` file, then run `gh issue create --title "…" --body-file
-   /tmp/…` as one line. Doctor: `<plugin root>/bin/check-harness.sh --provider codex` — expected
+   issue: write the body to its own `/tmp` file, then run `<plugin root>/bin/forge.sh issue create
+   --title "…" --body-file /tmp/…` as one line. Doctor: `<plugin root>/bin/check-harness.sh --provider codex` — expected
    outstanding items are the baseline items plus a branch-protection **FAIL** (a FAIL on Codex,
    not a WARN — see "The doctor on Codex" above); protecting the default branch is the human's
    job. `.codex/agents/*.toml` and `.codex/config.toml` may be committed (step 4's initial commit
@@ -1057,14 +1059,15 @@ applies.
 
 - **Preflight:** `<plugin root>/bin/codex-setup.sh --check`, handled exactly as in "Preamble"
   above. No `echo $PPID`, no lock, no dispatch, no canary.
-- **Step 0:** `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name` alone, without
-  the trailing `| tr -d '\r'` (see "One simple command per call" above).
-- **Step 1 (measure):** the policy's command is not a git write, a `gh` call, or a gated script,
+- **Step 0:** `<plugin root>/bin/forge.sh repo info --json defaultBranchRef --jq
+  .defaultBranchRef.name` alone, without the trailing `| tr -d '\r'` (see "One simple command per
+  call" above).
+- **Step 1 (measure):** the policy's command is not a git write or a gated script,
   so it runs verbatim inside the sandbox, compound or not. A failure caused by the sandbox
   (permission denied outside the workspace, no network) is hard floor 3: report the command, its
   exit status, and an output excerpt, and file nothing — never re-run it outside the sandbox or in
   another form. Suggest a policy command that runs offline, inside the repo.
-- **Steps 2 and 4:** one-line `gh` calls (see "One simple command per call" above); step 4's body
+- **Steps 2 and 4:** one-line `forge.sh` calls (see "One simple command per call" above); step 4's body
   goes to its own `/tmp` file in its own call first.
 - **Composed inside `issue-cycle`:** skip this preflight — the cycle's own step 0 already ran it;
   the rest of this subsection still applies.
@@ -1092,7 +1095,7 @@ Harness mode: unattended (codex exec)
   mode from its own opening prompt, including every skill it composes.
 - Absent the line, every rule in the rest of this file applies unchanged.
 
-**Orchestrator-side rejections.** On an unattended run, every git write, `gh` call, gated script,
+**Orchestrator-side rejections.** On an unattended run, every git write, gated script call (`forge.sh` included),
 and `/tmp` body/ledger write the orchestrator itself issues ("One simple command per call" above)
 is in scope. A rejection matching one of these:
 
@@ -1119,7 +1122,7 @@ journal is best effort, see `safety-model.md`'s "Run journal"). Never re-issue i
   write on that issue and leave the tree as is — the next run's step-0 crash recovery preserves it.
   Then stop the run the way a stop-switch stop does: dispatch nothing new, report the undispatched
   issues, and release the lock. This replaces that procedure's "continue with the next issue" and,
-  at step 2e, the `gh pr edit` denial's "continue below": an unattended run stops instead. Project
+  at step 2e, the `forge.sh change edit` denial's "continue below": an unattended run stops instead. Project
   verification commands (the baseline, step 2d, the ratchet measure) keep their own existing
   failure paths, and the retry ladder's `sleep` fallback and step 2e's collapse skip keep their
   existing behaviour too.
@@ -1134,8 +1137,8 @@ journal is best effort, see `safety-model.md`'s "Run journal"). Never re-issue i
   ```
 
   followed by the rejected command and the rejection text, quoted verbatim.
-  - **Honest limit.** When the rejected command is itself the escalation's own `gh issue
-    comment` / `gh issue edit`, or the lock's `release`, no durable record from INSIDE the session
+  - **Honest limit.** When the rejected command is itself the escalation's own `forge.sh issue
+    comment` / `issue label-add`, or the lock's `release`, no durable record from INSIDE the session
     is possible — the final message above is the only record the session itself leaves.
     `bin/codex-scheduled-run.sh` (#427) classifies this as `failed
     reason=unattended-stop-permission-denied` and records it locally (see "Scheduling unattended
@@ -1157,7 +1160,7 @@ Unattended stop: preflight
 
 followed by the failing command (or the check that stopped the run) and its output, quoted
 verbatim. Emit it on at least: a non-zero `codex-setup.sh --check` in the preamble, `harness-lock.sh
-acquire` exit 2, a failed `gh auth status`, `git fetch origin`, or default-branch read, a dirty
+acquire` exit 2, a failed `forge.sh auth check`, `git fetch origin`, or default-branch read, a dirty
 tree off a `claude/<n>-*` branch, a red baseline, a failed dependency install, and a step-0 stop
 switch that exits with an undocumented status (mirroring the wrapper's own tracked
 `preflight-failed reason=harness-stop-exit-<n>`). Print no marker (the run stays `completed`) for

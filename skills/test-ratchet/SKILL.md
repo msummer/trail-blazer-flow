@@ -32,7 +32,7 @@ Read the repo's `CLAUDE.md` for a section titled exactly **"Test-suite ratchet p
 there is no such section, this skill does nothing: say so in one line and stop. Filing issues on
 someone's behalf is a trust decision, and it belongs in their file, not in this plugin.
 
-There is no second opt-in to lift: the ratchet's only mutation is `gh issue create`, which the
+There is no second opt-in to lift: the ratchet's only mutation is `forge.sh issue create`, which the
 harness already uses to file a plan's "Follow-ups to file". The restraint lives in the hard floor
 below instead.
 
@@ -93,7 +93,7 @@ Read `CLAUDE.md`; no "Test-suite ratchet policy" section ⇒ stop (one line). Wi
 
 ```bash
 git status --porcelain          # must be empty (ignoring .claude/LESSONS.md)
-gh repo view --json defaultBranchRef --jq .defaultBranchRef.name | tr -d '\r'
+forge.sh repo info --json defaultBranchRef --jq .defaultBranchRef.name | tr -d '\r'
 ```
 
 Be on that default branch, synced. Read `.claude/BASELINE.md`: if its recorded commit is not the
@@ -112,7 +112,7 @@ estimate coverage by reading code — the policy's command is the only admissibl
 ### 2. Read the existing ratchet backlog
 
 ```bash
-gh issue list --label test-ratchet --state all --limit 50 \
+forge.sh issue list --direct --label test-ratchet --state all --limit 50 \
   --json number,title,state,stateReason,url
 ```
 
@@ -131,10 +131,10 @@ Gaps you rejected for needing production changes go in the report, not into an i
 
 ### 4. File the issues
 
-One `gh issue create` per gap, body written to a temp file to avoid shell-quoting problems:
+One `forge.sh issue create` per gap, body written to a temp file to avoid shell-quoting problems:
 
 ```bash
-gh issue create --title "Tests: cover <module or file>" \
+forge.sh issue create --title "Tests: cover <module or file>" \
   --body-file <tempfile> --label test-ratchet
 ```
 

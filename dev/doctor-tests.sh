@@ -357,6 +357,22 @@ case_bad() { echo "  FAIL  $1 — $2"; fail=$((fail+1)); }
 # ---------------------------------------------------------------------------------------------
 # Fixture builders.
 
+# The forge.sh allow entries the skills' move added to the settings template, and the host CLI
+# entries it removed. Spelled here by hand, so the cases that expect them do not derive their
+# expectation from the file under test.
+forge_move_entries=()
+for v in "issue create" "issue comment" "issue label-add" "issue label-remove" "issue block" \
+         "auth check" "repo info" "change list" "change view" "change checks" "change create" \
+         "change edit" "change update-branch" "ci runs" "ci run-log"; do
+  forge_move_entries+=("Bash(forge.sh $v:*)")
+done
+host_cli_entries=()
+for v in "auth status" "issue list" "issue view" "issue create" "issue comment" "issue edit" \
+         "label list" "label create" "label edit" "pr checks" "pr create" "pr edit" "pr list" \
+         "pr update-branch" "pr view" "repo view" "run list" "run view"; do
+  host_cli_entries+=("Bash(gh $v:*)")
+done
+
 # write_settings DIR MODE — derives DIR/.claude/settings.json from the REAL
 # templates/repo-settings.json via jq, so drift/merge payloads stay meaningful (never a
 # hand-typed JSON blob that could drift from the template's actual shape).
@@ -372,13 +388,30 @@ write_settings() {
       jq '.permissions.allow |= map(select(. != "Bash(git commit:*)")) |
           .permissions.deny  |= map(select(. != "Bash(git -C * clean*)"))' "$tmpl" > "$out" ;;
     merge-deny-lifted)
-      jq '.permissions.deny |= map(select(. != "Bash(gh pr merge:*)"))' "$tmpl" > "$out" ;;
+      # Both merge denies lifted: either one alone still reads as "denied".
+      jq '.permissions.deny |= map(select(. != "Bash(gh pr merge:*)" and . != "Bash(forge.sh change merge:*)"))' "$tmpl" > "$out" ;;
     merge-allow-only)
-      jq '.permissions.deny  |= map(select(. != "Bash(gh pr merge:*)")) |
-          .permissions.allow += ["Bash(gh pr merge:*)"]' "$tmpl" > "$out" ;;
+      jq '.permissions.deny  |= map(select(. != "Bash(gh pr merge:*)" and . != "Bash(forge.sh change merge:*)")) |
+          .permissions.allow += ["Bash(forge.sh change merge:*)"]' "$tmpl" > "$out" ;;
     merge-mention-only)
-      jq '.permissions.deny |= map(select(. != "Bash(gh pr merge:*)")) |
-          . + {".env.NOTE": "mentions Bash(gh pr merge:*) here only, never in permissions.allow"}' "$tmpl" > "$out" ;;
+      jq '.permissions.deny |= map(select(. != "Bash(gh pr merge:*)" and . != "Bash(forge.sh change merge:*)")) |
+          . + {".env.NOTE": "mentions Bash(forge.sh change merge:*) here only, never in permissions.allow"}' "$tmpl" > "$out" ;;
+    merge-old-allow-only)
+      # Both denies lifted, but the only merge allow is the one for the command the merge pass no
+      # longer runs.
+      jq '.permissions.deny  |= map(select(. != "Bash(gh pr merge:*)" and . != "Bash(forge.sh change merge:*)")) |
+          .permissions.allow += ["Bash(gh pr merge:*)"]' "$tmpl" > "$out" ;;
+    pre-upgrade|pre-upgrade-capped)
+      # A consumer's file from before the skills moved onto forge.sh: none of the added forge.sh
+      # entries, and the host CLI's own entries instead. pre-upgrade-capped also lacks eight
+      # non-forge template entries, so the doctor's cap on those has something to cut.
+      local drop_git='[]'
+      [ "$mode" = "pre-upgrade-capped" ] && drop_git='["status","fetch","pull","checkout","switch","branch","add","commit"]'
+      jq --argjson new "$(printf '%s\n' "${forge_move_entries[@]}" | jq -R . | jq -s .)" \
+         --argjson old "$(printf '%s\n' "${host_cli_entries[@]}" | jq -R . | jq -s .)" \
+         --argjson git "$drop_git" \
+        '($new + ($git | map("Bash(git " + . + ":*)"))) as $gone |
+         .permissions.allow |= (map(select(. as $e | ($gone | index($e)) == null)) + $old)' "$tmpl" > "$out" ;;
     verify-path-grant)
       # Drops the bare "Bash(pytest:*)" template entry and replaces it with a literal-path grant
       # for THIS fixture's own venv interpreter (same $dir the CLAUDE.md fenced block's token is
@@ -393,8 +426,8 @@ write_settings() {
       # merge-allow-only plus a grant for the boobytrap command the merge-postdeploy variant's
       # fenced block declares, so the post-merge allow-entry check (#138/#142) finds every
       # declared token covered.
-      jq '.permissions.deny  |= map(select(. != "Bash(gh pr merge:*)")) |
-          .permissions.allow += ["Bash(gh pr merge:*)", "Bash(tbf-boobytrap:*)"]' "$tmpl" > "$out" ;;
+      jq '.permissions.deny  |= map(select(. != "Bash(gh pr merge:*)" and . != "Bash(forge.sh change merge:*)")) |
+          .permissions.allow += ["Bash(forge.sh change merge:*)", "Bash(tbf-boobytrap:*)"]' "$tmpl" > "$out" ;;
     stale-c-allow)
       # #150 deleted the nine `Bash(git -C * <sub> *)` allow entries from the live template, so
       # this fixture re-adds two of them by hand (necessarily a literal here — $tmpl no longer
@@ -1463,6 +1496,7 @@ case_merge_deny_only() {
   run_doctor "$dir" "$stub_gh_dir:$PATH"
   expect_rc 0
   expect "half-activated"
+  expect "'Bash(gh pr merge:*)' is still denied in .claude/settings.json and 'Bash(forge.sh change merge:*)' is still denied in .claude/settings.json"
   expect_absent "merge autonomy: active"
 }
 
@@ -1474,15 +1508,126 @@ case_merge_deny_local_only() {
   run_doctor "$dir" "$stub_gh_dir:$PATH"
   expect_rc 0
   expect "half-activated"
-  expect "permissions.deny in $label"
+  expect "'Bash(gh pr merge:*)' is still denied in $label"
+  expect_absent "'Bash(forge.sh change merge:*)' is still denied"
 }
 
 case_merge_mention_only() {
   local dir; dir="$(mk_repo merge-mention-only merge merge-mention-only)"
   run_doctor "$dir" "$stub_gh_dir:$PATH"
   expect_rc 0
-  expect "no matching allow entry"
+  expect "no matching allow entry for 'Bash(forge.sh change merge:*)'"
   expect_absent "merge autonomy: active"
+}
+
+# merge-deny-forge-only (#694) — the gh deny is lifted and the merge allow is there, but the
+# forge.sh spelling is still denied: half-activated, naming that literal and its file only.
+# mutant:694-doctor-forge-deny-unread — the doctor no longer reads the forge.sh merge deny.
+case_merge_deny_forge_only() {
+  local dir; dir="$(mk_repo merge-deny-forge-only merge merge-allow-only)"
+  jq '.permissions.deny += ["Bash(forge.sh change merge:*)"]' "$dir/.claude/settings.json" > "$dir/settings.tmp" \
+    && mv "$dir/settings.tmp" "$dir/.claude/settings.json"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "half-activated"
+  expect "'Bash(forge.sh change merge:*)' is still denied in .claude/settings.json"
+  expect_absent "'Bash(gh pr merge:*)' is still denied"
+  expect_absent "merge autonomy: active"
+}
+
+# merge-old-allow-only (#694) — both denies lifted, and the only merge allow is the host CLI's:
+# the merge pass runs forge.sh, so the verdict is "no matching allow entry", never active.
+# mutant:694-doctor-allow-old-literal — the doctor still counts the host CLI's merge allow.
+case_merge_old_allow_only() {
+  local dir; dir="$(mk_repo merge-old-allow-only merge merge-old-allow-only)"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "no matching allow entry for 'Bash(forge.sh change merge:*)'"
+  expect_absent "merge autonomy: active"
+}
+
+# merge-off-forge-deny (#694) — no policy, only the forge.sh merge deny standing: off, naming it.
+case_merge_off_forge_deny() {
+  local dir; dir="$(mk_repo merge-off-forge-deny base merge-deny-lifted)"
+  jq '.permissions.deny += ["Bash(forge.sh change merge:*)"]' "$dir/.claude/settings.json" > "$dir/settings.tmp" \
+    && mv "$dir/settings.tmp" "$dir/.claude/settings.json"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "merge autonomy: off"
+  expect "'Bash(forge.sh change merge:*)' is still denied in .claude/settings.json"
+  expect_absent "merge denies lifted"
+}
+
+# merge-lifted-no-policy (#694) — no policy and neither deny standing: lifted without a policy.
+# mutant:694-doctor-lifted-no-policy-dropped — the lifted-without-a-policy branch is never taken.
+case_merge_lifted_no_policy() {
+  local dir; dir="$(mk_repo merge-lifted-no-policy base merge-deny-lifted)"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "merge autonomy: merge denies lifted"
+  expect "no 'Merge autonomy policy' section"
+  expect_absent "merge autonomy: off"
+}
+
+# doctor-forge-allow-missing (#694) — a pre-upgrade settings file: the doctor names every one of
+# the added forge.sh entries, with no "(+N more)" cut.
+# mutant:694-doctor-forge-capped — the forge.sh entries count toward the six-entry cap again.
+case_doctor_forge_allow_missing() {
+  local dir; dir="$(mk_repo doctor-forge-allow-missing base pre-upgrade)"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "allow-list missing ${#forge_move_entries[@]} template entries: "
+  local e
+  for e in "${forge_move_entries[@]}"; do expect "$e"; done
+  expect_absent "(+"
+}
+
+# doctor-forge-allow-cap (#694) — the same, with eight non-forge entries missing too: every
+# forge.sh entry is still named, the others are cut at six, and "(+N more)" counts the hidden ones.
+# mutant:694-doctor-hidden-count — "(+N more)" is computed from the total missing count.
+case_doctor_forge_allow_cap() {
+  local dir; dir="$(mk_repo doctor-forge-allow-cap base pre-upgrade-capped)"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "allow-list missing $(( ${#forge_move_entries[@]} + 8 )) template entries: "
+  local e
+  for e in "${forge_move_entries[@]}"; do expect "$e"; done
+  expect "Bash(git status:*)"
+  expect "Bash(git branch:*)"
+  expect "(+2 more); re-copy"
+  expect_absent "Bash(git add:*)"
+  expect_absent "Bash(git commit:*)"
+}
+
+# doctor-forge-deny-drift (#694) — the forge.sh merge deny is reported missing only while the
+# repo still denies the host CLI's merge: a repo that lifted the latter alone is not nagged.
+# mutant:694-doctor-forge-deny-always-compared — the forge.sh merge deny is compared whether or
+#   not the gh deny stands.
+# mutant:694-doctor-forge-deny-never-compared — the forge.sh merge deny is never compared.
+case_doctor_forge_deny_drift() {
+  local dir; dir="$(mk_repo doctor-forge-deny-drift base verbatim)"
+  local s="$dir/.claude/settings.json"
+  jq '.permissions.deny |= map(select(. != "Bash(forge.sh change merge:*)"))' "$s" > "$dir/settings.tmp" && mv "$dir/settings.tmp" "$s"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "deny-list missing 1 template entries: Bash(forge.sh change merge:*)"
+  jq '.permissions.deny |= map(select(. != "Bash(gh pr merge:*)"))' "$s" > "$dir/settings.tmp" && mv "$dir/settings.tmp" "$s"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect_absent "deny-list missing"
+}
+
+# template-forge-allow-set (#694) — the settings template allows forge.sh exactly one verb at a
+# time (the four reads and the added entries), never the bare script, and no host CLI command.
+# mutant:694-template-forge-allow-dropped — one added entry is deleted from the settings template.
+case_template_forge_allow_set() {
+  local want got v
+  want="$( { for v in "issue list" "issue view" "issue authors" "issue label-events"; do
+      printf 'Bash(forge.sh %s:*)\n' "$v"; done; printf '%s\n' "${forge_move_entries[@]}"; } | sort)"
+  got="$(jq -r '.permissions.allow[] | select(startswith("Bash(forge"))' "$root/templates/repo-settings.json" | sort)"
+  [ "$want" = "$got" ] || { __ok=0; __why="${__why}forge.sh allow entries differ\nwant:\n$want\ngot:\n$got\n"; }
+  got="$(jq -r '.permissions.allow[] | select(startswith("Bash(gh"))' "$root/templates/repo-settings.json")"
+  [ -z "$got" ] || { __ok=0; __why="${__why}the template still allows a host CLI command:\n$got\n"; }
 }
 
 case_guard_coverage_offbranch() {
@@ -6204,7 +6349,8 @@ case_codex_setup_first_file_failure() {
   expect_cx_hit "$shim" ".codex/agents/planner.toml"
 }
 
-# codex-setup-rules-content — every ADVISORY-Q1 allow line is present; the forbidden token-list
+# codex-setup-rules-content — every ADVISORY-Q1 git allow line is present and (#694) no rule allows
+# the host CLI by its bare name; the forbidden token-list
 # SET equals the set derived by jq from templates/repo-settings.json's own .permissions.deny[]
 # (bare Bash(<words>:*) entries only, excluding every `git -C *` entry); no @PLUGIN_BIN@ literal
 # remains anywhere in the installed rules file.
@@ -6232,9 +6378,11 @@ case_codex_setup_rules_content() {
   for tok in 'pattern = ["git", "add"]' 'pattern = ["git", "commit"]' 'pattern = ["git", "push"]' \
              'pattern = ["git", "fetch"]' 'pattern = ["git", "pull"]' 'pattern = ["git", "checkout"]' \
              'pattern = ["git", "switch"]' 'pattern = ["git", "restore"], decision = "allow"' \
-             'pattern = ["git", "reset", "--soft"]' 'pattern = ["gh"]'; do
+             'pattern = ["git", "reset", "--soft"]'; do
     grep -qF "$tok" "$rules" || { __ok=0; __why="${__why}missing allow rule: $tok\n"; }
   done
+  # mutant:694-cx-host-cli-allow-kept — the bare one-token allow rule for the host CLI comes back.
+  grep -qF 'pattern = ["gh"]' "$rules" && { __ok=0; __why="${__why}a one-token allow rule for the host CLI remains\n"; }
   grep -qF '@PLUGIN_BIN@' "$rules" && { __ok=0; __why="${__why}unsubstituted @PLUGIN_BIN@ literal remains\n"; }
 
   local want_forbidden got_forbidden
@@ -6260,13 +6408,15 @@ case_codex_setup_rules_content() {
 # full-auto-order.sh (forbidden on Codex) and the forge backend forge-github.sh are absent from both sets — the allow-decision filter on sh_names
 # is what keeps codex-scheduled-run.sh's own FORBIDDEN .sh prefix_rule from being counted as gated
 # by coincidence. sh_names takes the FIRST token of every allow rule that starts with a .sh name,
-# so forge.sh, which is allowed per read verb (four three-token rules), joins the same set; the
-# case also requires all four verb rules and no one-token ["forge.sh"] rule, which would grant
-# every verb including any later write verb.
+# so forge.sh, which is allowed per verb (three-token rules), joins the same set; (#694) the
+# case also requires the forge.sh allow rules to be exactly the settings template's forge.sh allow
+# entries plus `repo create` and `repo list`, and no one-token ["forge.sh"] rule, which would grant
+# every verb, the merge one included.
 # mutant:408-cx-host-exec-dropped — deleting one host_executable line from templates/codex.rules
 #   drops it from the installed rules file's own host_executable-name set, breaking the equality.
 # mutant:689-cx-forge-blanket — replacing one forge.sh verb rule with a one-token ["forge.sh"] rule
-#   leaves the name sets equal but fails the all-four-verbs and no-blanket-rule checks.
+#   leaves the name sets equal but fails the rule-set and no-blanket-rule checks.
+# mutant:694-cx-forge-rule-dropped — one added forge.sh verb rule is deleted.
 case_codex_setup_rules_gated() {
   local plugin repo rules
   plugin="$(mk_cx_plugin cx-rules-gated-plugin 2.9.0)"
@@ -6291,11 +6441,13 @@ case_codex_setup_rules_gated() {
       || { __ok=0; __why="${__why}host_executable path for $n is not exactly <plugin>/bin/$n\n"; }
     [ -f "$root/bin/$n" ] || { __ok=0; __why="${__why}$n does not exist under $root/bin\n"; }
   done
-  local verb
-  for verb in list view authors label-events; do
-    grep -qF "prefix_rule(pattern = [\"forge.sh\", \"issue\", \"$verb\"], decision = \"allow\"" "$rules" \
-      || { __ok=0; __why="${__why}forge.sh issue $verb has no allow rule\n"; }
-  done
+  local want_verbs got_verbs
+  want_verbs="$( { jq -r '.permissions.allow[] | select(startswith("Bash(forge.sh ")) | ltrimstr("Bash(forge.sh ") | rtrimstr(":*)")' \
+      "$root/templates/repo-settings.json"; printf 'repo create\nrepo list\n'; } | sort)"
+  got_verbs="$(grep -oE '^prefix_rule\(pattern = \["forge\.sh", "[a-z-]+", "[a-z-]+"\], decision = "allow"' "$rules" \
+    | sed -E 's/^prefix_rule\(pattern = \["forge\.sh", "([a-z-]+)", "([a-z-]+)".*/\1 \2/' | sort)"
+  [ "$want_verbs" = "$got_verbs" ] \
+    || { __ok=0; __why="${__why}forge.sh allow rules differ from the settings template plus repo create/list\nwant:\n$want_verbs\ngot:\n$got_verbs\n"; }
   if grep -qF 'prefix_rule(pattern = ["forge.sh"]' "$rules"; then
     __ok=0; __why="${__why}a one-token forge.sh rule would grant every verb\n"
   fi
@@ -10563,6 +10715,14 @@ cases=(
   "merge-deny-only|case_merge_deny_only|entry_has: merge rule in deny only"
   "merge-deny-local-only|case_merge_deny_local_only|merge verdict: half-activated remediation names the file holding the deny (settings.local.json)"
   "merge-mention-only|case_merge_mention_only|entry_has: 'only' inside an unrelated JSON string"
+  "merge-deny-forge-only|case_merge_deny_forge_only|#694: merge verdict: only the forge.sh merge deny standing -> half-activated naming it"
+  "merge-old-allow-only|case_merge_old_allow_only|#694: merge verdict: the host CLI's merge allow no longer counts"
+  "merge-off-forge-deny|case_merge_off_forge_deny|#694: merge verdict: no policy, only the forge.sh merge deny -> off"
+  "merge-lifted-no-policy|case_merge_lifted_no_policy|#694: merge verdict: both denies lifted with no policy"
+  "doctor-forge-allow-missing|case_doctor_forge_allow_missing|#694: a pre-upgrade settings file -> every added forge.sh entry named"
+  "doctor-forge-allow-cap|case_doctor_forge_allow_cap|#694: forge.sh entries are never cut; the others are capped at six with the hidden count"
+  "doctor-forge-deny-drift|case_doctor_forge_deny_drift|#694: the forge.sh merge deny is drift only while the gh merge deny stands"
+  "template-forge-allow-set|case_template_forge_allow_set|#694: the settings template allows forge.sh per verb only and no host CLI command"
   "guard-coverage-offbranch|case_guard_coverage_offbranch|default-branch guard coverage: WARN when the repo's default branch is one the template doesn't guard"
   "verify-path-grant-missing|case_verify_path_grant_missing|path-qualified verification interpreter with no literal-path grant -> WARN, reassuring PASS suppressed"
   "verify-path-grant-present|case_verify_path_grant_present|path-qualified verification interpreter with a literal-path grant -> PASS, Python toolchain WARN suppressed with no bare-name entry"

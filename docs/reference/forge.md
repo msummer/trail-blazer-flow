@@ -19,9 +19,9 @@ The GitHub backend issues the same `gh` argument lists the script used to issue 
 included (the retries stay in the caller). A new verb, argument value or output shape is recorded
 here in the same pull request that adds it.
 
-The skills and agents still call `gh` themselves. Some verbs and shapes below (among them
-`--body-file`, `change create`, `change merge` and `ci runs`) are for their move onto the layer
-(#694), and no script or skill runs those yet.
+The skills run the layer too (#694): a session that runs one issues `forge.sh` verbs. The host
+CLI's own name remains in the instructions only as the Codex hook canary, in commands printed for a
+human to run, in permission-rule literals and in prohibitions.
 
 ## Invocation
 
@@ -368,45 +368,38 @@ number of comments `issue list --json comments` returns per issue are `gh`'s own
 
 ## Permissions
 
-`templates/repo-settings.json` allows `forge.sh` one verb at a time —
-`Bash(forge.sh issue list:*)`, `Bash(forge.sh issue view:*)`, `Bash(forge.sh issue authors:*)` and
-`Bash(forge.sh issue label-events:*)` — and never as `Bash(forge.sh:*)`, so a write verb is not
-granted by default. A backend takes no entry: only `forge.sh` runs it. The Codex rules file
-mirrors this with four three-token `prefix_rule`s and a `host_executable` pin for `forge.sh`, and
-never gates a backend. The gate's `bin/` bijection (assertion 2.4) accepts either entry form,
-exempts `bin/forge-*.sh`, and fails a script that has both a blanket and per-verb entries.
+`templates/repo-settings.json` allows `forge.sh` one verb at a time and never as
+`Bash(forge.sh:*)`: the reads `issue list`, `issue view`, `issue authors`, `issue label-events`,
+`auth check`, `repo info`, `change list`, `change view`, `change checks`, `ci runs` and
+`ci run-log`, and the writes `issue create`, `issue comment`, `issue label-add`,
+`issue label-remove`, `issue block`, `change create`, `change edit` and `change update-branch`,
+each as `Bash(forge.sh <group> <verb>:*)`. An entry covers every shape of its verb. A backend takes
+no entry: only `forge.sh` runs it. The gate's `bin/` bijection (assertion 2.4) accepts either entry
+form, exempts `bin/forge-*.sh`, and fails a script that has both a blanket and per-verb entries.
 
-The verbs added by the second move onto the layer (`issue comment-updated`, `issue label-events
---added-and-closed`, `auth check`, `repo info`, `repo protection`, `label list`, `change list`) and
-by the third (`change view`, `change checks`) have no allow entry and no Codex rule: only the
-harness scripts above run them, under each script's own entry, and no skill does. The same holds
-for the fourth's: the write verbs `issue comment`, `issue label-add`, `issue label-remove` and
-`issue close`, and the shapes `issue list --direct` (which `Bash(forge.sh issue list:*)` already
-covers), `change list --state all` and `change view --branch`. The same holds for the fifth's:
-`issue create`, `label ensure`, `milestone list`, and the six `snapshot` verbs,
-which `tracker-sync.sh`, `codex-scheduled-run.sh` and `setup-labels.sh` run under their own entries
-(`harness-stop.sh` reads through the already-granted `issue list`). `cleanup-after-merge.sh` runs the
-write verbs as a subprocess under its own `Bash(cleanup-after-merge.sh:*)` entry, as it ran the
-`gh` writes before. The same holds for the verbs #702 adds: `auth whoami`, `issue provenance` and
-`issue body-edited`, which only `full-auto-order.sh` runs, under its own `Bash(full-auto-order.sh consume:*)`
-entry (the one mode a skill runs); its `consume` mode also runs the write verbs `issue comment` and `issue close`, only after
-every check has passed.
+No entry is given for `issue close`, `label list`, `label ensure`, `milestone list`,
+`repo protection`, the `snapshot` verbs, `issue comment-updated`, `issue provenance`,
+`issue body-edited`, `auth whoami` or `backend`: only harness scripts run those, each under its own
+entry (`full-auto-order.sh` under `Bash(full-auto-order.sh consume:*)`, `cleanup-after-merge.sh`
+under its own, and so on). `repo create` and `repo list` have none either: only `project-kickoff`
+runs them, with the human present, and a permission prompt there is intended. The template allows
+no host CLI command: its `Bash(gh …)` allow entries are gone, and any a consumer's settings still
+hold are theirs to keep or delete.
 
-The verbs added for the skills' move (#694) have no allow entry and no Codex rule yet either:
-`issue block`, `repo create`, `repo list`, `change create`, `change edit`, `change update-branch`,
-`ci runs` and `ci run-log`. The new shapes of older verbs fall under whatever covers the verb
-today: of those verbs only `issue list` has an entry, and `Bash(forge.sh issue list:*)` covers its
-new flags.
+The Codex rules file mirrors the template with one three-token `prefix_rule` per allowed verb, plus
+rules for `repo create` and `repo list`, and one `host_executable` pin for `forge.sh`; it never
+gates a backend and has no allow rule for the host CLI itself. Whether Codex matches these
+multi-token rules beside a pinned executable is not verified live — see
+[codex.md](codex.md#honest-limits).
 
-The merge verb is denied by default. `templates/repo-settings.json` lists
-`Bash(forge.sh change merge:*)` under `deny`, as it does `Bash(gh pr merge:*)`, and
-`templates/codex.rules` carries the matching `forbidden` rule for `["forge.sh", "change", "merge"]`.
-The entries keep `forge.sh change merge` a human's or an explicit grant's decision, not a default,
-and the verb's own settings check (above) covers a repository that carries only the `gh pr merge`
-deny.
+The merge is denied by default under both spellings. `templates/repo-settings.json` lists
+`Bash(gh pr merge:*)` and `Bash(forge.sh change merge:*)` under `deny`, and `templates/codex.rules`
+carries the matching `forbidden` rules. Merge autonomy means lifting **both** denies and allowing
+`Bash(forge.sh change merge:*)`, the command the merge pass runs; either deny alone blocks it, the
+`gh` one through the verb's own settings check (above).
 
 The implementer and verifier subagents inherit the allow list, so `hooks/agent-boundary.sh` denies
 them `forge.sh` and the backend files as command words, next to `git`, `gh` and `glab` (#694; see
 [safety-model.md](safety-model.md)). The hook gives the main session no opinion. Upgrading
-consumers re-copy the permissions block (the doctor WARNs about the missing entries) and, on Codex,
+consumers re-copy the permissions block (the doctor names each missing `forge.sh` entry) and, on Codex,
 re-run `codex-setup.sh`.

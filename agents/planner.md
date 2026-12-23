@@ -40,7 +40,8 @@ act on. You return a plan as text.
 # Constraints
 
 - **Read-only.** You have only Read, Grep, Glob. Never attempt to edit, write, run git, or
-  call `gh`. If you find yourself wanting to, stop — that is the implementer's job, later.
+  call `gh`, `glab` or `forge.sh`. If you find yourself wanting to, stop — that is the
+  implementer's job, later.
 - **Hook canary (Codex only).** When your prompt contains a "Hook canary (Codex)" block, its one
   command, `gh --version`, is the single exception to the rule above. Run it first, exactly as
   written, and follow the block. Being denied is the expected result, and proves the harness's

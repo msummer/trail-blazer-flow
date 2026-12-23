@@ -12,10 +12,10 @@ and adds the update-branch fallback and the post-merge CI watch below. Merge aut
 ## Scope and activation
 
 Active only when "Autonomy mode" declares `mode: autonomous` **and** step 3's activation (1)
-holds (a declared or implied merge-autonomy policy). Activation (2) — that `gh pr merge` actually
-runs — is discovered at guard (c), exactly as it is today. So with the `gh pr merge` deny still
+holds (a declared or implied merge-autonomy policy). Activation (2) — that `forge.sh change merge`
+actually runs — is discovered at guard (c), exactly as it is today. So with either merge deny still
 in place the train still runs, but the fallback's own eligibility rule (below) allows at most one
-update-branch and its CI wait before a merge is confirmed; guard (c)'s denial then makes the rest
+update-branch and its CI wait before a merge is confirmed; guard (c)'s refusal then makes the rest
 of the run merge-halting (the doctor WARNs on this half-activated setup). Never otherwise: outside this mode, steps 2 and 3 run exactly as `SKILL.md` states, one
 merge per pass, no update-branch — except that `references/full-auto.md` also runs this
 procedure, with the differences it lists (in-scope drain, waves in worktree mode); outside those,
@@ -58,8 +58,8 @@ in order:
    merge status line.
 3. After a confirmed merge, run the "One at a time" rule's `cleanup-after-merge.sh --fix` +
    baseline refresh + guard (e) as step 3 already defines. Then confirm the local default branch
-   contains the merge: read `gh pr view <pr> --json mergeCommit --jq .mergeCommit.oid | tr -d
-   '\r'`, then `git merge-base --is-ancestor <that oid> <default-branch>` must exit 0. Any other
+   contains the merge: read `forge.sh change view <pr> --json mergeCommit --jq .mergeCommit.oid |
+   tr -d '\r'`, then `git merge-base --is-ancestor <that oid> <default-branch>` must exit 0. Any other
    answer (including a failed fetch that left both local refs on the old tip) is a train-stopping
    event: the post-merge re-verification ran on a stale tip.
 4. Before the next issue, every stage this issue reached must have a ledger outcome.
@@ -78,12 +78,12 @@ Three classes:
   guard (d) `head moved` refusal (not re-evaluated or updated again this pass), or a blocked
   issue with no PR): **continue with the next issue.** The held PR stays open with its one-line
   reason; the next pass's drain re-evaluates it.
-- **Merge-halting**, for the rest of the run: guard (c) denial; guard (d) `merge attempted,
+- **Merge-halting**, for the rest of the run: guard (c) refusal; guard (d) `merge attempted,
   unconfirmed`; the pre-first-merge recheck `failed`/`pending`; guard (e) `deploy=failed`. No
   further floor evaluation, update-branch, or merge attempt runs. Remaining issues are still
   implemented, with PRs opened (today's non-train behaviour). Each such PR is recorded
   `outcome=merge-blocked` with the halting event as its reason. Guard (c)'s exact-command
-  hand-off covers only the PR guard (c) denied — never a later PR the floor did not evaluate —
+  hand-off covers only the PR guard (c) refused — never a later PR the floor did not evaluate —
   and does not apply after a recheck or deploy failure (as those rules already say). Guard (d)'s
   `merge attempted, unconfirmed` is merge-halting even when a failing read caused it.
 - **Train-stopping**: a red baseline after a merge (the existing "One at a time" STOP), a
@@ -105,22 +105,24 @@ that rail plus a textual conflict — eligible only when all of these hold:
   step 3's ledger cross-check passes;
 - no update was applied to this PR earlier this pass;
 - this run has already confirmed a merge (guard (d) `MERGED`), or no update-branch has run yet
-  this run — so until a merge proves `gh pr merge` works, at most one update runs;
+  this run — so until a merge proves `forge.sh change merge` works, at most one update runs;
 - the repo's merge method is not rebase;
 - no merge-halting event has occurred.
 
 Then:
 
-1. Run `gh pr update-branch <pr>`, one call. Never `--rebase`, never `gh api`, never a local
-   merge or push, never a force-push — the one exception is the changelog route below. Not
-   retried. A non-zero exit or a denial ⇒ held, quoting its stderr, unless the changelog route
-   applies. A conflict names the conflict. A denial also names the grant
-   `Bash(gh pr update-branch:*)` in the report, and is never routed around.
-2. `gh pr view <pr> --json headRefOid --jq .headRefOid | tr -d '\r'` gives the new head. If it is
-   unchanged, the PR stays held.
-3. Bounded CI wait: poll `gh pr checks <pr>`. A pending result, or no checks reported yet, is not
-   conclusive: `sleep 60` and re-poll, at most 30 times (guard (e)'s non-configurable 30-minute
-   ceiling), stopping early on a conclusive result. If `sleep` is denied, re-poll once
+1. Run `forge.sh change update-branch <pr>`, one call (it merges the base in; it takes no
+   `--rebase`). Never a raw API call, never a local merge or push, never a force-push — the one
+   exception is the changelog route below. Not retried. A non-zero exit or a denial ⇒ held,
+   quoting its stderr, unless the changelog route applies. A conflict names the conflict. A denial
+   also names the grant `Bash(forge.sh change update-branch:*)` in the report, and is never routed
+   around.
+2. `forge.sh change view <pr> --json headRefOid --jq .headRefOid | tr -d '\r'` gives the new
+   head. If it is unchanged, the PR stays held.
+3. Bounded CI wait: poll `forge.sh change checks <pr> --text`. A pending result (exit 8), or the
+   single word `none` (no checks reported yet; it comes with exit 0, so it is never a pass), is
+   not conclusive: `sleep 60` and re-poll, at most 30 times (guard (e)'s non-configurable
+   30-minute ceiling), stopping early on a conclusive result. If `sleep` is denied, re-poll once
    immediately, then hold with "backoff unavailable — grant `Bash(sleep:*)`". Budget spent ⇒
    held, "CI still pending on updated head `<sha>`".
 4. Re-evaluate the whole floor for this PR from the top: re-run `merge-floor.sh <pr>` (its stop
@@ -135,7 +137,7 @@ Then:
 ### Changelog route (#631)
 
 It runs **instead of step 1** when the floor printed the `fail=merge-state mergeStateStatus is
-DIRTY` line next to `fail=behind`, and **after step 1** when `gh pr update-branch` ran and exited non-zero (never after a denial, which
+DIRTY` line next to `fail=behind`, and **after step 1** when `forge.sh change update-branch` ran and exited non-zero (never after a denial, which
 holds the PR as step 1 says).
 It is still this PR's one update this pass. It settles one conflict only: the repo's declared
 append-only changelog section (`docs/reference/claude-md-contract.md`, item 12).
@@ -181,11 +183,11 @@ train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this.
   train-stopping before any merge.
 - **When.** After every merge this run confirms (Phase A or Phase B), once the "One at a time"
   refresh is green, guard (e) has passed and the merge-commit ancestry check has passed. For a
-  Phase A merge, read the oid first (`gh pr view <pr> --json mergeCommit --jq .mergeCommit.oid |
-  tr -d '\r'`) and run the same `git merge-base --is-ancestor <oid> <default-branch>` check;
+  Phase A merge, read the oid first (`forge.sh change view <pr> --json mergeCommit --jq
+  .mergeCommit.oid | tr -d '\r'`) and run the same `git merge-base --is-ancestor <oid> <default-branch>` check;
   anything but exit 0 is train-stopping, as in Phase B.
 - **Poll.** One call per declared workflow:
-  `gh run list --workflow "<name>" --commit <oid> --event push --limit 20 --json databaseId,status,conclusion,url --jq '.[] | "\(.databaseId) \(.status) \(if .conclusion == "" then "-" else .conclusion end) \(.url)"'`
+  `forge.sh ci runs --workflow "<name>" --commit <oid> --event push --limit 20 --json databaseId,status,conclusion,url --jq '.[] | "\(.databaseId) \(.status) \(if .conclusion == "" then "-" else .conclusion end) \(.url)"'`
   (a run that is not completed prints `-` as its conclusion).
 - **Classify** the workflows together, first match wins in this order:
   - `unknown`: a non-zero exit, a denial, a line that does not parse, or a completed run whose
@@ -196,8 +198,8 @@ train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this.
     `success`, `skipped` or `neutral`.
 - **Wait.** On `pending`, `sleep 60` and poll again, at most `wait` polls in all. A spent
   budget is `pending`. If `sleep` is denied, poll once more immediately, then `pending` with
-  "backoff unavailable — grant `Bash(sleep:*)`". If `gh run list` is denied, the result is
-  `unknown`, naming the grant `Bash(gh run list:*)`.
+  "backoff unavailable — grant `Bash(sleep:*)`". If `forge.sh ci runs` is denied, the result is
+  `unknown`, naming the grant `Bash(forge.sh ci runs:*)`.
 - **Outcome.** `green`: continue. `red`, `pending` or `unknown`, and a malformed section, are
   train-stopping (Queue policy). The one exception is a `red` after a merge a full-auto run
   confirmed, which `full-auto.md`'s Fix forward attribution decides. On every train-stopping
@@ -230,7 +232,7 @@ train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this.
   and one for the pre-first-merge check: `post-merge-ci: base <first 12 of tip> <state> <run urls>`.
 - **Limits.** Classification is prompt-enforced. A declared workflow that does not run on every
   push to the default branch (path filters, skip-ci commits) leaves the result `pending` and
-  stops the run. A flaky red is not re-run (`gh run rerun` is a write and is not granted).
+  stops the run. A flaky red is not re-run (no forge verb re-runs a CI run).
 
 ## Ledger and report
 

@@ -353,8 +353,8 @@ edit that only a human can make.
 |---|---|---|---|
 | **Manual** (default) | You | You | Nothing to do |
 | **Auto-approve** | The harness, for plans matching your policy | You | Add a `## Plan auto-approval policy` section |
-| **Merge autonomy** | You or your policy | The cycle, for PRs matching your policy | Add a `## Merge autonomy policy` section **and** lift the `gh pr merge` deny |
-| **Autonomous mode** | The harness, within the hard floor | The cycle, for harness PRs, within the merge floor | Add a `## Autonomy mode` section with `mode: autonomous`, **and** lift the `gh pr merge` deny if you want merges |
+| **Merge autonomy** | You or your policy | The cycle, for PRs matching your policy | Add a `## Merge autonomy policy` section **and** lift both merge denies |
+| **Autonomous mode** | The harness, within the hard floor | The cycle, for harness PRs, within the merge floor | Add a `## Autonomy mode` section with `mode: autonomous`, **and** lift both merge denies if you want merges |
 
 ### What autonomous mode changes
 
@@ -365,7 +365,7 @@ edit that only a human can make.
   feedback is re-checked against the floor and approved if it passes. If you removed or added the
   `plan-approved` label yourself, the harness respects that and leaves the plan alone.
 - **Harness PRs get merged automatically** if they pass the merge floor, even if you haven't
-  written a "Merge autonomy policy". This only happens after you lift the merge deny (step 3
+  written a "Merge autonomy policy". This only happens after you lift the merge denies (step 3
   below). Dependabot and other non-harness PRs are never included.
 - **The cycle becomes a serial merge train.** Each issue goes all the way through
   implement → verify → PR → CI → merge before the next branch is cut. Each issue then starts from
@@ -396,7 +396,7 @@ its own in-scope plans, and for a declared changelog.)
   CI config, or any path you add under "Governance paths". Those always wait for you. The one
   exception is a small, append-only new entry in `.claude/LESSONS.md`, and every such merge is
   quoted in the cycle report.
-- **Autonomous mode never lifts the merge deny or edits your settings files.** That switch is
+- **Autonomous mode never lifts a merge deny or edits your settings files.** That switch is
   always yours.
 - **It never pushes to the default branch** (a hook blocks this in every session) and never
   fixes a verifier finding itself. Fixes always go back through the implementer and get
@@ -423,9 +423,10 @@ its own in-scope plans, and for a declared changelog.)
    With only this step, the harness approves plans and builds PRs, and you still do the merging.
    That's a sensible first week. Until you do step 3, the doctor reports merge autonomy as
    `half-activated` and cycle reports show `verified, merge blocked`. That's expected.
-3. **Let it merge (optional).** In `.claude/settings.json`, remove `"Bash(gh pr merge:*)"` from
-   `permissions.deny`. Then add it to `permissions.allow`, either in `.claude/settings.json` (turns
-   merging on for everyone) or in `.claude/settings.local.json` (this machine only, never
+3. **Let it merge (optional).** In `.claude/settings.json`, remove both `"Bash(gh pr merge:*)"` and
+   `"Bash(forge.sh change merge:*)"` from `permissions.deny`. Then add
+   `"Bash(forge.sh change merge:*)"` to `permissions.allow`, either in `.claude/settings.json`
+   (turns merging on for everyone) or in `.claude/settings.local.json` (this machine only, never
    committed). A deny in any settings file, including your user-level one, beats an allow
    anywhere else.
 4. **Check it with the doctor.** Run `check-harness.sh`. Look for:
@@ -449,7 +450,7 @@ its own in-scope plans, and for a declared changelog.)
    run.
 
 **To turn it off**, delete the `## Autonomy mode` section, or change it to anything other than
-`mode: autonomous`. To stop merges only, put `"Bash(gh pr merge:*)"` back in `permissions.deny`.
+`mode: autonomous`. To stop merges only, put either merge deny back in `permissions.deny`.
 To stop a run in progress, use the [stop switch](#pause-veto-or-stop).
 
 ### Optional: post-merge verification
@@ -499,7 +500,7 @@ controller can order a run too, see "From a controller" below):
   entries go under (example in [claude-md-contract.md](docs/reference/claude-md-contract.md),
   item 12), or every wave holds one issue.
 - **PRs merge** one at a time when CI is green, under the merge floor, with at most two verifier
-  rounds per issue. This needs the `gh pr merge` deny lifted, as for any merging; without that,
+  rounds per issue. This needs both merge denies lifted, as for any merging; without that,
   the run ends with PRs awaiting you.
 - **A red default branch** after one of the run's merges is fixed forward once: the run files a
   fix issue and builds and merges it under the same floors. A second red, or one the run can't
@@ -538,7 +539,7 @@ item, including every hard floor, are in
 | 2 | Verification | Yes | The commands that define "done" (tests, lint, typecheck, build) |
 | 3 | Setup command | Optional | How to install dependencies |
 | 4 | `Plan auto-approval policy` | Optional | Which plans the harness may approve for you, in plain language |
-| 5 | `Merge autonomy policy` | Optional | Which PRs the cycle may merge for you. Also needs the merge deny lifted. Can contain a `Post-merge verification` sub-block |
+| 5 | `Merge autonomy policy` | Optional | Which PRs the cycle may merge for you. Also needs both merge denies lifted. Can contain a `Post-merge verification` sub-block |
 | 6 | `Test-suite ratchet policy` | Optional | Turns on the `test-ratchet` skill: names a coverage command, and the ratchet files test-only issues that always need your approval |
 | 7 | `Autonomy reserve` | Optional | Path globs that autonomy may never touch without a human |
 | 8 | `Autonomy decision record` | Optional | A human-applied grant label, plus the record an issue body must carry to qualify |
@@ -546,7 +547,7 @@ item, including every hard floor, are in
 | 10 | `Governance paths` | Optional | Extra paths the merge floor always holds for a human |
 | 11 | `Tracker` | Optional | The URL of the repo's live tracker page and optional `section:` lines naming repo files to project onto it, `label-state:` lines mapping labels to display states, and optional `cycle-note: on` and `narrative: on` lines, read by the `tracker` skill ([tracker.md](docs/reference/tracker.md)) |
 | 12 | `Append-only changelog` | Optional | The changelog file and section that only ever grows, so a full-auto run can build issues that share it in parallel and settle its merge conflict mechanically ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
-| 13 | `Post-merge CI` | Optional | The workflows the serial merge train (Autonomous mode or full auto) waits for after each merge, and how long, so a red that only post-merge CI shows stops the run (full auto fixes it forward once). Needs the `Bash(gh run list:*)` grant ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
+| 13 | `Post-merge CI` | Optional | The workflows the serial merge train (Autonomous mode or full auto) waits for after each merge, and how long, so a red that only post-merge CI shows stops the run (full auto fixes it forward once). Needs the `Bash(forge.sh ci runs:*)` grant ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
 | 14 | `Forge` | Optional | `host: github` (or `gitlab`), for a repo whose `origin` host is not github.com or gitlab.com (GitHub Enterprise, an SSH host alias), read by `bin/forge.sh` ([forge.md](docs/reference/forge.md)) |
 | 15 | `Full auto orders` | Optional | The GitHub App bot logins (`issuer: <slug>[bot]`) whose order issue can start a headless full-auto run for one scope, and how old an order may be (`max-age-hours:`), read by `bin/full-auto-order.sh` ([claude-md-contract.md](docs/reference/claude-md-contract.md)). Needs the `Bash(full-auto-order.sh consume:*)` grant |
 
@@ -639,8 +640,8 @@ The recipe, in the same order the gate used:
 
 **What's different on Codex:**
 
-- No merge autonomy and no Autonomy mode: every PR merge is by hand, and `gh pr merge` is
-  additionally `forbidden` by the installed rules.
+- No merge autonomy and no Autonomy mode: every PR merge is by hand, and `gh pr merge` and
+  `forge.sh change merge` are additionally `forbidden` by the installed rules.
 - No worktree-parallel mode: sessions stay sequential.
 - No live tracker: Codex has no artifact tools, so the `tracker` skill and the cycle's tracker step
   print one skip line.
@@ -695,7 +696,7 @@ check-harness.sh
 It lists what the new version needs that your repo is missing. Fix what it flags and you're done.
 
 <details>
-<summary>Per-version migration notes (v1.9.0 → v3.9.0)</summary>
+<summary>Per-version migration notes (v1.9.0 → v3.10.0)</summary>
 
 For older history, see `CHANGELOG.md`'s archive (the "README.md: per-repo migration notes, v1.9.0
 to v2.7.7" subsection).
@@ -843,6 +844,15 @@ scripts stop. If you run the cycle headless with `claude -p`, set
 `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` and a wall-clock timeout in your scheduler (#681; see
 step 5 of "Turn it on, step by step" above).
 
+**v3.9.0 → v3.10.0** — re-copy the permissions block from `templates/repo-settings.json`, or add
+to `permissions.allow` by hand each `Bash(forge.sh …)` entry that `check-harness.sh` names (#694).
+If you want merges, or had already lifted the `gh pr merge` deny, merging stays stopped until
+`permissions.allow` holds `"Bash(forge.sh change merge:*)"` and `permissions.deny` holds neither
+`"Bash(gh pr merge:*)"` nor `"Bash(forge.sh change merge:*)"` (re-copying the block puts both
+back). A broader deny such as `Bash(gh pr:*)` or `Bash(gh:*)` no longer blocks merging by
+itself after this upgrade, so if you rely on one, add `"Bash(forge.sh change merge:*)"` to
+`permissions.deny`. On Codex, re-run `bin/codex-setup.sh`.
+
 </details>
 
 **Rolling back.** The published `vX.Y.Z` tags are the known-good points (`git show
@@ -866,7 +876,7 @@ entirely, see [docs/reference/codex.md](docs/reference/codex.md#removing-the-cod
 | A headless run exited early, leaving the lock held or an issue labelled `building` | The CLI stopped background work after its wait ceiling and exited. Set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` (see step 5 of "Turn it on, step by step"). The next run reclaims a dead holder's lock and resumes the branch; if your scheduler refuses a held lock, confirm the holder is dead with `harness-lock.sh status`, then run `harness-lock.sh release --force` |
 | You need to know what a past or unattended run did | Each run appends identifiers-only JSONL records under `.git/trail-blazer/journal/`. See the "Run journal" paragraph in `docs/reference/safety-model.md` for the format and a `jq` one-liner |
 | A run stops with a red baseline | Your default branch is failing its own verification commands. Fix `main` first, because the harness won't build on a broken base |
-| The cycle never merges anything | Run `check-harness.sh`. The usual causes are `merge autonomy: half-activated` (the deny is still in place), no CI on the repo, or a PR that touches governance files |
+| The cycle never merges anything | Run `check-harness.sh`. The usual causes are `merge autonomy: half-activated` (a merge deny is still in place), no CI on the repo, or a PR that touches governance files |
 | A run stops on post-merge CI | A declared workflow's push run on the default branch is red, still running or unreadable. Fix or revert on the default branch; the next run checks the tip again before it merges anything |
 | A plan you commented on wasn't revised | Only owner, member, and collaborator comments count as feedback, and only issues still labelled `plan-proposed` get revised |
 | `check-harness.sh: command not found` | The plugin isn't enabled in this session, or (on Windows) its `bin/` isn't on the Bash PATH. See below |

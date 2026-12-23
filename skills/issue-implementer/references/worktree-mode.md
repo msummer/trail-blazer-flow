@@ -11,7 +11,7 @@ small/medium disjoint issues is the sweet spot; a fifth eligible issue waits for
 rather than widening the fan-out — beyond 4, queue depth beats fan-out. Only implementer
 dispatches fan out. The mechanical checks, the verifier dispatch, the commit/push/PR sequence
 and the blocked path all stay **serialized**, one worktree at a time: they share the main
-checkout's toolchain (the issue-implementer skill's step 2d) and your own git/`gh` hands. All of
+checkout's toolchain (the issue-implementer skill's step 2d) and your own git/`forge.sh` hands. All of
 a swarm's worktrees share the single lock `SKILL.md`'s step 0 acquired for the main checkout
 (`harness-lock.sh` resolves the same `<git-common-dir>` from any worktree) — one run is one
 holder, acquired once before the fan-out and released once after it, never per worktree.
@@ -55,7 +55,7 @@ Three rules keep one sick worktree from stalling the swarm:
 - **Backoff waits go last.** Run the ladder's `sleep` for a dead worktree only after every other
   worktree's ready work in that round is drained — a 240s wait must never be why another
   worktree's PR is late.
-- **Defer the CI watch.** `gh pr checks --watch` blocks for as long as CI takes; run inline it
+- **Defer the CI watch.** `forge.sh change checks --branch <branch> --watch` blocks for as long as CI takes; run inline it
   would serialize the whole swarm behind one repo's slowest check. Open the PR, record the watch
   as pending, and drain the pending watches one at a time once no implementer dispatch is in
   flight (the round's batch has returned and its reports are handled) — each with its single bounded CI-fix attempt exactly per the issue-implementer skill's
@@ -146,7 +146,7 @@ c. **Dispatch the implementers as one batch** (up to the concurrency bound), as 
    file a full-auto run exempted from its overlap test (`issue-cycle`'s `references/full-auto.md`):
    each lane adds its own bullet there, and the changelog route settles the merge. Before that issue's step b the round's
    stop check has run (Supervisor loop above); immediately before each issue's first
-   dispatch in the batch (never a relaunch or kickback), `gh issue edit <number> --add-label
+   dispatch in the batch (never a relaunch or kickback), `forge.sh issue label-add <number>
    building` — best effort, per the skill's "Labels involved".
 
 d. **Dependency caveat (critical):** ignored files don't exist in a fresh worktree — virtualenvs,
@@ -198,7 +198,7 @@ e. **When the batch returns, for each implementer's report in turn, run the issu
      them means the plugin is disabled, out of date, or a settings file has `disableAllHooks:
      true` — finish that issue sequentially instead and tell the human what `check-harness.sh`
      reports. The verifier's two `-C` reads above (`diff`, `log`) also clear the second plugin
-     hook, `hooks/agent-boundary.sh` (#235, the implementer/verifier git+gh boundary — see the
+     hook, `hooks/agent-boundary.sh` (#235, the implementer/verifier git and code-host boundary — see the
      README's "Safety model"), since both are on its read-only list; an outright **block** (exit
      2, with a stderr line naming the boundary) on any of these `-C` commands has a different
      cause than the three listed above — it means the agent-boundary hook correctly denied a
@@ -238,16 +238,21 @@ e. **When the batch returns, for each implementer's report in turn, run the issu
    - **the worktree path travels in every prompt** (the verifier's included) and in every
      verification command you quote.
    Kickbacks re-dispatch the implementer into the same worktree as part of the next round's
-   batch, counting against the concurrency bound; the checks, the verifier, and your own git/gh work
+   batch, counting against the concurrency bound; the checks, the verifier, and your own git/forge work
    stay serialized. Then commit/push/PR, with push as
    `git -C <worktree> push -u origin "claude/<number>-<slug>"`.
+   `forge.sh` runs from the main checkout, which stays on the default branch, so it must be told
+   the branch: open the PR with `forge.sh change create --title "<concise title> (#<number>)"
+   --body-file <tempfile> --head "claude/<number>-<slug>"`, and every later body refresh (the
+   follow-ups and CI-fix ones) is `forge.sh change edit --branch "claude/<number>-<slug>"
+   --body-file <tempfile>`.
 
 f. **Clean up each worktree once its issue is terminal** — its PR is open *and* its deferred CI
    watch (plus any CI-fix attempt) has drained, it took the blocked path and its `wip:` commit
    exists, or it held on an unknown approval-binding verdict and its `wip: checkpoint
    binding-recheck` commit exists (#219). Removing it earlier breaks the CI-fix attempt, which
    re-dispatches into it. First, if this run added `building` to the issue and step e didn't
-   already remove it at PR open, `gh issue edit <number> --remove-label building` (best effort).
+   already remove it at PR open, `forge.sh issue label-remove <number> building` (best effort).
    The branch lives on in the repo:
 ```bash
 git worktree remove "../<repo-dirname>-wt-<number>"

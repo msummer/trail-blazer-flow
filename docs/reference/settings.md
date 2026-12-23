@@ -6,31 +6,32 @@
 
 Plugins cannot ship permission rules, so each target repo keeps a thin, checked-in
 `.claude/settings.json` — start from `templates/repo-settings.json`. It pre-allows the harness
-scripts (bare names — `bin/` is on the PATH; `forge.sh` one read verb at a time, never as a
+scripts (bare names — `bin/` is on the PATH; `forge.sh` one verb at a time, never as a
 blanket `Bash(forge.sh:*)` entry, and no entry for a `forge-*.sh` backend — see
 [forge.md](forge.md#permissions); `Bash(full-auto-order.sh consume:*)` covers the full-auto order check's `consume` mode, the one
 mode a skill runs: it writes one comment and closes the order, after every check has passed, and
-the read-only `check` mode has no entry), the `gh`/`git` commands the orchestrator runs,
+the read-only `check` mode has no entry), the `git` commands the orchestrator runs,
 Edit/Write, the build/test runners, and carries the deny-list (no merge, no force-push, no
-`reset --hard`). The `gh pr merge` deny is the merge-autonomy off-switch: it ships on, and
-lifting it is a human edit reserved for repos that define a CLAUDE.md merge autonomy policy.
-`Bash(forge.sh change merge:*)` sits beside it in the deny list and covers the forge layer's merge
-verb, which no skill runs yet (the orchestrator still merges with `gh pr merge`). That verb also
-refuses by itself, with exit 5, while a settings file it reads denies either spelling — see
-[forge.md](forge.md#change-merge-and-the-settings-check) for which files, and its limits.
+`reset --hard`). Its code-host calls are all `forge.sh` entries; it allows no host CLI command.
+The two merge denies, `Bash(gh pr merge:*)` and `Bash(forge.sh change merge:*)`, are the
+merge-autonomy off-switch: they ship on, and lifting them (both) is a human edit reserved for repos
+that define a CLAUDE.md merge autonomy policy. The orchestrator merges with `forge.sh change
+merge`, which also refuses by itself, with exit 5, while a settings file it reads denies either
+spelling — see [forge.md](forge.md#change-merge-and-the-settings-check) for which files, and its
+limits.
 `Bash(codex-scheduled-run.sh:*)` (#427) sits in both lists: the allow entry exists only for the
 `bin/` bijection, and the deny, which takes precedence (see "Safety model"), keeps any Claude Code
 session from launching a scheduled Codex run.
-`Bash(gh pr edit:*)` lets the orchestrator refresh a PR body it already opened — writing in filed
-follow-up issue numbers, and replacing the verifier status line and mutation-probe line with a
-fresh verdict's after a CI-fix round; `gh pr comment` is deliberately **not** granted — the
-verifier's verdict is archived on the *issue* instead (`Bash(gh issue comment:*)`, already
-granted), which is also where the merge pass reads it back with one `gh issue view` call.
-`Bash(gh run list:*)` is used only by the serial merge train's post-merge CI watch (item 13; an
+`Bash(forge.sh change edit:*)` lets the orchestrator refresh a PR body it already opened — writing
+in filed follow-up issue numbers, and replacing the verifier status line and mutation-probe line
+with a fresh verdict's after a CI-fix round; the layer has no verb that comments on a PR — the
+verifier's verdict is archived on the *issue* instead (`Bash(forge.sh issue comment:*)`), which is
+also where the merge floor reads it back with one issue read.
+`Bash(forge.sh ci runs:*)` is used only by the serial merge train's post-merge CI watch (item 13; an
 Autonomy-mode train or a full-auto run); it is read-only, and without it the watch stops the run
 naming the grant.
-`Bash(gh pr update-branch:*)` is used only by the serial merge train's update-branch fallback
-(item 9; a full-auto run reuses it) — it merges the default branch into a held PR's own branch, never `--rebase`, and never
+`Bash(forge.sh change update-branch:*)` is used only by the serial merge train's update-branch fallback
+(item 9; a full-auto run reuses it) — it merges the default branch into a held PR's own branch (the verb takes no `--rebase`), and never
 touches the default branch itself. `Bash(changelog-merge.sh:*)` is used by a full-auto run's approval overlap check and wave planning
 (`changelog-merge.sh --declared`, read-only) and by that fallback's changelog route (item 12): the
 script builds the merge-from-base commit, and the orchestrator pushes it with the existing
