@@ -236,18 +236,18 @@ The `issue-implementer` skill, for each `plan-approved` issue (sequential by def
    `no-plan` (machine-authored — held out of planning entirely until a human triages the issue
    and removes the label; `no-auto-approve` is a separate, human-only veto the harness never
    applies) and a marker naming the PR it came from — then **writes the new issue numbers back
-   into the PR body with `gh pr edit`**, not merely mentioned in the summary; entries that only
+   into the PR body with `forge.sh change edit`**, not merely mentioned in the summary; entries that only
    name a capability wish or an unnoticeable drift risk are declined with a note in the PR body
    instead of becoming issues. A follow-up filed this way is born `no-plan`; if this PR is later
    closed without merging, `cleanup-after-merge.sh`'s follow-up quarantine still reaches it (#334)
    — keyed on a trusted, PR-keyed orphan-notice marker rather than the label — see "Returning to
    a laptop" and `CHANGELOG.md` (the archived v2.7.6 migration notes, #334).
-7. **Watches CI** (`gh pr checks --watch`). Red CI caused by the PR itself gets **one bounded
+7. **Watches CI** (`forge.sh change checks --branch <branch> --watch`). Red CI caused by the PR itself gets **one bounded
    fix attempt** (implementer → mechanical checks → verifier → push; the PR isn't merged, so
    this is as safe as the kickback loop) — once that re-verification passes, its verdict is
    archived too, and the PR body's verifier status line and `Mutation probe:` line are refreshed
-   with `gh pr edit` so the body always describes the tree the head commit actually carries (a
-   denied `gh pr edit` escalates durably too, #309, never routed around); still red — or not the
+   with `forge.sh change edit` so the body always describes the tree the head commit actually carries (a
+   denied `change edit` escalates durably too, #309, never routed around); still red — or not the
    PR's fault — escalates durably instead of blocking the run (#309, see
    `skills/issue-implementer/SKILL.md`'s "Durable escalation" subsection). If the failure was a
    project gotcha, **append it to `LESSONS.md`**.
@@ -267,7 +267,7 @@ in-context table, dispatches each round's batch as foreground calls in one messa
 checkpoints a dead subagent's worktree *before* re-dispatching it under the same retry ladder and
 resume cap as sequential mode, and defers the blocking CI watches until no implementer is still
 running. Only the implementer dispatches fan out — the mechanical checks, the verifier, and the
-orchestrator's own git/gh work stay sequential, one worktree at a time. Leftover state from an
+orchestrator's own git/forge work stay sequential, one worktree at a time. Leftover state from an
 earlier run is handled rather than fatal: the pre-flight's stale-worktree sweep (above) has
 already run for both modes, and an existing `claude/<n>-*` branch is attached and
 resumed instead of failing a `git worktree add -b` — reset fresh only when its newest commit is a
@@ -357,7 +357,7 @@ the #249 case above; the harness itself never reopens an issue.
 
 The `issue-cycle` skill composes the above into a single bounded pass: pre-flight → planning
 pass → implementation pass → merge pass (**opt-in**: with a CLAUDE.md "Merge autonomy
-policy" *and* the `gh pr merge` deny lifted, or with "Autonomy mode" declaring `mode: autonomous`
+policy" *and* both merge denies lifted, or with "Autonomy mode" declaring `mode: autonomous`
 (item 9), which implies the policy for harness PRs only — the deny still has to be lifted by
 hand either way; guarded per PR, one at a time, re-verified between,
 audited in the report — in autonomous mode, item 9's serial merge train instead interleaves the
@@ -399,7 +399,7 @@ that also names an order, `order:<n>` (#702, ADR 0004). The procedure is
   (`--carry-over`, a missing policy section read as present, hard floor only); a declared policy
   still applies in full, so the grant can only narrow. Every hard-floor clause and every
   merge-floor check applies unchanged, except the one loosening below. Merging still needs the
-  `gh pr merge` deny lifted by hand, and after `merge-floor.sh` passes, `bin/reserve-paths.sh` must
+  merge denies lifted by hand (both), and after `merge-floor.sh` passes, `bin/reserve-paths.sh` must
   report `verdict=none` or `verdict=absent`; `verdict=reserved` holds the PR for the human.
 - **Overlap.** For an in-scope issue the hard floor's overlap clause blocks auto-approval only
   for overlap with a pending plan outside the scope on a path other than the changelog file the
@@ -412,7 +412,7 @@ that also names an order, `order:<n>` (#702, ADR 0004). The procedure is
   prompt-enforced.
   Never a release, the governance surface, or anything the Autonomy reserve covers, even when
   named. If in doubt the run is a normal cycle and reports `full auto: not applied — <reason>`.
-- **Scope.** A milestone is resolved once with one `gh issue list` query; a failed query, an
+- **Scope.** A milestone is resolved once with one `forge.sh issue list` query; a failed query, an
   empty result or exactly 100 results stops the run. The list is frozen: follow-ups filed during
   the run are out, except the one fix-forward issue below. Out-of-scope issues get no dispatch, label or comment.
 - **Waves.** Up to 4 in-scope issues with pairwise-disjoint Affected areas form a wave, built in
@@ -442,7 +442,7 @@ that also names an order, `order:<n>` (#702, ADR 0004). The procedure is
   push run on the merge commit. Green continues; red feeds fix forward; still pending when the
   wait is spent, or any other result, stops the run. The run's first merge first checks the base
   tip's push run, and anything but green there stops the run. Merges then serialise at CI pace,
-  and the watch needs the `Bash(gh run list:*)` grant.
+  and the watch needs the `Bash(forge.sh ci runs:*)` grant.
 - **Provenance and audit.** Each approval posts the plan, then the label, then an audit comment
   whose first line is `<!-- harness-audit -->` naming the grant (`full-auto <scope as typed>`, or
   `full-auto order #<n>` with the order's url, issuer and creation date), then journals
@@ -621,4 +621,4 @@ non-destructively (no label change, no revision-triggering comment — just a
 human re-adds `plan-approved`. Humans gate
 twice: plan approval and PR merge — each manual unless the repo's CLAUDE.md explicitly
 delegates it or a human grants one full-auto run (see "The CLAUDE.md contract" and "Full auto" above; merge delegation additionally requires the human
-to lift the `gh pr merge` deny).
+to lift both merge denies).

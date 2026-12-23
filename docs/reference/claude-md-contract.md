@@ -48,9 +48,10 @@ generic subagents need:
    CI. Never: anything touching `db/`, auth, CI/CD, or dependency majors.
    ```
 
-   Activation is a **double opt-in**: the section alone does nothing until you also remove
-   `Bash(gh pr merge:*)` from the deny list (and add it to the allow list, or unattended runs
-   stall on the permission prompt). Edit `.claude/settings.json` to activate for everyone, or
+   Activation is a **double opt-in**: the section alone does nothing until you also remove both
+   merge denies, `Bash(gh pr merge:*)` and `Bash(forge.sh change merge:*)`, from the deny list (and
+   add `Bash(forge.sh change merge:*)`, the command the merge pass runs, to the allow list, or
+   unattended runs stall on the permission prompt). Edit `.claude/settings.json` to activate for everyone, or
    `.claude/settings.local.json` (machine-local, gitignored, never committed) to activate on
    one machine only — settings.local.json is the first-class way to do that. A deny in
    *either* file — or in your user-level settings file — wins over an allow anywhere else.
@@ -78,8 +79,9 @@ generic subagents need:
    re-run" (#234, review F4 — because merges are sequential, every PR queued behind the first one
    in a pass holds this way by construction, expected rather than an error, outside the serial
    merge train — item 9's "Autonomy mode" runs the update-branch fallback there instead) — each
-   merge pinned to the head OID that rail compared (`gh pr merge --match-head-commit`, also in
-   the hand-off command printed for a denied merge), so a commit pushed after evaluation makes
+   merge pinned to the head OID that rail compared (`forge.sh change merge … --match-head-commit`,
+   and `gh pr merge --match-head-commit` in the hand-off command printed for a refused merge), so a
+   commit pushed after evaluation makes
    GitHub refuse the merge and the PR is held as "head moved" until the next cycle re-evaluates
    it — never
    the governance surface, read mechanically per PR by
@@ -117,10 +119,11 @@ generic subagents need:
    `.claude/settings.json`, `.claude/settings.local.json`, and your user-level settings file —
    and reports off, active (with a note when no `.github/workflows` file is found, naming the
    same no-checks-configured precondition), or (the trap it exists to catch) half-activated: a
-   "Merge autonomy policy" section present (or "Autonomy mode" implying it) while `Bash(gh pr
-   merge:*)` is still denied in one of
-   those files, which the doctor WARNs on by naming the file, because it leaves the cycle
-   reporting `verified, merge blocked` on every run. Once merge autonomy is effectively active,
+   "Merge autonomy policy" section present (or "Autonomy mode" implying it) while either merge deny,
+   `Bash(gh pr merge:*)` or `Bash(forge.sh change merge:*)`, still stands in one of
+   those files, which the doctor WARNs on by naming each standing entry and its file, because it
+   leaves the cycle reporting `verified, merge blocked` on every run. An allow for the host CLI's
+   merge does not count: the doctor looks for the `forge.sh change merge` one. Once merge autonomy is effectively active,
    `check-harness.sh` also WARNs on any `uses:` ref in `.github/workflows/*.yml`/`*.yaml` and in
    any `action.yml`/`action.yaml` anywhere in the repo (so a local composite action gets its own
    refs checked no matter where it lives, not only under `.github/actions/`) — local (`./…`,
@@ -327,8 +330,8 @@ generic subagents need:
 
    Both sides must use the same recipe or the digests won't match. **The harness computes and
    verifies nothing here** — a repo that wants a subagent to recompute the hash must say so in
-   its own `CLAUDE.md` and add `Bash(shasum:*)` / `Bash(sha256sum:*)` to its allow-list; the
-   template does not ship either grant.
+   its own `CLAUDE.md` and add `Bash(gh issue view:*)` and `Bash(shasum:*)` / `Bash(sha256sum:*)`
+   to its allow-list; the template ships none of these grants.
 
 9. **Autonomy mode** (optional) — a section titled exactly "Autonomy mode" declaring a fenced
    block of `key: value` lines that turns on several of the policies above together, as one
@@ -359,8 +362,8 @@ generic subagents need:
      mode can only narrow what it allows, never widen a policy this repo wrote narrower.
    - The "Test-suite ratchet policy" (item 6), "Autonomy reserve" (item 7), and "Autonomy decision
      record" (item 8) sections stay separate opt-ins; the mode implies none of them.
-   - Lifting the `Bash(gh pr merge:*)` deny stays a manual, human edit to `.claude/settings.json`
-     or `.claude/settings.local.json` (item 5's own double opt-in) — the mode never lifts it and
+   - Lifting the two merge denies stays a manual, human edit to `.claude/settings.json`
+     or `.claude/settings.local.json` (item 5's own double opt-in) — the mode never lifts either and
      never edits a settings file itself.
    - Every hard floor named in items 4 through 8 is unchanged; the mode only widens *which*
      section is read as present, never *what* a present section is allowed to authorize.
@@ -388,7 +391,7 @@ generic subagents need:
      unconfirmed merge) makes the rest of the run implement-only, opening PRs but attempting no
      further merge; a train-stopping event (a red baseline after a merge, a non-green post-merge CI result when item 13 is declared, or a stop-switch stop)
      dispatches no further issue. For a PR whose only hold is the up-to-date rail ("behind"),
-     the train tries `gh pr update-branch <pr>` once (merge-from-base, never `--rebase`, skipped
+     the train tries `forge.sh change update-branch <pr>` once (merge-from-base, never a rebase, skipped
      when the repo's merge method is rebase), waits a bounded time for CI, then re-evaluates the
      whole merge floor from the top on the new head (pinning the merge to the head that re-run
      compared); a conflict or a further failure leaves the
@@ -396,7 +399,7 @@ generic subagents need:
      confined to the changelog section item 12 declares is settled by the train's changelog route
      (`bin/changelog-merge.sh`, one script-built merge-from-base commit pushed without force; see
      `skills/issue-cycle/references/serial-train.md`). Activation (1) does not
-     require the `gh pr merge` deny to be lifted, so until a merge is confirmed in a run the train
+     require the merge denies to be lifted, so until a merge is confirmed in a run the train
      applies at most one update-branch (and its CI wait) — with the deny still in place, guard
      (c)'s denial then stops merging for the run.
      Outside this mode, the
@@ -583,7 +586,7 @@ generic subagents need:
     serial merge train on Claude Code (`skills/issue-cycle/references/serial-train.md`'s
     "Post-merge CI watch"), never on Codex; no section means no watch, never an error, a
     malformed one stops that run (at the train's start in Autonomy mode, at the start of a
-    full-auto run), and the doctor does not validate it. It needs the `Bash(gh run list:*)` grant in
+    full-auto run), and the doctor does not validate it. It needs the `Bash(forge.sh ci runs:*)` grant in
     `templates/repo-settings.json`.
 
     What the declaration changes: each merge waits, up to `wait` minutes, for the declared

@@ -26,7 +26,7 @@ floor — see the merge pass), file
 coverage-increasing issues **only** under a test-suite ratchet policy (see the ratchet pass), and
 repair queue hygiene. No auto-approval policy, no "Autonomy mode" and no full-auto grant → ends
 with plans awaiting review; no merge autonomy policy, implied autonomy or full-auto grant (or
-`gh pr merge` still denied) → ends with PRs awaiting merge — both the human's.
+a merge deny still standing) → ends with PRs awaiting merge — both the human's.
 
 **On Codex** (not Claude Code): before step 0, read `../../docs/reference/codex.md`
 "Running the skills on Codex" (relative to this SKILL.md's directory), and apply it throughout
@@ -89,7 +89,7 @@ checkout's very next invocation until a human runs `release --force`.
 see *Stop switch* below (at step 0 specifically: report the stop record and release the lock
 without running `harness-status.sh` or the closing reconciliation — nothing was seeded yet).
 
-Run the issue-implementer skill's pre-flight (step 0) **up front**: gh auth, dirty-tree /
+Run the issue-implementer skill's pre-flight (step 0) **up front**: forge auth, dirty-tree /
 crash-recovery rules (incl. the stale-worktree sweep, before the hygiene script),
 `cleanup-after-merge.sh --fix`, `harness-version.sh` (its printed `<version> <sha>` feeds every
 artifact this run posts), and the **baseline refresh** — before planning too, since a red
@@ -145,14 +145,14 @@ item 9), which reads an absent "Merge autonomy policy" section as present, cover
 only — never Dependabot, never a no-CI opt-in — or, in a full-auto run, its grant covers the PR
 (`references/full-auto.md` "Authority"); below, "the policy" includes that implied one — no
 section, no implied one and no grant means merging stays fully manual, exactly as before, that trust
-decision belongs in the repo's file, not this plugin (skip silently); (2) `gh pr merge` actually
-runs, i.e. the human has removed it from the deny list in `.claude/settings.json` — if the
-section (declared or implied) exists but the command is denied or prompts, that is the **loud**
-case (guard (c)
-below), not a silent skip: the half-finished double opt-in gets escalated, not passed over
-quietly.
+decision belongs in the repo's file, not this plugin (skip silently); (2) `forge.sh change merge`
+actually runs, i.e. neither merge deny, `Bash(gh pr merge:*)` or `Bash(forge.sh change merge:*)`,
+stands in any settings file — if the section (declared or implied) exists but the command is
+denied, prompts or exits 5, that is the **loud** case (guard (c) below), not a silent skip: the
+half-finished double opt-in gets escalated, not passed over quietly.
 
-When active, evaluate each open harness PR (and Dependabot PRs, if the policy covers them)
+When active, evaluate each open harness PR (and Dependabot PRs, if the policy covers them;
+`forge.sh change list --state open --json number,headRefName,author,url` lists the open PRs)
 against the repo's policy. The policy defines *which* PRs qualify; this **hard floor applies on
 top and is not configurable** — and its mechanical half is a script, not prose to execute. Only PRs
 from the standard flow qualify — harness branches whose plan was approved and whose PR body carries
@@ -239,7 +239,7 @@ any merge happens**, reported the same way a red baseline is, quoting the last ~
 command output verbatim, and named in the cycle report. **Bookkeeping:** no status line, no ledger
 row, no `deploy=` field of its own; PRs that had qualified for this pass but were not merged
 because of the stop are recorded `outcome=merge-blocked`, the recheck's result as their one-line
-reason — guard (c)'s "print the exact `gh pr merge` command" hand-off does **not** apply here,
+reason — guard (c)'s exact-command hand-off does **not** apply here,
 since production is unverified and whether to merge onto it is the human's call.
 
 **Merge guards, applied per PR, in order:**
@@ -249,34 +249,37 @@ since production is unverified and whether to merge onto it is the human's call.
     escalates** — the harness never merges a PR whose base is a feature branch, even if every other
     guard passes.
 
-(b) **Attempt the merge, pinned to the evaluated head**: one `gh pr merge` call with the repo's
-    merge-method flag plus `--match-head-commit <paste the head OID here>` — the `head-oid=` this
-    PR's most recent `merge-floor.sh` run printed (after an update-branch, the re-run's, never the
-    pre-update head). Never merge without the pin.
+(b) **Attempt the merge, pinned to the evaluated head**: one `forge.sh change merge <n> <method>
+    --match-head-commit <paste the head OID here>` call, `<method>` the repo's merge method
+    (`--squash`, `--merge` or `--rebase`), the OID the `head-oid=` this PR's most recent
+    `merge-floor.sh` run printed (after an update-branch, the re-run's, never the pre-update head). Never merge unpinned.
 
-(c) **Permission-denied escalates loudly.** If the policy section exists but `gh pr merge` comes
-    back permission-denied (the human hasn't lifted the deny on this machine), the stage fails
-    loudly: report the issue as **`verified, merge blocked`** (never `done`), and print the
-    **exact command** for the human in the run summary, including the PR number and the repo's
-    merge method, e.g. `gh pr merge <n> --squash --match-head-commit <head OID>` (adjust the flag
-    to match; the OID is guard (b)'s pin, so GitHub refuses it if the head has moved). Never
-    route around the denial — no API calls, no web merges, no asking the user mid-cycle.
+(c) **A refused merge escalates loudly.** If the policy section exists but `forge.sh change merge`
+    comes back permission-denied, or exits 5 (a settings file denies merging, or cannot be read;
+    nothing was merged), the stage fails loudly: report the issue as **`verified, merge blocked`**
+    (never `done`), name both merge denies, `Bash(gh pr merge:*)` and `Bash(forge.sh change
+    merge:*)`, and the allow entry `Bash(forge.sh change merge:*)` (quote the exit-5 line when
+    there is one), and print the **exact command** for the human in the run summary, with the PR
+    number and the repo's merge method: `gh pr merge <n> --squash --match-head-commit <head OID>`
+    (adjust the method flag to match; `forge.sh` is not on the human's own PATH; the OID is guard
+    (b)'s pin, so GitHub refuses it if the head has moved). Never route around the refusal — no
+    API calls, no web merges, no asking the user mid-cycle.
 
 (d) **Merge-landed confirmation.** After the merge command returns, confirm it actually landed
-    before reporting it merged (`gh pr view <n> --json state,headRefOid --jq '.state, .headRefOid'
-    | tr -d '\r'` prints the state, then the head OID; the state must be `MERGED`). If the merge
+    before reporting it merged (`forge.sh change view <n> --json state,headRefOid --jq '.state,
+    .headRefOid' | tr -d '\r'` prints the state, then the head OID; it must be `MERGED`). If the merge
     command exited non-zero and the printed OID differs from the pinned one, the state is **`head
     moved`**: not merged, a per-PR hold recorded as `outcome=not-eligible` with the reason `head
     moved since evaluation: <pinned> → <current> — re-evaluated next cycle` (first 12 characters
     of each) — never retried or merged against the new head this pass; move to the next PR.
-    Never recognised from gh's error text. Any other non-`MERGED` result is **`merge attempted,
+    Never recognised from the command's error text. Any other non-`MERGED` result is **`merge attempted,
     unconfirmed`** and the merge pass stops for that PR — don't proceed assuming success. This
     read is retried once, per the issue-implementer skill's step 2a ("Retry once before concluding
     unknown"), when the command is rejected or errors rather than answering — a re-read only, never
     a second merge; a determinate non-`MERGED` state is never retried.
 
     **Carve-out audit comment.** Once this guard confirms `MERGED` for a PR the *Lesson-append
-    carve-out* released, write a temp file and post it with `gh issue comment <n> --body-file
+    carve-out* released, write a temp file and post it with `forge.sh issue comment <n> --body-file
     <tempfile>` — never retried or routed around, and a failed post is reported loudly in the
     cycle report with the exact command. `<n>` is the issue taken from the head branch. The
     body's first line is `<!-- harness-audit -->`, its second line `<!-- harness-version:

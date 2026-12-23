@@ -10,7 +10,7 @@
 # One prefix_rule or host_executable per line, flat token lists only (no union sub-lists) — see
 # docs/reference/codex.md for what each section does and its limits.
 
-# --- allow: the harness's own git/gh usage (ADVISORY Q1, widened set) -------------------------
+# --- allow: the harness's own git usage (ADVISORY Q1, widened set) ----------------------------
 prefix_rule(pattern = ["git", "add"], decision = "allow", justification = "harness commits its own work")
 prefix_rule(pattern = ["git", "commit"], decision = "allow", justification = "harness commits its own work")
 prefix_rule(pattern = ["git", "push"], decision = "allow", justification = "harness pushes its own branches")
@@ -20,7 +20,6 @@ prefix_rule(pattern = ["git", "checkout"], decision = "allow", justification = "
 prefix_rule(pattern = ["git", "switch"], decision = "allow", justification = "harness switches branches")
 prefix_rule(pattern = ["git", "restore"], decision = "allow", justification = "harness unstages its own work; the verifier restores its mutation probe")
 prefix_rule(pattern = ["git", "reset", "--soft"], decision = "allow", justification = "harness rewinds its own commits")
-prefix_rule(pattern = ["gh"], decision = "allow", justification = "harness reads and writes issues, PRs and labels")
 
 # --- forbidden: ports of templates/repo-settings.json's bare deny entries ----------------------
 prefix_rule(pattern = ["gh", "pr", "merge"], decision = "forbidden", justification = "merges stay a human or an explicit grant's decision")
@@ -40,8 +39,9 @@ prefix_rule(pattern = ["full-auto-order.sh"], decision = "forbidden", justificat
 # Each pair below allows the script's bare name AND pins the match to this plugin install's own
 # bin/ directory (the plugin-bin placeholder), so a same-named file a subagent writes into the
 # workspace can never qualify (#408, ADR 0002 amendment 2026-09-26(2) Q1). forge.sh is allowed per
-# read verb, never by its bare name, and its backends (bin/forge-*.sh) are never gated: only
-# forge.sh runs them, from its own directory.
+# verb, never by its bare name; the skills' forge calls run through these rules, and `change merge`
+# has no allow rule, only the forbidden one above. Its backends (bin/forge-*.sh) are never gated:
+# only forge.sh runs them, from its own directory.
 prefix_rule(pattern = ["changelog-merge.sh"], decision = "allow", justification = "harness script gated by host_executable below")
 host_executable(name = "changelog-merge.sh", paths = ["@PLUGIN_BIN@/changelog-merge.sh"])
 prefix_rule(pattern = ["check-decision-record.sh"], decision = "allow", justification = "harness script gated by host_executable below")
@@ -58,6 +58,23 @@ prefix_rule(pattern = ["forge.sh", "issue", "list"], decision = "allow", justifi
 prefix_rule(pattern = ["forge.sh", "issue", "view"], decision = "allow", justification = "forge layer read verb, gated by host_executable below")
 prefix_rule(pattern = ["forge.sh", "issue", "authors"], decision = "allow", justification = "forge layer read verb, gated by host_executable below")
 prefix_rule(pattern = ["forge.sh", "issue", "label-events"], decision = "allow", justification = "forge layer read verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "issue", "create"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "issue", "comment"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "issue", "label-add"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "issue", "label-remove"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "issue", "block"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "auth", "check"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "repo", "info"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "change", "list"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "change", "view"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "change", "checks"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "change", "create"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "change", "edit"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "change", "update-branch"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "ci", "runs"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "ci", "run-log"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "repo", "create"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "repo", "list"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
 host_executable(name = "forge.sh", paths = ["@PLUGIN_BIN@/forge.sh"])
 prefix_rule(pattern = ["harness-lock.sh"], decision = "allow", justification = "harness script gated by host_executable below")
 host_executable(name = "harness-lock.sh", paths = ["@PLUGIN_BIN@/harness-lock.sh"])

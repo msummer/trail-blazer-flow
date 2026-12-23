@@ -56,7 +56,7 @@ If in doubt, full auto does not apply: run the normal cycle and report
 ## Scope
 
 - `milestone:<title>` is resolved once, after step 0's stop check, with
-  `gh issue list --milestone "<title>" --state open --limit 100 --json number --jq '.[].number'`.
+  `forge.sh issue list --direct --milestone "<title>" --state open --limit 100 --json number --jq '.[].number'`.
   `#<n>` tokens are digits only; anything else is not a scope.
 - A failed query, an empty result, or exactly 100 results (possibly truncated) stops the run with
   a report; release the lock on the way out.
@@ -94,7 +94,8 @@ policy: a declared "Plan auto-approval policy" or "Merge autonomy policy" still 
   on that file. Outside a full-auto grant the clause is unchanged in every mode.
 - **Merge.** Step 3's activation (1) holds for harness PRs of in-scope issues only, under the
   implied-policy rules: never Dependabot, never `--allow-no-ci`. Activation (2), the lifted
-  `gh pr merge` deny, is unchanged: guard (c) is loud, and the grant never touches settings.
+  merge denies (both of them), is unchanged: guard (c) is loud, and the grant never touches
+  settings.
 - **Reserve at merge.** After `floor=pass`, run `reserve-paths.sh <base-tip> <head-oid>` with
   the two values that floor run printed (`base-tip=`, `head-oid=`), pasted literally. Only exit 0
   with the last line `verdict=none` or `verdict=absent` lets the grant merge. `verdict=reserved`
@@ -203,9 +204,9 @@ Queue policy says:
    4 or any undocumented status.
 2. **Pause.** No floor evaluation, merge or wave dispatch until the fix reaches a terminal
    outcome.
-3. **File** one issue, never retried: `gh issue create --title "Fix forward: <default-branch>
-   red after PR #<pr>" --body-file <tempfile>`, adding `--milestone "<title>"` only when the
-   scope was `milestone:<title>`. No label; never `no-plan`, `test-ratchet` or
+3. **File** one issue, never retried: `forge.sh issue create --title "Fix forward: <default-branch>
+   red after PR #<pr>" --body-file <tempfile>`, adding `--milestone "<title>"` (last) only when
+   the scope was `milestone:<title>`. No label; never `no-plan`, `test-ratchet` or
    `no-auto-approve`. Body line 1 is `<!-- harness-fix-forward: PR #<pr> -->` and line 2
    `<!-- harness-version: <version> <sha> -->` (never `<!-- harness-follow-up: PR #`). The body
    names the run id, the grant (named as "Audit" says), the date, the merged PR's URL and its issue, the
@@ -243,8 +244,8 @@ state>`.
 
 **Limits.** Attribution and the watch's classification are prompt-enforced; nothing mechanical
 checks them. A rebase-method merge of more than one commit is never attributable, because
-`<oid>^1` is then another of the PR's own commits, not the last-green tip. A flaky CI red is not re-run (`gh run rerun` is a write and
-is not granted), so the plan should surface it as BLOCKING. The fix issue's body is
+`<oid>^1` is then another of the PR's own commits, not the last-green tip. A flaky CI red is not re-run (no forge verb
+re-runs a CI run), so the plan should surface it as BLOCKING. The fix issue's body is
 model-authored, and only the hard floor and the PR gate stand between it and a merge.
 
 ## Passes skipped

@@ -10,14 +10,16 @@
 # as worktree-parallel mode instructs) has a matching literal-path allow entry across the same
 # three-file union the next clause names, whether the "Merge autonomy policy" section is
 # activated by the effective merge-permission state across .claude/settings.json,
-# .claude/settings.local.json, and the user-level settings file (a deny in any of them wins,
-# regardless of allows elsewhere — union semantics, not just the checked-in file), whether an
+# .claude/settings.local.json, and the user-level settings file (a deny of either merge spelling,
+# `Bash(gh pr merge` or `Bash(forge.sh change merge`, in any of them wins, regardless of allows
+# elsewhere — union semantics, not just the checked-in file — and the allow that counts is the
+# `forge.sh change merge` one, the command the merge pass runs), whether an
 # optional "Autonomy mode" section (#311) declares `mode: autonomous` — validated as a
 # COMBINATION, not read as a single flag: it makes merge autonomy effectively active for harness
 # PRs only even with no "Merge autonomy policy" section declared, so every WARN merge autonomy
 # already has (half-activated, CI pinning, branch-protection strictness/contexts) fires from the
 # implied state too, while a section the repo DOES declare still applies in full and can only
-# narrow what the mode allows — the mode never lifts the `Bash(gh pr merge:*)` deny itself, only
+# narrow what the mode allows — the mode never lifts a merge deny itself, only
 # reports it, whether a consumer's CI workflows and every action.yml/action.yaml anywhere in the
 # repo pin every `uses:` ref to a full 40-hex commit SHA rather than a mutable tag or branch, when
 # merge autonomy is effectively active (#166, #179, #186 — under merge autonomy the cycle merges
@@ -838,7 +840,7 @@ fi
 if [ "$provider" = claude ]; then  # Claude Code-only checks (settings, toolchain, hooks toggle, policy activation) — skipped with --provider codex; closes at "end of Claude Code-only checks"
 # --- settings-file candidates: the three-file union (#66, #147) ------------------------------
 # The three files whose union this script consults more than once: the merge-autonomy verdict
-# below (deny-and-allow-aware, via merge_deny_src/merge_allow_src — never $allow_union), the
+# below (deny-and-allow-aware, via merge_deny_gh_src/merge_deny_forge_src/merge_allow_src — never $allow_union), the
 # bare-name toolchain allow-list check and the path-qualified interpreter probe — both via
 # allow_union — in the toolchain block right after this one, and the post-merge allow-entry
 # check — also via allow_union — further down, in the post-merge-verification block under
@@ -860,7 +862,7 @@ fi
 # accumulator below the moment the loop exits (same idiom as diff_side/guard_missing further
 # down). The user-level file is read no differently than the other two — same two jq paths,
 # .permissions.deny[]?/.permissions.allow[]? — and only ever contributes its LABEL to
-# merge_deny_src/merge_allow_src, its allow entries to allow_union, and (#311) a SANITISED
+# merge_deny_gh_src/merge_deny_forge_src/merge_allow_src, its allow entries to allow_union, and (#311) a SANITISED
 # `permissions.defaultMode` bare word to default_mode_report; no entry from it, nor anything else
 # in the file, is ever printed, diffed, or counted on its own — defaultMode is the sole,
 # deliberate carve-out from that rule, and only a value matching `[A-Za-z]+` exactly is ever
@@ -871,7 +873,8 @@ fi
 # slice of it in a verdict, or a user's private grants would leak into doctor output.
 broken_list=""
 read_list=""
-merge_deny_src=""
+merge_deny_gh_src=""
+merge_deny_forge_src=""
 merge_allow_src=""
 disable_hooks_src=""
 allow_union=""
@@ -887,8 +890,9 @@ if $jq_ready; then
     read_list="$read_list$settings_label, "
     file_deny="$(jq_lf -r '.permissions.deny[]? // empty' "$settings_file" 2>/dev/null)"
     file_allow="$(jq_lf -r '.permissions.allow[]? // empty' "$settings_file" 2>/dev/null)"
-    entry_has "$file_deny" "Bash(gh pr merge" && merge_deny_src="$merge_deny_src$settings_label, "
-    entry_has "$file_allow" "Bash(gh pr merge" && merge_allow_src="$merge_allow_src$settings_label, "
+    entry_has "$file_deny" "Bash(gh pr merge" && merge_deny_gh_src="$merge_deny_gh_src$settings_label, "
+    entry_has "$file_deny" "Bash(forge.sh change merge" && merge_deny_forge_src="$merge_deny_forge_src$settings_label, "
+    entry_has "$file_allow" "Bash(forge.sh change merge" && merge_allow_src="$merge_allow_src$settings_label, "
     allow_union="${allow_union}${file_allow}"$'\n'
     file_disable="$(jq_lf -r '.disableAllHooks? // empty' "$settings_file" 2>/dev/null)"
     [ "$file_disable" = "true" ] && disable_hooks_src="$disable_hooks_src$settings_label, "
@@ -910,7 +914,8 @@ EOF
 fi
 broken_list="${broken_list%, }"
 read_list="${read_list%, }"
-merge_deny_src="${merge_deny_src%, }"
+merge_deny_gh_src="${merge_deny_gh_src%, }"
+merge_deny_forge_src="${merge_deny_forge_src%, }"
 merge_allow_src="${merge_allow_src%, }"
 disable_hooks_src="${disable_hooks_src%, }"
 default_mode_report="${default_mode_report%, }"
@@ -926,7 +931,7 @@ default_mode_report="${default_mode_report%, }"
 # stale-`-C`-allow WARN, and #54 guard-coverage checks below judge .claude/settings.json by
 # design (it is the shared, checked-in file) and read $allow_raw, not the union. The
 # merge-autonomy verdict below consumes the same three-file scan too, but via
-# merge_deny_src/merge_allow_src (deny-aware), never $allow_union. The bare-name toolchain
+# the merge_deny_*_src/merge_allow_src trio (deny-aware), never $allow_union. The bare-name toolchain
 # allow-list check (allow_has, right below), the path-qualified interpreter probe (below, in this
 # same toolchain block), and the post-merge allow-entry check (further down, in the
 # post-merge-verification block under "policy activation state") all read the three-file
@@ -1049,37 +1054,50 @@ EOF
   # --- template drift (generic diff; replaces the old per-version blocks) ------
   # Reports template entries missing from this repo; repo-only extras are legitimate and
   # never reported. Bash(gh pr merge:*) is excluded from the deny comparison: its absence is
-  # the documented merge-autonomy opt-in (see "policy activation state" below), not drift.
+  # the documented merge-autonomy opt-in (see "policy activation state" below), not drift. The
+  # second merge deny, Bash(forge.sh change merge:*), is compared only while the repo still
+  # denies `gh pr merge`: a repo that lifted both has opted in, and one that holds only the old
+  # deny is missing the new one. Every missing `Bash(forge.sh ` entry is named, because the
+  # skills stall on each; the other entries are capped at six.
   tmpl="$script_dir/../templates/repo-settings.json"
   if [ ! -f "$tmpl" ] || ! jq -e . "$tmpl" >/dev/null 2>&1; then
     wrn "could not read the plugin's templates/repo-settings.json (expected at $tmpl) — skipping the permission drift check"
   else
     tmpl_allow="$(jq_lf -r '.permissions.allow[]? // empty' "$tmpl")"
     tmpl_deny="$(jq_lf -r '.permissions.deny[]? // empty' "$tmpl" | grep -vxF 'Bash(gh pr merge:*)')"
-    diff_side() {  # $1=template list  $2=already-extracted repo list -> sets n_missing/out_missing
-      n_missing=0; out_missing=""
+    if ! entry_has "$deny_raw" "Bash(gh pr merge"; then
+      tmpl_deny="$(grep -vxF 'Bash(forge.sh change merge:*)' <<<"$tmpl_deny")"
+    fi
+    diff_side() {  # $1=template list  $2=already-extracted repo list -> sets n_missing/n_hidden/out_missing
+      n_missing=0; n_hidden=0; n_capped=0; out_missing=""
       while IFS= read -r e; do
         [ -n "$e" ] || continue
         # Here-string, not a `printf` writer piped into `grep`'s quiet mode (#255): same SIGPIPE
         # exposure as the sentinel check above, removed the same way.
         grep -qxF -- "$e" <<<"$2" && continue
         n_missing=$((n_missing+1))
-        [ "$n_missing" -le 6 ] && out_missing="$out_missing$e, "
+        case "$e" in
+          "Bash(forge.sh "*) out_missing="$out_missing$e, " ;;
+          *)
+            n_capped=$((n_capped+1))
+            if [ "$n_capped" -le 6 ]; then out_missing="$out_missing$e, "; else n_hidden=$((n_hidden+1)); fi
+            ;;
+        esac
       done <<EOF
 $1
 EOF
     }
-    diff_side "$tmpl_allow" "$allow_raw"; n_allow=$n_missing; miss_allow="${out_missing%, }"
-    diff_side "$tmpl_deny" "$deny_raw";   n_deny=$n_missing;  miss_deny="${out_missing%, }"
+    diff_side "$tmpl_allow" "$allow_raw"; n_allow=$n_missing; hid_allow=$n_hidden; miss_allow="${out_missing%, }"
+    diff_side "$tmpl_deny" "$deny_raw";   n_deny=$n_missing;  hid_deny=$n_hidden;  miss_deny="${out_missing%, }"
     if [ "$n_allow" -eq 0 ] && [ "$n_deny" -eq 0 ]; then
       ok "settings.json permissions match the plugin's template ($(printf '%s\n' "$tmpl_allow" | grep -c .) allow / $(printf '%s\n' "$tmpl_deny" | grep -c .) deny entries checked)"
     fi
     if [ "$n_allow" -gt 0 ]; then
-      more=""; [ "$n_allow" -gt 6 ] && more=" (+$((n_allow-6)) more)"
+      more=""; [ "$hid_allow" -gt 0 ] && more=" (+$hid_allow more)"
       wrn "settings.json allow-list missing $n_allow template entries: $miss_allow$more; re-copy the permissions block from the plugin's templates/repo-settings.json"
     fi
     if [ "$n_deny" -gt 0 ]; then
-      more=""; [ "$n_deny" -gt 6 ] && more=" (+$((n_deny-6)) more)"
+      more=""; [ "$hid_deny" -gt 0 ] && more=" (+$hid_deny more)"
       wrn "settings.json deny-list missing $n_deny template entries: $miss_deny$more — a missing -C mirror makes the bare-form guard bypassable; re-copy the permissions block from the plugin's templates/repo-settings.json"
     fi
 
@@ -1179,7 +1197,7 @@ else
   # shape as "Autonomy decision record". `mode: autonomous` is the only value this doctor
   # recognises; anything else (including the section's absence) leaves the mode off. Read BEFORE
   # the merge-autonomy block below, which consumes $autonomy_on to compute $merge_effective —
-  # never itself lifts the `Bash(gh pr merge:*)` deny, only reports the combination.
+  # never itself lifts a merge deny, only reports the combination.
   has_autonomy_section=false
   has_policy_section "Autonomy mode" && has_autonomy_section=true
   if $has_autonomy_section; then
@@ -1232,8 +1250,18 @@ else
   elif [ -z "$read_list" ]; then
     wrn "merge autonomy: activation state unknown — none of .claude/settings.json, .claude/settings.local.json, $settings_user_label were found"
   else
+    # Either merge deny, in any of the three files, is "denied"; each standing one is named with
+    # its file.
     merge_denied=false
-    [ -n "$merge_deny_src" ] && merge_denied=true
+    merge_deny_said=""
+    if [ -n "$merge_deny_gh_src" ]; then
+      merge_denied=true
+      merge_deny_said="'Bash(gh pr merge:*)' is still denied in $merge_deny_gh_src"
+    fi
+    if [ -n "$merge_deny_forge_src" ]; then
+      merge_denied=true
+      merge_deny_said="${merge_deny_said:+$merge_deny_said and }'Bash(forge.sh change merge:*)' is still denied in $merge_deny_forge_src"
+    fi
     merge_allowed=false
     [ -n "$merge_allow_src" ] && merge_allowed=true
 
@@ -1249,15 +1277,15 @@ else
     $has_ci_workflow || merge_ci_note=" — but no .github/workflows file exists, so gh pr checks likely reports 'no checks configured', which the merge pass's hard floor treats as NOT green: no PR qualifies unless a declared 'Merge autonomy policy' section explicitly opts a no-CI repo in (the policy 'Autonomy mode' implies never does)"
 
     if $merge_effective && $merge_denied; then
-      wrn "merge autonomy: half-activated — $merge_decl but 'Bash(gh pr merge:*)' is still denied in $merge_deny_src — a deny wins over any allow, in any settings file; to activate, remove \"Bash(gh pr merge:*)\" from permissions.deny in $merge_deny_src AND add it to permissions.allow in .claude/settings.json (both edits are yours, never an agent's)"
+      wrn "merge autonomy: half-activated — $merge_decl but $merge_deny_said — a deny wins over any allow, in any settings file; to activate, remove each standing deny from permissions.deny in the file named AND add \"Bash(forge.sh change merge:*)\" to permissions.allow in .claude/settings.json (these edits are yours, never an agent's)"
     elif $merge_effective && ! $merge_denied && $merge_allowed; then
       ok "merge autonomy: active ($merge_decl, no deny found in $read_list, allow present in $merge_allow_src)$merge_ci_note"
     elif $merge_effective && ! $merge_denied && ! $merge_allowed; then
-      wrn "merge autonomy: deny on 'Bash(gh pr merge:*)' lifted (no deny found in $read_list) but no matching allow entry — unattended cycles will stall on the permission prompt; add the allow entry to .claude/settings.json, or to .claude/settings.local.json to opt in on this machine only"
+      wrn "merge autonomy: merge denies lifted (no deny found in $read_list) but no matching allow entry for 'Bash(forge.sh change merge:*)' — unattended cycles will stall on the permission prompt; add that allow entry to .claude/settings.json, or to .claude/settings.local.json to opt in on this machine only"
     elif ! $merge_effective && ! $merge_denied; then
-      wrn "merge autonomy: 'Bash(gh pr merge:*)' deny lifted (no deny found in $read_list) but no 'Merge autonomy policy' section in CLAUDE.md — the cycle skips the merge pass anyway; add the section (or restore the deny)"
+      wrn "merge autonomy: merge denies lifted (no deny found in $read_list) but no 'Merge autonomy policy' section in CLAUDE.md — the cycle skips the merge pass anyway; add the section (or restore the denies)"
     else
-      ok "merge autonomy: off (default — no 'Merge autonomy policy' section, deny in place in $merge_deny_src; every PR merge is manual)"
+      ok "merge autonomy: off (default — no 'Merge autonomy policy' section, and $merge_deny_said; every PR merge is manual)"
     fi
   fi
 

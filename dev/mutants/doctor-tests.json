@@ -3042,6 +3042,164 @@
       "expect_fail": [
         "codex-track-forge-pinned"
       ]
+    },
+    {
+      "name": "694-doctor-forge-deny-unread",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "merge-",
+      "edits": [
+        {
+          "from": "    entry_has \"$file_deny\" \"Bash(forge.sh change merge\" && merge_deny_forge_src=\"$merge_deny_forge_src$settings_label, \"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "merge-deny-only",
+        "merge-deny-forge-only",
+        "merge-off-forge-deny"
+      ]
+    },
+    {
+      "name": "694-doctor-allow-old-literal",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "merge-",
+      "edits": [
+        {
+          "from": "entry_has \"$file_allow\" \"Bash(forge.sh change merge\"",
+          "to": "entry_has \"$file_allow\" \"Bash(gh pr merge\""
+        }
+      ],
+      "expect_fail": [
+        "merge-old-allow-only",
+        "merge-allow-only",
+        "merge-ci-present",
+        "merge-postdeploy"
+      ]
+    },
+    {
+      "name": "694-doctor-forge-capped",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-forge-allow",
+      "edits": [
+        {
+          "from": "          \"Bash(forge.sh \"*) out_missing=\"$out_missing$e, \" ;;",
+          "to": "          \"Bash(never \"*) out_missing=\"$out_missing$e, \" ;;"
+        }
+      ],
+      "expect_fail": [
+        "doctor-forge-allow-missing",
+        "doctor-forge-allow-cap"
+      ]
+    },
+    {
+      "name": "694-doctor-hidden-count",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-forge-allow",
+      "edits": [
+        {
+          "from": "more=\"\"; [ \"$hid_allow\" -gt 0 ] && more=\" (+$hid_allow more)\"",
+          "to": "more=\"\"; [ \"$n_allow\" -gt 6 ] && more=\" (+$((n_allow-6)) more)\""
+        }
+      ],
+      "expect_fail": [
+        "doctor-forge-allow-missing",
+        "doctor-forge-allow-cap"
+      ]
+    },
+    {
+      "name": "694-doctor-forge-deny-always-compared",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "drift",
+      "edits": [
+        {
+          "from": "    if ! entry_has \"$deny_raw\" \"Bash(gh pr merge\"; then",
+          "to": "    if false; then"
+        }
+      ],
+      "expect_fail": [
+        "doctor-forge-deny-drift",
+        "drift-merge-deny-lifted"
+      ]
+    },
+    {
+      "name": "694-doctor-forge-deny-never-compared",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-forge-deny-drift",
+      "edits": [
+        {
+          "from": "    if ! entry_has \"$deny_raw\" \"Bash(gh pr merge\"; then",
+          "to": "    if true; then"
+        }
+      ],
+      "expect_fail": [
+        "doctor-forge-deny-drift"
+      ]
+    },
+    {
+      "name": "694-doctor-lifted-no-policy-dropped",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "merge-lifted-no-policy",
+      "edits": [
+        {
+          "from": "    elif ! $merge_effective && ! $merge_denied; then",
+          "to": "    elif false; then"
+        }
+      ],
+      "expect_fail": [
+        "merge-lifted-no-policy"
+      ]
+    },
+    {
+      "name": "694-cx-host-cli-allow-kept",
+      "target": "templates/codex.rules",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "codex-setup-rules",
+      "edits": [
+        {
+          "from": "# --- forbidden: ports of templates/repo-settings.json's bare deny entries ----------------------\n",
+          "to": "prefix_rule(pattern = [\"gh\"], decision = \"allow\", justification = \"harness reads and writes issues, PRs and labels\")\n# --- forbidden: ports of templates/repo-settings.json's bare deny entries ----------------------\n"
+        }
+      ],
+      "expect_fail": [
+        "codex-setup-rules-content"
+      ]
+    },
+    {
+      "name": "694-cx-forge-rule-dropped",
+      "target": "templates/codex.rules",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "codex-setup-rules",
+      "edits": [
+        {
+          "from": "prefix_rule(pattern = [\"forge.sh\", \"change\", \"create\"], decision = \"allow\", justification = \"forge layer verb, gated by host_executable below\")\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "codex-setup-rules-gated"
+      ]
+    },
+    {
+      "name": "694-template-forge-allow-dropped",
+      "target": "templates/repo-settings.json",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "template-forge-",
+      "edits": [
+        {
+          "from": "      \"Bash(forge.sh ci run-log:*)\",\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "template-forge-allow-set"
+      ]
     }
   ]
 }

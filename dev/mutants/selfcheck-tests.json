@@ -109,6 +109,127 @@
         "4.54-sweep-duplicated",
         "4.54-sweep-reworded"
       ]
+    },
+    {
+      "name": "694-sc-420-merge-deny-unchecked",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "4.20-",
+      "edits": [
+        {
+          "from": "for d_420 in 'Bash(gh pr merge:*)' ",
+          "to": "for d_420 in "
+        }
+      ],
+      "expect_fail": [
+        "4.20-merge-deny-dropped"
+      ]
+    },
+    {
+      "name": "694-sc-420-forge-deny-unchecked",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "4.20-",
+      "edits": [
+        {
+          "from": " 'Bash(forge.sh change merge:*)'; do\n",
+          "to": "; do\n"
+        }
+      ],
+      "expect_fail": [
+        "4.20-forge-merge-deny-dropped"
+      ]
+    },
+    {
+      "name": "694-sc-420-verb-direction-off",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "4.20-",
+      "edits": [
+        {
+          "from": "[ -z \"$verbs_without_grant\" ] && ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "4.20-missing-grant",
+        "4.20-hyphen-missing-grant"
+      ]
+    },
+    {
+      "name": "694-sc-420-grant-direction-off",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "4.20-",
+      "edits": [
+        {
+          "from": "[ -z \"$grants_without_verb\" ] && ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "4.20-orphan-grant"
+      ]
+    },
+    {
+      "name": "694-sc-444-label-verb-unseen",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "4.44",
+      "edits": [
+        {
+          "from": "|issue label-add[[:space:]]+[^[:space:]]+[[:space:]]+",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "4.44-label-add"
+      ]
+    },
+    {
+      "name": "694-sc-449-label-verb-unseen",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "4.49-",
+      "edits": [
+        {
+          "from": "|issue label-(add|remove)[[:space:]]+[^[:space:]]+[[:space:]]+)[\"'\"'\"']?'\"$stop_label\"",
+          "to": ")[\"'\"'\"']?'\"$stop_label\""
+        }
+      ],
+      "expect_fail": [
+        "4.49-label-remove"
+      ]
+    },
+    {
+      "name": "694-sc-450-label-verb-unseen",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "4.50-",
+      "edits": [
+        {
+          "from": "|issue label-(add|remove)[[:space:]]+[^[:space:]]+[[:space:]]+)[\"'\"'\"']?'\"$th_label\"",
+          "to": ")[\"'\"'\"']?'\"$th_label\""
+        }
+      ],
+      "expect_fail": [
+        "4.50-label-add"
+      ]
+    },
+    {
+      "name": "694-sc-454-setter-flagged",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "4.54-setter-control",
+      "edits": [
+        {
+          "from": "(^|[[:space:]])--label[[:space:]=]+[\"'\"'\"']?building([^[:alnum:]_-]|$)'\n",
+          "to": "(^|[[:space:]])(--label|issue label-add 1)[[:space:]=]+[\"'\"'\"']?building([^[:alnum:]_-]|$)'\n"
+        }
+      ],
+      "expect_fail": [
+        "4.54-setter-control"
+      ]
     }
   ]
 }

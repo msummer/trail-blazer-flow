@@ -329,7 +329,7 @@ This repo deliberately does **not** aim to pass `bin/check-harness.sh` — that 
   `bin/` is never on the shell PATH (ADR 0002 P5) — `bin/codex-setup.sh` (#408) installs a rules
   file that gates each script that calls `gh` (directly, through `forge.sh`, or through
   `harness-status.sh`) or writes `.git`, by its absolute install path instead (see `docs/reference/codex.md`; `forge.sh`
-  is gated per read verb, and its backends never) — except
+  is gated per verb, never for `change merge`, and its backends never) — except
   `bin/codex-scheduled-run.sh` (#427), which the rules file forbids outright, never gates: a
   scheduled Codex run must never be launched from inside a session; `bin/full-auto-order.sh`
   (#702), which it forbids outright too, because full auto from an order is a Claude Code route —

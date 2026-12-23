@@ -97,7 +97,7 @@ silence the exact signal it exists to carry.
 
 ## Prerequisites (check once)
 
-- `gh` is installed and authenticated (`gh auth status`). If not, stop and tell the user.
+- `forge.sh auth check` exits 0. If not, stop and tell the user; if it is denied, the settings lack the `forge.sh` entries, which `check-harness.sh` names.
 - `jq` is installed.
 - Note: Claude Code: on the Bash PATH via `bin/`. Codex: see the pointer below.
 - The lifecycle labels exist. If a label-related command fails, run
@@ -197,7 +197,7 @@ contains only issues with genuine, maintainer-authored unaddressed feedback.
 titles in each bucket, INCLUDING `untrusted_comments` (issue, author, association, and count) and
 `untrusted_issue_authors` (issue, author, association, and which bucket) so the human can see
 what was reported but not acted on. If a `warn:` line about an ignored plan marker appears on the
-script's stderr, say so too — it can mean the harness's own `gh` identity isn't in the trusted set
+script's stderr, say so too — it can mean the harness's own forge identity isn't in the trusted set
 on this repo, which wouldn't stop plans from posting, but would break feedback detection instead:
 `$lastPlan` stays null, so genuine maintainer feedback never triggers a revision. If
 `counts.author_association_unavailable` is `true`, say so prominently too — the REST
@@ -223,7 +223,7 @@ them as empty and continue, or as part of the same "nothing to do" message).
 
 a. Fetch the full issue:
 ```bash
-gh issue view <number> --json number,title,body,url,labels
+forge.sh issue view <number> --json number,title,body,url,labels
 ```
 
 b. Dispatch the **`planner` subagent** (Claude Code: Task tool; Codex: `spawn_agent` with that
@@ -256,7 +256,7 @@ b. Dispatch the **`planner` subagent** (Claude Code: Task tool; Codex: `spawn_ag
 c. Post the returned plan as an issue comment. Write the plan body to a temp file first to
    avoid shell-quoting problems, then:
 ```bash
-gh issue comment <number> --body-file <tempfile>
+forge.sh issue comment <number> --body-file <tempfile>
 ```
    The marker MUST be the comment's first line — plan selection is anchored on it (#281). The
    comment body must be exactly:
@@ -274,14 +274,14 @@ To accept, add the `plan-approved` label.*
 
 d. Add the awaiting-review label:
 ```bash
-gh issue edit <number> --add-label plan-proposed
+forge.sh issue label-add <number> plan-proposed
 ```
 
 ### 3. For each issue needing a REVISION
 
 a. Fetch the issue with its full comment thread:
 ```bash
-gh issue view <number> --json number,title,body,url,labels,comments
+forge.sh issue view <number> --json number,title,body,url,labels,comments
 ```
 
 b. Identify (i) the **most recent prior plan** — the last comment posted by a maintainer
@@ -315,7 +315,7 @@ e. **No label change is needed** — the issue is already `plan-proposed` and st
 **Handle stale plans, don't just report them.** For each *other* pending plan (`plan-proposed` /
 `plan-approved` issues you did not just touch), check whether PRs merged since that plan was
 posted changed files in its "Affected areas" (compare the plan comment's timestamp against
-`gh pr list --state merged --json mergedAt,files,number,title --limit 30`, or spot-check the
+`forge.sh change list --state merged --json mergedAt,files,number,title --limit 30`, or spot-check the
 obvious recent merges). A plan written against code that has since changed may cite stale line
 numbers or vanished functions. When you find one:
 
@@ -338,7 +338,7 @@ numbers or vanished functions. When you find one:
   implementer's `trusted_post_plan` (it would otherwise arrive there as an unmarked binding
   decision). **De-dup guard:** before posting, run this one-line, substitution-free command to
   print the newest maintainer-authored staleness key already on the issue, or `none`:
-  `gh issue view <n> --json comments --jq '[.comments[] | select(((.authorAssociation // "") | ascii_upcase) as $a | (["OWNER","MEMBER","COLLABORATOR"] | index($a)) != null) | select((.body // "") | contains("<!-- harness-staleness:"))] | sort_by(.createdAt) | last | ((.body // "") | split("\n") | map(select(startswith("<!-- harness-staleness:"))) | last // "none")' | tr -d '\r'`
+  `forge.sh issue view <n> --json comments --jq '[.comments[] | select(((.authorAssociation // "") | ascii_upcase) as $a | (["OWNER","MEMBER","COLLABORATOR"] | index($a)) != null) | select((.body // "") | contains("<!-- harness-staleness:"))] | sort_by(.createdAt) | last | ((.body // "") | split("\n") | map(select(startswith("<!-- harness-staleness:"))) | last // "none")' | tr -d '\r'`
   If the printed line is byte-identical to the key you are about to post, **skip the comment** —
   a prior run already recorded this same staleness cause — and say so in the summary, citing the
   prior note; otherwise post. **The summary flag is never skipped:** flag it prominently every
@@ -443,7 +443,7 @@ floor; it can only add conditions.
   true`), is planned but never auto-approved.
 
 **Carry-over (#312, `mode: autonomous` or a full-auto grant only)** — each `awaiting_approval` item this run did not
-post or revise a plan for. Fetch it fresh (`gh issue view <n> --json number,title,url,labels,comments`)
+post or revise a plan for. Fetch it fresh (`forge.sh issue view <n> --json number,title,url,labels,comments`)
 and read the plan from the comment whose `url` equals `plan_url`; skip it, with the reason in
 step 7, if that comment is gone or the fetched `labels` already carry `plan-approved`. Otherwise
 judge every hard-floor clause above against that plan now — staleness via step 4, overlap against
@@ -461,8 +461,8 @@ the whole test.
 If everything passes: add the label and leave an audit trail —
 
 ```bash
-gh issue edit <number> --add-label plan-approved
-gh issue comment <number> --body-file <tempfile>
+forge.sh issue label-add <number> plan-approved
+forge.sh issue comment <number> --body-file <tempfile>
 ```
 
 The audit comment must open with `<!-- harness-audit -->` — it is a pure audit record, not a
@@ -556,7 +556,7 @@ both discovery buckets, so a later pass never re-enters that stall — no commen
 guard, exactly as the implementer's own. A `stalled-dispatch` item whose `escalate_on_stall` is
 `false` (its first or second consecutive stall — `find-planning-work.sh`'s header documents the
 counting/reset rule and the `STALL_ESCALATE_AFTER` threshold) is retried instead: post one stall
-record via `gh issue comment <n> --body-file <tempfile>` (no command substitution) whose body is
+record via `forge.sh issue comment <n> --body-file <tempfile>` (no command substitution) whose body is
 exactly:
 ```
 <!-- harness-audit -->
@@ -587,7 +587,7 @@ harness-lock.sh release <run-id>
   multiple issues, as foreground calls in one message (the `issue-implementer` skill's
   "Foreground dispatch"); each runs in its own context. Keep each subagent's prompt scoped to its
   one issue.
-- **The subagent writes the plan; you do all `gh` calls.** The subagent is read-only and cannot
+- **The subagent writes the plan; you do all `forge.sh` calls.** The subagent is read-only and cannot
   post to GitHub.
 - **`plan-approved` is set by the human — or by step 6's policy path, never otherwise.** No
   CLAUDE.md policy section, no "Autonomy mode" `mode: autonomous` and no full-auto grant ⇒ no

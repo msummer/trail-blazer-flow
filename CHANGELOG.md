@@ -18,6 +18,10 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #694: the skills and agents now call `bin/forge.sh` instead of `gh`, and the permission templates
+  follow. Consumer steps: add each `Bash(forge.sh …)` allow entry `check-harness.sh` names; if
+  merges are wanted, lift both `Bash(gh pr merge:*)` and `Bash(forge.sh change merge:*)` from the
+  deny list and allow `Bash(forge.sh change merge:*)`; on Codex, re-run `codex-setup.sh`.
 - #694: `bin/forge.sh` gains the verbs and shapes the skills will need (`--body-file`, `change merge`
   pinned to a head commit, `ci runs`, `--host` and more). `change merge` exits 5 while a settings file
   denies merging. Nothing uses them until the skills move; no consumer step yet.

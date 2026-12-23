@@ -1,7 +1,7 @@
 # ADR 0003: Forge layer and GitLab support
 
-- **Status:** Accepted, 2026-12-20. Choices marked *pending probe* are settled by a live probe on
-  a GitLab project and recorded by amending this ADR.
+- **Status:** Accepted, 2026-12-20; amended 2026-12-23 (#694, decisions 2 and 6). Choices marked
+  *pending probe* are settled by a live probe on a GitLab project and recorded by amending this ADR.
 - **Verified against:** `main` at `b3a9599` (v3.8.1); `gh` call sites counted call by call and
   checked by a second pass; GitLab's public documentation (docs.gitlab.com, fetched 2026-12-20,
   which describes GitLab 19.x); `glab` 1.140.0 as installed.
@@ -285,3 +285,19 @@ neither the verbs nor their arguments changed. It added three points.
 ## Implementation
 
 To be filled with the tracking issues once this ADR is accepted.
+
+## Amendment 2026-12-23: the skills' move onto the layer (#694)
+
+**Decision 6, the merge denies.** The settings template keeps **both** merge denies,
+`Bash(gh pr merge:*)` and `Bash(forge.sh change merge:*)`, and either one means no merging. Merge
+autonomy takes lifting both and allowing `Bash(forge.sh change merge:*)`. `forge.sh change merge`
+itself refuses, with exit 5, while a settings file it reads denies either spelling or it cannot
+tell, and the doctor reads both denies. The other `Bash(gh ...)` entries, all of them allows, leave
+the template as decided. The reason: the plugin updates on its own, so a consumer whose only merge
+deny is the `gh` one would otherwise have stopped being blocked with no change to their settings.
+The limit: only those two literal prefixes are recognised, so a broader deny such as
+`Bash(gh pr:*)` no longer blocks a merge by itself.
+
+**Decision 2, `--host`.** `auth check`, `repo create` and `repo list` also take
+`--host github|gitlab`, which names the backend over every rung above: project kickoff runs them
+before any `origin` remote exists.
