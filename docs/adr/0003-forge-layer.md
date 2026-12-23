@@ -1,7 +1,8 @@
 # ADR 0003: Forge layer and GitLab support
 
-- **Status:** Accepted, 2026-12-20; amended 2026-12-23 (#694, decisions 2 and 6). Choices marked
-  *pending probe* are settled by a live probe on a GitLab project and recorded by amending this ADR.
+- **Status:** Accepted, 2026-12-20; amended 2026-12-23 (#694, decisions 2 and 6; #695, decisions 1
+  and 2). Choices marked *pending probe* are settled by a live probe on a GitLab project and recorded
+  by amending this ADR.
 - **Verified against:** `main` at `b3a9599` (v3.8.1); `gh` call sites counted call by call and
   checked by a second pass; GitLab's public documentation (docs.gitlab.com, fetched 2026-12-20,
   which describes GitLab 19.x); `glab` 1.140.0 as installed.
@@ -284,7 +285,22 @@ neither the verbs nor their arguments changed. It added three points.
 
 ## Implementation
 
-To be filled with the tracking issues once this ADR is accepted.
+Stage 1, the layer, tracked in #684:
+
+| Part | Issue | Pull requests | What it did |
+|---|---|---|---|
+| 1 | #689 | #696 | Planning discovery moved onto the layer |
+| 2 | #690 | #697 | Implementation discovery, `harness-status.sh` and the doctor |
+| 3 | #691 | #699 | `merge-floor.sh` and `check-decision-record.sh` |
+| 4 | #692 | #700 | `cleanup-after-merge.sh` |
+| 5 | #693 | #703 | `tracker-sync.sh`, the Codex wrapper, label setup and the stop switch |
+| 6 | #694 | #714, #715, #716 | The skills, agents, templates and permissions |
+| 7 | #695 | the pull request that fills in this section | The bypass assertion, the doctor report and the docs |
+
+Related: #698 (#713), which refuses `#`, `%` and `{` in a branch name that goes into an API path,
+and #705 (#710), which added the layer's consumer steps to the v3.9.0 migration note.
+
+Parts 1 to 5 shipped in v3.9.0. Stage 2 (GitLab) is not filed here.
 
 ## Amendment 2026-12-23: the skills' move onto the layer (#694)
 
@@ -301,3 +317,16 @@ The limit: only those two literal prefixes are recognised, so a broader deny suc
 **Decision 2, `--host`.** `auth check`, `repo create` and `repo list` also take
 `--host github|gitlab`, which names the backend over every rung above: project kickoff runs them
 before any `origin` remote exists.
+
+## Amendment 2026-12-23: the bypass assertion and the doctor report (#695)
+
+**Decision 1, the assertion.** It is `dev/selfcheck.sh` assertion 1.11, and it covers `hooks/` as
+well as `bin/`, `skills/` and `agents/`. It also flags some calls handed to a wrapper, not only ones
+at command position, and in Markdown it reads fenced blocks and inline code spans only. Five inline
+spans are exempt, each in one named file and at most once: the `gh --version` hook canary in the
+three agent files, and two commands printed for a human to run. It is a lint, not a proof;
+`docs/reference/forge.md` lists what it does not catch.
+
+**Decision 2, the doctor's report.** The doctor asks `forge.sh backend --how`, which prints the
+backend's name and `env`, `section` or `origin`. Plain `forge.sh backend` prints the name alone, as
+before.

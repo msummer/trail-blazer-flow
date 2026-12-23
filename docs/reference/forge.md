@@ -23,6 +23,35 @@ The skills run the layer too (#694): a session that runs one issues `forge.sh` v
 CLI's own name remains in the instructions only as the Codex hook canary, in commands printed for a
 human to run, in permission-rule literals and in prohibitions.
 
+**The check.** `dev/selfcheck.sh` assertion 1.11 reads every regular file under `bin/`, `hooks/`,
+`agents/` and `skills/` except `bin/forge-*.sh`, and fails, naming `file:line`, on a `gh` or `glab`
+command there. A new call goes in as a `forge.sh` verb. What it counts as a command:
+
+- In a shell script, in a three-backtick Markdown block and in a `"command"` value of a JSON file:
+  the name, path-qualified or not, followed by whitespace or the end of the line, in command position;
+  or, after whitespace, with a listed subcommand, an option, a variable or a quoted argument after it.
+  Quoted strings and `#` comments are not read; a substitution inside double quotes is.
+- In Markdown outside a fenced block, only two shapes: a backtick directly followed by the name; and
+  a backtick, then text without a backtick, then `&&`, `||`, `;`, `|` or `$(`, then the name.
+
+Five inline spans are exempt, each only in its own file and only once. A missing one is no failure.
+
+| File | Span |
+|---|---|
+| `agents/planner.md` | `gh --version` |
+| `agents/implementer.md` | `gh --version` |
+| `agents/verifier.md` | `gh --version` |
+| `skills/issue-cycle/SKILL.md` | `gh pr merge <n> --squash --match-head-commit <head OID>` |
+| `skills/project-kickoff/references/dependencies.md` | `gh issue edit <n> --add-blocked-by <m>` |
+
+It is a lint, not a proof. It does not catch a call through a variable or a quoted command word; a
+command held in a string (`bash -c`, `eval`); a call after a keyword or wrapper word whose next word
+is an unlisted bare subcommand, or is on the next line; the name directly followed by punctuation; in
+a code span, a later word with none of those separators before it, or a name that starts the span's
+second line; Markdown with no backtick formatting (prose, indented code, `~~~` blocks); a symlink; or
+anything outside those four directories. Quoting is read one line at a time, so a string that spans
+lines can be flagged, or can hide a call.
+
 ## Invocation
 
 ```
@@ -70,7 +99,7 @@ forge.sh change merge <number> --squash|--merge|--rebase --match-head-commit <sh
 forge.sh ci runs --workflow <name> --commit <sha> --event push --limit <n> --json <fields>
                  [--jq <filter>]
 forge.sh ci run-log <run-id>
-forge.sh backend
+forge.sh backend [--how]
 ```
 
 Anything else exits 2 (see "Exit codes"). On Claude Code `bin/` is on the PATH, so a script calls
@@ -123,7 +152,7 @@ the PATH (see "Own-directory resolution").
 | `change merge` | `<number>`, one of `--squash`, `--merge` or `--rebase`, then `--match-head-commit <sha>` | stdout is not part of the contract. Refused while a settings file denies merging (see "`change merge` and the settings check") |
 | `ci runs` | `--workflow <name> --commit <sha> --event push --limit <n> --json <fields>`, then optionally `--jq <filter>` (non-empty), in that order | JSON array of CI runs with the requested fields; with `--jq`, whatever the filter prints |
 | `ci run-log` | `<run-id>` | the log of that run's failed steps, text |
-| `backend` | none | the chosen backend's name, one line |
+| `backend` | optionally `--how` | the chosen backend's name, one line; with `--how`, the name, a space and what chose it: `env` (`HARNESS_FORGE`), `section` (the `## Forge` section) or `origin` (the `origin` remote's host) |
 
 Argument rules, all checked by `forge.sh` before any backend runs:
 
@@ -244,7 +273,10 @@ fails; `check-decision-record.sh` runs it after it has read the CLAUDE.md declar
 fetches the issue body, and exits 2 the same way. The doctor runs the check before its first
 forge read and, when it fails, prints one `FAIL` line, `no usable forge backend — <reason>`, none
 of its three `gh` auth lines, and takes the "gh not ready" branch of every check that needs the
-forge; a doctor run against a repository the layer can serve prints nothing extra.
+forge. When the check succeeds, the doctor asks `forge.sh backend --how` and prints one `PASS` line,
+`forge backend: github (chosen by …)`, naming the `HARNESS_FORGE` environment variable, the
+`## Forge` section of CLAUDE.md or the origin remote's host; an answer it does not recognise is a
+`WARN`, `forge backend: could not tell how it was chosen`.
 `cleanup-after-merge.sh` runs the check before its first lookup and before any output, and exits 2
 when it fails, printing forge.sh's message and one line of its own, so nothing is synced, pruned or
 repaired. Once the backend is usable, each of its lookups and writes stays best-effort as before.

@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #695: forge layer part 7: gate assertion 1.11 fails on a `gh` or `glab` command outside
+  `bin/forge-*.sh`, `forge.sh backend --how` names what chose the backend, and the doctor prints it.
+  No consumer step.
 - #694: the skills and agents now call `bin/forge.sh` instead of `gh`, and the permission templates
   follow. Consumer steps: add each `Bash(forge.sh …)` allow entry `check-harness.sh` names; if
   merges are wanted, lift both `Bash(gh pr merge:*)` and `Bash(forge.sh change merge:*)` from the

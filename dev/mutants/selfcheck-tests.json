@@ -230,6 +230,615 @@
       "expect_fail": [
         "4.54-setter-control"
       ]
+    },
+    {
+      "name": "695-sc-111-line-start",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-glab",
+      "edits": [
+        {
+          "from": "at_start = \"(^|[;|&",
+          "to": "at_start = \"([;|&"
+        }
+      ],
+      "expect_fail": [
+        "1.11-glab"
+      ]
+    },
+    {
+      "name": "695-sc-111-separators",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-separator",
+      "edits": [
+        {
+          "from": "(^|[;|&{!)`]|(^|",
+          "to": "(^|(^|"
+        }
+      ],
+      "expect_fail": [
+        "1.11-separator"
+      ]
+    },
+    {
+      "name": "695-sc-111-paren",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-subst",
+      "edits": [
+        {
+          "from": "|(^|[^A-Za-z0-9_])[(])",
+          "to": ")"
+        }
+      ],
+      "expect_fail": [
+        "1.11-subst"
+      ]
+    },
+    {
+      "name": "695-sc-111-paren-word",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-shell-control",
+      "edits": [
+        {
+          "from": "(^|[^A-Za-z0-9_])[(]",
+          "to": "[(]"
+        }
+      ],
+      "expect_fail": [
+        "1.11-shell-control"
+      ]
+    },
+    {
+      "name": "695-sc-111-reentry-paren",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-subst",
+      "edits": [
+        {
+          "from": "substr(line, i + 1, 1) == \"(\"",
+          "to": "substr(line, i + 1, 1) == \"@\""
+        }
+      ],
+      "expect_fail": [
+        "1.11-subst",
+        "1.11-subst-nested-paren"
+      ]
+    },
+    {
+      "name": "695-sc-111-reentry-backtick",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-backtick",
+      "edits": [
+        {
+          "from": "else if (c == \"`\") { st[++sp] = \"b\"",
+          "to": "else if (c == \"@\") { st[++sp] = \"b\""
+        }
+      ],
+      "expect_fail": [
+        "1.11-backtick"
+      ]
+    },
+    {
+      "name": "695-sc-111-paren-depth",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-subst-nested-paren",
+      "edits": [
+        {
+          "from": "if (top == \"p\" && c == \"(\") depth[sp]++",
+          "to": "if (0) depth[sp]++"
+        }
+      ],
+      "expect_fail": [
+        "1.11-subst-nested-paren"
+      ]
+    },
+    {
+      "name": "695-sc-111-paren-pop",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-after-subst",
+      "edits": [
+        {
+          "from": "if (depth[sp] == 0) { sp--;",
+          "to": "if (0) { sp--;"
+        }
+      ],
+      "expect_fail": [
+        "1.11-after-subst"
+      ]
+    },
+    {
+      "name": "695-sc-111-backtick-pop",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-after-subst",
+      "edits": [
+        {
+          "from": "if (top == \"b\" && c == \"`\") { sp--;",
+          "to": "if (0) { sp--;"
+        }
+      ],
+      "expect_fail": [
+        "1.11-after-subst"
+      ]
+    },
+    {
+      "name": "695-sc-111-subst-placeholder",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-shell-control",
+      "edits": [
+        {
+          "from": "if (depth[sp] == 0) { sp--; out = out \"\\\"\"; continue }",
+          "to": "if (depth[sp] == 0) { sp--; out = out \")\"; continue }"
+        }
+      ],
+      "expect_fail": [
+        "1.11-shell-control"
+      ]
+    },
+    {
+      "name": "695-sc-111-backslash",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-escaped-quote",
+      "edits": [
+        {
+          "from": "if (c == \"\\\\\") { i++;",
+          "to": "if (0) { i++;"
+        }
+      ],
+      "expect_fail": [
+        "1.11-escaped-quote"
+      ]
+    },
+    {
+      "name": "695-sc-111-single-backslash",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-single-quoted-backslash",
+      "edits": [
+        {
+          "from": "if (top == \"s\") { if (c == \"\\047\") sp--; continue }",
+          "to": "if (top == \"s\") { if (c == \"\\\\\") i++; else if (c == \"\\047\") sp--; continue }"
+        }
+      ],
+      "expect_fail": [
+        "1.11-single-quoted-backslash"
+      ]
+    },
+    {
+      "name": "695-sc-111-comment-cut",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-shell-control",
+      "edits": [
+        {
+          "from": "substr(line, i - 1, 1) ~ /[ \\t]/)) break",
+          "to": "substr(line, i - 1, 1) ~ /[ \\t]/)) out = out"
+        }
+      ],
+      "expect_fail": [
+        "1.11-shell-control"
+      ]
+    },
+    {
+      "name": "695-sc-111-comment-boundary",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-after-hash",
+      "edits": [
+        {
+          "from": "(i == 1 || substr(line, i - 1, 1) ~ /[ \\t]/)",
+          "to": "1"
+        }
+      ],
+      "expect_fail": [
+        "1.11-after-hash"
+      ]
+    },
+    {
+      "name": "695-sc-111-elsewhere",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-wrapper",
+      "edits": [
+        {
+          "from": "return code ~ at_start || code ~ elsewhere",
+          "to": "return code ~ at_start"
+        }
+      ],
+      "expect_fail": [
+        "1.11-wrapper",
+        "1.11-wrapper-variable",
+        "1.11-wrapper-bare-variable",
+        "1.11-wrapper-option"
+      ]
+    },
+    {
+      "name": "695-sc-111-next-subcommand",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-wrapper",
+      "edits": [
+        {
+          "from": "gsub(/ /, \"|\", subs)",
+          "to": "subs = \"zzz\""
+        }
+      ],
+      "expect_fail": [
+        "1.11-wrapper"
+      ]
+    },
+    {
+      "name": "695-sc-111-subcommand-boundary",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-shell-control",
+      "edits": [
+        {
+          "from": ")([^A-Za-z0-9_-]|$)|-",
+          "to": ")|-"
+        }
+      ],
+      "expect_fail": [
+        "1.11-shell-control"
+      ]
+    },
+    {
+      "name": "695-sc-111-next-option",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-wrapper-option",
+      "edits": [
+        {
+          "from": "|-|[$]|\\\")\"",
+          "to": "|[$]|\\\")\""
+        }
+      ],
+      "expect_fail": [
+        "1.11-wrapper-option"
+      ]
+    },
+    {
+      "name": "695-sc-111-next-variable",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-wrapper-bare-variable",
+      "edits": [
+        {
+          "from": "|-|[$]|\\\")\"",
+          "to": "|-|\\\")\""
+        }
+      ],
+      "expect_fail": [
+        "1.11-wrapper-bare-variable"
+      ]
+    },
+    {
+      "name": "695-sc-111-next-quoted",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-wrapper-variable",
+      "edits": [
+        {
+          "from": "|-|[$]|\\\")\"",
+          "to": "|-|[$])\""
+        }
+      ],
+      "expect_fail": [
+        "1.11-wrapper-variable"
+      ]
+    },
+    {
+      "name": "695-sc-111-path",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-path",
+      "edits": [
+        {
+          "from": "word = \"([^ \\t`]*/)?(gh|glab)\"",
+          "to": "word = \"(gh|glab)\""
+        }
+      ],
+      "expect_fail": [
+        "1.11-path"
+      ]
+    },
+    {
+      "name": "695-sc-111-glab",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-glab",
+      "edits": [
+        {
+          "from": "word = \"([^ \\t`]*/)?(gh|glab)\"",
+          "to": "word = \"([^ \\t`]*/)?(gh)\""
+        }
+      ],
+      "expect_fail": [
+        "1.11-glab"
+      ]
+    },
+    {
+      "name": "695-sc-111-word-end",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-shell-control",
+      "edits": [
+        {
+          "from": "end = \"([ \\t]|$)\"",
+          "to": "end = \"\""
+        }
+      ],
+      "expect_fail": [
+        "1.11-shell-control"
+      ]
+    },
+    {
+      "name": "695-sc-111-word-end-eol",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-span-wrapped",
+      "edits": [
+        {
+          "from": "end = \"([ \\t]|$)\"",
+          "to": "end = \"[ \\t]\""
+        }
+      ],
+      "expect_fail": [
+        "1.11-span-wrapped"
+      ]
+    },
+    {
+      "name": "695-sc-111-backend-glob",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-dispatcher",
+      "edits": [
+        {
+          "from": "! -path 'bin/forge-*.sh'",
+          "to": "! -path 'bin/forge*.sh'"
+        }
+      ],
+      "expect_fail": [
+        "1.11-dispatcher"
+      ]
+    },
+    {
+      "name": "695-sc-111-json-mode",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-hooks-json",
+      "edits": [
+        {
+          "from": "FILENAME ~ /[.]json$/",
+          "to": "FILENAME ~ /[.]jsonx$/"
+        }
+      ],
+      "expect_fail": [
+        "1.11-hooks-json"
+      ]
+    },
+    {
+      "name": "695-sc-111-json-unescape",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-hooks-json-control",
+      "edits": [
+        {
+          "from": "gsub(/\\\\\"/, \"\\\"\", value)",
+          "to": "gsub(/zzz/, \"\", value)"
+        }
+      ],
+      "expect_fail": [
+        "1.11-hooks-json-control"
+      ]
+    },
+    {
+      "name": "695-sc-111-fence",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-skill-fence",
+      "edits": [
+        {
+          "from": "{ fence = !fence; next }",
+          "to": "{ next }"
+        }
+      ],
+      "expect_fail": [
+        "1.11-skill-fence"
+      ]
+    },
+    {
+      "name": "695-sc-111-fence-indent",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-agent-fence",
+      "edits": [
+        {
+          "from": "/^[ \\t]*```/",
+          "to": "/^```/"
+        }
+      ],
+      "expect_fail": [
+        "1.11-agent-fence"
+      ]
+    },
+    {
+      "name": "695-sc-111-fence-reset",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-fence-reset",
+      "edits": [
+        {
+          "from": "fence = 0\n    mode =",
+          "to": "mode ="
+        }
+      ],
+      "expect_fail": [
+        "1.11-fence-reset"
+      ]
+    },
+    {
+      "name": "695-sc-111-heading",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-span-heading",
+      "edits": [
+        {
+          "from": "mode == \"json\" {\n",
+          "to": "/^[ \\t]*#/ { next }\n  mode == \"json\" {\n"
+        }
+      ],
+      "expect_fail": [
+        "1.11-span-heading"
+      ]
+    },
+    {
+      "name": "695-sc-111-span",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-skill-span",
+      "edits": [
+        {
+          "from": "if (rest ~ span) {",
+          "to": "if (0) {"
+        }
+      ],
+      "expect_fail": [
+        "1.11-skill-span"
+      ]
+    },
+    {
+      "name": "695-sc-111-chained",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-span-chained",
+      "edits": [
+        {
+          "from": "hit = line ~ chained",
+          "to": "hit = 0"
+        }
+      ],
+      "expect_fail": [
+        "1.11-span-chained",
+        "1.11-span-chained-pipe",
+        "1.11-span-chained-semicolon",
+        "1.11-span-chained-subst"
+      ]
+    },
+    {
+      "name": "695-sc-111-exempt-file",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-exempt-elsewhere",
+      "edits": [
+        {
+          "from": "exempt[\"skills/project-kickoff/references/dependencies.md:gh issue edit <n> --add-blocked-by <m>\"] = 1\n",
+          "to": "exempt[\"skills/project-kickoff/references/dependencies.md:gh issue edit <n> --add-blocked-by <m>\"] = 1\n    for (k in exempt) texts[substr(k, index(k, \":\") + 1)] = 1\n"
+        },
+        {
+          "from": "key = FILENAME \":\" (",
+          "to": "key = ("
+        },
+        {
+          "from": "if ((key in exempt) && !(key in used)) used[key] = 1",
+          "to": "if ((key in texts) && !((FILENAME, key) in used)) used[FILENAME, key] = 1"
+        }
+      ],
+      "expect_fail": [
+        "1.11-exempt-elsewhere"
+      ]
+    },
+    {
+      "name": "695-sc-111-exempt-text",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-exempt-reworded",
+      "edits": [
+        {
+          "from": "exempt[\"skills/project-kickoff/references/dependencies.md:gh issue edit <n> --add-blocked-by <m>\"] = 1\n",
+          "to": "exempt[\"skills/project-kickoff/references/dependencies.md:gh issue edit <n> --add-blocked-by <m>\"] = 1\n    for (k in exempt) files[substr(k, 1, index(k, \":\") - 1)] = 1\n"
+        },
+        {
+          "from": "key = FILENAME \":\" (j ? substr(rest, 1, j - 1) : rest)",
+          "to": "key = FILENAME"
+        },
+        {
+          "from": "if ((key in exempt) && !(key in used))",
+          "to": "if ((key in files) && !(key in used))"
+        }
+      ],
+      "expect_fail": [
+        "1.11-exempt-reworded"
+      ]
+    },
+    {
+      "name": "695-sc-111-exempt-once",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-exempt-twice",
+      "edits": [
+        {
+          "from": "if ((key in exempt) && !(key in used))",
+          "to": "if (key in exempt)"
+        }
+      ],
+      "expect_fail": [
+        "1.11-exempt-twice"
+      ]
+    },
+    {
+      "name": "695-sc-111-scan-status",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-scan-failed",
+      "edits": [
+        {
+          "from": "if [ \"$gh_rc\" -ne 0 ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "1.11-scan-failed"
+      ]
+    },
+    {
+      "name": "695-sc-111-hooks-unscanned",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-hook",
+      "edits": [
+        {
+          "from": "find bin hooks agents skills",
+          "to": "find bin agents skills"
+        }
+      ],
+      "expect_fail": [
+        "1.11-hook",
+        "1.11-hooks-json"
+      ]
+    },
+    {
+      "name": "695-sc-111-exempt-required",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "1.11-exempt-absent",
+      "edits": [
+        {
+          "from": "{ print FILENAME \":\" FNR }\n' {} +)\"",
+          "to": "{ print FILENAME \":\" FNR }\n  END { for (k in exempt) if (!(k in used)) print k }\n' {} +)\""
+        }
+      ],
+      "expect_fail": [
+        "1.11-exempt-absent"
+      ]
     }
   ]
 }

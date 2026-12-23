@@ -284,6 +284,117 @@ else
   bad "1.10 bracket range/class before (or without) a top-level 'export LC_ALL=C' —$bad_list"
 fi
 
+# 1.11 (#695, ADR 0003 decision 1) — no gh or glab command in any regular file under bin/, hooks/,
+# agents/ or skills/, except the forge backends (bin/forge-*.sh). One awk pass reads each file by
+# its extension and reports file:line for every hit.
+# Command word W: gh or glab, optionally path-prefixed, followed by whitespace or the end of the
+# line.
+# Shell code (any file that is not .md or .json): each line is first reduced to its code — a quoted
+# string becomes one placeholder, a $( ) or backtick substitution inside double quotes stays code, a
+# backslash takes the next character out of play (not inside single quotes), and an unquoted # at
+# the line start or after whitespace ends the line. A hit is W at the line start, after ; | & { ! )
+# or a backtick, or after a ( that follows no word character; or W after whitespace and followed by
+# a listed subcommand, an option, a variable or a quoted argument.
+# JSON (.json): only the first "command" value on a line, its \" unescaped, read as shell code.
+# Markdown (.md): a line inside a three-backtick fence (indented or not) is shell code. Outside a
+# fence only two shapes are hits: a backtick directly followed by W; and a backtick, then text with
+# no backtick, then &&, ||, ;, | or $(, then W. The second shape does not pair backticks, so it also
+# reaches the text after a closed span.
+# Exemptions: the (file, span text) pairs in the table below, each allowed once and only outside a
+# fence. A missing one is not a failure.
+# Not caught: a call through a variable or a quoted command word; a command held in a string
+# (bash -c, eval); a call after a keyword or wrapper word whose next word is an unlisted bare
+# subcommand, or is on the next line; gh directly followed by punctuation (gh; or gh)); in a code
+# span, a non-leading gh with none of those separators before it, or a gh that starts the span's
+# second line; Markdown with no backtick formatting (prose, indented code, ~~~ fences); text whose
+# quoting spans lines, because quote state is per line; a symlink; and anything outside the four
+# directories.
+gh_hits="$(LC_ALL=C find bin hooks agents skills -type f ! -path 'bin/forge-*.sh' -exec awk '
+  BEGIN {
+    word = "([^ \t`]*/)?(gh|glab)"
+    end = "([ \t]|$)"
+    subs = "alias api auth browse ci config gist issue label milestone mr org pr project release repo ruleset run search secret status variable workflow"
+    gsub(/ /, "|", subs)
+    at_start = "(^|[;|&{!)`]|(^|[^A-Za-z0-9_])[(])[ \t]*" word end
+    elsewhere = "[ \t]" word "[ \t]+((" subs ")([^A-Za-z0-9_-]|$)|-|[$]|\")"
+    span = "^" word end
+    chained = "`[^`]*(&&|[|]|;|[$][(])[ \t]*" word end
+    exempt["agents/planner.md:gh --version"] = 1
+    exempt["agents/implementer.md:gh --version"] = 1
+    exempt["agents/verifier.md:gh --version"] = 1
+    exempt["skills/issue-cycle/SKILL.md:gh pr merge <n> --squash --match-head-commit <head OID>"] = 1
+    exempt["skills/project-kickoff/references/dependencies.md:gh issue edit <n> --add-blocked-by <m>"] = 1
+  }
+  function code_of(line,    out, i, n, c, top, sp, st, depth) {
+    n = length(line)
+    for (i = 1; i <= n; i++) {
+      c = substr(line, i, 1)
+      top = sp ? st[sp] : "c"
+      if (top == "s") { if (c == "\047") sp--; continue }
+      if (c == "\\") { i++; if (top != "d") out = out "_"; continue }
+      if (top == "d") {
+        if (c == "\"") sp--
+        else if (c == "`") { st[++sp] = "b"; out = out "`" }
+        else if (c == "$" && substr(line, i + 1, 1) == "(") { st[++sp] = "p"; depth[sp] = 0; out = out "$("; i++ }
+        continue
+      }
+      if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t]/)) break
+      if (c == "\"" || c == "\047") { st[++sp] = (c == "\"") ? "d" : "s"; out = out "\""; continue }
+      if (top == "b" && c == "`") { sp--; out = out "\""; continue }
+      if (top == "p" && c == "(") depth[sp]++
+      if (top == "p" && c == ")") {
+        if (depth[sp] == 0) { sp--; out = out "\""; continue }
+        depth[sp]--
+      }
+      out = out c
+    }
+    return out
+  }
+  function shell_hit(line,    code) {
+    if (line ~ /^[ \t]*#/) return 0
+    code = code_of(line)
+    return code ~ at_start || code ~ elsewhere
+  }
+  function span_hit(line,    rest, i, j, key, hit) {
+    hit = line ~ chained
+    rest = line
+    while ((i = index(rest, "`")) > 0) {
+      rest = substr(rest, i + 1)
+      if (rest ~ span) {
+        j = index(rest, "`")
+        key = FILENAME ":" (j ? substr(rest, 1, j - 1) : rest)
+        if ((key in exempt) && !(key in used)) used[key] = 1
+        else hit = 1
+      }
+    }
+    return hit
+  }
+  FNR == 1 {
+    fence = 0
+    mode = FILENAME ~ /[.]md$/ ? "md" : (FILENAME ~ /[.]json$/ ? "json" : "shell")
+  }
+  mode == "md" && /^[ \t]*```/ { fence = !fence; next }
+  !/(^|[^A-Za-z0-9_])(gh|glab)([^A-Za-z0-9_]|$)/ { next }
+  mode == "json" {
+    if (match($0, /"command"[ \t]*:[ \t]*"/)) {
+      value = substr($0, RSTART + RLENGTH)
+      if (match(value, /^([^"\\]|\\.)*/)) value = substr(value, 1, RLENGTH)
+      gsub(/\\"/, "\"", value)
+      if (shell_hit(value)) print FILENAME ":" FNR
+    }
+    next
+  }
+  (mode == "md" && !fence) ? span_hit($0) : shell_hit($0) { print FILENAME ":" FNR }
+' {} +)"
+gh_rc=$?
+if [ "$gh_rc" -ne 0 ]; then
+  bad "1.11 the gh/glab scan did not run to completion (find or awk exited $gh_rc)"
+elif [ -z "$gh_hits" ]; then
+  ok "1.11 no gh or glab command in bin/, hooks/, agents/ or skills/ outside bin/forge-*.sh and the exempt spans (#695)"
+else
+  bad "1.11 gh or glab command outside bin/forge-*.sh — add a forge.sh verb instead: $(printf '%s' "$gh_hits" | tr '\n' ' ')"
+fi
+
 # ============================================================================
 echo
 echo "-- Group 2: JSON manifests --"

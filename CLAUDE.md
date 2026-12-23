@@ -327,7 +327,7 @@ This repo deliberately does **not** aim to pass `bin/check-harness.sh` — that 
   like `bin/forge.sh` that must never be granted whole (the gate's bijection assertion checks
   this, and fails a script that has both forms). On Codex,
   `bin/` is never on the shell PATH (ADR 0002 P5) — `bin/codex-setup.sh` (#408) installs a rules
-  file that gates each script that calls `gh` (directly, through `forge.sh`, or through
+  file that gates each script that reaches `gh` (through `forge.sh` or
   `harness-status.sh`) or writes `.git`, by its absolute install path instead (see `docs/reference/codex.md`; `forge.sh`
   is gated per verb, never for `change merge`, and its backends never) — except
   `bin/codex-scheduled-run.sh` (#427), which the rules file forbids outright, never gates: a

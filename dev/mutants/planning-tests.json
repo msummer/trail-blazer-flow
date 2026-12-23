@@ -2271,7 +2271,8 @@
         "forge-issue-block-argv",
         "forge-issue-comment-body-file-argv",
         "forge-issue-create-full-argv",
-        "forge-issue-list-milestone-argv"
+        "forge-issue-list-milestone-argv",
+        "forge-backend-how-env"
       ]
     },
     {
@@ -2320,7 +2321,8 @@
         "forge-backend-section-beats-unknown-origin",
         "forge-backend-section-comment-in-fence",
         "forge-backend-section-h3",
-        "forge-backend-section-malformed"
+        "forge-backend-section-malformed",
+        "forge-backend-how-section"
       ]
     },
     {
@@ -2459,7 +2461,8 @@
       ],
       "expect_fail": [
         "forge-backend-no-origin",
-        "forge-backend-not-a-repo"
+        "forge-backend-not-a-repo",
+        "forge-backend-how-none"
       ]
     },
     {
@@ -10055,6 +10058,81 @@
       ],
       "expect_fail": [
         "forge-change-merge-allowed"
+      ]
+    },
+    {
+      "name": "695-forge-how-env-unmarked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-backend-how-env",
+      "edits": [
+        {
+          "from": "[ -z \"$backend\" ] || how=\"env\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-how-env"
+      ]
+    },
+    {
+      "name": "695-forge-how-section-unmarked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-backend-how-section",
+      "edits": [
+        {
+          "from": "[ -n \"$how\" ] || [ -z \"$backend\" ] || how=\"section\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-how-section"
+      ]
+    },
+    {
+      "name": "695-forge-how-any-argument",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-usage",
+      "edits": [
+        {
+          "from": "[ \"$2\" = \"--how\" ]",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-usage"
+      ]
+    },
+    {
+      "name": "695-forge-plain-backend-changed",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-backend-how-env",
+      "edits": [
+        {
+          "from": "  printf '%s\\n' \"$backend\"\n  exit 0",
+          "to": "  printf '%s %s\\n' \"$backend\" \"$how\"\n  exit 0"
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-how-env"
+      ]
+    },
+    {
+      "name": "695-forge-no-backend-prints",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-backend-how-none",
+      "edits": [
+        {
+          "from": "no_backend() {\n",
+          "to": "no_backend() {\n  echo none\n"
+        }
+      ],
+      "expect_fail": [
+        "forge-backend-how-none"
       ]
     }
   ]

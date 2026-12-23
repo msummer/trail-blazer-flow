@@ -111,7 +111,7 @@ rule, and otherwise leaves it to the sandbox. `templates/codex.rules` has three 
   `full-auto-order.sh`, because full auto from an order is not supported on Codex (ADR 0004
   decision 10). That last rule has no deny twin in `templates/repo-settings.json`: its `consume`
   verb is allowed there, and a deny entry would override the allow.
-- **Gated** — the harness scripts that call `gh` (directly, through `forge.sh`, or through `harness-status.sh`)
+- **Gated** — the harness scripts that reach `gh` (through `forge.sh` or `harness-status.sh`)
   or write inside `.git` (`changelog-merge.sh`, `check-decision-record.sh`, `check-harness.sh`, `cleanup-after-merge.sh`,
   `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh`, `harness-lock.sh`, `harness-status.sh`,
   `harness-stop.sh`, `merge-floor.sh`, `reconcile-ledger.sh`, `setup-labels.sh`, `tracker-sync.sh`) each get an `allow` rule on their
@@ -127,9 +127,9 @@ rule, and otherwise leaves it to the sandbox. `templates/codex.rules` has three 
   `governance-paths.sh`, and `reserve-paths.sh` are read-only (or, for `codex-setup.sh`, run once
   from a normal terminal — ADVISORY Q4) and so are never gated. `codex-scheduled-run.sh` is the one exception to the
   "every `.sh` rule is either gated or ungated-and-read-only" split above: it writes under
-  `trail-blazer/` inside `.git`, calls `gh` itself for its own failure-tracking step (I3, #428 —
-  see "Scheduling unattended runs (macOS)" below), and launches `codex` (which itself also calls
-  `gh`), but it is `forbidden` outright rather than gated — a scheduled run must never be launched
+  `trail-blazer/` inside `.git`, reaches `gh` through `forge.sh` for its own failure-tracking step
+  (I3, #428 — see "Scheduling unattended runs (macOS)" below), and launches `codex` (whose session
+  reaches `gh` the same way), but it is `forbidden` outright rather than gated — a scheduled run must never be launched
   from inside a session, Claude Code or Codex.
 
 ### Script reach

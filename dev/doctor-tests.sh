@@ -6,7 +6,8 @@
 # unattended `codex exec` wrapper (bin/codex-scheduled-run.sh) — and, since #690, the argument
 # lists the doctor's copy (and, since #691, check-decision-record.sh's copy) sends to gh through
 # bin/forge.sh and its backend (recorded behind a
-# wrapper around the unchanged stub) and the doctor's backend, gh-installed and gh-authenticated
+# wrapper around the unchanged stub) and the doctor's backend (usable or not, and, since #695, the
+# line naming what chose it), gh-installed and gh-authenticated
 # verdicts — not this repo's own gate (that's
 # dev/selfcheck.sh + dev/selfcheck-tests.sh). Builds throwaway
 # git repos under mktemp, runs a COPY of the real scripts against each, and pins verdicts that
@@ -10551,6 +10552,7 @@ case_doctor_forge_argv_rules() {
 # (every fixture's is example.invalid), the doctor prints one FAIL naming the cause and the fix,
 # none of the three gh auth lines, and every gh-dependent check takes its "gh not ready" branch.
 # mutant:690-doctor-nocheck — skips the backend check, so the doctor reaches gh anyway.
+# mutant:695-doctor-line-without-backend — the backend line is printed with no usable backend.
 case_doctor_forge_no_backend() {
   local dir; dir="$(mk_repo doctor-forge-no-backend merge verbatim)"
   doctor_forge=""
@@ -10558,10 +10560,70 @@ case_doctor_forge_no_backend() {
   expect_rc 1
   expect "FAIL  no usable forge backend"
   expect "origin host is not github.com or gitlab.com"
+  expect_absent "forge backend: github"
+  expect_absent "forge backend: could not tell"
   expect_absent "gh installed and authenticated"
   expect_absent "gh installed but not authenticated"
   expect_absent "gh (GitHub CLI) not installed"
   expect "skipped label check (gh not ready)"
+}
+
+# expect_backend_line LINE — the doctor printed exactly LINE as its one "forge backend:" line.
+expect_backend_line() {
+  local got
+  needle_required expect_backend_line "$1" || return 0
+  got="$(grep -F "forge backend:" <<<"$doctor_out" || true)"
+  [ "$got" = "$1" ] || { __ok=0; __why="${__why}forge backend line: expected '$1', got '$got'\n"; }
+}
+
+# doctor-backend-env — the fixtures' default HARNESS_FORGE=github: one PASS naming the variable.
+# mutant:695-doctor-env-origin-swapped — the env and origin messages trade places.
+# mutant:695-doctor-backend-line-dropped — the doctor prints no backend line.
+case_doctor_backend_env() {
+  local dir; dir="$(mk_repo doctor-backend-env merge verbatim)"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_backend_line "  PASS  forge backend: github (chosen by the HARNESS_FORGE environment variable)"
+}
+
+# doctor-backend-section — no override and a `## Forge` section naming github: one PASS naming the
+# section.
+# mutant:695-doctor-section-origin-swapped — the section and origin messages trade places.
+case_doctor_backend_section() {
+  local dir; dir="$(mk_repo doctor-backend-section merge verbatim)"
+  printf '\n## Forge\n\n```\nhost: github\n```\n' >> "$dir/CLAUDE.md"
+  doctor_forge=""
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_backend_line "  PASS  forge backend: github (chosen by the '## Forge' section of CLAUDE.md)"
+}
+
+# doctor-backend-origin — no override and no section, with a github.com origin: one PASS naming
+# the origin host.
+# mutant:695-doctor-env-origin-swapped — the same swap, seen from the other arm.
+# mutant:695-doctor-section-origin-swapped — the same swap, seen from the other arm.
+case_doctor_backend_origin() {
+  local dir; dir="$(mk_repo doctor-backend-origin merge verbatim)"
+  (cd "$dir" && git remote set-url origin https://github.com/acme/demo.git)
+  doctor_forge=""
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_backend_line "  PASS  forge backend: github (chosen by the origin remote's host)"
+}
+
+# doctor-backend-unreadable — a forge.sh beside the doctor that answers `backend --how` with the
+# bare name and passes every other call to the real one: a WARN saying so, no PASS line, and the
+# auth check still runs.
+# mutant:695-doctor-unreadable-silent — an unrecognised answer prints nothing.
+case_doctor_backend_unreadable() {
+  local dir; dir="$(mk_repo doctor-backend-unreadable merge verbatim)"
+  mv "$dir/bin/forge.sh" "$dir/bin/forge-real.sh"
+  {
+    printf '#!%s\n' "$bash_bin"
+    printf 'if [ "$*" = "backend --how" ]; then echo github; exit 0; fi\n'
+    printf 'exec %q "$@"\n' "$dir/bin/forge-real.sh"
+  } > "$dir/bin/forge.sh"
+  chmod +x "$dir/bin/forge.sh"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_backend_line "  WARN  forge backend: could not tell how it was chosen"
+  expect "PASS  gh installed and authenticated"
 }
 
 # doctor-gh-not-installed — a PATH holding no gh at all: the auth check exits 127 and the doctor
@@ -10780,6 +10842,10 @@ cases=(
   "doctor-gh-not-installed|case_doctor_gh_not_installed|no gh on PATH prints the not-installed FAIL"
   "doctor-gh-not-authenticated|case_doctor_gh_not_authenticated|a gh whose auth status fails prints the not-authenticated FAIL naming gh auth login"
   "doctor-forge-decoy-not-run|case_doctor_forge_decoy_not_run|the doctor runs forge.sh from its own directory only, never a decoy on PATH"
+  "doctor-backend-env|case_doctor_backend_env|#695: HARNESS_FORGE chose the backend -> one PASS naming the variable"
+  "doctor-backend-section|case_doctor_backend_section|#695: a Forge section chose the backend -> one PASS naming the section"
+  "doctor-backend-origin|case_doctor_backend_origin|#695: the origin host chose the backend -> one PASS naming it"
+  "doctor-backend-unreadable|case_doctor_backend_unreadable|#695: an unrecognised backend --how answer -> one WARN, the auth check still runs"
   "record-forge-argv|case_record_forge_argv|check-decision-record.sh reaches gh with exactly the one issue body read it always made"
   "record-forge-no-backend|case_record_forge_no_backend|check-decision-record.sh exits 2 before any fetch when the backend is unusable"
   "record-forge-decoy-not-run|case_record_forge_decoy_not_run|check-decision-record.sh runs forge.sh from its own directory only, never a decoy on PATH"

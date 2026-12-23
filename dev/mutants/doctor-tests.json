@@ -3200,6 +3200,99 @@
       "expect_fail": [
         "template-forge-allow-set"
       ]
+    },
+    {
+      "name": "695-doctor-env-origin-swapped",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-backend-",
+      "edits": [
+        {
+          "from": "(chosen by the HARNESS_FORGE environment variable)",
+          "to": "(swap)"
+        },
+        {
+          "from": "(chosen by the origin remote's host)",
+          "to": "(chosen by the HARNESS_FORGE environment variable)"
+        },
+        {
+          "from": "(swap)",
+          "to": "(chosen by the origin remote's host)"
+        }
+      ],
+      "expect_fail": [
+        "doctor-backend-env",
+        "doctor-backend-origin"
+      ]
+    },
+    {
+      "name": "695-doctor-section-origin-swapped",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-backend-",
+      "edits": [
+        {
+          "from": "(chosen by the '## Forge' section of CLAUDE.md)",
+          "to": "(swap)"
+        },
+        {
+          "from": "(chosen by the origin remote's host)",
+          "to": "(chosen by the '## Forge' section of CLAUDE.md)"
+        },
+        {
+          "from": "(swap)",
+          "to": "(chosen by the origin remote's host)"
+        }
+      ],
+      "expect_fail": [
+        "doctor-backend-section",
+        "doctor-backend-origin"
+      ]
+    },
+    {
+      "name": "695-doctor-backend-line-dropped",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-backend-env",
+      "edits": [
+        {
+          "from": "  case \"$(\"$FORGE\" backend --how 2>/dev/null || true)\" in\n    \"github env\") ok \"forge backend: github (chosen by the HARNESS_FORGE environment variable)\" ;;\n    \"github section\") ok \"forge backend: github (chosen by the '## Forge' section of CLAUDE.md)\" ;;\n    \"github origin\") ok \"forge backend: github (chosen by the origin remote's host)\" ;;\n    *) wrn \"forge backend: could not tell how it was chosen\" ;;\n  esac\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "doctor-backend-env"
+      ]
+    },
+    {
+      "name": "695-doctor-unreadable-silent",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-backend-unreadable",
+      "edits": [
+        {
+          "from": "*) wrn \"forge backend: could not tell how it was chosen\" ;;",
+          "to": "*) : ;;"
+        }
+      ],
+      "expect_fail": [
+        "doctor-backend-unreadable"
+      ]
+    },
+    {
+      "name": "695-doctor-line-without-backend",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-forge-no-backend",
+      "edits": [
+        {
+          "from": "if [ \"$forge_rc\" -ne 0 ]; then\n",
+          "to": "ok \"forge backend: github (always)\"\nif [ \"$forge_rc\" -ne 0 ]; then\n"
+        }
+      ],
+      "expect_fail": [
+        "doctor-forge-no-backend"
+      ]
     }
   ]
 }
