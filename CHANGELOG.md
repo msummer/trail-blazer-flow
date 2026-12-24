@@ -16,7 +16,18 @@ and fixture/case comments, or, for a migrated mutant, its `dev/mutants/*.json` r
 CLAUDE.md's Conventions). At release time, retitle the `##
 Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
-## Unreleased
+## v3.10.0
+
+This release finishes stage 1 of the forge layer (ADR 0003, parts 6 and 7): the skills, agents,
+templates and doctor call `bin/forge.sh` and no longer call `gh`, the merge pass runs
+`forge.sh change merge` pinned to a head commit, and gate assertion 1.11 fails on a `gh` or `glab`
+command outside `bin/forge-*.sh`. The subagent boundary also blocks `glab`, `forge.sh` and the forge
+backends. Consumer steps are in README's v3.9.0 → v3.10.0 migration note: add the new
+`Bash(forge.sh …)` allow entries, and where merges are wanted, allow `Bash(forge.sh change merge:*)`
+and remove it from the deny list, or merging stops. On Codex, re-run `codex-setup.sh`. The Codex
+rules for `forge.sh` were checked with `codex execpolicy check` on `codex-cli 0.156.1` (a per-verb
+rule beside the pinned executable allows, another path of the same name does not match, and
+`change merge` is forbidden), but not in a live Codex session.
 
 - #695: forge layer part 7: gate assertion 1.11 fails on a `gh` or `glab` command outside
   `bin/forge-*.sh`, `forge.sh backend --how` names what chose the backend, and the doctor prints it.
