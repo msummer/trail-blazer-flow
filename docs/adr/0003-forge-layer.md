@@ -342,8 +342,15 @@ from the decisions above.
 40 is `MEMBER`, 30 is `COLLABORATOR`, and every other value, a higher or in-between one included, is
 `NONE`. So is a member who is not active. The levels are read with one `members/all` list call for
 several user ids (`user_ids[]`, at most 50 a call), not one call per user, so a user with no access
-is simply absent from the answer and no 404 body has to be interpreted. This part has no per-run
-cache: every verb reads the roles afresh.
+is simply absent from the answer and no 404 body has to be interpreted.
+
+**Decision 7, the per-run cache.** The roles are cached in a directory the caller owns, named by
+`HARNESS_FORGE_CACHE_DIR`. The owner is `harness-status.sh`, which makes the directory for one run
+and removes it; `find-planning-work.sh` is unchanged, so a planning run started directly, the one
+auto-approval relies on, reads fresh roles unless its caller exports a directory. A cached role
+counts for at most 900 seconds. Only a successful, validated answer is stored, and a directory or
+entry that fails any check, or a failed write, means a fresh read, never a failed verb.
+"The GitLab mapping" lists the checks.
 
 **Decision 4, comments.** A comment's `url` is the issue's `web_url` plus `#note_<id>`, and a GitLab
 comment carries no `includesCreatedEdit`. `find-implementation-work.sh` therefore cannot conclude

@@ -11007,6 +11007,550 @@
       "expect_fail": [
         "gl-info-fields"
       ]
+    },
+    {
+      "name": "720-cache-never-read",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-reuse",
+      "edits": [
+        {
+          "from": "role=\"$(cached_role \"$dir/gitlab-role-$id.json\" \"$scope\" \"$id\")\" || role=\"\"",
+          "to": "role=\"\""
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-reuse"
+      ]
+    },
+    {
+      "name": "720-cache-unlisted-not-stored",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-reuse",
+      "edits": [
+        {
+          "from": "'.[$id] // \"NONE\"'",
+          "to": "'.[$id] // empty'"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-reuse"
+      ]
+    },
+    {
+      "name": "720-cache-failed-lookup",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-failure",
+      "edits": [
+        {
+          "from": "fresh=\"$(read_roles \"$ask\")\" || exit 1",
+          "to": "fresh=\"$(read_roles \"$ask\")\" || fresh='{}'"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-failure"
+      ]
+    },
+    {
+      "name": "720-cache-dir-absolute",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-dir",
+      "edits": [
+        {
+          "from": "    /*) ;;\n    *) return 1 ;;\n  esac\n  [ ! -L \"$dir\" ]",
+          "to": "    *) ;;\n  esac\n  [ ! -L \"$dir\" ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-dir"
+      ]
+    },
+    {
+      "name": "720-cache-dir-symlink",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-dir",
+      "edits": [
+        {
+          "from": "[ ! -L \"$dir\" ] && [ -O \"$dir\" ]",
+          "to": "[ -O \"$dir\" ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-dir"
+      ]
+    },
+    {
+      "name": "720-cache-dir-trailing-slash",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-dir",
+      "edits": [
+        {
+          "from": "      ?*/) dir=\"${dir%/}\" ;;\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-dir"
+      ]
+    },
+    {
+      "name": "720-cache-dir-trailing-dot",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-dir",
+      "edits": [
+        {
+          "from": "      ?*/.) dir=\"${dir%/.}\" ;;\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-dir"
+      ]
+    },
+    {
+      "name": "720-cache-dir-owner",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-dir",
+      "edits": [
+        {
+          "from": "[ ! -L \"$dir\" ] && [ -O \"$dir\" ]",
+          "to": "[ ! -L \"$dir\" ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-dir"
+      ]
+    },
+    {
+      "name": "720-cache-dir-mode",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-dir",
+      "edits": [
+        {
+          "from": "drwx------|drwx------@|drwx------.) printf",
+          "to": "d*) printf"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-dir"
+      ]
+    },
+    {
+      "name": "720-cache-dir-acl",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-dir",
+      "edits": [
+        {
+          "from": "drwx------|drwx------@|drwx------.) printf",
+          "to": "drwx------|drwx------@|drwx------.|drwx------+) printf"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-dir"
+      ]
+    },
+    {
+      "name": "720-cache-dir-xattr",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-dir",
+      "edits": [
+        {
+          "from": "drwx------|drwx------@|drwx------.) printf",
+          "to": "drwx------|drwx------.) printf"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-dir"
+      ]
+    },
+    {
+      "name": "720-cache-dir-context",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-dir",
+      "edits": [
+        {
+          "from": "drwx------|drwx------@|drwx------.) printf",
+          "to": "drwx------|drwx------@) printf"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-dir"
+      ]
+    },
+    {
+      "name": "720-cache-dir-line",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-dir",
+      "edits": [
+        {
+          "from": "      echo \"forge-gitlab.sh: HARNESS_FORGE_CACHE_DIR is not a private directory of this user, so no role is cached\" >&2\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-dir"
+      ]
+    },
+    {
+      "name": "720-cache-file-symlink",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-file",
+      "edits": [
+        {
+          "from": "[ ! -L \"$1\" ] && [ -f \"$1\" ]",
+          "to": "[ -f \"$1\" ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-file"
+      ]
+    },
+    {
+      "name": "720-cache-file-regular",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-pipe",
+      "edits": [
+        {
+          "from": "[ ! -L \"$1\" ] && [ -f \"$1\" ]",
+          "to": "[ ! -L \"$1\" ] && [ -e \"$1\" ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-pipe"
+      ]
+    },
+    {
+      "name": "720-cache-file-one-object",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-file",
+      "edits": [
+        {
+          "from": "(if length == 1 then .[0] else empty end)",
+          "to": ".[0]"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-file"
+      ]
+    },
+    {
+      "name": "720-cache-write-through",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-file",
+      "edits": [
+        {
+          "from": "read_at: $at}' >\"$tmp\" 2>/dev/null",
+          "to": "read_at: $at}' >\"$target\" 2>/dev/null"
+        },
+        {
+          "from": "&& mv -f \"$tmp\" \"$target\" 2>/dev/null; }",
+          "to": "&& rm -f \"$tmp\"; }"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-file"
+      ]
+    },
+    {
+      "name": "720-cache-content-scope",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-content",
+      "edits": [
+        {
+          "from": ".scope == $scope and .id",
+          "to": ".id"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-content"
+      ]
+    },
+    {
+      "name": "720-cache-content-id",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-content",
+      "edits": [
+        {
+          "from": " and .id == ($id | tonumber))",
+          "to": ")"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-content"
+      ]
+    },
+    {
+      "name": "720-cache-content-role",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-content",
+      "edits": [
+        {
+          "from": "    | select(.role == \"OWNER\" or .role == \"MEMBER\" or .role == \"COLLABORATOR\" or .role == \"NONE\")\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-content"
+      ]
+    },
+    {
+      "name": "720-cache-age-expired",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-age",
+      "edits": [
+        {
+          "from": " and $age <= $ttl)",
+          "to": ")"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-age"
+      ]
+    },
+    {
+      "name": "720-cache-age-future",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-age",
+      "edits": [
+        {
+          "from": "select($age >= 0 and ",
+          "to": "select("
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-age"
+      ]
+    },
+    {
+      "name": "720-cache-age-limit",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-age",
+      "edits": [
+        {
+          "from": "ROLE_CACHE_TTL=900",
+          "to": "ROLE_CACHE_TTL=3600"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-age"
+      ]
+    },
+    {
+      "name": "720-cache-mixed-scope",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-scope",
+      "edits": [
+        {
+          "from": "| if length == 1 then .[0] else \"\" end",
+          "to": "| .[0]"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-scope"
+      ]
+    },
+    {
+      "name": "720-cache-empty-scope",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-scope",
+      "edits": [
+        {
+          "from": "      [ -n \"$scope\" ] || dir=\"\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-scope"
+      ]
+    },
+    {
+      "name": "720-cache-write-fatal",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-write",
+      "edits": [
+        {
+          "from": "tmp=\"$(mktemp \"$1/.role.XXXXXX\" 2>/dev/null)\" || return 0",
+          "to": "tmp=\"$(mktemp \"$1/.role.XXXXXX\" 2>/dev/null)\" || exit 1"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-write"
+      ]
+    },
+    {
+      "name": "720-cache-write-leftover",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-write",
+      "edits": [
+        {
+          "from": "2>/dev/null; } || rm -f \"$tmp\"",
+          "to": "2>/dev/null; }"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-write"
+      ]
+    },
+    {
+      "name": "720-cache-write-directory",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-write",
+      "edits": [
+        {
+          "from": "  [ ! -d \"$target\" ] || return 0\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-write"
+      ]
+    },
+    {
+      "name": "720-cache-owner-export",
+      "target": "bin/harness-status.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-owner",
+      "edits": [
+        {
+          "from": "    export HARNESS_FORGE_CACHE_DIR=\"$forge_cache\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-owner"
+      ]
+    },
+    {
+      "name": "720-cache-owner-inherited",
+      "target": "bin/harness-status.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-owner",
+      "edits": [
+        {
+          "from": "unset HARNESS_FORGE_CACHE_DIR\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-owner"
+      ]
+    },
+    {
+      "name": "720-cache-owner-backend",
+      "target": "bin/harness-status.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-owner",
+      "edits": [
+        {
+          "from": "2>/dev/null)\" = \"gitlab\" ]; then",
+          "to": "2>/dev/null)\" != \"\" ]; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-owner"
+      ]
+    },
+    {
+      "name": "720-cache-owner-cleanup",
+      "target": "bin/harness-status.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-owner",
+      "edits": [
+        {
+          "from": "    trap 'rm -rf \"$forge_cache\"' EXIT\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-owner"
+      ]
+    },
+    {
+      "name": "720-cache-pass-not-shared",
+      "target": "bin/harness-status.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-whole-pass",
+      "edits": [
+        {
+          "from": "    export HARNESS_FORGE_CACHE_DIR=\"$forge_cache\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-whole-pass"
+      ]
+    },
+    {
+      "name": "720-cache-age-renewed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-age",
+      "edits": [
+        {
+          "from": "      hits=\"$hits{",
+          "to": "      store_role \"$dir\" \"$scope\" \"$id\" \"$role\" \"$(jq -n now)\"\n      hits=\"$hits{"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-age"
+      ]
+    },
+    {
+      "name": "720-cache-owner-mktemp",
+      "target": "bin/harness-status.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-owner",
+      "edits": [
+        {
+          "from": "  if forge_cache=\"$(mktemp -d)\"; then\n",
+          "to": "  forge_cache=\"$(mktemp -d)\"\n  if true; then\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-owner"
+      ]
+    },
+    {
+      "name": "720-cache-read-at-write-time",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-read-at",
+      "edits": [
+        {
+          "from": "read_at: $at}",
+          "to": "read_at: now}"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-read-at"
+      ]
     }
   ]
 }

@@ -7,8 +7,9 @@
 #
 # Six verbs are implemented. Each is answered from GitLab's REST API with
 # `glab api <path> --method GET [--paginate]` and `jq`, never with another `glab` command, so no
-# default of a wrapped command matters and nothing is ever written. The whole answer is built before
-# it is printed, and a call that cannot be read fails the whole verb with nothing on stdout.
+# default of a wrapped command matters and nothing on GitLab is ever written (the only files this
+# script writes are the role cache's, below). The whole answer is built before it is printed, and a
+# call that cannot be read fails the whole verb with nothing on stdout.
 # `glab`'s own stderr passes through; the body of a failed call is never printed.
 #
 #   auth check                   GET user; requires a numeric id and prints `gitlab: signed in`,
@@ -66,8 +67,23 @@
 # projects/:id/members/all?per_page=100&user_ids[]=…, at most 50 ids per call, and matched on the
 # user id. Levels match exactly: 50 is OWNER, 40 is MEMBER, 30 is COLLABORATOR, everything else is
 # NONE. So is a user absent from the answer, one whose state is not `active`, and one whose
-# membership_state is present and not `active`; an id listed twice takes the lower level. Every
-# verb reads the roles afresh: nothing is cached between runs.
+# membership_state is present and not `active`; an id listed twice takes the lower level.
+#
+# Role cache: off unless the caller sets HARNESS_FORGE_CACHE_DIR to a directory it owns
+# (bin/harness-status.sh does, for one run). Without it every verb reads the roles afresh. One file
+# per user, gitlab-role-<id>.json, holds {scope, id, role, read_at}: scope is the project url (the
+# part of the issues' web_url before /-/), read_at is jq's `now` taken just before the member
+# lookup starts, one value for every entry of that lookup, so a slow answer or a late write does
+# not make a role look newer; when it cannot be taken, nothing is stored. Only roles from a
+# successful, validated member answer are written, NONE for an id it did not list included, each
+# through a temporary file and mv. The role is read fresh instead when:
+#   - the directory is not an absolute path to a directory of this user, is a symlink, or `ls -ld`
+#     does not report drwx------ for it (a trailing @ or . allowed, + not). One stderr line.
+#   - the file is not a regular file, is a symlink, or does not hold one object
+#   - scope or id differs, or role is not one of the four words
+#   - the age is not 0 to 900 seconds (a future time is ignored)
+#   - the issues of one answer do not all give the same, non-empty scope
+# A cache that cannot be read or written never fails a verb.
 #
 # Timestamps: only YYYY-MM-DDTHH:MM:SS, an optional fraction, then Z or ±HH:MM is accepted, and it
 # is printed as UTC whole seconds with a Z, the form callers compare as strings.
@@ -81,7 +97,8 @@
 #
 # Exit codes: 0 the answer is on stdout; 1 a call failed or returned something unreadable; 2 a
 # usage error, an unsupported field, or a verb not implemented; 127 `auth check` without glab.
-# Requires: glab (signed in to the project's host), jq, and git for the origin remote.
+# Requires: glab (signed in to the project's host), jq, and git for the origin remote; mktemp, ls,
+# mv and rm when a cache directory is set.
 set -uo pipefail
 export LC_ALL=C
 # With this set, glab prints the HTTP requests and responses, headers included, to stderr.
@@ -184,9 +201,9 @@ check_issues() {
   jq -e --arg host "$expected_host" "$JQ_DEFS"'all(.[]; (.web_url | urlhost) == $host)' <<<"$1" >/dev/null 2>&1 || wrong_host
 }
 
-# lookup_roles IDS: IDS is one user id per line (digits). Prints {"<id>": "<role>"} for every
+# read_roles IDS: IDS is one user id per line (digits). Prints {"<id>": "<role>"} for every
 # member the server returned; an id it did not return is absent, and the reader takes NONE.
-lookup_roles() {
+read_roles() {
   local id chunk="" n=0 page members=""
   for id in $1; do
     chunk="$chunk&user_ids[]=$id"
@@ -220,6 +237,101 @@ lookup_roles() {
            value: (map(.rank) | min
                    | if . == 50 then "OWNER" elif . == 40 then "MEMBER" elif . == 30 then "COLLABORATOR" else "NONE" end)})
     | from_entries' <<<"$members" 2>/dev/null || fail "the member list is not readable"
+}
+
+ROLE_CACHE_TTL=900
+
+# usable_cache_dir: prints HARNESS_FORGE_CACHE_DIR when its entries can be trusted, else fails.
+usable_cache_dir() {
+  local dir="$HARNESS_FORGE_CACHE_DIR" mode
+  # With a trailing / or /. the symlink test and ls would look at the link's target.
+  while :; do
+    case "$dir" in
+      ?*/) dir="${dir%/}" ;;
+      ?*/.) dir="${dir%/.}" ;;
+      *) break ;;
+    esac
+  done
+  case "$dir" in
+    /*) ;;
+    *) return 1 ;;
+  esac
+  [ ! -L "$dir" ] && [ -O "$dir" ] || return 1
+  mode="$(ls -ld "$dir" 2>/dev/null)" || return 1
+  # The leading d is what makes this a directory.
+  case "${mode%% *}" in
+    drwx------|drwx------@|drwx------.) printf '%s' "$dir" ;;
+    *) return 1 ;;
+  esac
+}
+
+# scope_of ISSUES: the project url that every issue's web_url starts with (the part before /-/),
+# or nothing when they do not all give the same one.
+scope_of() {
+  jq -r '[.[].web_url | if contains("/-/") then split("/-/")[0] else "" end] | unique
+    | if length == 1 then .[0] else "" end' <<<"$1" 2>/dev/null | tr -d '\r'
+}
+
+# cached_role FILE SCOPE ID: prints the role of a usable entry, or nothing.
+cached_role() {
+  [ ! -L "$1" ] && [ -f "$1" ] || return 0
+  jq -r -s --arg scope "$2" --arg id "$3" --argjson ttl "$ROLE_CACHE_TTL" '
+    (if length == 1 then .[0] else empty end)
+    | select(.scope == $scope and .id == ($id | tonumber))
+    | select(.role == "OWNER" or .role == "MEMBER" or .role == "COLLABORATOR" or .role == "NONE")
+    | (now - .read_at) as $age
+    | select($age >= 0 and $age <= $ttl)
+    | .role' "$1" 2>/dev/null | tr -d '\r'
+}
+
+# store_role DIR SCOPE ID ROLE READ_AT: writes one entry through a temporary file and mv. Best
+# effort.
+store_role() {
+  local target="$1/gitlab-role-$3.json" tmp
+  # mv would move the file into a directory, or through a link to one, instead of replacing it.
+  [ ! -d "$target" ] || return 0
+  tmp="$(mktemp "$1/.role.XXXXXX" 2>/dev/null)" || return 0
+  { jq -n -c --arg scope "$2" --arg id "$3" --arg role "$4" --argjson at "$5" \
+      '{scope: $scope, id: ($id | tonumber), role: $role, read_at: $at}' >"$tmp" 2>/dev/null \
+    && mv -f "$tmp" "$target" 2>/dev/null; } || rm -f "$tmp"
+}
+
+# lookup_roles IDS ISSUES: IDS as for read_roles, ISSUES the raw issues the answer is built from.
+# Prints {"<id>": "<role>"}, taking what it can from the role cache and reading the rest.
+lookup_roles() {
+  local id role dir="" scope="" hits="" ask="" fresh at=""
+  if [ -n "$1" ] && [ -n "${HARNESS_FORGE_CACHE_DIR:-}" ]; then
+    if dir="$(usable_cache_dir)"; then
+      scope="$(scope_of "$2")" || scope=""
+      [ -n "$scope" ] || dir=""
+    else
+      dir=""
+      echo "forge-gitlab.sh: HARNESS_FORGE_CACHE_DIR is not a private directory of this user, so no role is cached" >&2
+    fi
+  fi
+  for id in $1; do
+    role=""
+    if [ -n "$dir" ]; then
+      role="$(cached_role "$dir/gitlab-role-$id.json" "$scope" "$id")" || role=""
+    fi
+    if [ -n "$role" ]; then
+      hits="$hits{\"$id\":\"$role\"}
+"
+    else
+      ask="$ask$id
+"
+    fi
+  done
+  # Before the calls: the entries written below age from here.
+  if [ -n "$dir" ]; then at="$(jq -n now 2>/dev/null | tr -d '\r')" || at=""; fi
+  fresh="$(read_roles "$ask")" || exit 1
+  if [ -n "$dir" ] && [ -n "$at" ]; then
+    for id in $ask; do
+      role="$(jq -r --arg id "$id" '.[$id] // "NONE"' <<<"$fresh" | tr -d '\r')" \
+        && store_role "$dir" "$scope" "$id" "$role" "$at"
+    done
+  fi
+  jq -c -s 'add // {}' <<<"$hits$fresh" || fail "could not build the role list"
 }
 
 # wants FIELDS NAME: NAME is among the comma-separated FIELDS.
@@ -276,7 +388,7 @@ render_issues() {
   if wants "$fields" comments; then
     ids="$(jq -r -n "$JQ_DEFS"'[inputs | .notes? // [] | .[] | author_key | select(. != "")] | unique | .[]' <<<"$stream" | tr -d '\r')" \
       || fail "could not read the comment authors"
-    roles="$(lookup_roles "$ids")" || exit 1
+    roles="$(lookup_roles "$ids" "$raw")" || exit 1
   fi
   jq -n -c --arg fields "$fields" "$JQ_DEFS"'
     def reason($state; $events):
@@ -433,7 +545,7 @@ issue_authors() {
   open="$(jq -c '[.[] | select(.state == "opened")]' <<<"$all")" || fail "could not filter the issue list"
   ids="$(jq -r "$JQ_DEFS"'[.[] | author_key | select(. != "")] | unique | .[]' <<<"$open" | tr -d '\r')" \
     || fail "could not read the issue authors"
-  roles="$(lookup_roles "$ids")" || exit 1
+  roles="$(lookup_roles "$ids" "$open")" || exit 1
   lines="$(jq -r -n "$JQ_DEFS"'
     input as $issues | input as $roles
     | $issues[]

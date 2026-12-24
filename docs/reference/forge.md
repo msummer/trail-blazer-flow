@@ -464,8 +464,8 @@ empty line. **Timestamps** are accepted only as `YYYY-MM-DDTHH:MM:SS`, an option
 `Z` or `±HH:MM`, and printed as UTC whole seconds with `Z`; any other shape fails the verb.
 
 **Roles.** A comment's `authorAssociation`, and the association `issue authors` prints, are the
-author's access level on the project, matched on the numeric user id. Every verb reads them afresh:
-nothing is cached between runs.
+author's access level on the project, matched on the numeric user id. A verb reads them afresh unless
+its caller gives it a role cache (below).
 
 | Situation | Result |
 |---|---|
@@ -479,6 +479,32 @@ nothing is cached between runs.
 
 `issue authors` prints `unknown` for a username that is not wholly `[A-Za-z0-9._-]`, so it cannot
 forge a line; `--added-and-closed` does the same for an actor.
+
+**The role cache.** It saves lookups within one run, and is off unless `HARNESS_FORGE_CACHE_DIR` names
+a directory the caller owns. `harness-status.sh` is the one shipped script that sets it: when the
+backend is `gitlab` it makes a private temporary directory, exports it to the scripts it runs and
+removes it on exit. It drops an inherited value first, on either backend, and carries on without a
+cache when it cannot make the directory. A `find-planning-work.sh` run you start yourself uses no
+cache, so it reads every role afresh, unless you export a directory for it.
+
+There is one file per user, `gitlab-role-<id>.json`, holding `{scope, id, role, read_at}`: `scope` is
+the project URL (the part of an issue's `web_url` before `/-/`) and `read_at` a time taken just
+before the member lookup starts, the same for every entry of that lookup; when it cannot be taken,
+nothing is stored. Only roles from a successful, validated member answer are written, `NONE` for an
+id it did not list included, each through a temporary file and `mv`. A failed lookup writes nothing.
+The role is read fresh instead, and the cache never fails a verb:
+
+| Check | Rule |
+|---|---|
+| Directory | an absolute path, not a symlink, a directory of the current user, and `ls -ld` reports `drwx------` (a trailing `@` or `.` is allowed, `+` is not). Otherwise one stderr line and no cache |
+| File | a regular file, not a symlink, holding one object |
+| Content | `scope` and `id` match, and `role` is one of `OWNER`, `MEMBER`, `COLLABORATOR`, `NONE` |
+| Age | 0 to 900 seconds; a future time is ignored |
+| Answer | its issues all give the same, non-empty `scope` |
+
+On macOS `ls` marks a directory that has both extended attributes and an ACL with `@`, not `+`, so
+the directory rule does not catch an ACL there. The directory `harness-status.sh` makes is new and
+private; check the ACL of one you supply yourself.
 
 **Label events.** The plain form prints the time of each `add` or `remove` event for the label,
 oldest first. An event whose label is `null` (a deleted label) **fails** that form: callers use it to
@@ -502,7 +528,7 @@ what they print.
 |---|---|
 | `find-planning-work.sh` | works; it uses only the six verbs |
 | `find-implementation-work.sh` | reads, but no approval covers a plan (an otherwise good one ends `plan-edit-unreadable`); it never calls `issue comment-updated` |
-| `harness-status.sh` | the issue buckets work; `change list` is retried after 30 s, then `prs_query_unavailable` and `degraded: true`, and the "not implemented" line shows on stderr |
+| `harness-status.sh` | the issue buckets work, with a role cache for the run; `change list` is retried after 30 s, then `prs_query_unavailable` and `degraded: true`, and the "not implemented" line shows on stderr |
 | `harness-stop.sh` | works through `issue list --direct`; it still requires `gh` on the PATH and reports `stop=unknown`, which halts, without it; its `clear=` line names `gh` |
 | `merge-floor.sh` | exits 2 without `gh` on the PATH; with it, `change view` fails twice and it holds. It can never pass |
 | the doctor | the `WARN` on how the backend was chosen, sign-in lines that name `gh`, and every lifecycle label reported missing |

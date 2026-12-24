@@ -140,7 +140,10 @@
 # retries above + (#353) harness-stop.sh's own up to 1 retry. The per-issue fetch worst cases on
 # either discovery script are unchanged by this addition.
 #
-# Read-only. Used by the issue-cycle skill's closing report, and handy standalone:
+# Read-only against the forge and the repository. On the GitLab backend it also makes a private
+# temporary directory for the member-role cache, exports it as HARNESS_FORGE_CACHE_DIR to the
+# scripts it runs, and removes it on exit; an inherited value is dropped first, on every backend.
+# Used by the issue-cycle skill's closing report, and handy standalone:
 # "what is waiting on me?" Requires: bin/forge.sh next to this script (never found on the PATH) and
 # the forge CLI it drives (authenticated), jq, harness-stop.sh, and the other harness
 # scripts either on the PATH or next to this script (#408 — on Codex, bin/ is not on the PATH,
@@ -205,6 +208,17 @@ STOP_STATE_UNKNOWN="unknown"
 # exit (127), any other exit status, an rc/token disagreement, or stdout with no parseable
 # stop=<state> first line at all.
 STOP_STATE_UNAVAILABLE="unavailable"
+
+# The member-role cache of the GitLab backend (docs/reference/forge.md, "The GitLab mapping"). This
+# script owns it: one directory for this run, never one it inherited. Without one (mktemp failed)
+# the backend reads every role afresh. The check just below reports an unusable backend.
+unset HARNESS_FORGE_CACHE_DIR
+if [ "$("$FORGE" backend 2>/dev/null)" = "gitlab" ]; then
+  if forge_cache="$(mktemp -d)"; then
+    trap 'rm -rf "$forge_cache"' EXIT
+    export HARNESS_FORGE_CACHE_DIR="$forge_cache"
+  fi
+fi
 
 if ! "$FORGE" backend >/dev/null; then
   echo "harness-status.sh: no usable forge backend — see the forge.sh message above; nothing was queried" >&2
