@@ -1,7 +1,7 @@
 # ADR 0003: Forge layer and GitLab support
 
 - **Status:** Accepted, 2026-12-20; amended 2026-12-23 (#694, decisions 2 and 6; #695, decisions 1
-  and 2). Choices marked *pending probe* are settled by a live probe on a GitLab project and recorded
+  and 2) and 2026-12-24 (#720, decisions 3, 4 and 7). Choices marked *pending probe* are settled by a live probe on a GitLab project and recorded
   by amending this ADR.
 - **Verified against:** `main` at `b3a9599` (v3.8.1); `gh` call sites counted call by call and
   checked by a second pass; GitLab's public documentation (docs.gitlab.com, fetched 2026-12-20,
@@ -166,7 +166,7 @@ the Free tier, GitLab 16.0 or later. It maps to the contract as follows.
 | Contract | GitLab backend | State |
 |---|---|---|
 | Find work by label | Issues API with `labels` and `not[labels]`, paged to the end | Decided |
-| `authorAssociation` | Access level from `members/all`: Owner is `OWNER`, Maintainer is `MEMBER`, Developer is `COLLABORATOR`, anything lower is `NONE`. Cached per run. | Proposed; the threshold is the maintainer's call |
+| `authorAssociation` | Access level from `members/all`: Owner is `OWNER`, Maintainer is `MEMBER`, Developer is `COLLABORATOR`, anything lower is `NONE`. Cached per run. | Proposed; the threshold is the maintainer's call (see the 2026-12-24 amendment) |
 | Label and close events | Resource label events and resource state events, merged by time | Decided |
 | Numbers | `number` is the `iid`. Issues and changes are separate sequences, and `forge.sh` renders a reference (`#N` or `!N`). Branch names (`claude/<issue>-<slug>`) and the `(#<issue>)` title suffix stay. | Decided |
 | Closing an issue from a change | The same keyword in the description. The doctor checks that the project has not turned auto-close off. | Decided |
@@ -300,7 +300,7 @@ Stage 1, the layer, tracked in #684:
 Related: #698 (#713), which refuses `#`, `%` and `{` in a branch name that goes into an API path,
 and #705 (#710), which added the layer's consumer steps to the v3.9.0 migration note.
 
-Parts 1 to 5 shipped in v3.9.0. Stage 2 (GitLab) is not filed here.
+Parts 1 to 5 shipped in v3.9.0. Stage 2 (GitLab) is filed as #720 to #726.
 
 ## Amendment 2026-12-23: the skills' move onto the layer (#694)
 
@@ -330,3 +330,47 @@ three agent files, and two commands printed for a human to run. It is a lint, no
 **Decision 2, the doctor's report.** The doctor asks `forge.sh backend --how`, which prints the
 backend's name and `env`, `section` or `origin`. Plain `forge.sh backend` prints the name alone, as
 before.
+
+## Amendment 2026-12-24: the GitLab backend's read verbs (#720)
+
+The first part of stage 2 adds `bin/forge-gitlab.sh` with `auth check`, `repo info`, `issue list`,
+`issue view`, `issue authors` and `issue label-events`. "The GitLab mapping" in
+`docs/reference/forge.md` records the mapping; this amendment records where it settles or departs
+from the decisions above.
+
+**Decision 7, access levels.** The maintainer's call: a level is matched **exactly**. 50 is `OWNER`,
+40 is `MEMBER`, 30 is `COLLABORATOR`, and every other value, a higher or in-between one included, is
+`NONE`. So is a member who is not active. The levels are read with one `members/all` list call for
+several user ids (`user_ids[]`, at most 50 a call), not one call per user, so a user with no access
+is simply absent from the answer and no 404 body has to be interpreted. This part has no per-run
+cache: every verb reads the roles afresh.
+
+**Decision 4, comments.** A comment's `url` is the issue's `web_url` plus `#note_<id>`, and a GitLab
+comment carries no `includesCreatedEdit`. `find-implementation-work.sh` therefore cannot conclude
+that an approval covers a plan: the build path stays closed on GitLab until who may approve is
+settled (#722). That matters because a Reporter, whose role maps to `NONE`, can add labels on
+GitLab, `plan-approved` among them.
+
+**Label events.** An event whose label is `null` (a deleted label) fails the plain form of
+`issue label-events`, which exists to withhold an approval, and is skipped by
+`--added-and-closed`, which only grants one.
+
+**The host.** `glab` uses `gitlab.com` when it has no signed-in host for the directory. Every
+`web_url` in an answer must therefore be on the expected host (`GITLAB_HOST`, `GITLAB_URI` or
+`GITLAB_URL`, else the `origin` remote's), or the verb fails.
+
+**`auth check`** reads `user` through the API and prints one fixed line, `gitlab: signed in`,
+instead of a CLI status report.
+
+**Decision 3, verbs not yet implemented.** Every other verb exits 2 on this backend, the status the
+contract already gives a backend that refuses a verb, and makes no call. A failed call exits 1.
+
+**Other differences for a caller.** `issue list` and `issue view` accept nine fields only; a label or
+milestone spelled `none` or `any` is refused, because GitLab gives those words a meaning; and an
+answer is built from several calls, so the backend's process is not the host command's own.
+
+**Probes.** Not confirmed against a live GitLab: the `user_ids[]` spelling, how a deleted label
+appears in the events, `source_commit` on a close by commit, and GitLab 16.0. `dev/live/gitlab-read.sh`
+checks the first. If one of the others is wrong, an older instance's answer fails the verb, a close by
+commit reads `NOT_PLANNED`, or (a deleted label that keeps its name) nothing changes.
+

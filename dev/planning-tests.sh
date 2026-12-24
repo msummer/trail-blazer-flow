@@ -12,7 +12,9 @@
 # tracker projection, bin/tracker-sync.sh, via Part 17 (the real script, with a stub `gh`, `git`
 # and `date` — see build_tracker_env below), and the full-auto order check, bin/full-auto-order.sh,
 # via Part 19 (a copy of the script beside copies of forge.sh and forge-github.sh, with a stub `gh`,
-# `git`, `date` and `sleep` — see build_fao_env below) — not
+# `git`, `date` and `sleep` — see build_fao_env below), and the GitLab backend, bin/forge-gitlab.sh,
+# with the opt-in live suite dev/live/gitlab-read.sh, via Part 20 (a fake `glab` that behaves like
+# the server — see build_fake_glab below) — not
 # this repo's own gate (that's dev/selfcheck.sh +
 # dev/selfcheck-tests.sh) and not the consumer doctor's harness (dev/doctor-tests.sh). Builds
 # throwaway fixture directories under mktemp, with a stub `gh` on PATH, and runs the REAL script(s)
@@ -36,8 +38,10 @@
 # case, a `== summary: N pass, M fail ==` footer, exit 0 iff nothing failed; a filter with no
 # match exits 1.
 #
-# Every write happens under one `mktemp -d` root, removed via an EXIT trap. Parts 1-17 need no git
-# fixture (Part 18, the forge layer, builds small real repos — see its own comment) — (#353) bin/harness-status.sh now also shells out to harness-stop.sh, but the canned
+# Every write happens under one `mktemp -d` root, removed via an EXIT trap (but the live suite that
+# Part 20 runs makes, and removes, a temporary directory of its own). Parts 1-17 need no git
+# fixture (Part 18, the forge layer, and Part 20, the GitLab backend, build small real repos — see
+# their own comments) — (#353) bin/harness-status.sh now also shells out to harness-stop.sh, but the canned
 # build_stub_stop stand-in that shadows it needs none either, so neither script under test ever
 # reaches a real `git` (Parts 16, 17 and 19 do call `git`, through a stub) — so each fixture
 # is just a directory holding a stub `gh` (offline, deterministic) plus the JSON payloads it
@@ -14976,8 +14980,8 @@ case_forge_backend_env_github_outside_repo() {
 }
 
 # forge-backend-env-beats-section-and-origin — HARNESS_FORGE wins over a `## Forge` section naming
-# gitlab and a gitlab.com origin: the answer is github, not the gitlab "not installed" refusal.
-# mutant:689-forge-env-skip — with the rung skipped the section decides, and gitlab is refused.
+# gitlab and a gitlab.com origin: the answer is github, not gitlab.
+# mutant:689-forge-env-skip — with the rung skipped the section decides, and prints gitlab.
 case_forge_backend_env_beats_section_and_origin() {
   local dir repo; dir="$(mk_fixture forge-backend-env-beats-section-and-origin)"
   repo="$(forge_mk_repo "$dir" repo "https://gitlab.com/o/r.git")"
@@ -15014,13 +15018,13 @@ case_forge_backend_section_beats_unknown_origin() {
 }
 
 # forge-backend-section-beats-known-origin — a section naming gitlab beats a github.com origin: the
-# answer is the gitlab "not installed" refusal, not github.
+# answer is gitlab, not github.
 # mutant:689-forge-section-skip — with the rung skipped the github.com origin decides (prints github).
 case_forge_backend_section_beats_known_origin() {
   local dir repo; dir="$(mk_fixture forge-backend-section-beats-known-origin)"
   repo="$(forge_mk_repo "$dir" repo "https://github.com/o/r.git")"
   forge_claude "$repo" "$(printf '## Forge\n\n```\nhost: gitlab\n```')"
-  expect_no_backend "$dir" "$repo" unset "not installed"
+  expect_backend "$dir" "$repo" unset "gitlab"
 }
 
 # forge-backend-section-malformed — each malformed `## Forge` section exits 3 naming its reason
@@ -15097,13 +15101,11 @@ case_forge_backend_origin_lookalikes() {
   done
 }
 
-# forge-backend-gitlab-not-installed — a gitlab.com origin names the gitlab backend, which this
-# slice does not ship: exit 3 saying so, empty stdout.
-# mutant:689-forge-backend-file-unchecked — drops the check that the backend file exists.
-case_forge_backend_gitlab_not_installed() {
-  local dir repo; dir="$(mk_fixture forge-backend-gitlab-not-installed)"
+# forge-backend-gitlab-origin — a gitlab.com origin names the gitlab backend.
+case_forge_backend_gitlab_origin() {
+  local dir repo; dir="$(mk_fixture forge-backend-gitlab-origin)"
   repo="$(forge_mk_repo "$dir" repo "https://gitlab.com/o/r.git")"
-  expect_no_backend "$dir" "$repo" unset "not installed"
+  expect_backend "$dir" "$repo" unset "gitlab"
 }
 
 # forge-backend-no-origin — a repository with no origin remote and no section exits 3.
@@ -15194,7 +15196,8 @@ case_forge_backend_found_in_own_dir() {
 }
 
 # forge-backend-missing-beside-copy — a copy of forge.sh with no forge-github.sh beside it exits 3
-# "not installed" even though a working backend exists elsewhere on PATH.
+# "not installed" even though a working backend exists elsewhere on PATH; so does a copy with only
+# forge-github.sh beside it, asked for gitlab through HARNESS_FORGE or through --host.
 # mutant:689-forge-backend-file-unchecked — without the existence check the exec fails differently.
 case_forge_backend_missing_beside_copy() {
   local dir; dir="$(mk_fixture forge-backend-missing-beside-copy)"
@@ -15203,10 +15206,20 @@ case_forge_backend_missing_beside_copy() {
   chmod +x "$dir/copy/forge.sh"
   forge_script_override="$dir/copy/forge.sh"
   forge_run "$dir" "$dir" "set:github" backend
-  forge_script_override=""
   expect_rc 3
   expect_empty_out
   expect_err "not installed"
+  cp "$root/bin/forge-github.sh" "$dir/copy/forge-github.sh"
+  chmod +x "$dir/copy/forge-github.sh"
+  forge_run "$dir" "$dir" "set:gitlab" backend
+  expect_rc 3
+  expect_empty_out
+  expect_err "backend 'gitlab' is not installed"
+  forge_run "$dir" "$dir" "set:github" auth check --host gitlab
+  expect_rc 3
+  expect_empty_out
+  expect_err "backend 'gitlab' is not installed"
+  forge_script_override=""
 }
 
 # forge-list-initial-argv — the needs_initial_plan intent maps to exactly one gh issue list call:
@@ -16931,8 +16944,9 @@ case_forge_repo_list_argv() {
 
 # forge-host-choice (#694) — --host names the backend over every other rung: a HARNESS_FORGE value
 # (the other host, or a bad one), a `## Forge` section and a gitlab origin, and no origin or
-# repository at all. `--host gitlab`, with no such backend installed, exits 3 with no CLI call even
-# when HARNESS_FORGE says github.
+# repository at all. `--host gitlab` reaches the GitLab backend even when HARNESS_FORGE says github:
+# `auth check` makes its one glab call and no gh call, and `repo create` and `repo list`, which that
+# backend does not implement, exit 2 with no CLI call.
 # mutant:694-forge-host-ignored — --host is consumed and then not used.
 # mutant:694-forge-host-after-env — HARNESS_FORGE is tried before --host.
 case_forge_host_choice() {
@@ -16951,15 +16965,18 @@ case_forge_host_choice() {
   expect_rc 0
   expect_argv "$dir" '<repo><list>'
   rm -f "$dir/.argv-calls"
+  build_fake_glab "$dir"
+  printf '{"id":1}\n' > "$dir/user.json"
   forge_run "$dir" "$dir" "set:github" auth check --host gitlab
-  expect_rc 3
-  expect_empty_out
-  expect_err "backend 'gitlab' is not installed"
+  expect_rc 0
+  gl_log "$dir" '<api><user><--method><GET>'
+  rm -f "$dir/.glab-calls"
   forge_run "$dir" "$dir" "set:github" repo create demo --private --host gitlab
-  expect_rc 3
+  expect_rc 2
   forge_run "$dir" "$dir" "set:github" repo list --host gitlab
-  expect_rc 3
-  if [ -e "$dir/.argv-calls" ]; then __ok=0; __why="${__why}--host gitlab: the CLI was called\n"; fi
+  expect_rc 2
+  if [ -e "$dir/.argv-calls" ]; then __ok=0; __why="${__why}--host gitlab: gh was called\n"; fi
+  if [ -e "$dir/.glab-calls" ]; then __ok=0; __why="${__why}--host gitlab: glab was called for an unimplemented verb\n"; fi
 }
 
 # forge-reject-part6-issue (#694) — every shape the issue additions do not accept exits 2 from
@@ -19613,6 +19630,1554 @@ case_fao_self_authored_plain_user() {
 }
 
 # ---------------------------------------------------------------------------------------------
+# Part 20 (#720), against bin/forge-gitlab.sh — the GitLab backend, reached through bin/forge.sh —
+# and dev/live/gitlab-read.sh, the opt-in live suite. Every case name starts "gl-". The backend
+# meets a fake glab (build_fake_glab) that serves raw GitLab-shaped JSON and behaves like the
+# server; scripts run from one shared scratch repository whose origin is on gitlab.com, so the
+# backend is chosen the way a consumer's would be (gl_run unsets HARNESS_FORGE, which the mutant
+# driver sets for every suite run). Cases named gl-contract- run a verb on both backends: the
+# GitHub side answers from fixture JSON (build_contract_gh), so they pin the documented contract,
+# not a live gh.
+#
+# build_fake_glab DIR — an executable DIR/glab that accepts only
+# `api <path> --method GET [--paginate]`; anything else exits 1. Every call is logged to
+# DIR/.glab-calls as <arg><arg>..., and DIR/.glab-env gets a line when GLAB_DEBUG_HTTP reaches it.
+# It serves DIR/user.json, project.json, issues.json (the issue view picks from it by iid),
+# notes-<iid>.json, state-events-<iid>.json, label-events-<iid>.json and members.json (a missing
+# list file is an empty list, a missing object a 404). Like the server it applies state, labels,
+# not[labels] and user_ids[] — not milestone, so a case sees the backend's own milestone filter —
+# and pages: DIR/page-size sets the page length, DIR/page-style is `merged` (one array, the
+# default) or `concat` (one array per page), and without --paginate only the first page comes back.
+# DIR/ignore-filters and DIR/ignore-user-ids make it ignore those filters. A call to <site> (user,
+# project, issues, issue, notes, state-events, label-events, members) fails when
+# DIR/reject-<site> or reject-<site>-once exists: the file's text is the HTTP status (`network`
+# for no response at all), the body goes to stdout, a message to stderr, exit 1. DIR/raw-<site>
+# replaces the answer with the file's bytes. DIR/partial-<site> makes the call print a valid answer
+# (the object, or the list's first page only), then a message to stderr, and exit 1, as a paged
+# call that fails part way does.
+build_fake_glab() {
+  local dir="$1" tmpl="$dir/glab.tmpl"
+  {
+    printf '#!%s\n' "$bash_bin"
+    cat <<'EOF'
+d="__DIR__"
+{ printf '<%s>' "$@"; printf '\n'; } >> "$d/.glab-calls"
+if [ -n "${GLAB_DEBUG_HTTP+x}" ]; then echo debug >> "$d/.glab-env"; fi
+[ "$#" -eq 4 ] || [ "$#" -eq 5 ] || exit 1
+[ "$1" = "api" ] && [ "$3" = "--method" ] && [ "$4" = "GET" ] || exit 1
+paginate=0
+if [ "$#" -eq 5 ]; then
+  [ "$5" = "--paginate" ] || exit 1
+  paginate=1
+fi
+route="${2%%\?*}"
+query=""
+case "$2" in *\?*) query="${2#*\?}" ;; esac
+state=""; labels=""; nots=""; ids=""; size=100
+set -f
+old_ifs="$IFS"; IFS='&'
+for kv in $query; do
+  k="${kv%%=*}"; v="${kv#*=}"
+  case "$k" in
+    state) state="$v" ;;
+    labels) labels="$v" ;;
+    "not[labels]") nots="$v" ;;
+    per_page) size="$v" ;;
+    "user_ids[]") ids="$ids$v," ;;
+  esac
+done
+IFS="$old_ifs"
+iid="${route#projects/:id/issues/}"
+iid="${iid%%/*}"
+case "$route" in
+  user) site=user ;;
+  projects/:id) site=project ;;
+  projects/:id/issues) site=issues ;;
+  projects/:id/issues/*/notes) site=notes ;;
+  projects/:id/issues/*/resource_state_events) site=state-events ;;
+  projects/:id/issues/*/resource_label_events) site=label-events ;;
+  projects/:id/issues/*) site=issue ;;
+  projects/:id/members/all) site=members ;;
+  *) site=unknown ;;
+esac
+refuse() {
+  if [ "$1" != "network" ]; then printf '{"message":"%s"}\n' "$1"; fi
+  echo "fake-glab: HTTP $1" >&2
+  exit 1
+}
+if [ -f "$d/reject-$site-once" ]; then
+  status="$(cat "$d/reject-$site-once")"
+  rm -f "$d/reject-$site-once"
+  refuse "${status:-500}"
+fi
+if [ -f "$d/reject-$site" ]; then
+  status="$(cat "$d/reject-$site")"
+  refuse "${status:-500}"
+fi
+if [ -f "$d/raw-$site" ]; then cat "$d/raw-$site"; exit 0; fi
+partial=0
+if [ -f "$d/partial-$site" ]; then partial=1; paginate=0; fi
+answered() {
+  [ "$partial" -eq 0 ] || { echo "fake-glab: a partial answer, then HTTP 502" >&2; exit 1; }
+  exit 0
+}
+case "$site" in
+  user|project)
+    [ -f "$d/$site.json" ] || refuse 404
+    cat "$d/$site.json"
+    answered ;;
+  issue)
+    out="$(jq -c --arg n "$iid" '.[] | select((.iid | tostring) == $n)' "$d/issues.json" 2>/dev/null)"
+    [ -n "$out" ] || refuse 404
+    printf '%s\n' "$out"
+    answered ;;
+  issues|members) file="$d/$site.json" ;;
+  notes|state-events|label-events) file="$d/$site-$iid.json" ;;
+  *) refuse 404 ;;
+esac
+doc='[]'
+[ ! -f "$file" ] || doc="$(cat "$file")"
+if [ "$site" = "issues" ] && [ ! -f "$d/ignore-filters" ]; then
+  doc="$(jq -c --arg state "$state" --arg labels "$labels" --arg nots "$nots" '
+    [ .[] | (.labels // []) as $l
+      | select($state == "" or $state == "all" or .state == $state)
+      | select(all($labels | split(",")[]; . as $w | $l | index($w) != null))
+      | select(all($nots | split(",")[]; . as $w | $l | index($w) == null)) ]' <<<"$doc")" || exit 1
+fi
+if [ "$site" = "members" ] && [ -n "$ids" ] && [ ! -f "$d/ignore-user-ids" ]; then
+  doc="$(jq -c --arg ids "$ids" '($ids | split(",") | map(select(length > 0) | tonumber)) as $w
+    | [ .[] | select(.id as $i | $w | index($i) != null) ]' <<<"$doc")" || exit 1
+fi
+[ ! -f "$d/page-size" ] || size="$(cat "$d/page-size")"
+if [ "$paginate" -eq 0 ]; then
+  jq -c --argjson n "$size" '.[0:$n]' <<<"$doc"
+elif [ -f "$d/page-style" ] && [ "$(cat "$d/page-style")" = "concat" ]; then
+  jq -cj --argjson n "$size" 'if length == 0 then . else . as $a | range(0; length; $n) as $i | $a[$i:$i + $n] end' <<<"$doc"
+else
+  jq -c . <<<"$doc"
+fi
+[ "$partial" -eq 0 ] || answered
+EOF
+  } > "$tmpl"
+  sed "s#__DIR__#$dir#g" "$tmpl" > "$dir/glab"
+  rm -f "$tmpl"
+  chmod +x "$dir/glab"
+}
+
+# build_gl_fixture DIR — the fake glab, a stub sleep, and a gh that only records that it was
+# called (DIR/.gh-calls): no GitLab case may reach it.
+build_gl_fixture() {
+  local dir="$1"
+  build_fake_glab "$dir"
+  build_stub_sleep "$dir"
+  printf '#!%s\necho "$*" >> %q\nexit 1\n' "$bash_bin" "$dir/.gh-calls" > "$dir/gh"
+  chmod +x "$dir/gh"
+}
+
+# gl_run DIR SCRIPT ARGS... — runs SCRIPT from the shared scratch repository (origin
+# https://gitlab.com/o/r.git, made once) with DIR first on PATH, the git configuration and HOME
+# isolated, and HARNESS_FORGE and the GITLAB_* variables unset. Leaves
+# $planning_out/$planning_err/$planning_rc. A case sets $gl_repo (another repository), $gl_forge
+# (HARNESS_FORGE), $gl_host, $gl_uri, $gl_url (GITLAB_HOST, GITLAB_URI, GITLAB_URL), $gl_debug
+# (GLAB_DEBUG_HTTP) or $gl_path (the whole PATH), and resets it afterwards.
+gl_repo=""
+gl_forge=""
+gl_host=""
+gl_uri=""
+gl_url=""
+gl_debug=""
+gl_path=""
+gl_run() {
+  local dir="$1" script="$2" shared="$tmpbase/gl-shared"
+  shift 2
+  [ -d "$shared/repo" ] || forge_mk_repo "$shared" repo "https://gitlab.com/o/r.git" >/dev/null
+  (
+    cd "${gl_repo:-$shared/repo}" || exit 97
+    unset HARNESS_FORGE CLAUDE_CONFIG_DIR GITLAB_HOST GITLAB_URI GITLAB_URL GITLAB_TOKEN GLAB_DEBUG_HTTP
+    export HOME="$shared/home" XDG_CONFIG_HOME="$shared/home/.config" GIT_CONFIG_GLOBAL="$shared/home/.gitconfig" GIT_CONFIG_NOSYSTEM=1
+    if [ -n "$gl_forge" ]; then export HARNESS_FORGE="$gl_forge"; fi
+    if [ -n "$gl_host" ]; then export GITLAB_HOST="$gl_host"; fi
+    if [ -n "$gl_uri" ]; then export GITLAB_URI="$gl_uri"; fi
+    if [ -n "$gl_url" ]; then export GITLAB_URL="$gl_url"; fi
+    if [ -n "$gl_debug" ]; then export GLAB_DEBUG_HTTP="$gl_debug"; fi
+    PATH="${gl_path:-$dir:$PATH}" exec "$bash_bin" "$script" "$@"
+  ) >"$dir/.stdout" 2>"$dir/.stderr"
+  planning_rc=$?
+  planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
+  planning_err="$(cat "$dir/.stderr" 2>/dev/null || true)"
+}
+
+# gl DIR ARGS... — `forge.sh ARGS...` through gl_run.
+gl() {
+  local dir="$1"
+  shift
+  gl_run "$dir" "$root/bin/forge.sh" "$@"
+}
+
+# Raw GitLab-shaped documents. A body or title argument is already JSON-escaped text.
+# gl_issue IID LABELS_JSON AUTHOR_JSON [STATE]
+gl_issue() {
+  printf '{"iid":%s,"title":"Issue %s","description":"Body %s","web_url":"https://gitlab.com/o/r/-/issues/%s","state":"%s","labels":%s,"author":%s,"milestone":null}' \
+    "$1" "$1" "$1" "$1" "${4:-opened}" "$2" "$3"
+}
+gl_user() { printf '{"id":%s,"username":"%s"}' "$1" "$2"; }
+# gl_note ID AUTHOR_JSON BODY CREATED [SYSTEM]
+gl_note() {
+  printf '{"id":%s,"author":%s,"body":"%s","created_at":"%s","system":%s}' "$1" "$2" "$3" "$4" "${5:-false}"
+}
+# gl_member ID LEVEL [STATE]
+gl_member() { printf '{"id":%s,"access_level":%s,"state":"%s"}' "$1" "$2" "${3:-active}"; }
+# gl_label_event ID ACTION LABEL|null USER CREATED
+gl_label_event() {
+  local label="null"
+  [ "$3" = "null" ] || label="{\"id\":1,\"name\":\"$3\"}"
+  printf '{"id":%s,"action":"%s","label":%s,"user":{"id":9,"username":"%s"},"created_at":"%s"}' "$1" "$2" "$label" "$4" "$5"
+}
+# gl_state_event ID STATE USER CREATED [MERGE_REQUEST_ID_JSON] [COMMIT_JSON]
+gl_state_event() {
+  printf '{"id":%s,"state":"%s","user":{"id":9,"username":"%s"},"created_at":"%s","source_merge_request_id":%s,"source_commit":%s}' \
+    "$1" "$2" "$3" "$4" "${5:-null}" "${6:-null}"
+}
+# gl_array ITEM... — the items as one JSON array.
+gl_array() {
+  local out="" item
+  for item in "$@"; do out="$out${out:+,}$item"; done
+  printf '[%s]\n' "$out"
+}
+
+# gl_team DIR — alice is Owner (50), bob Maintainer (40), carol Developer (30), dave Reporter (20);
+# eve (5) is no member. Also the signed-in user and the project.
+gl_team() {
+  local dir="$1"
+  gl_array "$(gl_member 1 50)" "$(gl_member 2 40)" "$(gl_member 3 30)" "$(gl_member 4 20)" > "$dir/members.json"
+  printf '{"id":1,"username":"alice","private_token":"USER-DOCUMENT-SENTINEL"}\n' > "$dir/user.json"
+  printf '{"id":7,"path_with_namespace":"o/r","web_url":"https://gitlab.com/o/r","default_branch":"main"}\n' > "$dir/project.json"
+}
+gl_alice() { gl_user 1 alice; }
+gl_bob() { gl_user 2 bob; }
+gl_carol() { gl_user 3 carol; }
+gl_dave() { gl_user 4 dave; }
+
+# Assertion helpers. gl_out EXPECTED — stdout is exactly EXPECTED. gl_no_out RC [NAME] — exit RC
+# with empty stdout. gl_log DIR EXPECTED — the call log is exactly EXPECTED. gl_no_calls DIR —
+# neither glab nor gh was called. gl_only_gets DIR — at least one call, and every one a GET.
+gl_out() {
+  [ "$planning_out" = "$1" ] || { __ok=0; __why="${__why}stdout: expected\n$1\ngot\n$planning_out\n"; }
+}
+gl_no_out() {
+  [ "$planning_rc" -eq "$1" ] || { __ok=0; __why="${__why}${2:-run}: rc expected $1, got $planning_rc\n"; }
+  [ -z "$planning_out" ] || { __ok=0; __why="${__why}${2:-run}: expected empty stdout, got: $planning_out\n"; }
+}
+gl_log() {
+  local actual
+  actual="$(cat "$1/.glab-calls" 2>/dev/null || true)"
+  [ "$actual" = "$2" ] || { __ok=0; __why="${__why}glab calls: expected\n$2\ngot\n$actual\n"; }
+}
+gl_no_calls() {
+  if [ -e "$1/.glab-calls" ]; then __ok=0; __why="${__why}glab was called\n"; fi
+  if [ -e "$1/.gh-calls" ]; then __ok=0; __why="${__why}gh was called\n"; fi
+}
+gl_only_gets() {
+  local other
+  [ -s "$1/.glab-calls" ] || { __ok=0; __why="${__why}no glab call was recorded\n"; return 0; }
+  other="$(grep -vE '^<api><[^>]*><--method><GET>(<--paginate>)?$' "$1/.glab-calls")"
+  [ -z "$other" ] || { __ok=0; __why="${__why}a call that is not a GET: $other\n"; }
+  if [ -e "$1/.gh-calls" ]; then __ok=0; __why="${__why}gh was called\n"; fi
+}
+
+# gl_buckets DIR — the shared planning fixture, two items to a page. Initial: #1 Owner, #2
+# Developer, #3 Reporter, #4 no access, #5 an author with no id; #6 no-plan, #7 needs-human, #8
+# closed. Awaiting review: #9 a Maintainer plan with nothing after it (behind a system note), #10
+# plan then a Developer comment (on the second page of notes), #11 plan then a Reporter comment,
+# #12 a plan marker from a Reporter, #13 and #14 also labelled plan-approved (added by a Maintainer
+# and by a Reporter), #15 plan-approved added after its plan and removed again.
+gl_buckets() {
+  local dir="$1" n plan='<!-- planner-plan -->\nthe plan'
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  printf '2\n' > "$dir/page-size"
+  gl_array \
+    "$(gl_issue 1 '[]' "$(gl_alice)")" \
+    "$(gl_issue 2 '[]' "$(gl_carol)")" \
+    "$(gl_issue 3 '[]' "$(gl_dave)")" \
+    "$(gl_issue 4 '[]' "$(gl_user 5 eve)")" \
+    "$(gl_issue 5 '[]' '{"username":"ghost-user"}')" \
+    "$(gl_issue 6 '["no-plan"]' "$(gl_alice)")" \
+    "$(gl_issue 7 '["needs-human"]' "$(gl_alice)")" \
+    "$(gl_issue 8 '[]' "$(gl_alice)" closed)" \
+    "$(gl_issue 9 '["plan-proposed"]' "$(gl_alice)")" \
+    "$(gl_issue 10 '["plan-proposed"]' "$(gl_alice)")" \
+    "$(gl_issue 11 '["plan-proposed"]' "$(gl_alice)")" \
+    "$(gl_issue 12 '["plan-proposed"]' "$(gl_alice)")" \
+    "$(gl_issue 13 '["plan-proposed","plan-approved"]' "$(gl_alice)")" \
+    "$(gl_issue 14 '["plan-proposed","plan-approved"]' "$(gl_alice)")" \
+    "$(gl_issue 15 '["plan-proposed"]' "$(gl_alice)")" > "$dir/issues.json"
+  for n in 9 11 13 14 15; do
+    gl_array "$(gl_note "${n}00" "$(gl_bob)" 'added ~plan-proposed label' 2026-01-02T09:00:00.000Z true)" \
+      "$(gl_note "${n}01" "$(gl_bob)" "$plan" 2026-01-02T10:00:00.123Z)" > "$dir/notes-$n.json"
+  done
+  gl_array "$(gl_note 1000 "$(gl_bob)" 'added ~plan-proposed label' 2026-01-02T09:00:00.000Z true)" \
+    "$(gl_note 1001 "$(gl_bob)" "$plan" 2026-01-02T10:00:00.123Z)" \
+    "$(gl_note 1002 "$(gl_carol)" 'please change step 2' 2026-01-03T10:00:00.000Z)" > "$dir/notes-10.json"
+  gl_array "$(gl_note 1101 "$(gl_bob)" "$plan" 2026-01-02T10:00:00.000Z)" \
+    "$(gl_note 1102 "$(gl_dave)" 'please change step 3' 2026-01-03T10:00:00.000Z)" > "$dir/notes-11.json"
+  gl_array "$(gl_note 1201 "$(gl_dave)" "$plan" 2026-01-02T10:00:00.000Z)" > "$dir/notes-12.json"
+  gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-03T00:00:00.000Z)" > "$dir/label-events-13.json"
+  gl_array "$(gl_label_event 2 add plan-approved dave 2026-01-03T00:00:00.000Z)" > "$dir/label-events-14.json"
+  gl_array "$(gl_label_event 3 add plan-proposed bob 2026-01-02T10:00:01.000Z)" \
+    "$(gl_label_event 4 add plan-approved bob 2026-01-03T00:00:00.000Z)" \
+    "$(gl_label_event 5 remove plan-approved bob 2026-01-04T00:00:00.000Z)" > "$dir/label-events-15.json"
+}
+
+# gl_expect_buckets — the buckets that are the same with and without --carry-over.
+gl_expect_buckets() {
+  expect_rc 0
+  expect_jq '.needs_initial_plan | map(.number)' '[1,2,3,4,5]'
+  expect_jq '.needs_initial_plan | map(.association)' '["OWNER","COLLABORATOR","NONE","NONE","MISSING"]'
+  expect_jq '.needs_initial_plan | map(.trusted_author)' '[true,true,false,false,false]'
+  expect_jq '.needs_initial_plan | map(.author)' '["alice","carol","dave","eve","ghost-user"]'
+  expect_jq '.untrusted_issue_authors | map(.number)' '[3,4,5]'
+  expect_jq '.needs_revision | map(.number)' '[10]'
+  expect_jq '.untrusted_comments | map(.number)' '[11,12]'
+  expect_jq '.counts.untrusted_comments' '2'
+  expect_jq '.counts.untrusted_plan_markers' '1'
+  expect_jq '.counts.plan_marker_quoters' '0'
+  expect_jq '[.counts.initial_query_unavailable, .counts.candidates_query_unavailable, .counts.author_association_unavailable, .counts.fetch_failures]' '[false,false,false,0]'
+}
+
+# gl-plan-buckets — find-planning-work.sh, unchanged, sorts the shared fixture into the expected
+# buckets, over lists that span more than one page, using GET calls only.
+# mutant:720-no-paginate — lists are read without --paginate, so only first pages arrive.
+# mutant:720-no-method-get — the calls carry no --method GET.
+case_gl_plan_buckets() {
+  local dir; dir="$(mk_fixture gl-plan-buckets)"
+  gl_buckets "$dir"
+  gl_run "$dir" "$root/bin/find-planning-work.sh"
+  gl_expect_buckets
+  expect_jq 'has("awaiting_approval")' 'false'
+  gl_only_gets "$dir"
+}
+
+# gl-plan-buckets-carried — the same fixture under --carry-over: #9 and #11 await approval (the
+# former bound to its note's url), #15 is withheld by its earlier approval, #13 and #14 are not
+# listed anywhere.
+case_gl_plan_buckets_carried() {
+  local dir; dir="$(mk_fixture gl-plan-buckets-carried)"
+  gl_buckets "$dir"
+  gl_run "$dir" "$root/bin/find-planning-work.sh" --carry-over
+  gl_expect_buckets
+  expect_jq '.awaiting_approval | map(.number)' '[9,11]'
+  expect_jq '.awaiting_approval[0].plan_url' '"https://gitlab.com/o/r/-/issues/9#note_901"'
+  expect_jq '.awaiting_approval[0].plan_created_at' '"2026-01-02T10:00:00Z"'
+  expect_jq '.counts.prior_approval_withheld' '1'
+  expect_jq '.counts.approval_events_unreadable' '0'
+  gl_only_gets "$dir"
+}
+
+# gl-plan-all-rejected — with every call rejected the planning run still exits 0, with empty
+# buckets and its three unavailable flags.
+case_gl_plan_all_rejected() {
+  local dir site; dir="$(mk_fixture gl-plan-all-rejected)"
+  build_gl_fixture "$dir"
+  for site in user project issues issue notes state-events label-events members; do
+    printf '503\n' > "$dir/reject-$site"
+  done
+  gl_run "$dir" "$root/bin/find-planning-work.sh" --carry-over
+  expect_rc 0
+  expect_jq '[.needs_initial_plan, .needs_revision, .awaiting_approval]' '[[],[],[]]'
+  expect_jq '[.counts.author_association_unavailable, .counts.initial_query_unavailable, .counts.candidates_query_unavailable]' '[true,true,true]'
+  gl_only_gets "$dir"
+}
+
+# gl-build-path-closed — find-implementation-work.sh on the same fixture never reports a plan as
+# covered, neither where a Maintainer nor where a Reporter added plan-approved: a GitLab comment
+# carries no includesCreatedEdit and its url no #issuecomment- id.
+# mutant:720-created-edit-false — every comment carries includesCreatedEdit: false.
+case_gl_build_path_closed() {
+  local dir; dir="$(mk_fixture gl-build-path-closed)"
+  gl_buckets "$dir"
+  gl_run "$dir" "$root/bin/find-implementation-work.sh"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.number)' '[13,14]'
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[null,null]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["plan-edit-unreadable","plan-edit-unreadable"]'
+  expect_jq '.counts.plan_edit_unreadable' '2'
+  gl_only_gets "$dir"
+}
+
+# gl_list_fixture DIR — five issues, each but #1 differing from the filter of the list cases in one
+# way: #2 carries the excluded label, #3 lacks the required one, #4 is closed, #5 has another
+# milestone title.
+gl_list_fixture() {
+  local dir="$1"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  cat > "$dir/issues.json" <<'EOF'
+[{"iid":1,"title":"one","description":null,"web_url":"https://gitlab.com/o/r/-/issues/1","state":"opened","labels":["want"],"author":{"id":1,"username":"alice"},"milestone":{"title":"v1 a&b"}},
+ {"iid":2,"title":"two","description":"d","web_url":"https://gitlab.com/o/r/-/issues/2","state":"opened","labels":["want","skip"],"author":{"id":1,"username":"alice"},"milestone":{"title":"v1 a&b"}},
+ {"iid":3,"title":"three","description":"d","web_url":"https://gitlab.com/o/r/-/issues/3","state":"opened","labels":[],"author":{"id":1,"username":"alice"},"milestone":{"title":"v1 a&b"}},
+ {"iid":4,"title":"four","description":"d","web_url":"https://gitlab.com/o/r/-/issues/4","state":"closed","labels":["want"],"author":{"id":1,"username":"alice"},"milestone":{"title":"v1 a&b"}},
+ {"iid":5,"title":"five","description":"d","web_url":"https://gitlab.com/o/r/-/issues/5","state":"opened","labels":["want"],"author":{"id":1,"username":"alice"},"milestone":{"title":"v1"}}]
+EOF
+}
+
+# gl-list-paths — the exact request of each list shape: the state, order and page size, then
+# labels, then not[labels], and with --direct the encoded milestone title last.
+case_gl_list_paths() {
+  local dir; dir="$(mk_fixture gl-list-paths)"
+  gl_list_fixture "$dir"
+  gl "$dir" issue list --state open --label want --label also --without-label skip --without-label other --json number
+  expect_rc 0
+  gl "$dir" issue list --direct --milestone 'v1 a&b' --state closed --label want --json number
+  expect_rc 0
+  gl "$dir" issue list --direct --state all --json number
+  expect_rc 0
+  gl_log "$dir" '<api><projects/:id/issues?scope=all&state=opened&order_by=created_at&sort=desc&per_page=100&labels=want,also&not[labels]=skip,other><--method><GET><--paginate>
+<api><projects/:id/issues?scope=all&state=closed&order_by=created_at&sort=desc&per_page=100&labels=want&milestone=v1%20a%26b><--method><GET><--paginate>
+<api><projects/:id/issues?scope=all&state=all&order_by=created_at&sort=desc&per_page=100><--method><GET><--paginate>'
+}
+
+# gl-list-page-styles — one merged array and one array per page read the same.
+case_gl_list_page_styles() {
+  local dir style; dir="$(mk_fixture gl-list-page-styles)"
+  gl_list_fixture "$dir"
+  printf '2\n' > "$dir/page-size"
+  for style in merged concat; do
+    printf '%s\n' "$style" > "$dir/page-style"
+    gl "$dir" issue list --direct --state all --json number
+    expect_rc 0
+    gl_out '[{"number":1},{"number":2},{"number":3},{"number":4},{"number":5}]'
+  done
+}
+
+# gl-list-empty-output — an answer with no document at all fails the verb; an empty array is an
+# empty list.
+# mutant:720-empty-output — zero documents read as an empty list.
+case_gl_list_empty_output() {
+  local dir; dir="$(mk_fixture gl-list-empty-output)"
+  build_gl_fixture "$dir"
+  : > "$dir/raw-issues"
+  gl "$dir" issue list --state open --json number
+  gl_no_out 1
+  printf '[]' > "$dir/raw-issues"
+  gl "$dir" issue list --state open --json number
+  expect_rc 0
+  gl_out '[]'
+}
+
+# gl-list-bad-answer — an answer that is not arrays of objects fails the verb.
+# mutant:720-element-object — elements need not be objects.
+# mutant:720-all-arrays — a document need not be an array.
+case_gl_list_bad_answer() {
+  local dir raw; dir="$(mk_fixture gl-list-bad-answer)"
+  build_gl_fixture "$dir"
+  for raw in '{"message":"x"}' '{}' 'not json' '[1]' '[] {}' '[null]'; do
+    printf '%s' "$raw" > "$dir/raw-issues"
+    gl "$dir" issue list --state open --json number
+    gl_no_out 1 "$raw"
+    expect_err "did not return a JSON array of objects"
+  done
+}
+
+# gl-list-server-ignores-filters — with a server that applies no filter, the backend's own state,
+# label and milestone filters still give the asked-for set.
+# mutant:720-filter-state — no client-side state filter.
+# mutant:720-filter-label — no client-side --label filter.
+# mutant:720-filter-without — no client-side --without-label filter.
+# mutant:720-filter-milestone — no client-side milestone filter.
+case_gl_list_server_ignores_filters() {
+  local dir; dir="$(mk_fixture gl-list-server-ignores-filters)"
+  gl_list_fixture "$dir"
+  : > "$dir/ignore-filters"
+  gl "$dir" issue list --state open --label want --without-label skip --json number
+  expect_rc 0
+  gl_out '[{"number":1},{"number":5}]'
+  gl "$dir" issue list --direct --milestone 'v1 a&b' --state open --label want --json number
+  expect_rc 0
+  gl_out '[{"number":1},{"number":2}]'
+  gl "$dir" issue list --direct --state closed --json number
+  expect_rc 0
+  gl_out '[{"number":4}]'
+}
+
+# gl-list-limit — the list is cut to --limit, 30 when absent; 0 is refused before any call.
+# mutant:720-limit-uncut — the list is not cut.
+case_gl_list_limit() {
+  local dir n=1 items=""; dir="$(mk_fixture gl-list-limit)"
+  build_gl_fixture "$dir"
+  while [ "$n" -le 31 ]; do
+    items="$items${items:+,}$(gl_issue "$n" '[]' "$(gl_alice)")"
+    n=$((n + 1))
+  done
+  printf '[%s]\n' "$items" > "$dir/issues.json"
+  gl "$dir" issue list --state open --json number
+  expect_rc 0
+  expect_jq 'length' '30'
+  gl "$dir" issue list --state open --json number --limit 2
+  expect_rc 0
+  gl_out '[{"number":1},{"number":2}]'
+  rm -f "$dir/.glab-calls"
+  gl "$dir" issue list --state open --json number --limit 0
+  gl_no_out 2
+  expect_err "forge-gitlab.sh: issue list: --limit 0 is not supported"
+  gl_no_calls "$dir"
+}
+
+# gl-list-refusals — a field outside the nine, and a label or milestone spelled none or any in any
+# case, exit 2 without a call.
+# mutant:720-reserved-words — none and any are passed to GitLab.
+# mutant:720-unknown-field — an unknown field is accepted.
+case_gl_list_refusals() {
+  local dir; dir="$(mk_fixture gl-list-refusals)"
+  build_gl_fixture "$dir"
+  gl "$dir" issue list --state open --json number,includesCreatedEdit
+  gl_no_out 2 field
+  expect_err "unknown JSON field 'includesCreatedEdit'"
+  gl "$dir" issue view 1 --json number,assignees
+  gl_no_out 2 view-field
+  gl "$dir" issue list --state open --label none --json number
+  gl_no_out 2 label-none
+  gl "$dir" issue list --state open --without-label ANY --json number
+  gl_no_out 2 without-any
+  gl "$dir" issue list --direct --milestone None --state open --json number
+  gl_no_out 2 milestone-none
+  gl "$dir" issue list --direct --state open --label Any --json number
+  gl_no_out 2 label-any
+  gl_no_calls "$dir"
+}
+
+# gl-list-fields — the nine fields, their names and values, and --jq over them.
+case_gl_list_fields() {
+  local dir; dir="$(mk_fixture gl-list-fields)"
+  gl_list_fixture "$dir"
+  gl "$dir" issue list --state open --label skip --json number,title,body,url,state,stateReason,author,labels,comments
+  expect_rc 0
+  expect_jq '.[0]' '{"number":2,"title":"two","body":"d","url":"https://gitlab.com/o/r/-/issues/2","state":"OPEN","stateReason":"","author":{"login":"alice"},"labels":[{"name":"want"},{"name":"skip"}],"comments":[]}'
+  gl "$dir" issue list --direct --state all --limit 1 --json body,state
+  gl_out '[{"body":"","state":"OPEN"}]'
+  gl "$dir" issue list --direct --state closed --json number,state
+  gl_out '[{"number":4,"state":"CLOSED"}]'
+  gl "$dir" issue list --state open --label want --json number --jq '.[].number'
+  expect_rc 0
+  gl_out '1
+2
+5'
+  gl "$dir" issue list --state open --label want --json number --jq '.[0].number # trailing comment'
+  expect_rc 0
+  gl_out '1'
+  gl "$dir" issue list --state open --json number --jq '.[] | nope'
+  gl_no_out 1 bad-filter
+}
+
+# gl-list-bad-issue — an issue whose shape the mapping cannot read fails the verb, whatever fields
+# were asked for.
+# mutant:720-label-strings — a label need not be a string.
+# mutant:720-labels-array — the labels need not be a list.
+# mutant:720-state-vocabulary — a state other than opened or closed is accepted.
+case_gl_list_bad_issue() {
+  local dir edit base; dir="$(mk_fixture gl-list-bad-issue)"
+  build_gl_fixture "$dir"
+  base="$(gl_array "$(gl_issue 1 '[]' "$(gl_alice)")")"
+  : > "$dir/ignore-filters"
+  for edit in '.[0].state = "locked"' '.[0].labels = [{"name":"no-plan"}]' 'del(.[0].labels)' \
+      '.[0].labels = {"a":"want"}' \
+      '.[0].iid = "1"' '.[0].iid = 1.5' '.[0].title = null' '.[0].description = 5'; do
+    jq -c "$edit" <<<"$base" > "$dir/issues.json"
+    gl "$dir" issue list --direct --state all --json number
+    gl_no_out 1 "$edit"
+    expect_err "an issue this backend cannot read"
+  done
+}
+
+# gl-view-bytes — a note body with markers, CRLF and non-ASCII text comes back unchanged, system
+# notes are dropped, and the url is the issue url plus #note_<id>.
+# mutant:720-system-notes — system notes are kept.
+case_gl_view_bytes() {
+  local dir want body='<!-- planner-plan -->\r\nPlan: caf\u00e9 — \"quoted\" \\ back\r\n\r\n<!-- harness-audit --> \t'
+  dir="$(mk_fixture gl-view-bytes)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_issue 3 '[]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_array "$(gl_note 11 "$(gl_alice)" 'added label' 2026-01-01T00:00:00Z true)" \
+    "$(gl_note 12 "$(gl_bob)" "$body" 2026-01-01T00:00:01Z)" > "$dir/notes-3.json"
+  gl "$dir" issue view 3 --json number,comments
+  expect_rc 0
+  expect_jq '.comments | length' '1'
+  want="$(printf '<!-- planner-plan -->\r\nPlan: caf\303\251 \342\200\224 "quoted" \\ back\r\n\r\n<!-- harness-audit --> \t')"
+  expect_jq '.comments[0]' "$(jq -cn --arg b "$want" \
+    '{author:{login:"bob"},authorAssociation:"MEMBER",body:$b,createdAt:"2026-01-01T00:00:01Z",url:"https://gitlab.com/o/r/-/issues/3#note_12"}')"
+  gl_log "$dir" '<api><projects/:id/issues/3><--method><GET>
+<api><projects/:id/issues/3/notes?order_by=created_at&sort=asc&per_page=100><--method><GET><--paginate>
+<api><projects/:id/members/all?per_page=100&user_ids[]=2><--method><GET><--paginate>'
+}
+
+# gl-view-times — offset and fractional timestamps are printed as UTC whole seconds, and comments
+# are ordered by that time, then by id; any other shape fails the verb.
+# mutant:720-time-offset — the offset is ignored.
+# mutant:720-time-shape — a timestamp of another shape is accepted.
+case_gl_view_times() {
+  local dir bad; dir="$(mk_fixture gl-view-times)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_issue 3 '[]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_array "$(gl_note 4 "$(gl_bob)" d 2026-01-02T00:00:00Z)" \
+    "$(gl_note 3 "$(gl_bob)" c 2026-01-02T00:00:00.999Z)" \
+    "$(gl_note 2 "$(gl_bob)" b 2026-01-01T18:45:00.5-05:30)" \
+    "$(gl_note 1 "$(gl_bob)" a 2026-01-02T01:30:00.000+02:00)" > "$dir/notes-3.json"
+  gl "$dir" issue view 3 --json comments
+  expect_rc 0
+  expect_jq '.comments | map([.body, .createdAt])' '[["a","2026-01-01T23:30:00Z"],["c","2026-01-02T00:00:00Z"],["d","2026-01-02T00:00:00Z"],["b","2026-01-02T00:15:00Z"]]'
+  for bad in '2026-01-02T00:00:00' '2026-01-02 00:00:00Z' '2026-01-02T00:00:00+0200' '2026-01-02T00:00:00Z ' '2026-01-02T00:00:00Z\n' '2026-01-02T00:00:00junkZ' 'yesterday'; do
+    gl_array "$(gl_note 1 "$(gl_bob)" a "$bad")" > "$dir/notes-3.json"
+    gl "$dir" issue view 3 --json comments
+    gl_no_out 1 "$bad"
+  done
+}
+
+# gl-view-note-shape — a note lacking a numeric id, a string body or creation time, or a boolean
+# system flag fails the verb.
+# mutant:720-note-shape — notes are not checked.
+case_gl_view_note_shape() {
+  local dir edit base; dir="$(mk_fixture gl-view-note-shape)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_issue 3 '[]' "$(gl_alice)")" > "$dir/issues.json"
+  base="$(gl_array "$(gl_note 1 "$(gl_bob)" a 2026-01-01T00:00:00Z)")"
+  for edit in 'del(.[0].system)' '.[0].system = "false"' '.[0].id = "1"' '.[0].body = null' 'del(.[0].created_at)'; do
+    jq -c "$edit" <<<"$base" > "$dir/notes-3.json"
+    gl "$dir" issue view 3 --json comments
+    gl_no_out 1 "$edit"
+  done
+}
+
+# gl-view-bad-answer — a single-object answer that is empty, an array, or more than one document
+# fails the verb.
+# mutant:720-one-object — the first document of several is taken.
+case_gl_view_bad_answer() {
+  local dir one raw; dir="$(mk_fixture gl-view-bad-answer)"
+  build_gl_fixture "$dir"
+  one="$(gl_issue 1 '[]' "$(gl_alice)")"
+  for raw in '' "[$one]" "$one $one" "$one {}"; do
+    printf '%s' "$raw" > "$dir/raw-issue"
+    gl "$dir" issue view 1 --json number
+    gl_no_out 1 "$raw"
+    expect_err "one JSON object"
+  done
+}
+
+# gl-view-wrong-iid — an answer for another issue than the one asked for fails the verb.
+# mutant:720-wrong-iid — the answered number is not compared.
+case_gl_view_wrong_iid() {
+  local dir; dir="$(mk_fixture gl-view-wrong-iid)"
+  build_gl_fixture "$dir"
+  gl_issue 2 '[]' "$(gl_alice)" > "$dir/raw-issue"
+  gl "$dir" issue view 1 --json number
+  gl_no_out 1
+  gl "$dir" issue view 2 --json number
+  expect_rc 0
+  gl_out '{"number":2}'
+}
+
+# gl-view-state-reason — the last closed event decides COMPLETED (a merge request or a commit) or
+# NOT_PLANNED; an open issue is REOPENED only when its last event says so.
+# mutant:720-source-commit — a commit does not count as completion.
+# mutant:720-first-closed — the first closed event decides instead of the last.
+# mutant:720-view-event-state — a state event need not name a state.
+case_gl_view_state_reason() {
+  local dir row want events; dir="$(mk_fixture gl-view-state-reason)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_issue 1 '[]' "$(gl_alice)" closed)" "$(gl_issue 2 '[]' "$(gl_alice)")" > "$dir/issues.json"
+  for row in \
+    "COMPLETED|$(gl_array "$(gl_state_event 1 closed bob 2026-01-01T00:00:00Z 55)")" \
+    "COMPLETED|$(gl_array "$(gl_state_event 1 closed bob 2026-01-01T00:00:00Z null '"abc123"')")" \
+    "NOT_PLANNED|$(gl_array "$(gl_state_event 1 closed bob 2026-01-01T00:00:00Z)")" \
+    "NOT_PLANNED|$(gl_array "$(gl_state_event 3 closed bob 2026-01-03T00:00:00Z)" "$(gl_state_event 2 reopened bob 2026-01-02T00:00:00Z)" "$(gl_state_event 1 closed bob 2026-01-01T00:00:00Z 55)")" \
+    "NOT_PLANNED|[]"; do
+    want="${row%%|*}"
+    events="${row#*|}"
+    printf '%s\n' "$events" > "$dir/state-events-1.json"
+    gl "$dir" issue view 1 --json state,stateReason
+    expect_rc 0
+    gl_out "{\"state\":\"CLOSED\",\"stateReason\":\"$want\"}"
+  done
+  for row in \
+    "REOPENED|$(gl_array "$(gl_state_event 2 reopened bob 2026-01-02T00:00:00Z)" "$(gl_state_event 1 closed bob 2026-01-01T00:00:00Z)")" \
+    "|$(gl_array "$(gl_state_event 1 reopened bob 2026-01-01T00:00:00Z)" "$(gl_state_event 2 closed bob 2026-01-02T00:00:00Z)")" \
+    "|[]"; do
+    want="${row%%|*}"
+    events="${row#*|}"
+    printf '%s\n' "$events" > "$dir/state-events-2.json"
+    gl "$dir" issue view 2 --json state,stateReason
+    expect_rc 0
+    gl_out "{\"state\":\"OPEN\",\"stateReason\":\"$want\"}"
+  done
+  printf '[{"state":"closed","created_at":"2026-01-01T00:00:00Z"}]\n' > "$dir/state-events-1.json"
+  gl "$dir" issue view 1 --json stateReason
+  gl_no_out 1 "event without id"
+  printf '[{"id":1,"created_at":"2026-01-01T00:00:00Z"}]\n' > "$dir/state-events-1.json"
+  gl "$dir" issue view 1 --json stateReason
+  gl_no_out 1 "event without state"
+}
+
+# gl_authors_fixture DIR AUTHOR_JSON... — one open issue per author, numbered from 1.
+gl_authors_fixture() {
+  local dir="$1" n=0 items="" author
+  shift
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  for author in "$@"; do
+    n=$((n + 1))
+    items="$items${items:+,}$(gl_issue "$n" '[]' "$author")"
+  done
+  printf '[%s]\n' "$items" > "$dir/issues.json"
+}
+
+# gl-roles-call-rejected — a member lookup that fails, with any status or none at all, fails the
+# verb: nobody is reported with a role.
+case_gl_roles_call_rejected() {
+  local dir status; dir="$(mk_fixture gl-roles-call-rejected)"
+  gl_authors_fixture "$dir" "$(gl_alice)"
+  gl_array "$(gl_note 1 "$(gl_alice)" a 2026-01-01T00:00:00Z)" > "$dir/notes-1.json"
+  for status in 401 403 404 429 500 network; do
+    printf '%s\n' "$status" > "$dir/reject-members"
+    gl "$dir" issue authors
+    gl_no_out 1 "authors $status"
+    gl "$dir" issue view 1 --json comments
+    gl_no_out 1 "view $status"
+    gl "$dir" issue list --state open --json comments
+    gl_no_out 1 "list $status"
+  done
+}
+
+# gl-roles-bad-answer — a member answer that is empty, no array, or holds an element without a
+# numeric id and access_level fails the verb.
+# mutant:720-member-shape — the elements are not checked.
+case_gl_roles_bad_answer() {
+  local dir raw; dir="$(mk_fixture gl-roles-bad-answer)"
+  gl_authors_fixture "$dir" "$(gl_alice)"
+  for raw in '' '{"id":1,"access_level":50}' 'oops' '[{"id":1,"state":"active"}]' '[{"access_level":50,"state":"active"}]' \
+      '[{"id":"1","access_level":50,"state":"active"}]' '[{"id":1,"access_level":"50","state":"active"}]'; do
+    printf '%s' "$raw" > "$dir/raw-members"
+    gl "$dir" issue authors
+    gl_no_out 1 "$raw"
+  done
+}
+
+# gl-roles-levels — 50, 40 and 30 are OWNER, MEMBER and COLLABORATOR; every other level, between
+# them or above, and a user the server does not return, is NONE.
+# mutant:720-level-owner-ge — 50 or more is OWNER.
+# mutant:720-level-member-ge — 40 or more is MEMBER.
+# mutant:720-level-collaborator-ge — 30 or more is COLLABORATOR.
+case_gl_roles_levels() {
+  local dir n=1 authors=()
+  dir="$(mk_fixture gl-roles-levels)"
+  while [ "$n" -le 10 ]; do
+    authors[${#authors[@]}]="$(gl_user "$n" "u$n")"
+    n=$((n + 1))
+  done
+  gl_authors_fixture "$dir" "${authors[@]}"
+  gl_array "$(gl_member 1 50)" "$(gl_member 2 40)" "$(gl_member 3 30)" "$(gl_member 4 35)" "$(gl_member 5 45)" \
+    "$(gl_member 6 60)" "$(gl_member 7 20)" "$(gl_member 8 10)" "$(gl_member 9 0)" > "$dir/members.json"
+  gl "$dir" issue authors
+  expect_rc 0
+  gl_out '1 OWNER u1
+2 MEMBER u2
+3 COLLABORATOR u3
+4 NONE u4
+5 NONE u5
+6 NONE u6
+7 NONE u7
+8 NONE u8
+9 NONE u9
+10 NONE u10'
+}
+
+# gl-roles-inactive — a member whose state is missing or not active, or whose membership_state is
+# present and not active, is NONE.
+# mutant:720-active-state — the state is not read.
+# mutant:720-membership-state — the membership_state is not read.
+case_gl_roles_inactive() {
+  local dir; dir="$(mk_fixture gl-roles-inactive)"
+  gl_authors_fixture "$dir" "$(gl_user 1 u1)" "$(gl_user 2 u2)" "$(gl_user 3 u3)" "$(gl_user 4 u4)" "$(gl_user 5 u5)" "$(gl_user 6 u6)"
+  printf '%s\n' '[{"id":1,"access_level":50,"state":"blocked"},{"id":2,"access_level":50},
+    {"id":3,"access_level":50,"state":"active","membership_state":"awaiting"},
+    {"id":4,"access_level":50,"state":"active","membership_state":null},
+    {"id":5,"access_level":50,"state":"active","membership_state":"active"},
+    {"id":6,"access_level":50,"state":"active"}]' > "$dir/members.json"
+  gl "$dir" issue authors
+  expect_rc 0
+  gl_out '1 NONE u1
+2 NONE u2
+3 NONE u3
+4 NONE u4
+5 OWNER u5
+6 OWNER u6'
+}
+
+# gl-roles-duplicate — an id listed twice takes the lower level, in either order.
+# mutant:720-duplicate-rule — the higher level wins.
+case_gl_roles_duplicate() {
+  local dir; dir="$(mk_fixture gl-roles-duplicate)"
+  gl_authors_fixture "$dir" "$(gl_user 1 u1)" "$(gl_user 2 u2)" "$(gl_user 3 u3)" "$(gl_user 4 u4)"
+  gl_array "$(gl_member 1 40)" "$(gl_member 1 30)" "$(gl_member 2 30)" "$(gl_member 2 50)" \
+    "$(gl_member 3 60)" "$(gl_member 3 40)" "$(gl_member 4 30)" "$(gl_member 4 50 blocked)" > "$dir/members.json"
+  gl "$dir" issue authors
+  expect_rc 0
+  gl_out '1 COLLABORATOR u1
+2 COLLABORATOR u2
+3 NONE u3
+4 NONE u4'
+}
+
+# gl-roles-no-author-id — an author or id that is missing or not a positive integer is MISSING in
+# `issue authors` and NONE on a comment, and is never looked up.
+# mutant:720-author-id — any number is taken for a user id.
+case_gl_roles_no_author_id() {
+  local dir n=0 notes="" author; dir="$(mk_fixture gl-roles-no-author-id)"
+  gl_authors_fixture "$dir" null '{"username":"b"}' '{"id":0,"username":"c"}' '{"id":-1,"username":"d"}' \
+    '{"id":1.5,"username":"e"}' '{"id":"1","username":"f"}'
+  for author in null '{"username":"b"}' '{"id":0,"username":"c"}' '{"id":-1,"username":"d"}' '{"id":1.5,"username":"e"}' '{"id":"1","username":"f"}'; do
+    n=$((n + 1))
+    notes="$notes${notes:+,}$(gl_note "$n" "$author" x 2026-01-01T00:00:00Z)"
+  done
+  printf '[%s]\n' "$notes" > "$dir/notes-1.json"
+  printf '[{"id":0,"access_level":50,"state":"active"},{"id":-1,"access_level":50,"state":"active"},{"id":1.5,"access_level":50,"state":"active"},{"id":1,"access_level":50,"state":"active"}]\n' > "$dir/members.json"
+  : > "$dir/ignore-user-ids"
+  gl "$dir" issue authors
+  expect_rc 0
+  gl_out '1 MISSING unknown
+2 MISSING b
+3 MISSING c
+4 MISSING d
+5 MISSING e
+6 MISSING f'
+  gl "$dir" issue view 1 --json comments
+  expect_rc 0
+  expect_jq '.comments | map(.authorAssociation) | unique' '["NONE"]'
+  expect_jq '.comments | map(.author.login)' '[null,"b","c","d","e","f"]'
+  if grep -qF -- 'members/all' "$dir/.glab-calls"; then __ok=0; __why="${__why}an unusable id was looked up\n"; fi
+}
+
+# gl-roles-chunks — more than 50 distinct authors are looked up in calls of at most 50 ids, a
+# server that ignores user_ids still matches on the id, and a rejected first lookup fails the verb
+# although the second would succeed.
+# mutant:720-chunk-rest — the ids after the last full chunk are never looked up.
+# mutant:720-chunk-capture — a failed lookup of a full chunk is carried on past.
+case_gl_roles_chunks() {
+  local dir n=1 members="" authors=()
+  dir="$(mk_fixture gl-roles-chunks)"
+  while [ "$n" -le 51 ]; do
+    authors[${#authors[@]}]="$(gl_user "$n" "u$n")"
+    members="$members${members:+,}$(gl_member "$n" 30)"
+    n=$((n + 1))
+  done
+  gl_authors_fixture "$dir" "${authors[@]}"
+  printf '[%s]\n' "$members" > "$dir/members.json"
+  gl "$dir" issue authors
+  expect_rc 0
+  [ "$(grep -c ' COLLABORATOR u' <<<"$planning_out")" = "51" ] || { __ok=0; __why="${__why}not all 51 authors read COLLABORATOR\n"; }
+  # How many ids each member lookup names, one number per call, in call order.
+  [ "$(grep -F 'members/all' "$dir/.glab-calls" | awk '{ print gsub(/user_ids\[\]=/, "") }' | tr '\n' ' ')" = "50 1 " ] \
+    || { __ok=0; __why="${__why}expected one lookup of 50 ids and one of 1\n"; }
+  : > "$dir/ignore-user-ids"
+  gl "$dir" issue authors
+  expect_rc 0
+  [ "$(grep -c ' COLLABORATOR u' <<<"$planning_out")" = "51" ] || { __ok=0; __why="${__why}with user_ids ignored: not all 51 read COLLABORATOR\n"; }
+  printf '500\n' > "$dir/reject-members-once"
+  gl "$dir" issue authors
+  gl_no_out 1 "first lookup rejected"
+  expect_err "fake-glab: HTTP 500"
+}
+
+# gl-roles-authors-lines — a username that is not wholly [A-Za-z0-9._-] prints as unknown, so it
+# cannot forge a line; no open issue prints nothing.
+# mutant:720-username-unsafe — any username is printed.
+case_gl_roles_authors_lines() {
+  local dir; dir="$(mk_fixture gl-roles-authors-lines)"
+  gl_authors_fixture "$dir" '{"id":1,"username":"a b"}' '{"id":1,"username":"x\n9 OWNER y"}' '{"id":1,"username":""}' '{"id":1,"username":"Ok.name_-9"}' '{"id":1,"username":"tail\n"}'
+  gl "$dir" issue authors
+  expect_rc 0
+  gl_out '1 OWNER unknown
+2 OWNER unknown
+3 OWNER unknown
+4 OWNER Ok.name_-9
+5 OWNER unknown'
+  [ "$(wc -l < "$dir/.stdout" | tr -d ' ')" = "5" ] || { __ok=0; __why="${__why}expected exactly five lines\n"; }
+  printf '[]\n' > "$dir/issues.json"
+  rm -f "$dir/.glab-calls"
+  gl "$dir" issue authors
+  expect_rc 0
+  gl_out ''
+  gl_log "$dir" '<api><projects/:id/issues?scope=all&state=opened&order_by=created_at&sort=desc&per_page=100><--method><GET><--paginate>'
+}
+
+# gl_events_fixture DIR — label events for plan-approved (two adds, one remove, out of order) and
+# another label, and state events holding two closes and a reopen.
+gl_events_fixture() {
+  local dir="$1"
+  build_gl_fixture "$dir"
+  gl_array "$(gl_label_event 3 add plan-approved carol 2026-01-05T02:00:00.000+02:00)" \
+    "$(gl_label_event 1 add plan-approved bob 2026-01-01T00:00:00.500Z)" \
+    "$(gl_label_event 2 remove plan-approved bob 2026-01-03T00:00:00Z)" \
+    "$(gl_label_event 4 add other bob 2026-01-02T00:00:00Z)" > "$dir/label-events-7.json"
+  gl_array "$(gl_state_event 1 closed dave 2026-01-02T00:00:00.000Z)" \
+    "$(gl_state_event 2 reopened dave 2026-01-02T12:00:00Z)" \
+    "$(gl_state_event 3 closed 'x y' 2026-01-06T00:00:00Z)" > "$dir/state-events-7.json"
+}
+
+# gl-events-plain — the times of the label's add and remove events, oldest first, and nothing of
+# another label.
+case_gl_events_plain() {
+  local dir; dir="$(mk_fixture gl-events-plain)"
+  gl_events_fixture "$dir"
+  printf '2\n' > "$dir/page-size"
+  gl "$dir" issue label-events 7 plan-approved
+  expect_rc 0
+  gl_out '2026-01-01T00:00:00Z
+2026-01-03T00:00:00Z
+2026-01-05T00:00:00Z'
+  gl_log "$dir" '<api><projects/:id/issues/7/resource_label_events?per_page=100><--method><GET><--paginate>'
+  gl "$dir" issue label-events 7 absent
+  expect_rc 0
+  gl_out ''
+}
+
+# gl-events-closed — --added-and-closed: an add is `labeled`, a remove never is, the closes are
+# merged in by time, and an unsafe actor prints as unknown.
+# mutant:720-remove-labeled — a remove prints as labeled.
+case_gl_events_closed() {
+  local dir; dir="$(mk_fixture gl-events-closed)"
+  gl_events_fixture "$dir"
+  gl "$dir" issue label-events 7 plan-approved --added-and-closed
+  expect_rc 0
+  gl_out 'labeled 2026-01-01T00:00:00Z bob
+closed 2026-01-02T00:00:00Z dave
+labeled 2026-01-05T00:00:00Z carol
+closed 2026-01-06T00:00:00Z unknown'
+  gl_log "$dir" '<api><projects/:id/issues/7/resource_label_events?per_page=100><--method><GET><--paginate>
+<api><projects/:id/issues/7/resource_state_events?per_page=100><--method><GET><--paginate>'
+  printf '503\n' > "$dir/reject-state-events"
+  gl "$dir" issue label-events 7 plan-approved --added-and-closed
+  gl_no_out 1 "state events rejected"
+}
+
+# gl-events-null-label — a deleted label's event fails the plain form and is skipped by the other;
+# the plain form fails on a label object with no name too.
+# mutant:720-null-label — the plain form skips it too.
+# mutant:720-unnamed-label — the plain form accepts a label object with no name.
+case_gl_events_null_label() {
+  local dir; dir="$(mk_fixture gl-events-null-label)"
+  build_gl_fixture "$dir"
+  gl_array "$(gl_label_event 1 add null bob 2026-01-01T00:00:00Z)" \
+    "$(gl_label_event 2 add plan-approved bob 2026-01-02T00:00:00Z)" > "$dir/label-events-7.json"
+  gl "$dir" issue label-events 7 plan-approved
+  gl_no_out 1
+  gl "$dir" issue label-events 7 plan-approved --added-and-closed
+  expect_rc 0
+  gl_out 'labeled 2026-01-02T00:00:00Z bob'
+  printf '[{"id":1,"action":"add","created_at":"2026-01-01T00:00:00Z"}]\n' > "$dir/label-events-7.json"
+  gl "$dir" issue label-events 7 plan-approved
+  gl_no_out 1 "no label key"
+  printf '[{"id":1,"action":"add","label":{"id":1},"created_at":"2026-01-01T00:00:00Z"}]\n' > "$dir/label-events-7.json"
+  gl "$dir" issue label-events 7 plan-approved
+  gl_no_out 1 "label without a name"
+}
+
+# gl-events-bad — a label or state event list the verb cannot read fails it; a rejected call too.
+# mutant:720-event-shape — the label events are not checked.
+# mutant:720-state-event-shape — the state events of --added-and-closed are not checked.
+# mutant:720-added-closed-time — an unreadable time in --added-and-closed prints an empty answer.
+case_gl_events_bad() {
+  local dir edit base states; dir="$(mk_fixture gl-events-bad)"
+  build_gl_fixture "$dir"
+  base="$(gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-01T00:00:00Z)")"
+  for edit in '.[0].action = "rename"' 'del(.[0].id)' 'del(.[0].created_at)' '.[0].created_at = "soon"'; do
+    jq -c "$edit" <<<"$base" > "$dir/label-events-7.json"
+    gl "$dir" issue label-events 7 plan-approved
+    gl_no_out 1 "$edit"
+  done
+  printf '%s\n' "$base" > "$dir/label-events-7.json"
+  states="$(gl_array "$(gl_state_event 1 closed dave 2026-01-02T00:00:00Z)")"
+  for edit in 'del(.[0].state)' '.[0].state = null' 'del(.[0].id)' '.[0].created_at = "soon"'; do
+    jq -c "$edit" <<<"$states" > "$dir/state-events-7.json"
+    gl "$dir" issue label-events 7 plan-approved --added-and-closed
+    gl_no_out 1 "state event $edit"
+  done
+  printf '500\n' > "$dir/reject-label-events"
+  gl "$dir" issue label-events 7 plan-approved
+  gl_no_out 1 rejected
+}
+
+# gl-partial-answer — a call that prints a valid answer and then exits non-zero fails the verb: the
+# object, or the first page, is not the answer.
+# mutant:720-list-status — the exit status of a list call is not read.
+# mutant:720-object-status — the exit status of a single-object call is not read.
+case_gl_partial_answer() {
+  local dir row site; dir="$(mk_fixture gl-partial-answer)"
+  gl_authors_fixture "$dir" "$(gl_alice)"
+  gl_array "$(gl_note 1 "$(gl_alice)" a 2026-01-01T00:00:00Z)" > "$dir/notes-1.json"
+  gl_array "$(gl_state_event 1 closed bob 2026-01-01T00:00:00Z)" > "$dir/state-events-1.json"
+  gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-01T00:00:00Z)" > "$dir/label-events-1.json"
+  for row in \
+    "issues|issue list --state open --json number" \
+    "notes|issue view 1 --json comments" \
+    "issues|issue authors" \
+    "members|issue authors" \
+    "label-events|issue label-events 1 plan-approved" \
+    "label-events|issue label-events 1 plan-approved --added-and-closed" \
+    "state-events|issue label-events 1 plan-approved --added-and-closed" \
+    "project|repo info --json url" \
+    "issue|issue view 1 --json number" \
+    "user|auth check"; do
+    site="${row%%|*}"
+    : > "$dir/partial-$site"
+    # shellcheck disable=SC2086
+    gl "$dir" ${row#*|}
+    gl_no_out 1 "$row"
+    expect_err "fake-glab: a partial answer"
+    rm -f "$dir/partial-$site"
+  done
+}
+
+# gl-rejected-call — a rejected notes or state-events call fails `issue view` and `issue list`: no
+# comment list and no stateReason is built without it.
+# mutant:720-notes-capture — a failed notes call is carried on past.
+# mutant:720-state-capture — a failed state-events call is carried on past.
+case_gl_rejected_call() {
+  local dir row site; dir="$(mk_fixture gl-rejected-call)"
+  gl_authors_fixture "$dir" "$(gl_alice)"
+  for row in \
+    "notes|issue view 1 --json comments" \
+    "notes|issue list --state open --json number,comments" \
+    "state-events|issue view 1 --json stateReason" \
+    "state-events|issue list --state open --json number,stateReason"; do
+    site="${row%%|*}"
+    printf '503\n' > "$dir/reject-$site"
+    # shellcheck disable=SC2086
+    gl "$dir" ${row#*|}
+    gl_no_out 1 "$row"
+    expect_err "fake-glab: HTTP 503"
+    rm -f "$dir/reject-$site"
+  done
+}
+
+# gl-host-mismatch — an answer whose web_url is not an http(s) url on the origin's host fails the
+# verb, naming GITLAB_HOST.
+# mutant:720-host-check — an issue's host is not compared.
+# mutant:720-host-check-project — the project answer's host is not compared.
+case_gl_host_mismatch() {
+  local dir url; dir="$(mk_fixture gl-host-mismatch)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  for url in 'https://gitlab.example.invalid/o/r' 'https://gitlab.com.evil.invalid/o/r' 'https://gitlab.com@evil.invalid/o/r' \
+      'ftp://gitlab.com/o/r' 'gitlab.com/o/r' ''; do
+    gl_array "$(gl_issue 1 '[]' "$(gl_alice)")" | jq -c --arg u "$url/-/issues/1" '.[0].web_url = $u' > "$dir/issues.json"
+    jq -cn --arg u "$url" '{path_with_namespace: "o/r", web_url: $u, default_branch: "main"}' > "$dir/project.json"
+    gl "$dir" issue list --state open --json number
+    gl_no_out 1 "list $url"
+    expect_err "GITLAB_HOST"
+    gl "$dir" issue view 1 --json number
+    gl_no_out 1 "view $url"
+    gl "$dir" issue authors
+    gl_no_out 1 "authors $url"
+    gl "$dir" repo info --json url
+    gl_no_out 1 "info $url"
+  done
+}
+
+# gl-host-expected — the expected host is the first non-empty of GITLAB_HOST, GITLAB_URI and
+# GITLAB_URL, else the origin's, compared without scheme, user, port, path or case; with neither,
+# the verb fails.
+# mutant:720-host-env — the variables are not read.
+case_gl_host_expected() {
+  local dir url; dir="$(mk_fixture gl-host-expected)"
+  build_gl_fixture "$dir"
+  printf '{"path_with_namespace":"o/r","web_url":"http://Git.Example.invalid:8443/o/r","default_branch":"main"}\n' > "$dir/project.json"
+  gl "$dir" repo info --json nameWithOwner
+  gl_no_out 1 "origin only"
+  gl_host="https://user@git.example.INVALID:9999/path"
+  gl "$dir" repo info --json nameWithOwner
+  expect_rc 0
+  gl_host="git.example.invalid"; gl_uri="other.invalid"; gl_url="third.invalid"
+  gl "$dir" repo info --json nameWithOwner
+  expect_rc 0
+  gl_host=""; gl_uri="git.example.invalid"
+  gl "$dir" repo info --json nameWithOwner
+  expect_rc 0
+  gl_uri=""; gl_url="git.example.invalid"
+  gl "$dir" repo info --json nameWithOwner
+  expect_rc 0
+  gl_url=""
+  gl_forge="gitlab"
+  for url in 'git@git.example.invalid:o/r.git' 'ssh://git@GIT.example.invalid:2222/o/r.git' 'https://oauth2@git.example.invalid/o/r.git'; do
+    gl_repo="$(forge_mk_repo "$dir" "repo-${url%%[:@]*}" "$url")"
+    gl "$dir" repo info --json nameWithOwner
+    expect_rc 0
+  done
+  gl_repo="$(forge_mk_repo "$dir" bare)"
+  rm -f "$dir/.glab-calls"
+  gl "$dir" repo info --json nameWithOwner
+  gl_no_out 1 "no origin"
+  expect_err "GITLAB_HOST"
+  gl_no_calls "$dir"
+  gl_repo=""
+  gl_forge=""
+}
+
+# gl-auth-ok — a numeric user id prints one fixed line and nothing of the user document, and
+# GLAB_DEBUG_HTTP never reaches glab.
+# mutant:720-debug-env — GLAB_DEBUG_HTTP is passed on.
+case_gl_auth_ok() {
+  local dir; dir="$(mk_fixture gl-auth-ok)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  gl_debug=1
+  gl "$dir" auth check
+  gl_debug=""
+  expect_rc 0
+  gl_out 'gitlab: signed in'
+  expect_no_err "USER-DOCUMENT-SENTINEL"
+  gl_log "$dir" '<api><user><--method><GET>'
+  [ ! -e "$dir/.glab-env" ] || { __ok=0; __why="${__why}GLAB_DEBUG_HTTP reached glab\n"; }
+}
+
+# gl-auth-failed — a failed call, an answer without a numeric id and no answer at all exit 1 with
+# nothing on stdout; a failed call's body is not printed.
+# mutant:720-auth-id — the id is not checked.
+case_gl_auth_failed() {
+  local dir raw; dir="$(mk_fixture gl-auth-failed)"
+  build_gl_fixture "$dir"
+  printf '401\n' > "$dir/reject-user"
+  gl "$dir" auth check
+  gl_no_out 1 rejected
+  expect_err "fake-glab: HTTP 401"
+  expect_no_err '{"message"'
+  rm -f "$dir/reject-user"
+  for raw in '{"username":"a"}' '{"id":"1"}' '' '[{"id":1}]'; do
+    printf '%s' "$raw" > "$dir/raw-user"
+    gl "$dir" auth check
+    gl_no_out 1 "$raw"
+  done
+}
+
+# gl-auth-missing-tools — with no glab on PATH `auth check` exits 127 naming it and another verb
+# exits 1; with no jq an implemented verb exits 1.
+# mutant:720-auth-127 — a missing glab exits 1 from `auth check`.
+case_gl_auth_missing_tools() {
+  local dir tool; dir="$(mk_fixture gl-auth-missing-tools)"
+  mkdir -p "$dir/farm" "$dir/farm-glab"
+  for tool in bash dirname env git tr; do
+    ln -s "$(command -v "$tool")" "$dir/farm/$tool"
+    ln -s "$(command -v "$tool")" "$dir/farm-glab/$tool"
+  done
+  ln -s "$(command -v jq)" "$dir/farm/jq"
+  printf '#!%s\nexit 1\n' "$bash_bin" > "$dir/farm-glab/glab"
+  chmod +x "$dir/farm-glab/glab"
+  gl_path="$dir/farm"
+  gl "$dir" auth check
+  gl_no_out 127 "no glab"
+  expect_err "forge-gitlab.sh: glab (GitLab CLI) is not installed"
+  gl "$dir" issue authors
+  gl_no_out 1 "no glab, authors"
+  gl_path="$dir/farm-glab"
+  gl "$dir" auth check
+  gl_no_out 1 "no jq"
+  expect_err "jq is not installed"
+  gl "$dir" repo info --json url
+  gl_no_out 1 "no jq, info"
+  gl_path=""
+}
+
+# gl-info-fields — repo info maps the project, prints only the fields asked for, and prints an
+# empty line for a null --jq result, so a project with no default branch never yields "null".
+# mutant:720-null-jq — a null result prints as the word null.
+# mutant:720-branch-shape — the default branch need not be a string.
+case_gl_info_fields() {
+  local dir; dir="$(mk_fixture gl-info-fields)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  gl "$dir" repo info --json nameWithOwner,url,defaultBranchRef
+  expect_rc 0
+  expect_jq '.' '{"nameWithOwner":"o/r","url":"https://gitlab.com/o/r","defaultBranchRef":{"name":"main"}}'
+  gl "$dir" repo info --json defaultBranchRef --jq .defaultBranchRef.name
+  gl_out 'main'
+  gl_log "$dir" '<api><projects/:id><--method><GET>
+<api><projects/:id><--method><GET>'
+  printf '{"path_with_namespace":"o/r","web_url":"https://gitlab.com/o/r","default_branch":null}\n' > "$dir/project.json"
+  gl "$dir" repo info --json defaultBranchRef
+  gl_out '{"defaultBranchRef":{"name":""}}'
+  gl "$dir" repo info --json defaultBranchRef --jq .nope
+  expect_rc 0
+  [ "$(wc -c < "$dir/.stdout" | tr -d ' ')" = "1" ] || { __ok=0; __why="${__why}a null result is not exactly one empty line\n"; }
+  gl "$dir" repo info --json isPrivate
+  gl_no_out 2 "unknown field"
+  printf '{"web_url":"https://gitlab.com/o/r"}\n' > "$dir/project.json"
+  gl "$dir" repo info --json url
+  gl_no_out 1 "no path"
+  printf '{"path_with_namespace":"o/r","web_url":"https://gitlab.com/o/r","default_branch":5}\n' > "$dir/project.json"
+  gl "$dir" repo info --json defaultBranchRef
+  gl_no_out 1 "a default branch that is not a string"
+}
+
+# gl-unsupported-verbs — every verb this backend does not implement exits 2 with empty stdout, one
+# stderr line naming it, and no glab or gh call.
+# mutant:720-unsupported-exit — a verb that is not implemented exits 1.
+case_gl_unsupported_verbs() {
+  local dir row sha; dir="$(mk_fixture gl-unsupported-verbs)"
+  build_gl_fixture "$dir"
+  printf 'text\n' > "$dir/body"
+  sha="0123456789012345678901234567890123456789"
+  for row in \
+    "issue create --title t --body b" \
+    "issue comment-updated 5" \
+    "issue comment 7 --body x" \
+    "issue comment 7 --body-file $dir/body" \
+    "issue label-add 7 no-plan" \
+    "issue label-remove 7 no-plan" \
+    "issue block 7 8" \
+    "issue close 7" \
+    "issue provenance 7" \
+    "issue body-edited 7" \
+    "auth whoami" \
+    "repo protection o/r main" \
+    "repo create demo --private --host gitlab" \
+    "repo list --host gitlab" \
+    "label list --json name" \
+    "label ensure x --color ffffff --description d" \
+    "milestone list o/r" \
+    "snapshot branch o/r main" \
+    "snapshot checks o/r abc" \
+    "snapshot tree o/r abc" \
+    "snapshot blob o/r abc" \
+    "snapshot issues --state open --limit 5 --json number" \
+    "snapshot changes --state open --limit 5 --json number" \
+    "change list --state open --json number" \
+    "change view 1 --json number" \
+    "change checks 1 --json name" \
+    "change create --title t --body-file $dir/body" \
+    "change edit --body-file $dir/body" \
+    "change update-branch 1" \
+    "change merge 1 --squash --match-head-commit $sha" \
+    "ci runs --workflow w --commit $sha --event push --limit 1 --json status" \
+    "ci run-log 1"; do
+    # shellcheck disable=SC2086
+    gl "$dir" $row
+    gl_no_out 2 "$row"
+    expect_err "is not implemented for GitLab yet"
+    [ "$(wc -l < "$dir/.stderr" | tr -d ' ')" = "1" ] || { __ok=0; __why="${__why}$row: expected one stderr line, got: $planning_err\n"; }
+  done
+  gl_no_calls "$dir"
+}
+
+# gl-backend-how — gitlab is chosen by HARNESS_FORGE, by a `## Forge` section and by a gitlab.com
+# origin, and `backend --how` names which.
+case_gl_backend_how() {
+  local dir repo; dir="$(mk_fixture gl-backend-how)"
+  repo="$(forge_mk_repo "$dir" env "https://github.com/o/r.git")"
+  expect_how "$dir" "$repo" "set:gitlab" "gitlab env"
+  repo="$(forge_mk_repo "$dir" section "https://github.com/o/r.git")"
+  forge_claude "$repo" $'## Forge\n\n```\nhost: gitlab\n```'
+  expect_how "$dir" "$repo" unset "gitlab section"
+  repo="$(forge_mk_repo "$dir" origin "https://gitlab.com/o/r.git")"
+  expect_how "$dir" "$repo" unset "gitlab origin"
+}
+
+# build_contract_gh DIR — the GitHub side of the contract cases: an executable DIR/gh serving
+# DIR/repo-view.json, issue-list.json, issue-view.json, rest-issues.json and events.json, cut to
+# the --json fields as gh cuts them, with the call's --jq filter applied by the real jq.
+# `auth status` fails when DIR/reject-auth exists.
+build_contract_gh() {
+  local dir="$1" tmpl="$dir/gh.tmpl"
+  {
+    printf '#!%s\n' "$bash_bin"
+    cat <<'EOF'
+d="__DIR__"
+kind="$1 $2"
+json=""; jqf=""; prev=""
+for a in "$@"; do
+  case "$prev" in
+    --json) json="$a" ;;
+    --jq) jqf="$a" ;;
+  esac
+  prev="$a"
+done
+case "$kind" in
+  "auth status")
+    [ ! -f "$d/reject-auth" ] || exit 1
+    echo "Logged in"
+    exit 0 ;;
+  "repo view") file="$d/repo-view.json" ;;
+  "issue list") file="$d/issue-list.json" ;;
+  "issue view") file="$d/issue-view.json" ;;
+  "api repos/{owner}/{repo}/issues?state=open&per_page=100") file="$d/rest-issues.json" ;;
+  "api repos/{owner}/{repo}/issues/7/events?per_page=100") file="$d/events.json" ;;
+  *) exit 1 ;;
+esac
+doc="$(cat "$file")" || exit 1
+if [ -n "$json" ]; then
+  doc="$(jq -c --arg f "$json" '($f | split(",")) as $k
+    | def cut: with_entries(select(.key as $x | $k | index($x)));
+    if type == "array" then map(cut) else cut end' <<<"$doc")" || exit 1
+fi
+if [ -n "$jqf" ]; then
+  jq -r "$jqf" <<<"$doc"
+else
+  printf '%s\n' "$doc"
+fi
+EOF
+  } > "$tmpl"
+  sed "s#__DIR__#$dir#g" "$tmpl" > "$dir/gh"
+  rm -f "$tmpl"
+  chmod +x "$dir/gh"
+}
+
+# gl_contract DIR ARGS... — `forge.sh ARGS...` once per backend, each in the same fixture: the
+# GitLab run's stdout and status are left in $gl_side/$gl_side_rc, the GitHub run's in the planning
+# globals.
+gl_side=""
+gl_side_rc=0
+gl_contract() {
+  local dir="$1"
+  shift
+  gl "$dir" "$@"
+  gl_side="$planning_out"
+  gl_side_rc="$planning_rc"
+  gl_forge="github"
+  gl "$dir" "$@"
+  gl_forge=""
+}
+
+# gl_normal JSON — the document without what differs between hosts by design: the urls, and
+# GitHub's includesCreatedEdit, which the GitLab backend never emits.
+gl_normal() {
+  jq -cS 'def trim: del(.url) | if has("comments") then .comments |= map(del(.url, .includesCreatedEdit)) else . end;
+    if type == "array" then map(trim) else trim end' <<<"$1"
+}
+
+# gl_same NAME — both runs exited 0 and printed the same, non-empty text.
+gl_same() {
+  [ "$gl_side_rc" -eq 0 ] && [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}$1: rc gitlab $gl_side_rc, github $planning_rc\n"; }
+  [ -n "$gl_side" ] && [ "$gl_side" = "$planning_out" ] \
+    || { __ok=0; __why="${__why}$1: gitlab\n$gl_side\ngithub\n$planning_out\n"; }
+}
+
+# gl_contract_issue DIR — one issue with one comment, as each host stores it.
+gl_contract_issue() {
+  local dir="$1"
+  build_fake_glab "$dir"
+  build_contract_gh "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_issue 7 '["plan-proposed"]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_array "$(gl_note 901 "$(gl_bob)" 'a comment' 2026-01-02T12:00:00.250+02:00)" > "$dir/notes-7.json"
+  cat > "$dir/issue-view.json" <<'EOF'
+{"number":7,"title":"Issue 7","body":"Body 7","url":"https://github.com/o/r/issues/7","state":"OPEN","stateReason":"","author":{"login":"alice"},"labels":[{"name":"plan-proposed"}],"comments":[{"author":{"login":"bob"},"authorAssociation":"MEMBER","body":"a comment","createdAt":"2026-01-02T10:00:00Z","url":"https://github.com/o/r/issues/7#issuecomment-901","includesCreatedEdit":false}]}
+EOF
+  jq -c '[.]' "$dir/issue-view.json" > "$dir/issue-list.json"
+}
+
+# gl-contract-auth — `auth check` exits 0 signed in and 1 not signed in on both backends; its
+# stdout is the host's own.
+case_gl_contract_auth() {
+  local dir; dir="$(mk_fixture gl-contract-auth)"
+  build_fake_glab "$dir"
+  build_contract_gh "$dir"
+  gl_team "$dir"
+  gl_contract "$dir" auth check
+  [ "$gl_side_rc" -eq 0 ] && [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}signed in: rc gitlab $gl_side_rc, github $planning_rc\n"; }
+  printf '401\n' > "$dir/reject-user"
+  : > "$dir/reject-auth"
+  gl_contract "$dir" auth check
+  [ "$gl_side_rc" -eq 1 ] && [ "$planning_rc" -eq 1 ] || { __ok=0; __why="${__why}signed out: rc gitlab $gl_side_rc, github $planning_rc\n"; }
+}
+
+# gl-contract-info — `repo info` has the same keys and value types on both backends, and --jq
+# prints the same branch name.
+case_gl_contract_info() {
+  local dir a b shape='def shape: if type == "object" then with_entries(.value |= shape) elif type == "array" then (map(shape) | unique) else type end; shape'
+  dir="$(mk_fixture gl-contract-info)"
+  build_fake_glab "$dir"
+  build_contract_gh "$dir"
+  gl_team "$dir"
+  printf '{"nameWithOwner":"o/r","url":"https://github.com/o/r","defaultBranchRef":{"name":"main"},"isPrivate":true}\n' > "$dir/repo-view.json"
+  gl_contract "$dir" repo info --json nameWithOwner,url,defaultBranchRef
+  a="$(jq -cS "$shape" <<<"$gl_side")"
+  b="$(jq -cS "$shape" <<<"$planning_out")"
+  [ "$a" = "$b" ] && [ "$a" = '{"defaultBranchRef":{"name":"string"},"nameWithOwner":"string","url":"string"}' ] \
+    || { __ok=0; __why="${__why}shapes: gitlab $a github $b\n"; }
+  gl_contract "$dir" repo info --json defaultBranchRef --jq .defaultBranchRef.name
+  gl_same "--jq"
+}
+
+# gl-contract-list — `issue list` with every field has the same keys and values on both backends,
+# urls and includesCreatedEdit apart.
+case_gl_contract_list() {
+  local dir; dir="$(mk_fixture gl-contract-list)"
+  gl_contract_issue "$dir"
+  gl_contract "$dir" issue list --state open --json number,title,body,url,state,stateReason,author,labels,comments
+  [ "$(jq -c '.[0] | [(.url | type), (.comments[0].url | type)]' <<<"$gl_side")" = '["string","string"]' ] \
+    || { __ok=0; __why="${__why}gitlab urls are not strings\n"; }
+  gl_side="$(gl_normal "$gl_side")"
+  planning_out="$(gl_normal "$planning_out")"
+  gl_same "list"
+}
+
+# gl-contract-view — the same for `issue view`.
+case_gl_contract_view() {
+  local dir; dir="$(mk_fixture gl-contract-view)"
+  gl_contract_issue "$dir"
+  gl_contract "$dir" issue view 7 --json number,title,body,url,state,stateReason,author,labels,comments
+  gl_side="$(gl_normal "$gl_side")"
+  planning_out="$(gl_normal "$planning_out")"
+  gl_same "view"
+}
+
+# gl-contract-authors — `issue authors` prints the same lines from the same facts.
+case_gl_contract_authors() {
+  local dir; dir="$(mk_fixture gl-contract-authors)"
+  build_fake_glab "$dir"
+  build_contract_gh "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_issue 7 '[]' "$(gl_alice)")" "$(gl_issue 8 '[]' "$(gl_dave)")" > "$dir/issues.json"
+  printf '[{"number":7,"author_association":"OWNER","user":{"login":"alice"}},{"number":8,"author_association":"NONE","user":{"login":"dave"}},{"number":9,"pull_request":{},"author_association":"OWNER","user":{"login":"x"}}]\n' > "$dir/rest-issues.json"
+  gl_contract "$dir" issue authors
+  gl_same "authors"
+}
+
+# gl-contract-events — both forms of `issue label-events` print the same lines from the same facts.
+case_gl_contract_events() {
+  local dir; dir="$(mk_fixture gl-contract-events)"
+  gl_events_fixture "$dir"
+  build_contract_gh "$dir"
+  gl_array "$(gl_state_event 1 closed dave 2026-01-02T00:00:00.000Z)" > "$dir/state-events-7.json"
+  cat > "$dir/events.json" <<'EOF'
+[{"event":"labeled","label":{"name":"plan-approved"},"created_at":"2026-01-01T00:00:00Z","actor":{"login":"bob"}},
+ {"event":"labeled","label":{"name":"other"},"created_at":"2026-01-02T00:00:00Z","actor":{"login":"bob"}},
+ {"event":"closed","created_at":"2026-01-02T00:00:00Z","actor":{"login":"dave"}},
+ {"event":"unlabeled","label":{"name":"plan-approved"},"created_at":"2026-01-03T00:00:00Z","actor":{"login":"bob"}},
+ {"event":"labeled","label":{"name":"plan-approved"},"created_at":"2026-01-05T00:00:00Z","actor":{"login":"carol"}}]
+EOF
+  gl_contract "$dir" issue label-events 7 plan-approved
+  gl_same "plain"
+  gl_contract "$dir" issue label-events 7 plan-approved --added-and-closed
+  gl_same "added-and-closed"
+}
+
+# The live suite's refusals and its silence. gl_live DIR ASSIGNMENT... — runs
+# dev/live/gitlab-read.sh with DIR first on PATH, CI and every TBF_LIVE_GITLAB_* variable unset,
+# then exports the assignments. The values below are sentinels that must never be printed.
+gl_live_host="TBF_LIVE_GITLAB_HOST=secret-host.example.invalid"
+gl_live_project="TBF_LIVE_GITLAB_PROJECT=secretgroup/secretproject"
+gl_live_token="TBF_LIVE_GITLAB_TOKEN=glpat-SENTINELTOKEN"
+gl_live_confirm="TBF_LIVE_GITLAB_CONFIRM=secretgroup/secretproject"
+gl_live() {
+  local dir="$1"
+  shift
+  (
+    cd "$dir" || exit 97
+    unset CI HARNESS_FORGE TBF_LIVE_GITLAB_HOST TBF_LIVE_GITLAB_PROJECT TBF_LIVE_GITLAB_TOKEN TBF_LIVE_GITLAB_CONFIRM TBF_LIVE_GITLAB_PROTOCOL
+    for kv in "$@"; do export "${kv?}"; done
+    PATH="$dir:$PATH" exec "$bash_bin" "$root/dev/live/gitlab-read.sh"
+  ) >"$dir/.stdout" 2>"$dir/.stderr"
+  planning_rc=$?
+  planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
+  planning_err="$(cat "$dir/.stderr" 2>/dev/null || true)"
+}
+
+# gl_live_silent NAME — no sentinel value appears on either stream.
+gl_live_silent() {
+  local value
+  for value in secret-host secretgroup secretproject SENTINELTOKEN; do
+    case "$planning_out$planning_err" in
+      *"$value"*) __ok=0; __why="${__why}$1: a variable's value was printed ($value)\n" ;;
+    esac
+  done
+}
+
+# gl_live_not_run NAME NEEDLE — exit 2 with "not run" naming NEEDLE, silently.
+gl_live_not_run() {
+  [ "$planning_rc" -eq 2 ] || { __ok=0; __why="${__why}$1: rc expected 2, got $planning_rc\n"; }
+  needle_required gl_live_not_run "$2" || return 0
+  case "$planning_out" in
+    *"not run"*"$2"*) ;;
+    *) __ok=0; __why="${__why}$1: no 'not run' line naming $2: $planning_out\n" ;;
+  esac
+  gl_live_silent "$1"
+}
+
+# gl-live-not-run — none set, each variable missing, a confirmation that does not match, CI set
+# (empty included), a bad protocol, host or project: exit 2, names only, no glab call.
+# mutant:720-live-ci — the suite runs in CI.
+# mutant:720-live-confirm — the confirmation is not compared.
+case_gl_live_not_run() {
+  local dir row; dir="$(mk_fixture gl-live-not-run)"
+  build_gl_fixture "$dir"
+  gl_live "$dir"
+  gl_live_not_run "none set" "TBF_LIVE_GITLAB_HOST TBF_LIVE_GITLAB_PROJECT TBF_LIVE_GITLAB_TOKEN TBF_LIVE_GITLAB_CONFIRM"
+  gl_live "$dir" "$gl_live_project" "$gl_live_token" "$gl_live_confirm"
+  gl_live_not_run "no host" "unset: TBF_LIVE_GITLAB_HOST"
+  gl_live "$dir" "$gl_live_host" "$gl_live_token" "$gl_live_confirm"
+  gl_live_not_run "no project" "unset: TBF_LIVE_GITLAB_PROJECT"
+  gl_live "$dir" "$gl_live_host" "$gl_live_project" "$gl_live_confirm"
+  gl_live_not_run "no token" "unset: TBF_LIVE_GITLAB_TOKEN"
+  gl_live "$dir" "$gl_live_host" "$gl_live_project" "$gl_live_token"
+  gl_live_not_run "no confirm" "unset: TBF_LIVE_GITLAB_CONFIRM"
+  gl_live "$dir" "$gl_live_host" "$gl_live_project" "$gl_live_token" TBF_LIVE_GITLAB_CONFIRM=secretgroup/other
+  gl_live_not_run "mismatch" "TBF_LIVE_GITLAB_CONFIRM does not equal"
+  for row in CI=true CI=; do
+    gl_live "$dir" "$gl_live_host" "$gl_live_project" "$gl_live_token" "$gl_live_confirm" "$row"
+    gl_live_not_run "$row" "CI is set"
+  done
+  gl_live "$dir" "$gl_live_host" "$gl_live_project" "$gl_live_token" "$gl_live_confirm" TBF_LIVE_GITLAB_PROTOCOL=ftp
+  gl_live_not_run "protocol" "TBF_LIVE_GITLAB_PROTOCOL"
+  gl_live "$dir" TBF_LIVE_GITLAB_HOST=https://secret-host.example.invalid "$gl_live_project" "$gl_live_token" "$gl_live_confirm"
+  gl_live_not_run "host with scheme" "TBF_LIVE_GITLAB_HOST"
+  gl_live "$dir" "$gl_live_host" TBF_LIVE_GITLAB_PROJECT=secretproject "$gl_live_token" TBF_LIVE_GITLAB_CONFIRM=secretproject
+  gl_live_not_run "project without group" "TBF_LIVE_GITLAB_PROJECT"
+  gl_no_calls "$dir"
+}
+
+# gl-live-silent — a glab that fails and echoes the token, host and project on both streams: the
+# suite exits 1 and prints none of them, whether the first call fails or every call after the
+# project read does.
+# mutant:720-live-redirect — command output is not redirected away from the terminal.
+case_gl_live_silent() {
+  local dir; dir="$(mk_fixture gl-live-silent)"
+  printf '#!%s\nd=%q\n' "$bash_bin" "$dir" > "$dir/glab"
+  cat >> "$dir/glab" <<'EOF'
+{ printf '<%s>' "$@"; printf '\n'; } >> "$d/.glab-calls"
+printf '%s|%s|%s\n' "${GITLAB_TOKEN:-}" "${GITLAB_HOST:-}" "${GLAB_API_PROTOCOL:-}" >> "$d/.glab-env"
+if [ -f "$d/project-ok" ] && [ "$2" = "projects/secretgroup%2Fsecretproject" ]; then
+  printf '{"path_with_namespace":"secretgroup/secretproject","web_url":"https://secret-host.example.invalid/secretgroup/secretproject"}\n'
+  exit 0
+fi
+echo "body $GITLAB_TOKEN $GITLAB_HOST secretgroup/secretproject"
+echo "error $GITLAB_TOKEN $GITLAB_HOST secretgroup/secretproject" >&2
+exit 1
+EOF
+  chmod +x "$dir/glab"
+  gl_live "$dir" "$gl_live_host" "$gl_live_project" "$gl_live_token" "$gl_live_confirm"
+  expect_rc 1
+  gl_out '  FAIL  project — could not read the confirmed project; nothing was written
+gitlab live suite: 1 check(s) failed'
+  gl_live_silent "project fails"
+  gl_log "$dir" '<api><projects/secretgroup%2Fsecretproject><--method><GET>'
+  [ "$(cat "$dir/.glab-env")" = 'glpat-SENTINELTOKEN|secret-host.example.invalid|https' ] \
+    || { __ok=0; __why="${__why}glab did not receive the token, host and protocol in its environment\n"; }
+  : > "$dir/project-ok"
+  rm -f "$dir/.glab-calls"
+  gl_live "$dir" "$gl_live_host" "$gl_live_project" "$gl_live_token" "$gl_live_confirm"
+  expect_rc 1
+  case "$planning_out" in
+    *"PASS  project"*"FAIL  auth-check"*"FAIL  seed"*"check(s) failed"*) ;;
+    *) __ok=0; __why="${__why}unexpected report: $planning_out\n" ;;
+  esac
+  gl_live_silent "later calls fail"
+  [ -z "$planning_err" ] || { __ok=0; __why="${__why}stderr is not empty\n"; }
+  if grep -qF -- SENTINELTOKEN "$dir/.glab-calls"; then __ok=0; __why="${__why}the token was on a command line\n"; fi
+}
+
+# ---------------------------------------------------------------------------------------------
 # name|fn|desc
 cases=(
   "untrusted-comment-no-revision|case_untrusted_no_revision|NONE comment after the plan: no revision, reported in untrusted_comments"
@@ -19969,14 +21534,14 @@ cases=(
   "forge-backend-env-bad|case_forge_backend_env_bad|a HARNESS_FORGE value that is not github or gitlab exits 3 naming all three remedies, never falling through"
   "forge-backend-env-empty-falls-through|case_forge_backend_env_empty_falls_through|an empty HARNESS_FORGE counts as unset: the origin host decides"
   "forge-backend-section-beats-unknown-origin|case_forge_backend_section_beats_unknown_origin|a Forge section naming github decides when the origin host is unknown"
-  "forge-backend-section-beats-known-origin|case_forge_backend_section_beats_known_origin|a Forge section naming gitlab beats a github.com origin (gitlab is refused as not installed)"
+  "forge-backend-section-beats-known-origin|case_forge_backend_section_beats_known_origin|a Forge section naming gitlab beats a github.com origin"
   "forge-backend-section-malformed|case_forge_backend_section_malformed|each malformed Forge section (no-fence, unknown-key, no-host, multiple-hosts, bad-host) exits 3 and never falls through to the origin"
   "forge-backend-section-comment-in-fence|case_forge_backend_section_comment_in_fence|a # comment and a blank line inside the Forge block are skipped, not read as a heading"
   "forge-backend-heading-in-other-fence-ignored|case_forge_backend_heading_in_other_fence_ignored|a Forge heading inside another section's fence is not a heading"
   "forge-backend-section-h3|case_forge_backend_section_h3|the Forge heading is recognised at any depth"
   "forge-backend-origin-forms|case_forge_backend_origin_forms|https, scp-style, ssh-with-port and capitalised github.com origins all resolve to github"
   "forge-backend-origin-lookalikes|case_forge_backend_origin_lookalikes|hosts that merely contain github.com do not resolve"
-  "forge-backend-gitlab-not-installed|case_forge_backend_gitlab_not_installed|a gitlab.com origin exits 3 saying the backend is not installed"
+  "forge-backend-gitlab-origin|case_forge_backend_gitlab_origin|a gitlab.com origin chooses the gitlab backend"
   "forge-backend-no-origin|case_forge_backend_no_origin|a repository with no origin and no section exits 3"
   "forge-backend-not-a-repo|case_forge_backend_not_a_repo|outside any repository with no override exits 3"
   "forge-backend-how-env|case_forge_backend_how_env|backend --how names HARNESS_FORGE over a section and an origin, and plain backend prints only the name"
@@ -19984,7 +21549,7 @@ cases=(
   "forge-backend-how-origin|case_forge_backend_how_origin|backend --how names the origin host, and plain backend prints only the name"
   "forge-backend-how-none|case_forge_backend_how_none|backend --how with no usable backend exits 3 with empty stdout and the usual message"
   "forge-backend-found-in-own-dir|case_forge_backend_found_in_own_dir|forge.sh runs forge-github.sh from its own directory, never a decoy on PATH"
-  "forge-backend-missing-beside-copy|case_forge_backend_missing_beside_copy|a copy of forge.sh with no backend beside it exits 3 not installed"
+  "forge-backend-missing-beside-copy|case_forge_backend_missing_beside_copy|a copy of forge.sh with a backend missing beside it exits 3 not installed, for github and for gitlab"
   "forge-list-initial-argv|case_forge_list_initial_argv|the needs_initial_plan intent maps to one gh issue list call with one search-string argument"
   "forge-list-candidates-argv|case_forge_list_candidates_argv|the revision-candidates intent maps to the search string, --json, --limit, --jq in that order"
   "forge-list-label-order-kept|case_forge_list_label_order_kept|label qualifiers are emitted in the caller's order, not regrouped"
@@ -20231,6 +21796,55 @@ cases=(
   "fao-section-indented-block|case_fao_section_indented_block|#702: a block opened on 1-3 spaces is no column-0 block, so section-malformed no-fence"
   "fao-section-second-block|case_fao_section_second_block|#702: only the first column-0 block of the section is read"
   "fao-self-authored-plain-user|case_fao_self_authored_plain_user|#702: a plain-user author equal to the run login is self-authored, not not-a-bot"
+  "gl-plan-buckets|case_gl_plan_buckets|#720: find-planning-work.sh, unchanged, sorts a GitLab fixture spanning several pages into the expected buckets, GET calls only"
+  "gl-plan-buckets-carried|case_gl_plan_buckets_carried|#720: the same fixture under --carry-over: awaiting_approval binds the note url and an earlier approval withholds"
+  "gl-plan-all-rejected|case_gl_plan_all_rejected|#720: every GitLab call rejected: exit 0, empty buckets, three unavailable flags"
+  "gl-build-path-closed|case_gl_build_path_closed|#720: find-implementation-work.sh never reports a GitLab plan as covered, whoever added plan-approved"
+  "gl-list-paths|case_gl_list_paths|#720: the exact request of each issue list shape"
+  "gl-list-page-styles|case_gl_list_page_styles|#720: merged and per-page arrays read the same"
+  "gl-list-empty-output|case_gl_list_empty_output|#720: an empty answer fails the verb; an empty array is an empty list"
+  "gl-list-bad-answer|case_gl_list_bad_answer|#720: an answer that is not arrays of objects fails the verb"
+  "gl-list-server-ignores-filters|case_gl_list_server_ignores_filters|#720: the backend filters state, labels and milestone again"
+  "gl-list-limit|case_gl_list_limit|#720: the list is cut to --limit, 30 by default; 0 is refused"
+  "gl-list-refusals|case_gl_list_refusals|#720: an unknown field and the words none and any exit 2 without a call"
+  "gl-list-fields|case_gl_list_fields|#720: the field mapping and --jq"
+  "gl-list-bad-issue|case_gl_list_bad_issue|#720: an issue of another shape fails the verb"
+  "gl-view-bytes|case_gl_view_bytes|#720: a note body is byte for byte, system notes are dropped, the url is #note_<id>"
+  "gl-view-times|case_gl_view_times|#720: offsets and fractions become UTC whole seconds; another shape fails"
+  "gl-view-note-shape|case_gl_view_note_shape|#720: an unreadable note fails the verb"
+  "gl-view-bad-answer|case_gl_view_bad_answer|#720: an answer that is not one object fails the verb"
+  "gl-view-wrong-iid|case_gl_view_wrong_iid|#720: an answer for another issue fails the verb"
+  "gl-view-state-reason|case_gl_view_state_reason|#720: COMPLETED, NOT_PLANNED, REOPENED and empty"
+  "gl-roles-call-rejected|case_gl_roles_call_rejected|#720: a failed member lookup fails the verb, whatever the status"
+  "gl-roles-bad-answer|case_gl_roles_bad_answer|#720: an unreadable member answer fails the verb"
+  "gl-roles-levels|case_gl_roles_levels|#720: exact levels 50, 40 and 30; every other level and an absent user are NONE"
+  "gl-roles-inactive|case_gl_roles_inactive|#720: a member that is not active is NONE"
+  "gl-roles-duplicate|case_gl_roles_duplicate|#720: an id listed twice takes the lower level"
+  "gl-roles-no-author-id|case_gl_roles_no_author_id|#720: an unusable author id is MISSING or NONE and never looked up"
+  "gl-roles-chunks|case_gl_roles_chunks|#720: at most 50 ids per lookup, matched on id"
+  "gl-roles-authors-lines|case_gl_roles_authors_lines|#720: an unsafe username prints as unknown; no open issue prints nothing"
+  "gl-events-plain|case_gl_events_plain|#720: label events of one label, oldest first"
+  "gl-events-closed|case_gl_events_closed|#720: --added-and-closed merges adds and closes; a remove is never labeled"
+  "gl-events-null-label|case_gl_events_null_label|#720: a null label fails the plain form and is skipped by the other"
+  "gl-events-bad|case_gl_events_bad|#720: an unreadable event list fails the verb"
+  "gl-partial-answer|case_gl_partial_answer|#720: a call that answers and then exits non-zero fails the verb"
+  "gl-rejected-call|case_gl_rejected_call|#720: a rejected notes or state-events call fails issue view and issue list"
+  "gl-host-mismatch|case_gl_host_mismatch|#720: a web_url on another host fails every verb that carries one"
+  "gl-host-expected|case_gl_host_expected|#720: the expected host: the GitLab variables, else the origin"
+  "gl-auth-ok|case_gl_auth_ok|#720: auth check prints one fixed line and passes no debug variable on"
+  "gl-auth-failed|case_gl_auth_failed|#720: auth check exits 1 on a failed or unreadable answer"
+  "gl-auth-missing-tools|case_gl_auth_missing_tools|#720: a missing glab is 127 for auth check and 1 elsewhere; a missing jq is 1"
+  "gl-info-fields|case_gl_info_fields|#720: repo info's three fields, and an empty line for a null --jq result"
+  "gl-unsupported-verbs|case_gl_unsupported_verbs|#720: every unimplemented verb exits 2 with one line and no call"
+  "gl-backend-how|case_gl_backend_how|#720: backend --how for gitlab: env, section and origin"
+  "gl-contract-auth|case_gl_contract_auth|#720: auth check: the same exit statuses on both backends"
+  "gl-contract-info|case_gl_contract_info|#720: repo info: the same shape on both backends"
+  "gl-contract-list|case_gl_contract_list|#720: issue list: the same keys and values on both backends"
+  "gl-contract-view|case_gl_contract_view|#720: issue view: the same keys and values on both backends"
+  "gl-contract-authors|case_gl_contract_authors|#720: issue authors: the same lines on both backends"
+  "gl-contract-events|case_gl_contract_events|#720: issue label-events: the same lines on both backends"
+  "gl-live-not-run|case_gl_live_not_run|#720: the live suite refuses to run, naming variables only, without a call"
+  "gl-live-silent|case_gl_live_silent|#720: the live suite prints no variable's value when glab fails and echoes it"
 )
 
 # MEASURED MUTANTS (#275/#281) — #281 replaced #275's exclusion-based $planC test
