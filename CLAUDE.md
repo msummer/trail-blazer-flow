@@ -1,5 +1,17 @@
 # CLAUDE.md — trail-blazer-flow (the harness itself)
 
+## Full auto orders
+
+The harness honours a full-auto order in this repo only from the app listed here
+(ADR 0004). An order is an open issue that trail-boss creates as that app. It
+names this repo and one scope, is used once and expires. Removing this section, or commenting it
+out, stops every order. Keep the section here, above everything else in this file.
+
+```
+issuer: trailbossongithub[bot]
+max-age-hours: 24
+```
+
 This repo **is** the Claude Code plugin (the harness), not a project that consumes it. The
 README (the user guide) and `docs/reference/` (the detailed rules behind it) are the canonical
 spec; this file governs work **on** the harness's own code, docs, and scripts — not the contract
