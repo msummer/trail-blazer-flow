@@ -37,6 +37,7 @@
 │   ├── find-planning-work.sh
 │   ├── forge.sh                   # the forge layer's dispatcher: validates a verb, chooses the backend, runs it (ADR 0003, #689) — see forge.md
 │   ├── forge-github.sh            # the GitHub backend, run only by forge.sh from its own directory; never granted or gated by itself (#689)
+│   ├── forge-gitlab.sh            # the GitLab backend (experimental): six read verbs through `glab api`, run only by forge.sh; never granted or gated by itself (#720)
 │   ├── setup-labels.sh            # creates the workflow labels (run once per repo)
 │   ├── find-implementation-work.sh
 │   ├── harness-status.sh          # who acts next: harness queues vs. items waiting on the human
@@ -66,11 +67,12 @@
 │   ├── doctor-tests.sh           # fixture-based negative-test harness for bin/check-harness.sh, bin/governance-paths.sh, bin/reserve-paths.sh, bin/codex-setup.sh, bin/codex-scheduled-run.sh, AND bin/changelog-merge.sh (not run by the gate)
 │   ├── hook-tests.sh             # fixture-based negative-test harness for all five hooks/*.sh scripts, including Codex-shaped payload fixtures (#407) (not run by the gate)
 │   ├── cleanup-tests.sh          # fixture-based negative-test harness for bin/cleanup-after-merge.sh (not run by the gate)
-│   ├── planning-tests.sh         # fixture-based negative-test harness for bin/find-planning-work.sh, bin/find-implementation-work.sh, bin/harness-status.sh, bin/merge-floor.sh, bin/tracker-sync.sh AND the forge layer, bin/forge.sh and bin/forge-github.sh (not run by the gate)
+│   ├── planning-tests.sh         # fixture-based negative-test harness for bin/find-planning-work.sh, bin/find-implementation-work.sh, bin/harness-status.sh, bin/merge-floor.sh, bin/tracker-sync.sh AND the forge layer, bin/forge.sh, bin/forge-github.sh and bin/forge-gitlab.sh, plus the refusals of dev/live/gitlab-read.sh (not run by the gate)
 │   ├── lock-tests.sh             # fixture-based negative-test harness for bin/harness-lock.sh (not run by the gate)
 │   ├── stop-tests.sh             # fixture-based negative-test harness for bin/harness-stop.sh (not run by the gate)
 │   ├── mutant-driver.sh          # checked-in mutant driver: applies dev/mutants/*.json's recorded edits to a scratch copy and re-runs each record's suite (#359)
 │   ├── mutant-driver-tests.sh    # the driver's own negative-test harness, over synthetic targets/suites (not run by the gate)
+│   ├── live/                     # opt-in suites against a real host, never run in CI: gitlab-read.sh, the GitLab read verbs (#720)
 │   └── mutants/                  # machine-readable mutant registries the driver reads — {name,target,suite,filter,edits,expect_fail} per record, plus suite-deps.txt, the change-based selection dependency map (#464)
 ├── docs/
 │   ├── reference/                # the detailed spec: workflow, CLAUDE.md contract, settings, safety model

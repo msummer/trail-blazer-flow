@@ -2427,10 +2427,7 @@
         }
       ],
       "expect_fail": [
-        "forge-backend-gitlab-not-installed",
-        "forge-backend-missing-beside-copy",
-        "forge-backend-section-beats-known-origin",
-        "forge-host-choice"
+        "forge-backend-missing-beside-copy"
       ]
     },
     {
@@ -10133,6 +10130,882 @@
       ],
       "expect_fail": [
         "forge-backend-how-none"
+      ]
+    },
+    {
+      "name": "720-no-paginate",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-plan-buckets",
+      "edits": [
+        {
+          "from": "--method GET --paginate </dev/null",
+          "to": "--method GET </dev/null"
+        }
+      ],
+      "expect_fail": [
+        "gl-plan-buckets",
+        "gl-plan-buckets-carried"
+      ]
+    },
+    {
+      "name": "720-no-method-get",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-plan-buckets",
+      "edits": [
+        {
+          "from": "out=\"$(glab api \"$1\" --method GET </dev/null)\"",
+          "to": "out=\"$(glab api \"$1\" </dev/null)\""
+        },
+        {
+          "from": "out=\"$(glab api \"$1\" --method GET --paginate </dev/null)\"",
+          "to": "out=\"$(glab api \"$1\" --paginate </dev/null)\""
+        }
+      ],
+      "expect_fail": [
+        "gl-plan-buckets",
+        "gl-plan-buckets-carried"
+      ]
+    },
+    {
+      "name": "720-created-edit-false",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-build-path-closed",
+      "edits": [
+        {
+          "from": "url: ($web + \"#note_\" + (.id | tostring))});",
+          "to": "url: ($web + \"#note_\" + (.id | tostring)), includesCreatedEdit: false});"
+        }
+      ],
+      "expect_fail": [
+        "gl-build-path-closed"
+      ]
+    },
+    {
+      "name": "720-empty-output",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-list-empty-output",
+      "edits": [
+        {
+          "from": "if length > 0 and all(.[]; type == \"array\") and all(.[][]; type == \"object\") then add else",
+          "to": "if all(.[]; type == \"array\") and all(.[][]; type == \"object\") then add // [] else"
+        }
+      ],
+      "expect_fail": [
+        "gl-list-empty-output"
+      ]
+    },
+    {
+      "name": "720-element-object",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-list-bad-answer",
+      "edits": [
+        {
+          "from": " and all(.[][]; type == \"object\") then add",
+          "to": " then add"
+        }
+      ],
+      "expect_fail": [
+        "gl-list-bad-answer"
+      ]
+    },
+    {
+      "name": "720-filter-state",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-list-server-ignores-filters",
+      "edits": [
+        {
+          "from": "      | select($state == \"all\" or .state == $state)\n      | .labels as $l",
+          "to": "      | .labels as $l"
+        }
+      ],
+      "expect_fail": [
+        "gl-list-server-ignores-filters"
+      ]
+    },
+    {
+      "name": "720-filter-label",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-list-server-ignores-filters",
+      "edits": [
+        {
+          "from": "      | select(all($with | split(\",\")[]; . as $w | $l | index($w) != null))\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-list-server-ignores-filters"
+      ]
+    },
+    {
+      "name": "720-filter-without",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-list-server-ignores-filters",
+      "edits": [
+        {
+          "from": "      | select(all($without | split(\",\")[]; . as $w | $l | index($w) == null))\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-list-server-ignores-filters"
+      ]
+    },
+    {
+      "name": "720-filter-milestone",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-list-server-ignores-filters",
+      "edits": [
+        {
+          "from": "select($have_milestone == 0 or (.milestone.title? == $milestone)) ]",
+          "to": "select(true) ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-list-server-ignores-filters"
+      ]
+    },
+    {
+      "name": "720-limit-uncut",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-list-limit",
+      "edits": [
+        {
+          "from": "    | .[0:($limit | tonumber)]' <<<\"$all\"",
+          "to": "    | .' <<<\"$all\""
+        }
+      ],
+      "expect_fail": [
+        "gl-list-limit"
+      ]
+    },
+    {
+      "name": "720-reserved-words",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-list-refusals",
+      "edits": [
+        {
+          "from": "[Nn][Oo][Nn][Ee]|[Aa][Nn][Yy]) die",
+          "to": "no-such-word) die"
+        }
+      ],
+      "expect_fail": [
+        "gl-list-refusals"
+      ]
+    },
+    {
+      "name": "720-unknown-field",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-list-refusals",
+      "edits": [
+        {
+          "from": "*) die \"$1: unknown JSON field",
+          "to": "*) : \"$1: unknown JSON field"
+        }
+      ],
+      "expect_fail": [
+        "gl-list-refusals"
+      ]
+    },
+    {
+      "name": "720-label-strings",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-list-bad-issue",
+      "edits": [
+        {
+          "from": " and all(.labels[]; type == \"string\"))' <<<\"$1\"",
+          "to": ")' <<<\"$1\""
+        }
+      ],
+      "expect_fail": [
+        "gl-list-bad-issue"
+      ]
+    },
+    {
+      "name": "720-state-vocabulary",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-list-bad-issue",
+      "edits": [
+        {
+          "from": "             and (.state == \"opened\" or .state == \"closed\")\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-list-bad-issue"
+      ]
+    },
+    {
+      "name": "720-system-notes",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-view-bytes",
+      "edits": [
+        {
+          "from": "then {iid: $n, notes: [.[] | select(.system == false)]}",
+          "to": "then {iid: $n, notes: .}"
+        }
+      ],
+      "expect_fail": [
+        "gl-view-bytes"
+      ]
+    },
+    {
+      "name": "720-time-offset",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-view-times",
+      "edits": [
+        {
+          "from": "| ($t - $off) | todate",
+          "to": "| $t | todate"
+        }
+      ],
+      "expect_fail": [
+        "gl-view-times"
+      ]
+    },
+    {
+      "name": "720-time-shape",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-view-times",
+      "edits": [
+        {
+          "from": "if type == \"string\" and test(\"\\\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})\\\\z\")\n",
+          "to": "if type == \"string\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-view-times"
+      ]
+    },
+    {
+      "name": "720-note-shape",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-view-note-shape",
+      "edits": [
+        {
+          "from": "if all(.[]; (.id | type) == \"number\" and (.body | type) == \"string\"\n                      and (.created_at | type) == \"string\" and (.system | type) == \"boolean\")\n",
+          "to": "if true\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-view-note-shape"
+      ]
+    },
+    {
+      "name": "720-wrong-iid",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-view-wrong-iid",
+      "edits": [
+        {
+          "from": "jq -e --arg n \"$number\" '.iid == ($n | tonumber)'",
+          "to": "jq -e --arg n \"$number\" 'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-view-wrong-iid"
+      ]
+    },
+    {
+      "name": "720-source-commit",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-view-state-reason",
+      "edits": [
+        {
+          "from": "$c.source_merge_request_id != null or $c.source_commit != null",
+          "to": "$c.source_merge_request_id != null"
+        }
+      ],
+      "expect_fail": [
+        "gl-view-state-reason"
+      ]
+    },
+    {
+      "name": "720-first-closed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-view-state-reason",
+      "edits": [
+        {
+          "from": "([ $ev[] | select(.state == \"closed\") ] | last) as $c",
+          "to": "([ $ev[] | select(.state == \"closed\") ] | first) as $c"
+        }
+      ],
+      "expect_fail": [
+        "gl-view-state-reason"
+      ]
+    },
+    {
+      "name": "720-member-shape",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-roles-bad-answer",
+      "edits": [
+        {
+          "from": "| if all(.[]; (.id | type) == \"number\" and (.access_level | type) == \"number\") then . else error(\"member\") end\n",
+          "to": "\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-roles-bad-answer"
+      ]
+    },
+    {
+      "name": "720-level-owner-ge",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-roles-levels",
+      "edits": [
+        {
+          "from": "elif .access_level == 50 then 50",
+          "to": "elif .access_level >= 50 then 50"
+        }
+      ],
+      "expect_fail": [
+        "gl-roles-levels"
+      ]
+    },
+    {
+      "name": "720-level-member-ge",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-roles-levels",
+      "edits": [
+        {
+          "from": "elif .access_level == 40 then 40",
+          "to": "elif .access_level >= 40 then 40"
+        }
+      ],
+      "expect_fail": [
+        "gl-roles-levels"
+      ]
+    },
+    {
+      "name": "720-level-collaborator-ge",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-roles-levels",
+      "edits": [
+        {
+          "from": "elif .access_level == 30 then 30",
+          "to": "elif .access_level >= 30 then 30"
+        }
+      ],
+      "expect_fail": [
+        "gl-roles-levels"
+      ]
+    },
+    {
+      "name": "720-active-state",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-roles-inactive",
+      "edits": [
+        {
+          "from": "if .state != \"active\" then 0\n",
+          "to": "if false then 0\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-roles-inactive"
+      ]
+    },
+    {
+      "name": "720-membership-state",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-roles-inactive",
+      "edits": [
+        {
+          "from": "      elif has(\"membership_state\") and .membership_state != \"active\" then 0\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-roles-inactive"
+      ]
+    },
+    {
+      "name": "720-duplicate-rule",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-roles-duplicate",
+      "edits": [
+        {
+          "from": "value: (map(.rank) | min\n",
+          "to": "value: (map(.rank) | max\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-roles-duplicate"
+      ]
+    },
+    {
+      "name": "720-author-id",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-roles-no-author-id",
+      "edits": [
+        {
+          "from": "def author_key: if (.author | type) == \"object\" and (.author.id | posint) then",
+          "to": "def author_key: if (.author | type) == \"object\" and (.author.id | type) == \"number\" then"
+        }
+      ],
+      "expect_fail": [
+        "gl-roles-no-author-id"
+      ]
+    },
+    {
+      "name": "720-chunk-rest",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-roles-chunks",
+      "edits": [
+        {
+          "from": "if [ \"$n\" -gt 0 ]; then",
+          "to": "if [ \"$n\" -gt 50 ]; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-roles-chunks"
+      ]
+    },
+    {
+      "name": "720-username-unsafe",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-roles-authors-lines",
+      "edits": [
+        {
+          "from": "def username: (.username? // null) | if plain_name then . else \"unknown\" end;",
+          "to": "def username: (.username? // \"unknown\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-roles-authors-lines"
+      ]
+    },
+    {
+      "name": "720-remove-labeled",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-events-closed",
+      "edits": [
+        {
+          "from": "[ ($labels[] | select(.action == \"add\" and (.label | type) == \"object\"",
+          "to": "[ ($labels[] | select((.label | type) == \"object\""
+        }
+      ],
+      "expect_fail": [
+        "gl-events-closed"
+      ]
+    },
+    {
+      "name": "720-null-label",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-events-null-label",
+      "edits": [
+        {
+          "from": "if any(.[]; (.label | type) != \"object\" or (.label.name | type) != \"string\") then error(\"unnamed label\") else . end\n",
+          "to": ".\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-events-null-label"
+      ]
+    },
+    {
+      "name": "720-event-shape",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-events-bad",
+      "edits": [
+        {
+          "from": "jq -e 'all(.[]; (.id | type) == \"number\" and (.created_at | type) == \"string\" and (.action == \"add\" or .action == \"remove\"))'",
+          "to": "jq -e 'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-events-bad"
+      ]
+    },
+    {
+      "name": "720-host-check",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-host-mismatch",
+      "edits": [
+        {
+          "from": "jq -e --arg host \"$expected_host\" \"$JQ_DEFS\"'all(.[]; (.web_url | urlhost) == $host)'",
+          "to": "jq -e 'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-host-mismatch"
+      ]
+    },
+    {
+      "name": "720-host-check-project",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-host-mismatch",
+      "edits": [
+        {
+          "from": "jq -e --arg host \"$expected_host\" \"$JQ_DEFS\"'(.web_url | urlhost) == $host' <<<\"$project\"",
+          "to": "jq -e 'true' <<<\"$project\""
+        }
+      ],
+      "expect_fail": [
+        "gl-host-mismatch"
+      ]
+    },
+    {
+      "name": "720-host-env",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-host-expected",
+      "edits": [
+        {
+          "from": "local url=\"${GITLAB_HOST:-${GITLAB_URI:-${GITLAB_URL:-}}}\"",
+          "to": "local url=\"\""
+        }
+      ],
+      "expect_fail": [
+        "gl-host-expected"
+      ]
+    },
+    {
+      "name": "720-debug-env",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-auth-ok",
+      "edits": [
+        {
+          "from": "\nunset GLAB_DEBUG_HTTP\n",
+          "to": "\n:\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-auth-ok"
+      ]
+    },
+    {
+      "name": "720-auth-id",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-auth-failed",
+      "edits": [
+        {
+          "from": "jq -e '(.id | type) == \"number\"' <<<\"$user\"",
+          "to": "jq -e 'true' <<<\"$user\""
+        }
+      ],
+      "expect_fail": [
+        "gl-auth-failed"
+      ]
+    },
+    {
+      "name": "720-auth-127",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-auth-missing-tools",
+      "edits": [
+        {
+          "from": "\n  exit 127\n",
+          "to": "\n  exit 1\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-auth-missing-tools"
+      ]
+    },
+    {
+      "name": "720-null-jq",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-info-fields",
+      "edits": [
+        {
+          "from": ") | if . == null then \\\"\\\" else . end\" <<<\"$1\"",
+          "to": ")\" <<<\"$1\""
+        }
+      ],
+      "expect_fail": [
+        "gl-info-fields"
+      ]
+    },
+    {
+      "name": "720-unsupported-exit",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-unsupported-verbs",
+      "edits": [
+        {
+          "from": "*) die \"'$group $verb' is not implemented for GitLab yet (#684)\" ;;",
+          "to": "*) fail \"'$group $verb' is not implemented for GitLab yet (#684)\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-unsupported-verbs"
+      ]
+    },
+    {
+      "name": "720-live-ci",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-not-run",
+      "edits": [
+        {
+          "from": "[ -z \"${CI+x}\" ] || not_run",
+          "to": "true || not_run"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-not-run"
+      ]
+    },
+    {
+      "name": "720-live-confirm",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-not-run",
+      "edits": [
+        {
+          "from": "[ \"$confirm\" = \"$project\" ] || not_run",
+          "to": "true || not_run"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-not-run"
+      ]
+    },
+    {
+      "name": "720-live-redirect",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-silent",
+      "edits": [
+        {
+          "from": "exec >\"$work/log\" 2>&1",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-silent"
+      ]
+    },
+    {
+      "name": "720-one-object",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-view-bad-answer",
+      "edits": [
+        {
+          "from": "if length == 1 and (.[0] | type) == \"object\" then .[0]",
+          "to": "if true then .[0]"
+        }
+      ],
+      "expect_fail": [
+        "gl-view-bad-answer"
+      ]
+    },
+    {
+      "name": "720-list-status",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-partial-answer",
+      "edits": [
+        {
+          "from": "out=\"$(glab api \"$1\" --method GET --paginate </dev/null)\" || fail \"GET $1 failed\"",
+          "to": "out=\"$(glab api \"$1\" --method GET --paginate </dev/null)\""
+        }
+      ],
+      "expect_fail": [
+        "gl-partial-answer"
+      ]
+    },
+    {
+      "name": "720-object-status",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-partial-answer",
+      "edits": [
+        {
+          "from": "out=\"$(glab api \"$1\" --method GET </dev/null)\" || fail \"GET $1 failed\"",
+          "to": "out=\"$(glab api \"$1\" --method GET </dev/null)\""
+        }
+      ],
+      "expect_fail": [
+        "gl-partial-answer"
+      ]
+    },
+    {
+      "name": "720-notes-capture",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-rejected-call",
+      "edits": [
+        {
+          "from": "notes?order_by=created_at&sort=asc&per_page=100\")\" || exit 1",
+          "to": "notes?order_by=created_at&sort=asc&per_page=100\")\""
+        }
+      ],
+      "expect_fail": [
+        "gl-rejected-call"
+      ]
+    },
+    {
+      "name": "720-state-capture",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-rejected-call",
+      "edits": [
+        {
+          "from": "answer=\"$(api_list \"projects/:id/issues/$n/resource_state_events?per_page=100\")\" || exit 1",
+          "to": "answer=\"$(api_list \"projects/:id/issues/$n/resource_state_events?per_page=100\")\""
+        }
+      ],
+      "expect_fail": [
+        "gl-rejected-call"
+      ]
+    },
+    {
+      "name": "720-chunk-capture",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-roles-chunks",
+      "edits": [
+        {
+          "from": "if [ \"$n\" -eq 50 ]; then\n      page=\"$(api_list \"projects/:id/members/all?per_page=100$chunk\")\" || exit 1",
+          "to": "if [ \"$n\" -eq 50 ]; then\n      page=\"$(api_list \"projects/:id/members/all?per_page=100$chunk\")\""
+        }
+      ],
+      "expect_fail": [
+        "gl-roles-chunks"
+      ]
+    },
+    {
+      "name": "720-state-event-shape",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-events-bad",
+      "edits": [
+        {
+          "from": "\n      <<<\"$states\" >/dev/null 2>&1 || fail \"the state events of issue $number are not readable\"",
+          "to": "\n      <<<\"$states\" >/dev/null 2>&1 || true"
+        }
+      ],
+      "expect_fail": [
+        "gl-events-bad"
+      ]
+    },
+    {
+      "name": "720-all-arrays",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-list-bad-answer",
+      "edits": [
+        {
+          "from": "all(.[]; type == \"array\") and ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-list-bad-answer"
+      ]
+    },
+    {
+      "name": "720-labels-array",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-list-bad-issue",
+      "edits": [
+        {
+          "from": "(.labels | type) == \"array\" and ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-list-bad-issue"
+      ]
+    },
+    {
+      "name": "720-view-event-state",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-view-state-reason",
+      "edits": [
+        {
+          "from": "and (.state | type) == \"string\" and (.created_at | type) == \"string\")\n          then",
+          "to": "and (.created_at | type) == \"string\")\n          then"
+        }
+      ],
+      "expect_fail": [
+        "gl-view-state-reason"
+      ]
+    },
+    {
+      "name": "720-unnamed-label",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-events-null-label",
+      "edits": [
+        {
+          "from": " or (.label.name | type) != \"string\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-events-null-label"
+      ]
+    },
+    {
+      "name": "720-added-closed-time",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-events-bad",
+      "edits": [
+        {
+          "from": " || fail \"an event of issue $number has an unreadable time\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-events-bad"
+      ]
+    },
+    {
+      "name": "720-branch-shape",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-info-fields",
+      "edits": [
+        {
+          "from": " and ((.default_branch | type) == \"string\" or .default_branch == null)",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-info-fields"
       ]
     }
   ]

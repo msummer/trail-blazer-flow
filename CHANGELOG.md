@@ -16,6 +16,12 @@ and fixture/case comments, or, for a migrated mutant, its `dev/mutants/*.json` r
 CLAUDE.md's Conventions). At release time, retitle the `##
 Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
+## Unreleased
+
+- #720: experimental GitLab backend, `bin/forge-gitlab.sh`, with the six read verbs planning
+  discovery needs, and an opt-in live suite, `dev/live/gitlab-read.sh`. No consumer step; the
+  GitHub path is unchanged.
+
 ## v3.10.0
 
 This release finishes stage 1 of the forge layer (ADR 0003, parts 6 and 7): the skills, agents,

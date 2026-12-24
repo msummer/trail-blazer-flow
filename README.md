@@ -84,6 +84,9 @@ Anything specific to your project lives in your repo:
   Git Bash or WSL (see [Windows](#windows)).
 - A GitHub repository where you can add labels and open PRs. The kickoff flow creates one for you
   if you're starting from scratch.
+- **GitLab support is experimental** and not usable for a cycle yet: the plugin can read a GitLab
+  project (through `glab api`), but cannot post a plan, build or merge there. See
+  [forge.md](docs/reference/forge.md#the-gitlab-mapping).
 
 ---
 
@@ -548,7 +551,7 @@ item, including every hard floor, are in
 | 11 | `Tracker` | Optional | The URL of the repo's live tracker page and optional `section:` lines naming repo files to project onto it, `label-state:` lines mapping labels to display states, and optional `cycle-note: on` and `narrative: on` lines, read by the `tracker` skill ([tracker.md](docs/reference/tracker.md)) |
 | 12 | `Append-only changelog` | Optional | The changelog file and section that only ever grows, so a full-auto run can build issues that share it in parallel and settle its merge conflict mechanically ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
 | 13 | `Post-merge CI` | Optional | The workflows the serial merge train (Autonomous mode or full auto) waits for after each merge, and how long, so a red that only post-merge CI shows stops the run (full auto fixes it forward once). Needs the `Bash(forge.sh ci runs:*)` grant ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
-| 14 | `Forge` | Optional | `host: github` (or `gitlab`), for a repo whose `origin` host is not github.com or gitlab.com (GitHub Enterprise, an SSH host alias), read by `bin/forge.sh` ([forge.md](docs/reference/forge.md)) |
+| 14 | `Forge` | Optional | `host: github` (or `gitlab`), for a repo whose `origin` host is not github.com or gitlab.com (GitHub Enterprise, an SSH host alias), read by `bin/forge.sh`. GitLab support is experimental and read-only ([forge.md](docs/reference/forge.md#the-gitlab-mapping)) |
 | 15 | `Full auto orders` | Optional | The GitHub App bot logins (`issuer: <slug>[bot]`) whose order issue can start a headless full-auto run for one scope, and how old an order may be (`max-age-hours:`), read by `bin/full-auto-order.sh` ([claude-md-contract.md](docs/reference/claude-md-contract.md)). Needs the `Bash(full-auto-order.sh consume:*)` grant |
 
 Example policy sections:

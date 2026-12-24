@@ -6406,7 +6406,7 @@ case_codex_setup_rules_content() {
 # and the set of listed scripts are all the SAME set; every host_executable path is exactly
 # <plugin>/bin/<name>; every one of those names exists under $root/bin; codex-setup.sh,
 # harness-version.sh, governance-paths.sh, reserve-paths.sh, (#427) codex-scheduled-run.sh, (#702)
-# full-auto-order.sh (forbidden on Codex) and the forge backend forge-github.sh are absent from both sets — the allow-decision filter on sh_names
+# full-auto-order.sh (forbidden on Codex) and the forge backends forge-github.sh and forge-gitlab.sh are absent from both sets — the allow-decision filter on sh_names
 # is what keeps codex-scheduled-run.sh's own FORBIDDEN .sh prefix_rule from being counted as gated
 # by coincidence. sh_names takes the FIRST token of every allow rule that starts with a .sh name,
 # so forge.sh, which is allowed per verb (three-token rules), joins the same set; (#694) the
@@ -6453,7 +6453,7 @@ case_codex_setup_rules_gated() {
     __ok=0; __why="${__why}a one-token forge.sh rule would grant every verb\n"
   fi
   local absent
-  for absent in codex-setup.sh harness-version.sh governance-paths.sh reserve-paths.sh codex-scheduled-run.sh forge-github.sh full-auto-order.sh; do
+  for absent in codex-setup.sh harness-version.sh governance-paths.sh reserve-paths.sh codex-scheduled-run.sh forge-github.sh forge-gitlab.sh full-auto-order.sh; do
     case " $sh_names $hx_names " in
       *" $absent "*) __ok=0; __why="${__why}$absent unexpectedly gated\n" ;;
     esac

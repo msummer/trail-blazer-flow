@@ -120,7 +120,7 @@ rule, and otherwise leaves it to the sandbox. `templates/codex.rules` has three 
   [forge.md](forge.md#permissions)), never a bare-name rule that would grant every verb — **plus** a
   `host_executable` pin to this install's own absolute `bin/` path. The host CLI itself has no allow
   rule: the skills reach the forge through `forge.sh` only. A forge backend
-  (`forge-github.sh`) is never gated: only `forge.sh` runs it, from its own directory. The pin
+  (`forge-github.sh`, `forge-gitlab.sh`) is never gated: only `forge.sh` runs it, from its own directory. The pin
   matters: an ungated bare-name rule matches *any* file with that basename, anywhere — including
   one a subagent writes into the workspace — so every `.sh` ALLOW rule in the installed file is
   `host_executable`-gated, with no exception. `codex-setup.sh`, `harness-version.sh`,

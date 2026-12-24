@@ -1,0 +1,276 @@
+#!/usr/bin/env bash
+#
+# gitlab-read.sh — the opt-in live suite for the GitLab read verbs (docs/reference/forge.md, "The
+# GitLab mapping"). It runs bin/forge.sh against a real GitLab project that you can throw away: it
+# creates two issues, a note and label events, checks each verb and what the fake glab in
+# dev/planning-tests.sh assumes about the server, then deletes the issues (or closes them when it
+# may not delete) and tries to delete the labels it made. It never runs in CI, and no CI step names
+# it.
+#
+# Usage:
+#   TBF_LIVE_GITLAB_HOST=<host[:port]> TBF_LIVE_GITLAB_PROJECT=<group/project> \
+#   TBF_LIVE_GITLAB_TOKEN=<token> TBF_LIVE_GITLAB_CONFIRM=<group/project> \
+#     bash dev/live/gitlab-read.sh
+# TBF_LIVE_GITLAB_CONFIRM must equal TBF_LIVE_GITLAB_PROJECT. TBF_LIVE_GITLAB_PROTOCOL is https
+# (the default) or http. The token needs the `api` scope and at least the Developer role on the
+# project.
+#
+# Exit 0: every check passed. 1: a check failed. 2: not run (a variable unset or unusable, CI set,
+# or a tool missing). A run that did nothing never exits 0.
+#
+# No value of the host, project or token variable is printed: after the checks on the variables,
+# every command's output goes to files in a private temporary directory, and only check names,
+# PASS or FAIL and fixed reasons reach the terminal. The token travels in the environment, never
+# on a command line.
+set -uo pipefail
+export LC_ALL=C
+
+not_run() {
+  echo "gitlab live suite: not run: $1"
+  exit 2
+}
+
+host="${TBF_LIVE_GITLAB_HOST:-}"
+project="${TBF_LIVE_GITLAB_PROJECT:-}"
+token="${TBF_LIVE_GITLAB_TOKEN:-}"
+confirm="${TBF_LIVE_GITLAB_CONFIRM:-}"
+protocol="${TBF_LIVE_GITLAB_PROTOCOL:-https}"
+
+missing=""
+[ -n "$host" ] || missing="$missing TBF_LIVE_GITLAB_HOST"
+[ -n "$project" ] || missing="$missing TBF_LIVE_GITLAB_PROJECT"
+[ -n "$token" ] || missing="$missing TBF_LIVE_GITLAB_TOKEN"
+[ -n "$confirm" ] || missing="$missing TBF_LIVE_GITLAB_CONFIRM"
+[ -z "$missing" ] || not_run "unset:$missing"
+[ "$confirm" = "$project" ] || not_run "TBF_LIVE_GITLAB_CONFIRM does not equal TBF_LIVE_GITLAB_PROJECT"
+[ -z "${CI+x}" ] || not_run "CI is set, and this suite never runs in CI"
+case "$protocol" in
+  https|http) ;;
+  *) not_run "TBF_LIVE_GITLAB_PROTOCOL is not https or http" ;;
+esac
+case "$host" in
+  -*|*[!A-Za-z0-9.:-]*) not_run "TBF_LIVE_GITLAB_HOST is not a bare host name (no scheme, no path)" ;;
+esac
+case "$project" in
+  -*|/*|*/|*[!A-Za-z0-9._/-]*) not_run "TBF_LIVE_GITLAB_PROJECT is not a group/project path" ;;
+  */*) ;;
+  *) not_run "TBF_LIVE_GITLAB_PROJECT is not a group/project path" ;;
+esac
+for tool in git jq glab; do
+  command -v "$tool" >/dev/null 2>&1 || not_run "$tool is not installed"
+done
+
+repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
+forge="$repo_root/bin/forge.sh"
+work="$(mktemp -d)" || not_run "could not create a temporary directory"
+# From here on nothing reaches the terminal unless say sends it there.
+exec 3>&1
+exec >"$work/log" 2>&1
+
+fails=0
+seeded=""
+run_label=""
+say() { printf '%s\n' "$1" >&3; }
+passed() { say "  PASS  $1"; }
+failed() {
+  say "  FAIL  $1 — $2"
+  fails=$((fails + 1))
+}
+# check NAME REASON CMD... — PASS when CMD succeeds, else FAIL with the fixed REASON.
+check() {
+  local name="$1" reason="$2"
+  shift 2
+  if "$@"; then passed "$name"; else failed "$name" "$reason"; fi
+}
+
+# remove_seeded — deletes the issues this run created, or closes the ones it may not delete.
+remove_seeded() {
+  local n left=0 closed=0 label
+  [ -n "$seeded" ] || return 0
+  for n in $seeded; do
+    if ! glab api "projects/$enc/issues/$n" --method DELETE </dev/null >"$work/cleanup" 2>&1; then
+      if glab api "projects/$enc/issues/$n" --method PUT -f state_event=close </dev/null >"$work/cleanup" 2>&1; then
+        closed=1
+      else
+        left=1
+      fi
+    fi
+  done
+  for label in "$run_label" "$run_label-x" "$run_label-y" "$run_label-ev"; do
+    glab api "projects/$enc/labels/$label" --method DELETE </dev/null >"$work/cleanup" 2>&1 || true
+  done
+  seeded=""
+  if [ "$left" -eq 1 ]; then
+    failed cleanup "a seeded issue could be neither deleted nor closed"
+  elif [ "$closed" -eq 1 ]; then
+    say "  note  cleanup: the seeded issues could not all be deleted; those were closed"
+  fi
+}
+trap 'remove_seeded; rm -rf "$work"' EXIT
+trap 'exit 1' INT TERM
+
+finish() {
+  remove_seeded
+  if [ "$fails" -eq 0 ]; then
+    say "gitlab live suite: every check passed"
+    exit 0
+  fi
+  say "gitlab live suite: $fails check(s) failed"
+  exit 1
+}
+
+mkdir -p "$work/home" "$work/glab" "$work/repo" || { failed setup "could not create the scratch directories"; finish; }
+export HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" GLAB_CONFIG_DIR="$work/glab"
+export GIT_CONFIG_GLOBAL="$work/home/.gitconfig" GIT_CONFIG_NOSYSTEM=1
+export GITLAB_HOST="$host" GITLAB_TOKEN="$token" GLAB_API_PROTOCOL="$protocol"
+export HARNESS_FORGE=gitlab
+unset GITLAB_URI GITLAB_URL OAUTH_TOKEN GLAB_DEBUG_HTTP CLAUDE_CONFIG_DIR
+
+git init -q "$work/repo" && git -C "$work/repo" remote add origin "$protocol://$host/$project.git" \
+  || { failed setup "could not create the scratch repository"; finish; }
+cd "$work/repo" || { failed setup "could not enter the scratch repository"; finish; }
+enc="$(jq -rn --arg p "$project" '$p | @uri')" || { failed setup "could not encode the project path"; finish; }
+
+# get PATH OUTFILE [--paginate] — one GET.
+get() {
+  glab api "$1" --method GET ${3:-} </dev/null >"$2"
+}
+# holds FILE JQ-ARGS... — jq -e over FILE.
+holds() {
+  local file="$1"
+  shift
+  jq -e "$@" "$file" >"$work/jq"
+}
+
+# Nothing is written until the server has answered for exactly the confirmed project.
+is_confirmed_project() {
+  get "projects/$enc" "$work/project" \
+    && holds "$work/project" --arg p "$project" '(.path_with_namespace | ascii_downcase) == ($p | ascii_downcase)'
+}
+if is_confirmed_project; then
+  passed project
+else
+  failed project "could not read the confirmed project; nothing was written"
+  finish
+fi
+
+auth_check() {
+  bash "$forge" auth check >"$work/auth" && [ "$(cat "$work/auth")" = "gitlab: signed in" ]
+}
+check auth-check "forge.sh auth check did not report a sign-in" auth_check
+
+repo_info() {
+  bash "$forge" repo info --json nameWithOwner,url,defaultBranchRef >"$work/info" \
+    && holds "$work/info" --arg p "$project" '(.nameWithOwner | ascii_downcase) == ($p | ascii_downcase) and (.url | type) == "string" and (.defaultBranchRef.name | type) == "string"'
+}
+check repo-info "forge.sh repo info did not describe the project" repo_info
+
+me=""
+token_role() {
+  get user "$work/user" || return 1
+  me="$(jq -r '.id | floor' "$work/user" | tr -d '\r')" || return 1
+  get "projects/$enc/members/all?per_page=100&user_ids[]=$me" "$work/me" || return 1
+  holds "$work/me" --arg me "$me" 'any(.[]; (.id | tostring) == $me and .access_level >= 30)'
+}
+check token-role "the token user is not at least Developer on the project" token_role
+
+user_ids_filter() {
+  [ -n "$me" ] && holds "$work/me" --arg me "$me" 'length == 1 and (.[0].id | tostring) == $me'
+}
+check assumption-user-ids "members/all did not filter by user_ids[]" user_ids_filter
+
+run_label="tbf-live-$$-$(date +%s)"
+note_body="$(printf '<!-- planner-plan -->\nlive check \303\251\n\n<!-- harness-audit -->')"
+issue_a=""
+issue_b=""
+note_id=""
+create_issue() {
+  glab api "projects/$enc/issues" --method POST -f "title=$run_label $1" -f "labels=$2" </dev/null >"$work/new" || return 1
+  jq -r '.iid | floor' "$work/new" | tr -d '\r'
+}
+seed() {
+  issue_a="$(create_issue a "$run_label,$run_label-x")" || return 1
+  case "$issue_a" in ""|*[!0-9]*) return 1 ;; esac
+  seeded="$issue_a"
+  issue_b="$(create_issue b "$run_label,$run_label-y")" || return 1
+  case "$issue_b" in ""|*[!0-9]*) return 1 ;; esac
+  seeded="$seeded $issue_b"
+  glab api "projects/$enc/issues/$issue_a/notes" --method POST -f "body=$note_body" </dev/null >"$work/note" || return 1
+  note_id="$(jq -r '.id | floor' "$work/note" | tr -d '\r')" || return 1
+  glab api "projects/$enc/issues/$issue_a" --method PUT -f "add_labels=$run_label-ev" </dev/null >"$work/put" || return 1
+  glab api "projects/$enc/issues/$issue_a" --method PUT -f "remove_labels=$run_label-ev" </dev/null >"$work/put" || return 1
+  glab api "projects/$enc/issues/$issue_a" --method PUT -f state_event=close </dev/null >"$work/put" || return 1
+  glab api "projects/$enc/issues/$issue_a" --method PUT -f state_event=reopen </dev/null >"$work/put"
+}
+if seed; then
+  passed seed
+else
+  failed seed "could not create the issues, note and label events"
+  finish
+fi
+
+issue_list() {
+  bash "$forge" issue list --state open --label "$run_label" --without-label "$run_label-x" \
+    --json number,title,labels >"$work/list" \
+    && holds "$work/list" --arg b "$issue_b" 'map(.number | tostring) == [$b]'
+}
+check issue-list "forge.sh issue list did not apply the label filters" issue_list
+
+comment_bytes() {
+  bash "$forge" issue view "$issue_a" --json comments >"$work/view" \
+    && holds "$work/view" --arg body "$note_body" --arg end "#note_$note_id" \
+      '(.comments | length) == 1 and .comments[0].body == $body and (.comments[0].url | endswith($end)) and .comments[0].authorAssociation != "NONE"'
+}
+check issue-view "the note did not come back byte for byte with its url and the token user's role" comment_bytes
+
+authors() {
+  bash "$forge" issue authors >"$work/authors" \
+    && grep -Eq "^$issue_a (OWNER|MEMBER|COLLABORATOR) " "$work/authors"
+}
+check issue-authors "forge.sh issue authors did not list the token user's role" authors
+
+label_events() {
+  bash "$forge" issue label-events "$issue_a" "$run_label-ev" >"$work/events" \
+    && [ "$(wc -l <"$work/events" | tr -d ' ')" = "2" ]
+}
+check issue-label-events "forge.sh issue label-events did not report the add and the remove" label_events
+
+added_and_closed() {
+  bash "$forge" issue label-events "$issue_a" "$run_label-ev" --added-and-closed >"$work/both" \
+    && [ "$(grep -c '^labeled ' "$work/both")" = "1" ] && [ "$(grep -c '^closed ' "$work/both")" = "1" ]
+}
+check issue-label-events-closed "the added-and-closed form did not report one of each" added_and_closed
+
+reopened() {
+  bash "$forge" issue view "$issue_a" --json state,stateReason >"$work/view" \
+    && holds "$work/view" '.state == "OPEN" and .stateReason == "REOPENED"'
+}
+check state-reason-reopened "a reopened issue did not read REOPENED" reopened
+
+closed_by_hand() {
+  glab api "projects/$enc/issues/$issue_b" --method PUT -f state_event=close </dev/null >"$work/put" || return 1
+  bash "$forge" issue list --direct --state closed --label "$run_label" --json number,state,stateReason >"$work/list" \
+    && holds "$work/list" --arg b "$issue_b" 'map(.number | tostring) == [$b] and .[0].state == "CLOSED" and .[0].stateReason == "NOT_PLANNED"'
+}
+check state-reason-closed "an issue closed by hand did not read CLOSED and NOT_PLANNED" closed_by_hand
+
+paging() {
+  get "projects/$enc/issues?state=all&labels=$run_label&per_page=1" "$work/pages" --paginate \
+    && jq -e -s 'all(.[]; type == "array") and (add | length) == 2' "$work/pages" >"$work/jq"
+}
+check assumption-paging "--paginate did not print JSON arrays holding every page" paging
+
+not_labels() {
+  get "projects/$enc/issues?state=all&labels=$run_label&not[labels]=$run_label-x,$run_label-y" "$work/pages" --paginate || return 1
+  jq -e -s 'add == []' "$work/pages" >"$work/jq" || return 1
+  get "projects/$enc/issues?state=all&labels=$run_label&not[labels]=$run_label-x" "$work/pages" --paginate \
+    && jq -e -s --arg b "$issue_b" '(add | map(.iid | tostring)) == [$b]' "$work/pages" >"$work/jq"
+}
+check assumption-not-labels "not[labels] with several labels did not exclude each" not_labels
+
+not_found() {
+  ! get "projects/$enc/issues/999999999" "$work/missing"
+}
+check assumption-not-found "glab api exited 0 for an issue that does not exist" not_found
+
+finish

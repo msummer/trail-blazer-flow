@@ -174,9 +174,9 @@ fifth command, but it is not part of `dev/selfcheck.sh` itself; run it by hand w
 scripts, `bin/find-planning-work.sh` and `bin/find-implementation-work.sh`, for their
 consumer, `bin/harness-status.sh`, for the merge floor, `bin/merge-floor.sh`, for the tracker
 projection, `bin/tracker-sync.sh`, for the full-auto order check, `bin/full-auto-order.sh`, and for
-the forge layer, `bin/forge.sh` and `bin/forge-github.sh`
+the forge layer, `bin/forge.sh`, `bin/forge-github.sh`
 (the route to `gh` of the planning script, the implementation script, `bin/harness-status.sh` and
-the doctor): it builds
+the doctor) and `bin/forge-gitlab.sh`: it builds
 throwaway fixture directories under `mktemp`, with a stub `gh` on `PATH`, and runs the real
 script(s) against each, pinning the comment-
 and issue-author trust gate, plan selection, plan-binding approval provenance,
@@ -206,7 +206,13 @@ Part 18 runs the real `bin/forge.sh` against small real git repos (with `HOME` a
 global git config isolated) and an argv-recording `gh` that shows argument boundaries: the backend
 choice (`HARNESS_FORGE`, the `## Forge` section's malformed tokens, the `origin` host), the exact
 `gh` argument list each verb maps to, every rejected shape, and that a decoy `forge.sh` or backend
-on `PATH` never runs. The stub
+on `PATH` never runs. Part 20 runs the real `bin/forge.sh` with the GitLab backend,
+`bin/forge-gitlab.sh`, against a fake `glab` that filters and pages like the server: the six read
+verbs, who counts as trusted and the failures that fail closed, the two discovery scripts end to end,
+contract cases that run each verb on both backends, and the refusals and silence of the opt-in live
+suite, `dev/live/gitlab-read.sh`. That suite runs against a real GitLab project the maintainer names
+in the environment, never in CI; it sits under `dev/live/` because assertion 4.9 requires every
+`dev/*.sh` to be a CI step. The `gh` stub
 validates every `--json` field list a call
 sends against `gh`'s own documented field set, a family of `reject-<site>(-once)` fixture
 markers pins a bounded-retry-then-fail-closed shape at each script's batch `gh` call sites (the
@@ -216,7 +222,8 @@ a fail-closed skip on the first failure), and a stub `sleep` keeps the suite's w
 in CI as the sixth command, but it is not part of `dev/selfcheck.sh` itself; run it by hand
 whenever `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`,
 `bin/harness-status.sh`, `bin/merge-floor.sh`, `bin/tracker-sync.sh`, `bin/full-auto-order.sh`,
-`bin/forge.sh`, `bin/forge-github.sh`, or `templates/tracker/index.html` changes. It reads the repository's own
+`bin/forge.sh`, `bin/forge-github.sh`, `bin/forge-gitlab.sh`, `dev/live/gitlab-read.sh`, or
+`templates/tracker/index.html` changes. It reads the repository's own
 `origin` host unless `HARNESS_FORGE` is set, so run it from a checkout whose origin is on
 github.com, or with `HARNESS_FORGE=github` (the mutant driver sets it for every suite run).
 
