@@ -14,7 +14,8 @@
 # via Part 19 (a copy of the script beside copies of forge.sh and forge-github.sh, with a stub `gh`,
 # `git`, `date` and `sleep` — see build_fao_env below), and the GitLab backend, bin/forge-gitlab.sh,
 # with the opt-in live suite dev/live/gitlab-read.sh, via Part 20 (a fake `glab` that behaves like
-# the server — see build_fake_glab below) — not
+# the server — see build_fake_glab below; its gl-cache- cases also run bin/harness-status.sh,
+# which owns the role cache directory) — not
 # this repo's own gate (that's dev/selfcheck.sh +
 # dev/selfcheck-tests.sh) and not the consumer doctor's harness (dev/doctor-tests.sh). Builds
 # throwaway fixture directories under mktemp, with a stub `gh` on PATH, and runs the REAL script(s)
@@ -322,6 +323,8 @@ set -uo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 filter="${1:-}"
+# A role cache directory of the caller's own must not reach any case (Part 20 sets its own).
+unset HARNESS_FORGE_CACHE_DIR
 
 tmpbase="$(mktemp -d)"
 cleanup() {
@@ -19631,7 +19634,8 @@ case_fao_self_authored_plain_user() {
 
 # ---------------------------------------------------------------------------------------------
 # Part 20 (#720), against bin/forge-gitlab.sh — the GitLab backend, reached through bin/forge.sh —
-# and dev/live/gitlab-read.sh, the opt-in live suite. Every case name starts "gl-". The backend
+# and dev/live/gitlab-read.sh, the opt-in live suite. Every case name starts "gl-"; the gl-cache-
+# ones pin the member-role cache, and with it its owner, bin/harness-status.sh. The backend
 # meets a fake glab (build_fake_glab) that serves raw GitLab-shaped JSON and behaves like the
 # server; scripts run from one shared scratch repository whose origin is on gitlab.com, so the
 # backend is chosen the way a consumer's would be (gl_run unsets HARNESS_FORGE, which the mutant
@@ -19779,7 +19783,8 @@ build_gl_fixture() {
 # isolated, and HARNESS_FORGE and the GITLAB_* variables unset. Leaves
 # $planning_out/$planning_err/$planning_rc. A case sets $gl_repo (another repository), $gl_forge
 # (HARNESS_FORGE), $gl_host, $gl_uri, $gl_url (GITLAB_HOST, GITLAB_URI, GITLAB_URL), $gl_debug
-# (GLAB_DEBUG_HTTP) or $gl_path (the whole PATH), and resets it afterwards.
+# (GLAB_DEBUG_HTTP), $gl_cache (HARNESS_FORGE_CACHE_DIR, otherwise unset) or $gl_path (the whole
+# PATH), and resets it afterwards.
 gl_repo=""
 gl_forge=""
 gl_host=""
@@ -19787,19 +19792,21 @@ gl_uri=""
 gl_url=""
 gl_debug=""
 gl_path=""
+gl_cache=""
 gl_run() {
   local dir="$1" script="$2" shared="$tmpbase/gl-shared"
   shift 2
   [ -d "$shared/repo" ] || forge_mk_repo "$shared" repo "https://gitlab.com/o/r.git" >/dev/null
   (
     cd "${gl_repo:-$shared/repo}" || exit 97
-    unset HARNESS_FORGE CLAUDE_CONFIG_DIR GITLAB_HOST GITLAB_URI GITLAB_URL GITLAB_TOKEN GLAB_DEBUG_HTTP
+    unset HARNESS_FORGE HARNESS_FORGE_CACHE_DIR CLAUDE_CONFIG_DIR GITLAB_HOST GITLAB_URI GITLAB_URL GITLAB_TOKEN GLAB_DEBUG_HTTP
     export HOME="$shared/home" XDG_CONFIG_HOME="$shared/home/.config" GIT_CONFIG_GLOBAL="$shared/home/.gitconfig" GIT_CONFIG_NOSYSTEM=1
     if [ -n "$gl_forge" ]; then export HARNESS_FORGE="$gl_forge"; fi
     if [ -n "$gl_host" ]; then export GITLAB_HOST="$gl_host"; fi
     if [ -n "$gl_uri" ]; then export GITLAB_URI="$gl_uri"; fi
     if [ -n "$gl_url" ]; then export GITLAB_URL="$gl_url"; fi
     if [ -n "$gl_debug" ]; then export GLAB_DEBUG_HTTP="$gl_debug"; fi
+    if [ -n "$gl_cache" ]; then export HARNESS_FORGE_CACHE_DIR="$gl_cache"; fi
     PATH="${gl_path:-$dir:$PATH}" exec "$bash_bin" "$script" "$@"
   ) >"$dir/.stdout" 2>"$dir/.stderr"
   planning_rc=$?
@@ -21178,6 +21185,529 @@ gitlab live suite: 1 check(s) failed'
 }
 
 # ---------------------------------------------------------------------------------------------
+# Part 20, the member-role cache. gl_cache is HARNESS_FORGE_CACHE_DIR for the next gl_run. Most
+# cases ask `issue authors` about one issue by carol: a seeded entry says OWNER and the server
+# says COLLABORATOR, so the printed role shows whether the entry was used.
+gl_scope="https://gitlab.com/o/r"
+
+# gl_entry FILE SCOPE ID ROLE AGE — a cache entry read AGE seconds ago (negative: in the future).
+gl_entry() {
+  jq -n -c --arg scope "$2" --argjson id "$3" --arg role "$4" --argjson age "$5" \
+    '{scope: $scope, id: $id, role: $role, read_at: (now - $age)}' > "$1"
+}
+
+# gl_cache_fixture DIR — carol's one issue, and an empty private cache directory DIR/cache.
+gl_cache_fixture() {
+  gl_authors_fixture "$1" "$(gl_carol)"
+  mkdir -m 700 "$1/cache"
+}
+
+# gl_answer DIR ROLE NAME — `issue authors` exits 0 and gives carol ROLE.
+gl_answer() {
+  gl "$1" issue authors
+  [ "$planning_rc" -eq 0 ] && [ "$planning_out" = "1 $2 carol" ] \
+    || { __ok=0; __why="${__why}$3: expected rc 0 and '1 $2 carol', got rc $planning_rc: $planning_out ($planning_err)\n"; }
+}
+
+# gl_dir_lines N NAME — stderr is exactly N lines, each about the cache directory.
+gl_dir_lines() {
+  local all named
+  all="$(grep -c '' <<<"$planning_err")"
+  [ -n "$planning_err" ] || all=0
+  named="$(grep -cF -- "HARNESS_FORGE_CACHE_DIR is not a private directory" <<<"$planning_err")"
+  [ "$all" = "$1" ] && [ "$named" = "$1" ] \
+    || { __ok=0; __why="${__why}$2: expected $1 cache-directory line(s) on stderr, got: $planning_err\n"; }
+}
+
+# gl_empty DIR NAME — DIR holds nothing, hidden files included.
+gl_empty() {
+  [ -z "$(ls -A "$1")" ] || { __ok=0; __why="${__why}$2: expected an empty directory, got: $(ls -A "$1")\n"; }
+}
+
+# gl_asked DIR — every user id the recorded member lookups named, one a line, repeats kept.
+gl_asked() {
+  grep -o 'user_ids\[\]=[0-9]*' "$1/.glab-calls" 2>/dev/null | sed 's/.*=//' | sort -n
+}
+
+# gl-cache-reuse — with a cache directory a planning pass looks up no user id twice, a stranger's
+# included, and a second pass looks up none; without one the ids repeat.
+# mutant:720-cache-never-read — no entry is ever used.
+# mutant:720-cache-unlisted-not-stored — an id the answer did not list is not stored as NONE.
+case_gl_cache_reuse() {
+  local dir once got; dir="$(mk_fixture gl-cache-reuse)"
+  gl_buckets "$dir"
+  mkdir -m 700 "$dir/cache"
+  once="$(printf '1\n2\n3\n4\n5')"
+  gl_cache="$dir/cache"
+  gl_run "$dir" "$root/bin/find-planning-work.sh" --carry-over
+  gl_expect_buckets
+  expect_jq '.awaiting_approval | map(.number)' '[9,11]'
+  got="$(gl_asked "$dir")"
+  [ "$got" = "$once" ] || { __ok=0; __why="${__why}first pass looked up: $got\n"; }
+  got="$(cat "$dir/cache"/gitlab-role-*.json | jq -r '"\(.id) \(.role) \(.scope) \(.read_at | type)"' | sort -n)"
+  [ "$got" = "1 OWNER $gl_scope number
+2 MEMBER $gl_scope number
+3 COLLABORATOR $gl_scope number
+4 NONE $gl_scope number
+5 NONE $gl_scope number" ] || { __ok=0; __why="${__why}entries: $got\n"; }
+  got="$(ls -A "$dir/cache" | sort)"
+  [ "$got" = "$(printf 'gitlab-role-%s.json\n' 1 2 3 4 5)" ] || { __ok=0; __why="${__why}files: $got\n"; }
+  rm -f "${dir:?}/.glab-calls"
+  gl_run "$dir" "$root/bin/find-planning-work.sh" --carry-over
+  gl_expect_buckets
+  got="$(gl_asked "$dir")"
+  [ -z "$got" ] || { __ok=0; __why="${__why}second pass looked up: $got\n"; }
+  gl_cache=""
+  rm -f "${dir:?}/.glab-calls"
+  gl_run "$dir" "$root/bin/find-planning-work.sh" --carry-over
+  gl_expect_buckets
+  [ -n "$(gl_asked "$dir" | uniq -d)" ] || { __ok=0; __why="${__why}without a cache no id repeated, so the case proves nothing\n"; }
+  gl_only_gets "$dir"
+}
+
+# gl-cache-failure — a lookup that fails or cannot be read stores nothing, also when an earlier
+# chunk of the same lookup succeeded.
+# mutant:720-cache-failed-lookup — a failed lookup is carried on past with no roles.
+case_gl_cache_failure() {
+  local dir n=1 members="" status authors=()
+  dir="$(mk_fixture gl-cache-failure)"
+  while [ "$n" -le 51 ]; do
+    authors[${#authors[@]}]="$(gl_user "$n" "u$n")"
+    members="$members${members:+,}$(gl_member "$n" 30)"
+    n=$((n + 1))
+  done
+  gl_authors_fixture "$dir" "${authors[@]}"
+  printf '[%s]\n' "$members" > "$dir/members.json"
+  gl_array "$(gl_note 1 "$(gl_user 1 u1)" a 2026-01-01T00:00:00Z)" > "$dir/notes-1.json"
+  mkdir -m 700 "$dir/cache"
+  gl_cache="$dir/cache"
+  # A glab that answers the first member lookup and fails the next.
+  mv "$dir/glab" "$dir/glab.real"
+  printf '#!%s\nd=%q\n' "$bash_bin" "$dir" > "$dir/glab"
+  cat >> "$dir/glab" <<'EOF'
+case "$2" in
+  *user_ids*)
+    if [ -e "$d/.looked" ]; then exit 1; fi
+    : > "$d/.looked" ;;
+esac
+exec "$d/glab.real" "$@"
+EOF
+  chmod +x "$dir/glab"
+  gl "$dir" issue authors
+  gl_no_out 1 "second chunk"
+  [ "$(grep -c 'members/all' "$dir/.glab-calls")" = "1" ] || { __ok=0; __why="${__why}the first chunk was not answered\n"; }
+  gl_empty "$dir/cache" "second chunk"
+  mv "$dir/glab.real" "$dir/glab"
+  for status in 403 500 network; do
+    printf '%s\n' "$status" > "$dir/reject-members"
+    gl "$dir" issue authors
+    gl_no_out 1 "authors $status"
+    gl "$dir" issue view 1 --json comments
+    gl_no_out 1 "view $status"
+    gl_empty "$dir/cache" "$status"
+  done
+  rm -f "${dir:?}/reject-members"
+  printf '%s' '[{"id":1,"state":"active"}]' > "$dir/raw-members"
+  gl "$dir" issue authors
+  gl_no_out 1 "unreadable answer"
+  gl_empty "$dir/cache" "unreadable answer"
+  rm -f "${dir:?}/raw-members"
+  gl "$dir" issue authors
+  expect_rc 0
+  [ -f "$dir/cache/gitlab-role-51.json" ] || { __ok=0; __why="${__why}a good lookup stored nothing, so the case proves nothing\n"; }
+  gl_cache=""
+}
+
+# gl-cache-dir — the directory is used only when it is an absolute path, no symlink, this user's
+# and `ls -ld` reports drwx------ (a trailing @ or . allowed). Otherwise one stderr line and a
+# fresh role. A stand-in ls isolates the symlink and owner tests from the mode test, and supplies
+# the @, . and + suffixes. The owner row needs a directory of another user (/usr), so it is left
+# out when the suite's own user owns /usr.
+# mutant:720-cache-dir-absolute — a relative path is accepted.
+# mutant:720-cache-dir-symlink — a symlink is accepted.
+# mutant:720-cache-dir-trailing-slash — a trailing slash is kept.
+# mutant:720-cache-dir-trailing-dot — a trailing /. is kept.
+# mutant:720-cache-dir-owner — the owner is not tested.
+# mutant:720-cache-dir-mode — any directory mode is accepted.
+# mutant:720-cache-dir-acl — the + suffix is accepted.
+# mutant:720-cache-dir-xattr — the @ suffix is refused.
+# mutant:720-cache-dir-context — the . suffix is refused.
+# mutant:720-cache-dir-line — no stderr line for an unusable directory.
+case_gl_cache_dir() {
+  local dir entry value mode row; dir="$(mk_fixture gl-cache-dir)"
+  gl_cache_fixture "$dir"
+  entry="$dir/cache/gitlab-role-3.json"
+  : > "$dir/file"
+  chmod 700 "$dir/file"
+  ln -s "$dir/cache" "$dir/link"
+  for value in "$dir/cache" "$dir/cache/" "$dir/cache/."; do
+    gl_entry "$entry" "$gl_scope" 3 OWNER 0
+    gl_cache="$value"
+    gl_answer "$dir" OWNER "usable $value"
+    gl_dir_lines 0 "usable $value"
+  done
+  # The relative path is taken from the shared repository gl_run runs in.
+  for value in "../../gl-cache-dir/cache" "$dir/link/" "$dir/link/." "$dir/missing" "$dir/file"; do
+    gl_entry "$entry" "$gl_scope" 3 OWNER 0
+    gl_cache="$value"
+    gl_answer "$dir" COLLABORATOR "$value"
+    gl_dir_lines 1 "$value"
+  done
+  gl_cache="$dir/cache"
+  for mode in 755 750 770 500; do
+    gl_entry "$entry" "$gl_scope" 3 OWNER 0
+    chmod "$mode" "$dir/cache"
+    gl_answer "$dir" COLLABORATOR "mode $mode"
+    gl_dir_lines 1 "mode $mode"
+    chmod 700 "$dir/cache"
+  done
+  gl_cache=""
+  gl_entry "$entry" "$gl_scope" 3 OWNER 0
+  gl_answer "$dir" COLLABORATOR "no cache directory"
+  gl_dir_lines 0 "no cache directory"
+  printf '#!%s\nmode_file=%q\n' "$bash_bin" "$dir/.ls-mode" > "$dir/ls"
+  printf 'echo "$(cat "$mode_file") 2 me staff 64 Jan 1 00:00 $2"\n' >> "$dir/ls"
+  chmod +x "$dir/ls"
+  for row in "drwx------ $dir/cache OWNER 0" "drwx------@ $dir/cache OWNER 0" "drwx------. $dir/cache OWNER 0" \
+      "drwx------+ $dir/cache COLLABORATOR 1" "drwx------ $dir/link COLLABORATOR 1" "drwx------ /usr COLLABORATOR 1"; do
+    set -- $row
+    [ "$2" != "/usr" ] || [ ! -O /usr ] || continue
+    printf '%s\n' "$1" > "$dir/.ls-mode"
+    gl_entry "$entry" "$gl_scope" 3 OWNER 0
+    gl_cache="$2"
+    gl_answer "$dir" "$3" "ls reports $1 for $2"
+    gl_dir_lines "$4" "ls reports $1 for $2"
+  done
+  gl_cache=""
+}
+
+# gl-cache-file — an entry is used only when it is a regular file, not a symlink, holding one
+# object; anything else is read fresh and, where it can be, replaced without writing through a
+# link.
+# mutant:720-cache-file-symlink — a symlink is followed.
+# mutant:720-cache-file-one-object — the first of several documents is taken.
+# mutant:720-cache-write-through — the entry is written in place, not through a temporary file.
+case_gl_cache_file() {
+  local dir entry row; dir="$(mk_fixture gl-cache-file)"
+  gl_cache_fixture "$dir"
+  entry="$dir/cache/gitlab-role-3.json"
+  gl_cache="$dir/cache"
+  gl_entry "$entry" "$gl_scope" 3 OWNER 0
+  gl_answer "$dir" OWNER "a valid entry"
+  gl_entry "$dir/linked.json" "$gl_scope" 3 OWNER 0
+  cp "$dir/linked.json" "$dir/linked.copy"
+  rm -f "${entry:?}"
+  ln -s "$dir/linked.json" "$entry"
+  gl_answer "$dir" COLLABORATOR "a symlink"
+  cmp -s "$dir/linked.json" "$dir/linked.copy" || { __ok=0; __why="${__why}the linked file was written\n"; }
+  { [ ! -L "$entry" ] && jq -e '.role == "COLLABORATOR"' "$entry" >/dev/null 2>&1; } \
+    || { __ok=0; __why="${__why}the symlink was not replaced by a fresh entry\n"; }
+  for row in two-objects array empty trailing-text; do
+    gl_entry "$dir/seed" "$gl_scope" 3 OWNER 0
+    rm -f "${entry:?}"
+    case "$row" in
+      two-objects) cat "$dir/seed" "$dir/seed" > "$entry" ;;
+      array) printf '[%s]\n' "$(cat "$dir/seed")" > "$entry" ;;
+      empty) : > "$entry" ;;
+      trailing-text) { cat "$dir/seed"; printf 'oops\n'; } > "$entry" ;;
+    esac
+    gl_answer "$dir" COLLABORATOR "$row"
+    jq -e '.role == "COLLABORATOR"' "$entry" >/dev/null 2>&1 || { __ok=0; __why="${__why}$row: not replaced\n"; }
+  done
+  gl_entry "$entry" "$gl_scope" 3 OWNER 0
+  chmod 000 "$entry"
+  [ -r "$entry" ] || gl_answer "$dir" COLLABORATOR "an unreadable file"
+  gl_cache=""
+}
+
+# gl-cache-pipe — a named pipe in an entry's place is not read. It is fed the valid entry, so
+# reading it would show. It has a case of its own: a change that wrote into the pipe would block.
+# mutant:720-cache-file-regular — any file that exists is read.
+case_gl_cache_pipe() {
+  local dir entry writer; dir="$(mk_fixture gl-cache-pipe)"
+  gl_cache_fixture "$dir"
+  entry="$dir/cache/gitlab-role-3.json"
+  gl_cache="$dir/cache"
+  gl_entry "$dir/seed" "$gl_scope" 3 OWNER 0
+  mkfifo "$entry"
+  cat "$dir/seed" 2>/dev/null > "$entry" &
+  writer=$!
+  gl_answer "$dir" COLLABORATOR "a named pipe"
+  kill "$writer" 2>/dev/null
+  wait "$writer" 2>/dev/null
+  gl_cache=""
+}
+
+# gl-cache-content — an entry is used only when its scope and id match and its role is one of the
+# four words; a used entry costs no member lookup.
+# mutant:720-cache-content-scope — the scope is not compared.
+# mutant:720-cache-content-id — the id is not compared.
+# mutant:720-cache-content-role — any role is taken.
+case_gl_cache_content() {
+  local dir entry role edit; dir="$(mk_fixture gl-cache-content)"
+  gl_cache_fixture "$dir"
+  entry="$dir/cache/gitlab-role-3.json"
+  gl_cache="$dir/cache"
+  for role in OWNER MEMBER COLLABORATOR NONE; do
+    gl_entry "$entry" "$gl_scope" 3 "$role" 0
+    rm -f "${dir:?}/.glab-calls"
+    gl_answer "$dir" "$role" "a valid $role"
+    [ -z "$(gl_asked "$dir")" ] || { __ok=0; __why="${__why}a valid $role was looked up again\n"; }
+  done
+  for edit in '.scope = "https://gitlab.com/o/other"' 'del(.scope)' '.id = 4' '.id = "3"' 'del(.id)' \
+      '.role = "ADMIN"' '.role = "owner"' 'del(.role)'; do
+    gl_entry "$dir/seed" "$gl_scope" 3 OWNER 0
+    jq -c "$edit" "$dir/seed" > "$entry"
+    gl_answer "$dir" COLLABORATOR "$edit"
+  done
+  gl_cache=""
+}
+
+# gl-cache-age — an entry is used from 0 to 900 seconds after it was read, and using it does not
+# renew it; an older one, a future one and one with no usable time are read fresh. The rows leave
+# the suite slack below the limit and need none above it.
+# mutant:720-cache-age-expired — there is no upper limit.
+# mutant:720-cache-age-future — a future time is accepted.
+# mutant:720-cache-age-limit — the limit is an hour.
+# mutant:720-cache-age-renewed — a used entry is written again.
+case_gl_cache_age() {
+  local dir entry row edit; dir="$(mk_fixture gl-cache-age)"
+  gl_cache_fixture "$dir"
+  entry="$dir/cache/gitlab-role-3.json"
+  gl_cache="$dir/cache"
+  for row in "0 OWNER" "870 OWNER" "901 COLLABORATOR" "86400 COLLABORATOR" "-300 COLLABORATOR"; do
+    gl_entry "$entry" "$gl_scope" 3 OWNER "${row%% *}"
+    cp "$entry" "$dir/before"
+    gl_answer "$dir" "${row#* }" "age ${row%% *}"
+    if [ "${row#* }" = "OWNER" ]; then
+      cmp -s "$entry" "$dir/before" || { __ok=0; __why="${__why}age ${row%% *}: a used entry was rewritten\n"; }
+    fi
+  done
+  for edit in 'del(.read_at)' '.read_at = "0"'; do
+    gl_entry "$dir/seed" "$gl_scope" 3 OWNER 0
+    jq -c "$edit" "$dir/seed" > "$entry"
+    gl_answer "$dir" COLLABORATOR "$edit"
+  done
+  gl_cache=""
+}
+
+# gl-cache-read-at — every entry of one lookup carries the same read_at, no later than the answer
+# to its first member call, though a second call keeps the writes waiting; when the time cannot be
+# taken the roles are still answered and nothing is stored. A stand-in glab stamps the first answer
+# and holds back the second (the real sleep: the fixture stubs the one on PATH), and a stand-in jq
+# fails only the time.
+# mutant:720-cache-read-at-write-time — the time is taken as each entry is written.
+case_gl_cache_read_at() {
+  local dir n=1 members="" got authors=()
+  dir="$(mk_fixture gl-cache-read-at)"
+  while [ "$n" -le 51 ]; do
+    authors[${#authors[@]}]="$(gl_user "$n" "u$n")"
+    members="$members${members:+,}$(gl_member "$n" 30)"
+    n=$((n + 1))
+  done
+  gl_authors_fixture "$dir" "${authors[@]}"
+  printf '[%s]\n' "$members" > "$dir/members.json"
+  mkdir -m 700 "$dir/cache" "$dir/untimed"
+  mv "$dir/glab" "$dir/glab.real"
+  printf '#!%s\nd=%q\nreal_sleep=%q\n' "$bash_bin" "$dir" "$(command -v sleep)" > "$dir/glab"
+  cat >> "$dir/glab" <<'EOF'
+case "$2" in
+  *user_ids*)
+    if [ ! -e "$d/.answered" ]; then
+      "$d/glab.real" "$@" || exit 1
+      jq -n now > "$d/.answered"
+      exit 0
+    fi
+    "$real_sleep" 1 ;;
+esac
+exec "$d/glab.real" "$@"
+EOF
+  chmod +x "$dir/glab"
+  gl_cache="$dir/cache"
+  gl "$dir" issue authors
+  expect_rc 0
+  [ "$(grep -c 'members/all' "$dir/.glab-calls")" = "2" ] || { __ok=0; __why="${__why}expected two member calls\n"; }
+  got="$(cat "$dir/cache"/gitlab-role-*.json | jq -c -s --slurpfile answered "$dir/.answered" \
+    '[length, (map(.read_at) | unique | length), all(.[]; .read_at <= $answered[0])]')"
+  [ "$got" = "[51,1,true]" ] || { __ok=0; __why="${__why}entries, distinct times, none after the first answer: $got\n"; }
+  printf '#!%s\nreal=%q\n' "$bash_bin" "$(command -v jq)" > "$dir/jq"
+  cat >> "$dir/jq" <<'EOF'
+[ "$*" != "-n now" ] || exit 1
+exec "$real" "$@"
+EOF
+  chmod +x "$dir/jq"
+  gl_cache="$dir/untimed"
+  gl "$dir" issue authors
+  expect_rc 0
+  [ "$(grep -c ' COLLABORATOR u' <<<"$planning_out")" = "51" ] || { __ok=0; __why="${__why}without a time the roles were not answered\n"; }
+  gl_empty "$dir/untimed" "no time"
+  gl_cache=""
+}
+
+# gl-cache-scope — an answer whose issues do not all give one same, non-empty project url neither
+# reads nor writes the cache.
+# mutant:720-cache-mixed-scope — the first of several scopes is taken.
+# mutant:720-cache-empty-scope — an empty scope is accepted.
+case_gl_cache_scope() {
+  local dir entry one two row; dir="$(mk_fixture gl-cache-scope)"
+  gl_cache_fixture "$dir"
+  entry="$dir/cache/gitlab-role-3.json"
+  gl_cache="$dir/cache"
+  one="$(gl_issue 1 '[]' "$(gl_carol)")"
+  two="$(gl_issue 2 '[]' "$(gl_carol)")"
+  gl_array "$one" "$two" > "$dir/issues.json"
+  gl_entry "$entry" "$gl_scope" 3 OWNER 0
+  gl "$dir" issue authors
+  gl_out '1 OWNER carol
+2 OWNER carol'
+  for row in two-projects no-marker one-without; do
+    gl_entry "$entry" "$gl_scope" 3 OWNER 0
+    case "$row" in
+      two-projects) gl_array "$one" "${two/o\/r\/-/o/z/-}" > "$dir/issues.json" ;;
+      no-marker)
+        gl_array "${one/\/-\//\/}" "${two/\/-\//\/}" > "$dir/issues.json"
+        gl_entry "$entry" "" 3 OWNER 0 ;;
+      one-without) gl_array "$one" "${two/\/-\//\/}" > "$dir/issues.json" ;;
+    esac
+    cp "$entry" "$dir/before"
+    gl "$dir" issue authors
+    expect_rc 0
+    gl_out '1 COLLABORATOR carol
+2 COLLABORATOR carol'
+    gl_dir_lines 0 "$row"
+    cmp -s "$entry" "$dir/before" || { __ok=0; __why="${__why}$row: the entry was written\n"; }
+  done
+  gl_cache=""
+}
+
+# gl-cache-write — an entry that cannot be written fails no verb and leaves no temporary file.
+# mutant:720-cache-write-fatal — a failed mktemp fails the verb.
+# mutant:720-cache-write-leftover — a failed move leaves the temporary file.
+# mutant:720-cache-write-directory — the temporary file is moved into a directory in the way.
+case_gl_cache_write() {
+  local dir entry tool got; dir="$(mk_fixture gl-cache-write)"
+  gl_cache_fixture "$dir"
+  entry="$dir/cache/gitlab-role-3.json"
+  gl_array "$(gl_note 1 "$(gl_carol)" a 2026-01-01T00:00:00Z)" > "$dir/notes-1.json"
+  gl_cache="$dir/cache"
+  for tool in mktemp mv; do
+    printf '#!%s\nexit 1\n' "$bash_bin" > "$dir/$tool"
+    chmod +x "$dir/$tool"
+    gl_answer "$dir" COLLABORATOR "$tool fails"
+    gl_empty "$dir/cache" "$tool fails"
+    gl "$dir" issue view 1 --json comments
+    expect_rc 0
+    expect_jq '.comments | map(.authorAssociation)' '["COLLABORATOR"]'
+    rm -f "${dir:?}/${tool:?}"
+  done
+  mkdir "$entry"
+  gl_answer "$dir" COLLABORATOR "a directory in the way"
+  gl_empty "$entry" "a directory in the way"
+  got="$(ls -A "$dir/cache")"
+  [ "$got" = "gitlab-role-3.json" ] || { __ok=0; __why="${__why}a directory in the way: files $got\n"; }
+  rmdir "${entry:?}"
+  gl_answer "$dir" COLLABORATOR "a write that works"
+  [ -f "$entry" ] || { __ok=0; __why="${__why}nothing was stored, so the case proves nothing\n"; }
+  gl_cache=""
+}
+
+# gl_logging_mktemp DIR — a mktemp that appends "<arguments> -> <result>" to DIR/.mktemp-calls and
+# fails when DIR/mktemp-fails exists.
+gl_logging_mktemp() {
+  local dir="$1"
+  printf '#!%s\nd=%q\nreal=%q\n' "$bash_bin" "$dir" "$(command -v mktemp)" > "$dir/mktemp"
+  cat >> "$dir/mktemp" <<'EOF'
+[ ! -f "$d/mktemp-fails" ] || exit 1
+out="$("$real" "$@")" || exit 1
+printf '%s -> %s\n' "$*" "$out" >> "$d/.mktemp-calls"
+printf '%s\n' "$out"
+EOF
+  chmod +x "$dir/mktemp"
+}
+
+# gl-cache-owner — harness-status.sh, on GitLab, makes one private directory, exports it to its
+# discovery scripts in place of an inherited one and removes it on exit, also when it exits early;
+# without mktemp, and on GitHub, its scripts get none. The discovery stand-ins record what they
+# were given.
+# mutant:720-cache-owner-export — the directory is not exported.
+# mutant:720-cache-owner-inherited — an inherited value is kept.
+# mutant:720-cache-owner-backend — a directory is made on every backend.
+# mutant:720-cache-owner-cleanup — the directory is not removed.
+# mutant:720-cache-owner-mktemp — a failed mktemp ends the run.
+case_gl_cache_owner() {
+  local dir script given mode; dir="$(mk_fixture gl-cache-owner)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  build_stub_discovery "$dir"
+  build_stub_stop "$dir"
+  gl_logging_mktemp "$dir"
+  for script in find-planning-work.sh find-implementation-work.sh; do
+    mv "$dir/$script" "$dir/$script.canned"
+    printf '#!%s\nd=%q\nname=%q\n' "$bash_bin" "$dir" "$script" > "$dir/$script"
+    cat >> "$dir/$script" <<'EOF'
+given="${HARNESS_FORGE_CACHE_DIR-unset}"
+mode="-"
+if [ -d "$given" ]; then mode="$(ls -ld "$given")"; mode="${mode:0:10}"; fi
+printf '%s %s\n' "$mode" "$given" >> "$d/.child-cache"
+[ ! -f "$d/child-fails" ] || exit 1
+exec "$d/$name.canned"
+EOF
+    chmod +x "$dir/$script"
+  done
+  mkdir -m 700 "$dir/inherited"
+  gl_cache="$dir/inherited"
+  gl_run "$dir" "$root/bin/harness-status.sh"
+  expect_rc 0
+  read -r mode given < "$dir/.child-cache"
+  [ "$mode" = "drwx------" ] && [ "$given" != "$dir/inherited" ] \
+    || { __ok=0; __why="${__why}gitlab: the planning script was given $mode $given\n"; }
+  [ "$(sort -u "$dir/.child-cache" | grep -c .)" = "1" ] && [ "$(grep -c . "$dir/.child-cache")" = "2" ] \
+    || { __ok=0; __why="${__why}gitlab: the two scripts did not share one directory: $(cat "$dir/.child-cache")\n"; }
+  [ ! -e "$given" ] || { __ok=0; __why="${__why}gitlab: $given is left behind\n"; }
+  [ -d "$dir/inherited" ] || { __ok=0; __why="${__why}gitlab: the inherited directory was removed\n"; }
+  rm -f "${dir:?}/.child-cache"
+  : > "$dir/child-fails"
+  gl_run "$dir" "$root/bin/harness-status.sh"
+  [ "$planning_rc" -ne 0 ] || { __ok=0; __why="${__why}a failed discovery script did not fail the run\n"; }
+  read -r mode given < "$dir/.child-cache"
+  [ "$mode" = "drwx------" ] && [ ! -e "$given" ] \
+    || { __ok=0; __why="${__why}after a failed run: $mode $given\n"; }
+  rm -f "${dir:?}/child-fails" "${dir:?}/.child-cache"
+  : > "$dir/mktemp-fails"
+  gl_run "$dir" "$root/bin/harness-status.sh"
+  expect_rc 0
+  [ "$(sort -u "$dir/.child-cache")" = "- unset" ] \
+    || { __ok=0; __why="${__why}mktemp fails: $(cat "$dir/.child-cache")\n"; }
+  rm -f "${dir:?}/mktemp-fails" "${dir:?}/.child-cache" "${dir:?}/.mktemp-calls"
+  gl_forge="github"
+  gl_run "$dir" "$root/bin/harness-status.sh"
+  expect_rc 0
+  [ "$(sort -u "$dir/.child-cache")" = "- unset" ] \
+    || { __ok=0; __why="${__why}github: $(cat "$dir/.child-cache")\n"; }
+  if grep -q '^-d ' "$dir/.mktemp-calls" 2>/dev/null; then __ok=0; __why="${__why}github: a directory was made\n"; fi
+  gl_forge=""
+  gl_cache=""
+}
+
+# gl-cache-whole-pass — one real harness-status.sh run on GitLab looks up no user id twice across
+# both discovery scripts, and leaves no cache directory.
+# mutant:720-cache-pass-not-shared — the two discovery scripts are given no directory.
+case_gl_cache_whole_pass() {
+  local dir got made; dir="$(mk_fixture gl-cache-whole-pass)"
+  gl_buckets "$dir"
+  build_stub_stop "$dir"
+  gl_logging_mktemp "$dir"
+  gl_run "$dir" "$root/bin/harness-status.sh"
+  expect_rc 0
+  expect_jq '.harness_will_handle.unplanned | map(.number)' '[1,2,3,4,5]'
+  got="$(gl_asked "$dir")"
+  [ "$got" = "$(printf '1\n2\n3\n4\n5')" ] || { __ok=0; __why="${__why}looked up: $got\n"; }
+  made="$(sed -n 's/^-d -> //p' "$dir/.mktemp-calls")"
+  [ -n "$made" ] && [ ! -e "$made" ] || { __ok=0; __why="${__why}the run's directory: '$made'\n"; }
+  gl_only_gets "$dir"
+}
+
+# ---------------------------------------------------------------------------------------------
 # name|fn|desc
 cases=(
   "untrusted-comment-no-revision|case_untrusted_no_revision|NONE comment after the plan: no revision, reported in untrusted_comments"
@@ -21845,6 +22375,18 @@ cases=(
   "gl-contract-events|case_gl_contract_events|#720: issue label-events: the same lines on both backends"
   "gl-live-not-run|case_gl_live_not_run|#720: the live suite refuses to run, naming variables only, without a call"
   "gl-live-silent|case_gl_live_silent|#720: the live suite prints no variable's value when glab fails and echoes it"
+  "gl-cache-reuse|case_gl_cache_reuse|#720: with a cache a planning pass looks up no id twice"
+  "gl-cache-failure|case_gl_cache_failure|#720: a failed or unreadable lookup stores nothing"
+  "gl-cache-dir|case_gl_cache_dir|#720: an unsafe cache directory is ignored with one line"
+  "gl-cache-file|case_gl_cache_file|#720: an entry that is not one regular file of one object is ignored"
+  "gl-cache-pipe|case_gl_cache_pipe|#720: a named pipe in an entry's place is not read"
+  "gl-cache-content|case_gl_cache_content|#720: an entry with another scope, id or role is ignored"
+  "gl-cache-age|case_gl_cache_age|#720: an entry is used from 0 to 900 seconds only"
+  "gl-cache-read-at|case_gl_cache_read_at|#720: an entry's time is taken before its lookup"
+  "gl-cache-scope|case_gl_cache_scope|#720: an answer without one project url uses no cache"
+  "gl-cache-write|case_gl_cache_write|#720: a failed write fails no verb"
+  "gl-cache-owner|case_gl_cache_owner|#720: harness-status owns the cache directory, on GitLab only"
+  "gl-cache-whole-pass|case_gl_cache_whole_pass|#720: a whole status run looks up no id twice"
 )
 
 # MEASURED MUTANTS (#275/#281) — #281 replaced #275's exclusion-based $planC test
