@@ -2,8 +2,8 @@
 
 - **Status:** Accepted, 2026-12-20; amended 2026-12-23 (#694, decisions 2 and 6; #695, decisions 1
   and 2), 2026-12-24 (#720, decisions 3, 4 and 7) and 2026-12-25 (#721, decision 7; #722, decisions
-  4 and 7; #723, decisions 4 and 7). Choices marked *pending probe* are settled by a live probe on a GitLab project and
-  recorded by amending this ADR.
+  4 and 7; #723, decisions 4 and 7; #733, decisions 4 and 7). Choices marked *pending probe* are
+  settled by a live probe on a GitLab project and recorded by amending this ADR.
 - **Verified against:** `main` at `b3a9599` (v3.8.1); `gh` call sites counted call by call and
   checked by a second pass; GitLab's public documentation (docs.gitlab.com, fetched 2026-12-20,
   which describes GitLab 19.x); `glab` 1.140.0 as installed.
@@ -556,3 +556,48 @@ and source. Unmeasured, each with what follows if the assumption is wrong:
 | one leading space stops a command | a quoted line runs, which is what Q2 is for |
 | the issue POST answers with `iid` and `labels` | without an iid the verb exits 1 although the issue exists, saying it may have been created; without labels, a create that asked for a label exits 1 naming the created issue |
 | `is_project_label` exists in GitLab 16.0 | an inherited label makes `label ensure` fail loudly |
+
+## Amendment 2026-12-25: a GitLab comment's edit time, and approval text (#733)
+
+The maintainer chose the proof of approval that the #722 amendment left open: a trusted person's own
+unedited comment that names the plan comment, not the label's last-changed time. A label's time would
+not say which plan was approved, and no label time can repair a withdrawal hidden by a rename. This
+part adds the edit time that proof needs and nothing that accepts one: the build path stays closed, because
+`find-implementation-work.sh` asks for a comment's edit time only for a url holding
+`#issuecomment-`.
+
+**What this supersedes.** The #722 amendment said the proof needs the note's `updated_at`, and that
+a GitLab comment carries no edit time. REST's `updated_at` is not used: a reaction moves it, so a
+stranger's reaction to an approved plan would make the harness drop the approval. The `comments`
+field still carries no edit time; `issue comment-updated` now reads one.
+
+**Decision 4, the read.** `Query.note(id: NoteID!)` through `glab api graphql`, a JSON body on stdin,
+with `gid://gitlab/Note/<id>` as a variable, never spliced into the query. It asks for `id`, `url`,
+`createdAt`, `updatedAt`, `lastEditedAt`, `lastEditedBy` and `author`. The author must be a user,
+because a fine-grained token that may not read users gets `null` for it and for `lastEditedBy` with
+no `errors` entry, which would hide an edit (read in the GitLab 19.7.0 source, not exercised). The
+query is a `POST` that writes nothing. `Query.note` is marked experimental in the GitLab 16.0 source, and still in 19.7.0: an
+instance that lacks it fails the read, so the approval stays uncounted.
+
+**Decision 7, the edit time.** With `lastEditedBy` set the verb prints `lastEditedAt`. Without it,
+it prints `createdAt`, unless `lastEditedAt` is set and differs from `updatedAt`. A reply in a thread
+is a `DiscussionNote`, and its global id names that type, so the answer's `id` may be
+`gid://gitlab/DiscussionNote/<id>`; either type counts for the number asked. The id's type, the
+fallback of `lastEditedAt` to `updatedAt`, and a reaction keeping a stored edit time were read in the
+GitLab 19.7.0 source, not exercised.
+
+**Decision 7, no approval from the harness.** The harness's own account is normally trusted and it
+quotes other people's text, so GitLab's `issue comment` refuses, with exit 2 and no call, a text
+whose first word is `approve` or `approved` in any case. It cannot stop a session that calls `glab`
+itself, or a GitLab Duo session posting under a person's name.
+
+**Probes.** **A1 to A5 have NOT been run**: no token for a sandbox project had been given.
+`dev/live/gitlab-read.sh` has them. Each assumption, with what follows if it is wrong:
+
+| Probe | Assumption | Result | If wrong |
+|---|---|---|---|
+| A1 | a never-touched note has no `lastEditedBy`, also when it holds a link (the probe also logs whether REST `updated_at` equals `created_at`) | not run | the edit test must change before an approval is accepted |
+| A2 | a reaction leaves `lastEditedBy` null | not run | a reaction voids an approval, which must then be documented |
+| A3 | an edit through the API sets `lastEditedBy` and a later `lastEditedAt` | not run | no approval may be accepted: an edited one would count |
+| A4 | `approve <plan comment url>` reads back byte for byte | not run | an exact match fails; the accepted form must be adapted |
+| A5 | the same with a `/label` line below stores only the first line and adds the label | not run | approving and adding the label stay two separate steps |

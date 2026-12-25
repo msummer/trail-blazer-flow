@@ -19773,6 +19773,18 @@ case_fao_self_authored_plain_user() {
 # `api <path> --method POST|PUT --header 'Content-Type: application/json' --input -`; anything else
 # exits 1. Every call is logged to DIR/.glab-calls as <arg><arg>..., and DIR/.glab-env gets a line
 # when GLAB_DEBUG_HTTP reaches it.
+#
+# `api graphql --method POST` of that shape is the one GraphQL read, `Query.note`. Its body is
+# logged to DIR/.glab-queries, keys sorted, never to DIR/.glab-writes. A query of another shape, a
+# field it does not know, `lastEditedBy` or `author` without a selection, or a variables.id that is
+# not a Note global id is answered with an `errors` entry, as a server refuses it. It answers from
+# DIR/graphql-notes.json (notes already in GraphQL shape), else from every notes-<iid>.json of an
+# issue of issues.json, as the server derives them: the id carries the note's `type` (Note when
+# absent), updatedAt is `updated_at` else created_at, lastEditedAt is `last_edited_at` else
+# updatedAt, lastEditedBy is set only for an `editor`, and author is the note's author. The note is
+# found by the number of the
+# asked id, whatever type the found note has, and only the asked fields come back; no such note is
+# null. DIR/reject-graphql and DIR/raw-graphql work as for the other reads.
 # It serves DIR/user.json, project.json, issues.json (the issue view picks from it by iid),
 # notes-<iid>.json, state-events-<iid>.json, label-events-<iid>.json and members.json (a missing
 # list file is an empty list, a missing object a 404). Like the server it applies state, labels,
@@ -19811,6 +19823,16 @@ case_fao_self_authored_plain_user() {
 # issue), DIR/page-edit and DIR/page-eats-line (each read after the first of an issue with a
 # blocked-by line shows the text edited, or without the line) are what the live suite's probes must
 # notice.
+#
+# A note PUT also sets the note's updated_at, last_edited_at and editor, and a POST to
+# .../notes/<id>/award_emoji moves its updated_at. Markers for the live suite's approval probes: a
+# new note without a link (DIR/plain-edited) or with one (DIR/link-edited) reads as edited;
+# DIR/stale-edit-time (a new note has an edit time of its own and no editor); DIR/link-touched (a
+# new note with a link has a later updated_at, which A1 logs and accepts); DIR/autolink (a link is
+# stored in angle brackets); DIR/reaction-edits (a reaction sets an editor and no new edit time);
+# DIR/reaction-moves (a reaction sets a new edit time and no editor); DIR/edit-unmarked (an edit
+# sets no editor) and DIR/edit-unstamped (an edit sets no new edit time); DIR/inert-commands (a
+# command line is removed from a note and not run) and DIR/keep-commands (run and left in).
 #
 # DIR/reject-members-id-<n> fails only a member call that names user id <n>, with HTTP 500.
 # DIR/ignore-filters and DIR/ignore-user-ids make it ignore those filters. A call to <site> (user,
@@ -19872,6 +19894,8 @@ case "$route" in
   user) site=user ;;
   projects/:id) site=project ;;
   projects/:id/issues) site=issues ;;
+  graphql) site=graphql ;;
+  projects/:id/issues/*/notes/*/award_emoji) site=award ;;
   projects/:id/issues/*/notes/*) site=note ;;
   projects/:id/issues/*/notes) site=notes ;;
   projects/:id/issues/*/resource_state_events) site=state-events ;;
@@ -19897,6 +19921,47 @@ refuse() {
   echo "fake-glab: HTTP $1" >&2
   exit 1
 }
+if [ "$site" = "graphql" ]; then
+  [ "$write" = "POST" ] || exit 1
+  json="$(cat)"
+  jq -cS . >> "$d/.glab-queries" <<<"$json" || exit 1
+  if [ -f "$d/reject-graphql" ]; then
+    status="$(cat "$d/reject-graphql")"
+    refuse "${status:-500}"
+  fi
+  if [ -f "$d/raw-graphql" ]; then cat "$d/raw-graphql"; exit 0; fi
+  if [ -f "$d/graphql-notes.json" ]; then
+    notes="$(cat "$d/graphql-notes.json")"
+  else
+    notes='[]'
+    for n in $(jq -r '.[].iid' "$d/issues.json" 2>/dev/null | tr -d '\r'); do
+      [ -f "$d/notes-$n.json" ] || continue
+      url="$(jq -r --arg n "$n" '.[] | select((.iid | tostring) == $n) | .web_url' "$d/issues.json" | tr -d '\r')"
+      notes="$(jq -c -s --arg url "$url" '.[0] + [ .[1][] | (.updated_at // .created_at) as $at
+        | {id: "gid://gitlab/\(.type // "Note")/\(.id)", url: "\($url)#note_\(.id)", createdAt: .created_at,
+           updatedAt: $at, lastEditedAt: (.last_edited_at // $at),
+           lastEditedBy: (if .editor == null then null else {id: "gid://gitlab/User/\(.editor)"} end),
+           author: (if .author.id == null then null else {id: "gid://gitlab/User/\(.author.id)"} end)} ]' \
+        <<<"$notes $(cat "$d/notes-$n.json")")"
+    done
+  fi
+  jq -c -s '
+    def refused: {errors: [{message: "the query was refused"}]};
+    .[1] as $notes | .[0]
+    | (.variables.id? // "") as $id
+    | (.query | [capture("\\Aquery\\(\\$id: NoteID!\\) \\{ note\\(id: \\$id\\) \\{ (?<s>[A-Za-z{} ]+) \\} \\}\\z")][0]) as $q
+    | if $q == null or ($id | test("\\Agid://gitlab/Note/[0-9]+\\z") | not) then refused
+      else [ $q.s | scan("([A-Za-z]+)( \\{ [A-Za-z ]+ \\})?") ] as $sel
+        | if all($sel[]; (.[0] as $f | ["id", "url", "createdAt", "updatedAt", "lastEditedAt", "lastEditedBy", "author"] | index($f)) != null
+                         and (.[0] == "lastEditedBy" or .[0] == "author") == (.[1] != null)) | not then refused
+          else ($id | split("/") | last) as $n
+            | {data: {note: ([ $notes[] | select((.id | split("/") | last) == $n) ][0]
+                | if . == null then null
+                  else with_entries(select(.key as $k | any($sel[]; .[0] == $k))) end)}}
+          end
+      end' <<<"$json $notes" || exit 1
+  exit 0
+fi
 if [ -n "$write" ]; then
   json="$(cat)"
   jq -e 'type == "object"' >/dev/null 2>&1 <<<"$json" || exit 1
@@ -20011,14 +20076,33 @@ if [ -n "$write" ]; then
     "POST notes")
       [ -n "$(issue_doc "$iid")" ] || refuse 404
       text="$(stored "$(jq -c '.body // ""' <<<"$json")")" || exit 1
-      change_issue "$iid" "$(jq -c '.add' <<<"$text")" "$(jq -c '.remove' <<<"$text")" \
-        "$(jq -r 'if .close then "close" else "" end' <<<"$text")"
+      if [ -f "$d/keep-commands" ]; then
+        text="$(jq -c --argjson raw "$(jq -c '.body // ""' <<<"$json")" '.text = $raw' <<<"$text")"
+      fi
+      if [ ! -f "$d/inert-commands" ]; then
+        change_issue "$iid" "$(jq -c '.add' <<<"$text")" "$(jq -c '.remove' <<<"$text")" \
+          "$(jq -r 'if .close then "close" else "" end' <<<"$text")"
+      fi
+      if [ -f "$d/autolink" ]; then
+        text="$(jq -c '.text |= gsub("(?<u>https://[^ \n]+)"; "<\(.u)>")' <<<"$text")"
+      fi
       if jq -e '.empty' >/dev/null <<<"$text"; then
         answer='{"commands_changes":{}}'
       else
         tick
         answer="$(jq -c --argjson id "$((9000 + seq))" --argjson u "$me" --arg at "$when" \
-          '{id: $id, author: $u, body: .text, created_at: $at, system: false}' <<<"$text")"
+          '{id: $id, author: $u, body: .text, created_at: $at, updated_at: $at, system: false}' <<<"$text")"
+        link=0
+        ! jq -e '.body | contains("https://")' >/dev/null <<<"$answer" || link=1
+        if { [ -f "$d/plain-edited" ] && [ "$link" -eq 0 ]; } || { [ -f "$d/link-edited" ] && [ "$link" -eq 1 ]; }; then
+          answer="$(jq -c --argjson u "$me" '.editor = $u.id' <<<"$answer")"
+        fi
+        if [ -f "$d/stale-edit-time" ]; then
+          answer="$(jq -c '.last_edited_at = "2026-05-01T00:00:00Z"' <<<"$answer")"
+        fi
+        if [ -f "$d/link-touched" ] && [ "$link" -eq 1 ]; then
+          answer="$(jq -c '.updated_at = "2026-07-01T00:00:00Z"' <<<"$answer")"
+        fi
         held answer "$answer"
         save "$d/notes-$iid.json" "$(jq -c --slurpfile n "$d/.held-answer" '. + $n' <<<"$(read_list "$d/notes-$iid.json")")"
       fi ;;
@@ -20051,8 +20135,32 @@ if [ -n "$write" ]; then
       jq -e --arg id "$id" 'any(.[]; (.id | tostring) == $id)' >/dev/null <<<"$(read_list "$d/notes-$iid.json")" || refuse 404
       text="$(stored "$(jq -c '.body // ""' <<<"$json")")" || exit 1
       held text "$text"
-      save "$d/notes-$iid.json" "$(jq -c --arg id "$id" --slurpfile text "$d/.held-text" 'map(if (.id | tostring) == $id then .body = $text[0].text else . end)' "$d/notes-$iid.json")"
+      tick
+      editor="$(jq -c '.id' <<<"$me")"
+      stamp="$when"
+      [ ! -f "$d/edit-unstamped" ] || stamp=""
+      # With no editor, updated_at is a moment later, so the edit time still differs from it.
+      if [ -f "$d/edit-unmarked" ]; then editor=null; tick; fi
+      save "$d/notes-$iid.json" "$(jq -c --arg id "$id" --arg at "$when" --arg stamp "$stamp" --argjson editor "$editor" \
+        --slurpfile text "$d/.held-text" 'map(if (.id | tostring) == $id
+          then .last_edited_at = (if $stamp == "" then .created_at else $stamp end)
+            | .body = $text[0].text | .editor = $editor | .updated_at = $at
+          else . end)' "$d/notes-$iid.json")"
       answer="$(jq -c --arg id "$id" '.[] | select((.id | tostring) == $id)' "$d/notes-$iid.json")" ;;
+    "POST award")
+      id="${route%/award_emoji}"; id="${id##*/}"
+      jq -e --arg id "$id" 'any(.[]; (.id | tostring) == $id)' >/dev/null <<<"$(read_list "$d/notes-$iid.json")" || refuse 404
+      tick
+      how=none
+      [ ! -f "$d/reaction-edits" ] || how=edits
+      [ ! -f "$d/reaction-moves" ] || how=moves
+      save "$d/notes-$iid.json" "$(jq -c --arg id "$id" --arg at "$when" --arg how "$how" --argjson u "$me" \
+        'map(if (.id | tostring) == $id then
+          if $how == "edits" then .editor = $u.id | .last_edited_at = .created_at
+          elif $how == "moves" then .last_edited_at = $at
+          else .updated_at = $at end
+        else . end)' "$d/notes-$iid.json")"
+      answer='{"name":"thumbsup"}' ;;
     "POST labels")
       name="$(jq -r '.name' <<<"$json" | tr -d '\r')"
       ! jq -e --arg l "$name" 'any(.[]; .name == $l)' >/dev/null <<<"$(read_list "$d/labels.json")" || refuse 409
@@ -20116,6 +20224,11 @@ case "$site" in
     answered ;;
   change)
     out="$(jq -c --arg n "$iid" '.[] | select((.iid | tostring) == $n)' "$d/changes.json" 2>/dev/null)"
+    [ -n "$out" ] || refuse 404
+    printf '%s\n' "$out"
+    answered ;;
+  note)
+    out="$(jq -c --arg id "${route##*/}" '.[] | select((.id | tostring) == $id)' "$d/notes-$iid.json" 2>/dev/null)"
     [ -n "$out" ] || refuse 404
     printf '%s\n' "$out"
     answered ;;
@@ -20286,7 +20399,8 @@ gl_dave() { gl_user 4 dave; }
 
 # Assertion helpers. gl_out EXPECTED — stdout is exactly EXPECTED. gl_no_out RC [NAME] — exit RC
 # with empty stdout. gl_log DIR EXPECTED — the call log is exactly EXPECTED. gl_no_calls DIR —
-# neither glab nor gh was called. gl_only_gets DIR — at least one call, and every one a GET.
+# neither glab nor gh was called. gl_only_gets DIR — at least one call, and every one a GET or the
+# GraphQL note query's POST.
 gl_out() {
   [ "$planning_out" = "$1" ] || { __ok=0; __why="${__why}stdout: expected\n$1\ngot\n$planning_out\n"; }
 }
@@ -20303,11 +20417,13 @@ gl_no_calls() {
   if [ -e "$1/.glab-calls" ]; then __ok=0; __why="${__why}glab was called\n"; fi
   if [ -e "$1/.gh-calls" ]; then __ok=0; __why="${__why}gh was called\n"; fi
 }
+gl_graphql_call="<api><graphql><--method><POST><--header><Content-Type: application/json><--input><->"
 gl_only_gets() {
   local other
   [ -s "$1/.glab-calls" ] || { __ok=0; __why="${__why}no glab call was recorded\n"; return 0; }
-  other="$(grep -vE '^<api><[^>]*><--method><GET>(<--paginate>)?$' "$1/.glab-calls")"
-  [ -z "$other" ] || { __ok=0; __why="${__why}a call that is not a GET: $other\n"; }
+  other="$(grep -vE '^<api><[^>]*><--method><GET>(<--paginate>)?$' "$1/.glab-calls" \
+    | grep -vxF -- "$gl_graphql_call")"
+  [ -z "$other" ] || { __ok=0; __why="${__why}a call that is not a read: $other\n"; }
   if [ -e "$1/.gh-calls" ]; then __ok=0; __why="${__why}gh was called\n"; fi
 }
 
@@ -21272,7 +21388,6 @@ case_gl_unsupported_verbs() {
   printf 'text\n' > "$dir/body"
   sha="0123456789012345678901234567890123456789"
   for row in \
-    "issue comment-updated 5" \
     "issue block 7 8" \
     "issue provenance 7" \
     "issue body-edited 7" \
@@ -23019,6 +23134,7 @@ case_gl_live_probe() {
 # mutant:723-live-unchanged — an unchanged description counts as an edit.
 # mutant:723-live-b4 — B4 passes with a "mentioned in" note.
 # mutant:723-live-page-unset — the page edit is asked for without the variable.
+# mutant:733-live-a-unposted — approval probes that could not start are not reported.
 case_gl_live_writes() {
   local dir probe line; dir="$(mk_fixture gl-live-writes)"
   gl_live_server "$dir"
@@ -23027,9 +23143,11 @@ case_gl_live_writes() {
   gl_probe "$dir" 'null'
   for probe in write-label-ensure write-issue-create write-plan-comment probe-q3-edit write-label-add-remove \
       probe-q3-events write-unknown-label probe-q1-raw-command probe-q2-comment probe-q2-create \
-      probe-q4-unknown-label-created write-issue-close probe-b1-body-line probe-b4-no-mention seed-change; do
+      probe-q4-unknown-label-created write-issue-close probe-b1-body-line probe-b4-no-mention seed-change \
+      probe-a1-never-edited probe-a2-reaction probe-a3-edit probe-a4-approval-bytes probe-a5-label-line; do
     gl_line "  PASS  $probe"
   done
+  gl_line '  note  probe-a1: REST updated_at equals created_at: yes'
   gl_line '  note  probes B2 and B3 not run: set TBF_LIVE_GITLAB_PAGE_EDIT=1 and edit the issue in the page when asked'
   gl_no_line 'press Enter'
   gl_live_silent "all pass"
@@ -23078,8 +23196,61 @@ case_gl_live_writes() {
   gl_probe "$dir" 'null'
   gl_line "  FAIL  write-issue-create — forge.sh issue create did not print the new issue's url"
   gl_line '  FAIL  probes-b — the issues for the blocked-by probes could not be made'
+  gl_line '  FAIL  probes-a — the approval comment for the probes could not be posted'
   gl_line '  PASS  seed-change'
   gl_live_silent "failures"
+}
+
+# gl_marked DIR MARKER LINE — one run of the live suite with DIR/w/MARKER, which prints LINE.
+gl_marked() {
+  : > "$1/w/$2"
+  gl_probe "$1" 'null'
+  gl_line "$3"
+  gl_live_silent "$2"
+  rm -f "${1:?}/w/$2"
+}
+
+# gl-live-approval — the live suite's approval probes against a server that behaves otherwise: each
+# way fails the probe that looks at it. A later REST updated_at on a comment with a link is noted
+# and fails nothing.
+# mutant:733-live-a1-editor — A1 passes a comment that has an editor.
+# mutant:733-live-a1-time — A1 passes although the verb did not print the creation time.
+# mutant:733-live-a1-link — only the comment without a link is looked at.
+# mutant:733-live-a1-plain — only the comment with a link is looked at.
+# mutant:733-live-a1-rest — the REST times always read equal.
+# mutant:733-live-a2-editor — A2 passes a reaction that set an editor.
+# mutant:733-live-a2-answer — A2 passes a changed answer.
+# mutant:733-live-a3-editor — A3 passes an edit without an editor.
+# mutant:733-live-a3-later — A3 passes an edit time that did not move.
+# mutant:733-live-a4 — A4 passes a changed approval.
+# mutant:733-live-a5-label — A5 passes although no label was added.
+# mutant:733-live-a5-body — A5 passes a stored /label line.
+# mutant:733-live-a-no-ref — the probes run although the plan comment gave no link.
+case_gl_live_approval() {
+  local dir; dir="$(mk_fixture gl-live-approval)"
+  local a1="  FAIL  probe-a1-never-edited — a comment nobody edited has an editor, or comment-updated did not print its creation time"
+  local a2="  FAIL  probe-a2-reaction — a reaction gave the comment an editor, or changed the answer of comment-updated"
+  local a3="  FAIL  probe-a3-edit — an edit set no editor or no later edit time: an edited approval would count, so do not merge"
+  local a5="  FAIL  probe-a5-label-line — a /label line below the approval was stored, or added no label"
+  gl_live_server "$dir"
+  printf '[{"sha":"%s","id":9}]\n' "$gl_head" > "$dir/list.json"
+  gl_marked "$dir" plain-edited "$a1"
+  gl_marked "$dir" link-edited "$a1"
+  gl_marked "$dir" stale-edit-time "$a1"
+  gl_marked "$dir" link-touched '  note  probe-a1: REST updated_at equals created_at: no'
+  gl_line '  PASS  probe-a1-never-edited'
+  gl_marked "$dir" reaction-edits "$a2"
+  gl_marked "$dir" reaction-moves "$a2"
+  gl_marked "$dir" edit-unmarked "$a3"
+  gl_marked "$dir" edit-unstamped "$a3"
+  gl_marked "$dir" autolink "  FAIL  probe-a4-approval-bytes — approve and the plan's link did not read back byte for byte"
+  gl_marked "$dir" inert-commands "$a5"
+  gl_marked "$dir" keep-commands "$a5"
+  # Every issue read fails, so issue comment posts no plan, while a raw note can still be posted.
+  printf '403\n' > "$dir/w/reject-issue"
+  gl_probe "$dir" 'null'
+  gl_line '  FAIL  probes-a — the approval comment for the probes could not be posted'
+  gl_no_line 'probe-a4'
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -24266,6 +24437,198 @@ case_gl_contract_writes() {
     # shellcheck disable=SC2086
     gl_contract "$dir" $row
     [ "$gl_side_rc" -eq 1 ] && [ "$planning_rc" -eq 1 ] || { __ok=0; __why="${__why}$row fails: rc $gl_side_rc, $planning_rc\n"; }
+  done
+}
+
+# ---------------------------------------------------------------------------------------------
+# Part 20, a comment's edit time and the approval text the backend does not post (#733).
+
+# gl_gql_note ID CREATED UPDATED LAST_EDITED EDITOR_ID [TYPE] — one comment of issue 7 as GraphQL
+# answers it. LAST_EDITED and EDITOR_ID may be null.
+gl_gql_note() {
+  local edited=null editor=null
+  [ "$4" = "null" ] || edited="\"$4\""
+  [ "$5" = "null" ] || editor="{\"id\":\"gid://gitlab/User/$5\"}"
+  printf '{"id":"gid://gitlab/%s/%s","url":"https://gitlab.com/o/r/-/issues/7#note_%s","createdAt":"%s","updatedAt":"%s","lastEditedAt":%s,"lastEditedBy":%s,"author":{"id":"gid://gitlab/User/1"}}' \
+    "${6:-Note}" "$1" "$1" "$2" "$3" "$edited" "$editor"
+}
+
+# gl_updated DIR ID NAME WANT — `issue comment-updated ID` prints WANT and exits 0.
+gl_updated() {
+  gl "$1" issue comment-updated "$2"
+  gl_is "$3" 0 "$4"
+}
+
+# gl-updated-times — comment-updated sends one query with the comment's global id as a variable and
+# prints the creation time of a comment never edited, one with a reaction included, else the last
+# edit time, one with a later reaction included: a reply in a thread and leading zeros too, each as
+# UTC whole seconds. An edit time that differs from updatedAt counts with no editor.
+# mutant:733-updated-editor-ignored — an editor does not mark the comment as edited.
+# mutant:733-updated-no-editor-edit — without an editor the edit time is never used.
+# mutant:733-updated-reaction — without an editor the edit time is used though it equals updatedAt.
+# mutant:733-updated-no-edit-time — a null edit time without an editor is used.
+# mutant:733-updated-thread-reply — the id of a reply in a thread is another comment's.
+# mutant:733-updated-created-raw — the creation time is printed as GitLab sent it.
+# mutant:733-updated-edited-raw — an editor's edit time is printed as GitLab sent it.
+# mutant:733-updated-stale-raw — an edit time without an editor is printed as GitLab sent it.
+# mutant:733-updated-leading-zeros — leading zeros reach the global id.
+# mutant:733-updated-query-editor — the query does not ask for the editor.
+# mutant:733-updated-query-author — the query does not ask for the author.
+case_gl_updated_times() {
+  local dir at=2026-01-02T10:00:00Z later=2026-01-03T10:00:00Z last=2026-01-09T10:00:00Z
+  local offset=2026-01-02T12:00:00.750+02:00 edit_offset=2026-01-03T12:00:00.5+02:00
+  dir="$(mk_fixture gl-updated-times)"
+  gl_change_fixture "$dir"
+  gl_array \
+    "$(gl_gql_note 901 "$at" "$at" "$at" null)" \
+    "$(gl_gql_note 902 "$at" "$last" "$last" null)" \
+    "$(gl_gql_note 903 "$at" "$later" "$later" 3)" \
+    "$(gl_gql_note 904 "$at" "$last" "$later" 3)" \
+    "$(gl_gql_note 905 "$at" "$last" "$edit_offset" null)" \
+    "$(gl_gql_note 906 "$at" "$last" null null)" \
+    "$(gl_gql_note 907 "$at" "$at" "$at" null DiscussionNote)" \
+    "$(gl_gql_note 908 "$offset" "$offset" "$offset" null)" \
+    "$(gl_gql_note 909 "$at" "$edit_offset" "$edit_offset" 3)" > "$dir/graphql-notes.json"
+  gl_updated "$dir" 901 "never edited" "$at"
+  gl_log "$dir" "$gl_graphql_call"
+  [ "$(cat "$dir/.glab-queries" 2>/dev/null)" = '{"query":"query($id: NoteID!) { note(id: $id) { id url createdAt updatedAt lastEditedAt lastEditedBy { id } author { id } } }","variables":{"id":"gid://gitlab/Note/901"}}' ] \
+    || { __ok=0; __why="${__why}unexpected query: $(cat "$dir/.glab-queries" 2>/dev/null)\n"; }
+  gl_updated "$dir" 902 "reacted to" "$at"
+  gl_updated "$dir" 903 "edited" "$later"
+  gl_updated "$dir" 904 "edited, then reacted to" "$later"
+  gl_updated "$dir" 905 "no editor, an edit time of its own" "$later"
+  gl_updated "$dir" 906 "no editor, no edit time" "$at"
+  gl_updated "$dir" 907 "a reply in a thread" "$at"
+  gl_updated "$dir" 908 "never edited, with an offset" "$at"
+  gl_updated "$dir" 909 "edited, with an offset" "$later"
+  gl_updated "$dir" 0901 "leading zeros" "$at"
+  gl_only_gets "$dir"
+  [ ! -e "$dir/.glab-writes" ] || { __ok=0; __why="${__why}something was written\n"; }
+}
+
+# gl_updated_answer DIR FILTER NAME NEEDLE — the server answers with what FILTER makes of the good answer in
+# DIR/good; comment-updated exits 1 with nothing on stdout and NEEDLE on stderr.
+gl_updated_answer() {
+  jq -c "$2" "$1/good" > "$1/raw-graphql"
+  gl "$1" issue comment-updated 901
+  gl_fails "$3" "$4"
+}
+
+# gl-updated-bad — comment-updated exits 1 with empty stdout on a failed or unreadable call, an
+# `errors` entry, no comment, another comment's id, a url on another host, an author that is missing,
+# null or not a user (on a never-edited answer), an answer without lastEditedBy, an editor without an
+# edit time, and an unreadable time. Each answer differs from a good one, which prints, in that one
+# respect.
+# mutant:733-updated-failed-call — a failed call ends the verb with status 0.
+# mutant:733-updated-errors — an `errors` entry beside a comment is not looked at.
+# mutant:733-updated-any-id — the answer's id is not compared.
+# mutant:733-updated-id-tail — any global id ending in the number passes.
+# mutant:733-updated-host — the url's host is not compared.
+# mutant:733-updated-no-editor-key — a missing lastEditedBy reads as no editor.
+# mutant:733-updated-no-time — an editor without an edit time reads as never edited.
+# mutant:733-updated-bad-created — the creation time is read only when it is printed.
+# mutant:733-updated-bad-updated — updatedAt is not read as a time.
+# mutant:733-updated-bad-edited — the edit time is printed without being read.
+# mutant:733-updated-no-author-check — the author is not looked at.
+# mutant:733-updated-author-shape — any author id that is a string passes.
+case_gl_updated_bad() {
+  local dir raw site="the query for comment 901 failed or its answer is unreadable"
+  local times="the times of comment 901 cannot be read" other="returned no comment 901, or another one"
+  local users="the token cannot read users" never='.data.note |= (.lastEditedBy = null | .lastEditedAt = .updatedAt)'
+  dir="$(mk_fixture gl-updated-bad)"
+  gl_change_fixture "$dir"
+  printf '{"data":{"note":%s}}\n' "$(gl_gql_note 901 2026-01-02T10:00:00Z 2026-01-03T10:00:00Z 2026-01-03T10:00:00Z 3)" > "$dir/good"
+  cp "$dir/good" "$dir/raw-graphql"
+  gl_updated "$dir" 901 "the good answer" 2026-01-03T10:00:00Z
+  printf '500\n' > "$dir/reject-graphql"
+  gl "$dir" issue comment-updated 901
+  gl_fails "failed call" "$site"
+  rm -f "${dir:?}/reject-graphql"
+  for raw in '' '<html>' '[]' '{} {}'; do
+    printf '%s' "$raw" > "$dir/raw-graphql"
+    gl "$dir" issue comment-updated 901
+    gl_fails "answer '$raw'" "$site"
+  done
+  gl_updated_answer "$dir" '.errors = [{message: "x"}]' "errors beside the comment" "with an error"
+  gl_updated_answer "$dir" '{data: null}' "no data" "$other"
+  gl_updated_answer "$dir" '.data.note = null' "null note" "$other"
+  gl_updated_answer "$dir" '.data.note.id = "gid://gitlab/Note/9010"' "a longer id" "$other"
+  gl_updated_answer "$dir" '.data.note.id = "gid://gitlab/Note/1901"' "another id" "$other"
+  gl_updated_answer "$dir" '.data.note.id = "gid://gitlab/Issue/901"' "another type" "$other"
+  gl_updated_answer "$dir" '.data.note.url = "https://gitlab.example.invalid/o/r/-/issues/7#note_901"' "another host" "not on the expected GitLab host"
+  gl_updated_answer "$dir" '.data.note.url = null' "no url" "not on the expected GitLab host"
+  jq -c "$never" "$dir/good" > "$dir/raw-graphql"
+  gl_updated "$dir" 901 "the never-edited answer" 2026-01-02T10:00:00Z
+  gl_updated_answer "$dir" "$never | .data.note.author = null" "a null author, never edited" "$users"
+  gl_updated_answer "$dir" "$never | del(.data.note.author)" "no author key" "$users"
+  gl_updated_answer "$dir" "$never | .data.note.author.id = null" "a null author id" "$users"
+  gl_updated_answer "$dir" "$never | .data.note.author.id = \"gid://gitlab/Group/1\"" "an author id of another shape" "$users"
+  gl_updated_answer "$dir" 'del(.data.note.lastEditedBy)' "no editor key" "$times"
+  gl_updated_answer "$dir" '.data.note.lastEditedAt = null' "an editor without an edit time" "$times"
+  gl_updated_answer "$dir" '.data.note.createdAt = "today"' "creation time, edited" "$times"
+  gl_updated_answer "$dir" '.data.note |= (.createdAt = "today" | .lastEditedBy = null)' "creation time, never edited" "$times"
+  gl_updated_answer "$dir" 'del(.data.note.createdAt)' "no creation time" "$times"
+  gl_updated_answer "$dir" '.data.note.updatedAt = "today"' "updatedAt" "$times"
+  gl_updated_answer "$dir" '.data.note.lastEditedAt = "today"' "edit time" "$times"
+  gl_updated_answer "$dir" '.data.note |= (.lastEditedAt = 5 | .lastEditedBy = null)' "edit time, no editor" "$times"
+  [ ! -e "$dir/.glab-writes" ] || { __ok=0; __why="${__why}something was written\n"; }
+}
+
+# gl-updated-path-closed — comment-updated answers for a GitLab plan comment, and
+# find-implementation-work.sh still reports no plan as covered and sends no query: it reads a comment
+# id from a #issuecomment- url only.
+# mutant:733-updated-note-id — the script reads the comment id of a #note_ url too.
+case_gl_updated_path_closed() {
+  local dir; dir="$(mk_fixture gl-updated-path-closed)"
+  gl_buckets "$dir"
+  gl_updated "$dir" 1301 "the plan comment" 2026-01-02T10:00:00Z
+  rm -f "$dir/.glab-calls"
+  gl_run "$dir" "$root/bin/find-implementation-work.sh"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.number)' '[13,14]'
+  expect_jq '.plan_selection | map(.approval.covers_plan == true)' '[false,false]'
+  expect_jq '.plan_selection[0] | [.approval.covers_plan, .approval.reason, .binding_line]' '[null,"plan-edit-unreadable",null]'
+  if grep -qF -- '<api><graphql>' "$dir/.glab-calls"; then __ok=0; __why="${__why}a query was sent\n"; fi
+  gl_only_gets "$dir"
+}
+
+# gl-refused-approval — issue comment posts no text whose first word is approve or approved, in any
+# case, with blank lines or other whitespace before it, judged after the carriage returns are
+# deleted: exit 2, one line, no call. A near text is posted.
+# mutant:733-refuse-none — no text is refused.
+# mutant:733-refuse-case — the match is case-sensitive.
+# mutant:733-refuse-approved — `approved` is posted.
+# mutant:733-refuse-lead — leading whitespace hides the word.
+# mutant:733-refuse-anywhere — the word is looked for anywhere in the text.
+# mutant:733-refuse-boundary — a longer word that starts with approve is refused.
+# mutant:733-refuse-bare — the word alone is posted.
+# mutant:733-refuse-raw-text — the text is judged before the carriage returns are deleted.
+# mutant:733-refuse-after-read — the issue is read before the text is refused.
+case_gl_refused_approval() {
+  local dir body link='https://gitlab.com/o/r/-/issues/7#note_901'
+  local why='a comment whose first word is approve or approved must be written by a person'
+  dir="$(mk_fixture gl-refused-approval)"
+  gl_write_fixture "$dir"
+  for body in "approve $link" 'approve' 'Approved' 'APPROVE it' $'\n\n  approve '"$link" $'\302\240approve' \
+      $'appro\rve '"$link" $'approved\t'"$link"; do
+    gl_reset "$dir"
+    gl "$dir" issue comment 7 --body "$body"
+    gl_no_out 2 "$body"
+    expect_err "$why"
+    [ "$(wc -l < "$dir/.stderr" | tr -d ' ')" = "1" ] || { __ok=0; __why="${__why}$body: expected one stderr line, got: $planning_err\n"; }
+    gl_no_calls "$dir"
+  done
+  printf '\nApprove %s\n' "$link" > "$dir/body"
+  gl_reset "$dir"
+  gl "$dir" issue comment 7 --body-file "$dir/body"
+  gl_no_out 2 "from a file"
+  expect_err "$why"
+  gl_no_calls "$dir"
+  for body in 'approval' "approves $link" 'approve, but change step 2' "I approve $link" $'thanks\napprove '"$link" "> approve $link"; do
+    gl_reset "$dir"
+    gl "$dir" issue comment 7 --body "$body"
+    expect_rc 0
+    gl_stored "$dir" notes-7.json '.[-1].body == $b' "$body: posted" --arg b "$body"
   done
 }
 
@@ -25902,6 +26265,11 @@ cases=(
   "gl-plan-pass|case_gl_plan_pass|#723: a planning pass posts, labels and files, and the next pass does neither again"
   "gl-contract-writes|case_gl_contract_writes|#723: the write verbs on both backends"
   "gl-live-writes|case_gl_live_writes|#723: the live suite's write checks and probes pass, fail and say what was not run"
+  "gl-live-approval|case_gl_live_approval|#733: the live suite's approval probes fail on a server that behaves otherwise"
+  "gl-updated-times|case_gl_updated_times|#733: comment-updated: the creation time of a comment never edited, else the last edit time"
+  "gl-updated-bad|case_gl_updated_bad|#733: comment-updated fails with nothing on stdout on an answer it cannot trust"
+  "gl-updated-path-closed|case_gl_updated_path_closed|#733: comment-updated answers and still no GitLab plan is covered"
+  "gl-refused-approval|case_gl_refused_approval|#733: issue comment posts no text whose first word is approve or approved"
   "gl-label-list|case_gl_label_list|#721: label list: the fields, the colour and a parent group's label; an unknown field and --limit 0 exit 2"
   "gl-label-limit|case_gl_label_limit|#721: label list is paged, then cut to --limit, 30 by default"
   "gl-label-host|case_gl_label_host|#721: label list checks the project's host and each label's shape"

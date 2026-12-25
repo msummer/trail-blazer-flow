@@ -20,6 +20,14 @@
 # note on the blocking issue (B4). B2 and B3 need a person: with TBF_LIVE_GITLAB_PAGE_EDIT=1 the
 # suite names the issue by its title and waits for Enter; without it they are reported as not run.
 #
+# Probes A1 to A5 (#733) have NOT been run either: no result of them is recorded anywhere. They try
+# the comment that approves a plan, `approve <plan comment url>`, on the plan issue, posted with raw
+# calls because `issue comment` does not post such a text. A1: a comment nobody touched, one holding
+# a link included, has no editor in GraphQL and `issue comment-updated` prints its creation time; it
+# also notes whether REST's updated_at equals created_at. A2: a reaction leaves no editor. A3: an
+# edit through the API sets an editor and a later edit time. A4: the approval reads back byte for
+# byte. A5: with a /label line below, only the approval is stored and the label is added.
+#
 # The merge request pipeline probe has NOT been run: no result of it is recorded anywhere. It prints
 # the head pipeline's kind as one of branch, merge-request, merged-result, none or other. Merged
 # results pipelines are a Premium feature, so a Free instance can only show branch, merge-request or
@@ -114,7 +122,7 @@ remove_seeded() {
       fi
     fi
   done
-  for label in "$run_label" "$run_label-x" "$run_label-y" "$run_label-ev" "$run_label-q" "$run_label-w" "$run_label-u" "$run_label-v"; do
+  for label in "$run_label" "$run_label-x" "$run_label-y" "$run_label-ev" "$run_label-q" "$run_label-w" "$run_label-u" "$run_label-v" "$run_label-a"; do
     glab api "projects/$enc/labels/$label" --method DELETE </dev/null >"$work/cleanup" 2>&1 || true
   done
   seeded=""
@@ -485,6 +493,99 @@ write_checks() {
   check write-issue-close "forge.sh issue close did not leave the issue closed, or failed on a closed one" closed_twice
 }
 write_checks
+
+# A1 to A5: what GitLab answers for a comment that approves a plan (#733). The approval comments are
+# posted with raw calls, because `issue comment` does not post a text that starts with approve.
+label_a="$run_label-a"
+approve_line=""
+approve_id=""
+# post_note BODY — a raw comment on the plan's issue. Prints its id.
+post_note() {
+  local id
+  send POST "projects/$enc/issues/$plan_issue/notes" "$(jq -n -c --arg b "$1" '{body: $b}')" || return 1
+  id="$(jq -r '.id | floor' "$work/sent" | tr -d '\r')" || return 1
+  printf '%s' "$id"
+}
+# gql_note ID — the comment as GraphQL answers it, into $work/gql.
+gql_note() {
+  send POST graphql "$(jq -n -c --arg id "gid://gitlab/Note/$1" \
+    '{query: "query($id: NoteID!) { note(id: $id) { createdAt updatedAt lastEditedAt lastEditedBy { id } } }", variables: {id: $id}}')" \
+    && cp "$work/sent" "$work/gql"
+}
+# updated ID FILE — the answer of `issue comment-updated`, into FILE.
+updated() {
+  bash "$forge" issue comment-updated "$1" >"$2"
+}
+approval_reads_back() {
+  reads_back "$plan_issue" "${plan_ref%#*}#note_$approve_id" "$approve_line"
+}
+# A1: a comment nobody touched has no editor, with or without a link in it, and the verb prints its
+# creation time.
+never_edited() {
+  local plain id
+  plain="$(post_note "tbf live, no link")" || return 1
+  # GitLab may work on a comment's links after the request.
+  sleep 5
+  for id in "$plain" "$approve_id"; do
+    gql_note "$id" && holds "$work/gql" '.data.note.lastEditedBy == null' && updated "$id" "$work/updated" \
+      && holds "$work/gql" --arg t "$(cat "$work/updated")" '.data.note.createdAt[0:19] == $t[0:19]' || return 1
+  done
+}
+# The REST times of the same comment, for the record. Nothing depends on the answer.
+rest_times() {
+  local same=no
+  if get "projects/$enc/issues/$plan_issue/notes/$approve_id" "$work/note"; then
+    holds "$work/note" '.updated_at == .created_at' && same=yes
+    say "  note  probe-a1: REST updated_at equals created_at: $same"
+  else
+    say "  note  probe-a1: the comment could not be read by REST"
+  fi
+}
+# A2: a reaction leaves no editor, and the verb's answer stays.
+reacted() {
+  updated "$approve_id" "$work/before" || return 1
+  send POST "projects/$enc/issues/$plan_issue/notes/$approve_id/award_emoji" '{"name":"thumbsup"}' || return 1
+  sleep 2
+  gql_note "$approve_id" && holds "$work/gql" '.data.note.lastEditedBy == null' \
+    && updated "$approve_id" "$work/updated" && cmp -s "$work/before" "$work/updated"
+}
+# A3: an edit through the API sets an editor and a later edit time, which the verb prints.
+edit_marked() {
+  local before
+  updated "$approve_id" "$work/before" || return 1
+  before="$(cat "$work/before")"
+  sleep 2
+  send PUT "projects/$enc/issues/$plan_issue/notes/$approve_id" "$(jq -n -c --arg b "$approve_line edited" '{body: $b}')" || return 1
+  gql_note "$approve_id" && holds "$work/gql" '.data.note.lastEditedBy != null' \
+    && updated "$approve_id" "$work/updated" && [[ "$(cat "$work/updated")" > "$before" ]]
+}
+# A5: the approval with a /label line below stores the approval alone and adds the label.
+with_label_line() {
+  local id line="approve $plan_ref"
+  bash "$forge" label ensure "$label_a" --color 0e8a16 --description "tbf live" || return 1
+  id="$(post_note "$line
+/label ~$label_a")" || return 1
+  has_label "$plan_issue" "$label_a" || return 1
+  bash "$forge" issue view "$plan_issue" --json comments >"$work/view" \
+    && holds "$work/view" --arg u "${plan_ref%#*}#note_$id" --arg b "$line" \
+      'any(.comments[]; .url == $u and (.body | sub("\\s+\\z"; "")) == $b)'
+}
+
+approve_post() {
+  [ -n "$plan_ref" ] || return 1
+  approve_line="approve $plan_ref"
+  approve_id="$(post_note "$approve_line")" || { approve_id=""; return 1; }
+}
+if approve_post; then
+  check probe-a4-approval-bytes "approve and the plan's link did not read back byte for byte" approval_reads_back
+  check probe-a1-never-edited "a comment nobody edited has an editor, or comment-updated did not print its creation time" never_edited
+  rest_times
+  check probe-a2-reaction "a reaction gave the comment an editor, or changed the answer of comment-updated" reacted
+  check probe-a3-edit "an edit set no editor or no later edit time: an edited approval would count, so do not merge" edit_marked
+  check probe-a5-label-line "a /label line below the approval was stored, or added no label" with_label_line
+else
+  failed probes-a "the approval comment for the probes could not be posted"
+fi
 
 # B1 to B4: the candidate blocked-by line in an issue body.
 blocked=""

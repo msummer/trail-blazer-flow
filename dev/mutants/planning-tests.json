@@ -17166,6 +17166,711 @@
       "expect_fail": [
         "gl-label-ensure"
       ]
+    },
+    {
+      "name": "733-updated-editor-ignored",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-times",
+      "edits": [
+        {
+          "from": "if .lastEditedBy != null then",
+          "to": "if false then"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-times"
+      ]
+    },
+    {
+      "name": "733-updated-no-editor-edit",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-times",
+      "edits": [
+        {
+          "from": "\n      elif .lastEditedAt != null and .lastEditedAt != .updatedAt then $edited",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-times"
+      ]
+    },
+    {
+      "name": "733-updated-reaction",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-times",
+      "edits": [
+        {
+          "from": ".lastEditedAt != null and .lastEditedAt != .updatedAt",
+          "to": ".lastEditedAt != null"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-times"
+      ]
+    },
+    {
+      "name": "733-updated-no-edit-time",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-times",
+      "edits": [
+        {
+          "from": ".lastEditedAt != null and .lastEditedAt != .updatedAt",
+          "to": ".lastEditedAt != .updatedAt"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-times"
+      ]
+    },
+    {
+      "name": "733-updated-thread-reply",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-times",
+      "edits": [
+        {
+          "from": " or . == \"gid://gitlab/DiscussionNote/\" + $n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-times"
+      ]
+    },
+    {
+      "name": "733-updated-created-raw",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-times",
+      "edits": [
+        {
+          "from": "else $created end",
+          "to": "else .createdAt end"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-times"
+      ]
+    },
+    {
+      "name": "733-updated-edited-raw",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-times",
+      "edits": [
+        {
+          "from": "($edited // error(\"no edit time\"))",
+          "to": "(.lastEditedAt // error(\"no edit time\"))"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-times"
+      ]
+    },
+    {
+      "name": "733-updated-stale-raw",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-times",
+      "edits": [
+        {
+          "from": ".updatedAt then $edited",
+          "to": ".updatedAt then .lastEditedAt"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-times"
+      ]
+    },
+    {
+      "name": "733-updated-leading-zeros",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-times",
+      "edits": [
+        {
+          "from": "number=\"$(plain_number \"$1\")\"\n  need_host\n  query=",
+          "to": "number=\"$1\"\n  need_host\n  query="
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-times"
+      ]
+    },
+    {
+      "name": "733-updated-query-editor",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-times",
+      "edits": [
+        {
+          "from": " lastEditedBy { id } author",
+          "to": " author"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-times"
+      ]
+    },
+    {
+      "name": "733-updated-query-author",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-times",
+      "edits": [
+        {
+          "from": " author { id } } }'",
+          "to": " } }'"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-times"
+      ]
+    },
+    {
+      "name": "733-updated-no-author-check",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-bad",
+      "edits": [
+        {
+          "from": "'.data.note.author.id? | strings | startswith(\"gid://gitlab/User/\")'",
+          "to": "'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-bad"
+      ]
+    },
+    {
+      "name": "733-updated-author-shape",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-bad",
+      "edits": [
+        {
+          "from": "strings | startswith(\"gid://gitlab/User/\")",
+          "to": "strings"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-bad"
+      ]
+    },
+    {
+      "name": "733-updated-failed-call",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-bad",
+      "edits": [
+        {
+          "from": "|| fail \"the query for comment $number failed or its answer is unreadable\"",
+          "to": "|| return 0"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-bad"
+      ]
+    },
+    {
+      "name": "733-updated-errors",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-bad",
+      "edits": [
+        {
+          "from": "jq -e 'has(\"errors\") | not'",
+          "to": "jq -e 'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-bad"
+      ]
+    },
+    {
+      "name": "733-updated-any-id",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-bad",
+      "edits": [
+        {
+          "from": "'.data.note.id | . == \"gid://gitlab/Note/\" + $n or . == \"gid://gitlab/DiscussionNote/\" + $n'",
+          "to": "'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-bad"
+      ]
+    },
+    {
+      "name": "733-updated-id-tail",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-bad",
+      "edits": [
+        {
+          "from": "'.data.note.id | . == \"gid://gitlab/Note/\" + $n or . == \"gid://gitlab/DiscussionNote/\" + $n'",
+          "to": "'.data.note.id | strings | endswith($n)'"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-bad"
+      ]
+    },
+    {
+      "name": "733-updated-host",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-bad",
+      "edits": [
+        {
+          "from": "'(.data.note.url | urlhost) == $host'",
+          "to": "'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-bad"
+      ]
+    },
+    {
+      "name": "733-updated-no-editor-key",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-bad",
+      "edits": [
+        {
+          "from": "if has(\"lastEditedBy\") then . else error(\"no editor key\") end",
+          "to": "."
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-bad"
+      ]
+    },
+    {
+      "name": "733-updated-no-time",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-bad",
+      "edits": [
+        {
+          "from": "($edited // error(\"no edit time\"))",
+          "to": "($edited // $created)"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-bad"
+      ]
+    },
+    {
+      "name": "733-updated-bad-created",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-bad",
+      "edits": [
+        {
+          "from": "(.createdAt | ghtime) as $created",
+          "to": ".createdAt as $created"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-bad"
+      ]
+    },
+    {
+      "name": "733-updated-bad-updated",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-bad",
+      "edits": [
+        {
+          "from": "(.updatedAt | ghtime) as $updated",
+          "to": ".updatedAt as $updated"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-bad"
+      ]
+    },
+    {
+      "name": "733-updated-bad-edited",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-bad",
+      "edits": [
+        {
+          "from": "else (.lastEditedAt | ghtime) end) as $edited",
+          "to": "else .lastEditedAt end) as $edited"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-bad"
+      ]
+    },
+    {
+      "name": "733-updated-note-id",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-path-closed",
+      "edits": [
+        {
+          "from": "    case \"$plan_url\" in\n      *\"#issuecomment-\"*)\n        plan_comment_id=\"${plan_url##*#issuecomment-}\"\n",
+          "to": "    case \"$plan_url\" in\n      *\"#issuecomment-\"*|*\"#note_\"*)\n        plan_comment_id=\"${plan_url##*#issuecomment-}\"\n        plan_comment_id=\"${plan_comment_id##*#note_}\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-path-closed"
+      ]
+    },
+    {
+      "name": "733-refuse-none",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-refused-approval",
+      "edits": [
+        {
+          "from": "'test(\"\\\\A\\\\s*approved?(\\\\s|\\\\z)\"; \"i\") | not'",
+          "to": "'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-refused-approval"
+      ]
+    },
+    {
+      "name": "733-refuse-case",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-refused-approval",
+      "edits": [
+        {
+          "from": "(\\\\s|\\\\z)\"; \"i\") | not",
+          "to": "(\\\\s|\\\\z)\") | not"
+        }
+      ],
+      "expect_fail": [
+        "gl-refused-approval"
+      ]
+    },
+    {
+      "name": "733-refuse-approved",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-refused-approval",
+      "edits": [
+        {
+          "from": "approved?(",
+          "to": "approve("
+        }
+      ],
+      "expect_fail": [
+        "gl-refused-approval"
+      ]
+    },
+    {
+      "name": "733-refuse-lead",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-refused-approval",
+      "edits": [
+        {
+          "from": "\\\\A\\\\s*approve",
+          "to": "\\\\Aapprove"
+        }
+      ],
+      "expect_fail": [
+        "gl-refused-approval"
+      ]
+    },
+    {
+      "name": "733-refuse-anywhere",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-refused-approval",
+      "edits": [
+        {
+          "from": "test(\"\\\\A\\\\s*approve",
+          "to": "test(\"\\\\s*approve"
+        }
+      ],
+      "expect_fail": [
+        "gl-refused-approval"
+      ]
+    },
+    {
+      "name": "733-refuse-boundary",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-refused-approval",
+      "edits": [
+        {
+          "from": "approved?(\\\\s|\\\\z)\"",
+          "to": "approved?\""
+        }
+      ],
+      "expect_fail": [
+        "gl-refused-approval"
+      ]
+    },
+    {
+      "name": "733-refuse-bare",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-refused-approval",
+      "edits": [
+        {
+          "from": "(\\\\s|\\\\z)\"",
+          "to": "\\\\s\""
+        }
+      ],
+      "expect_fail": [
+        "gl-refused-approval"
+      ]
+    },
+    {
+      "name": "733-refuse-raw-text",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-refused-approval",
+      "edits": [
+        {
+          "from": "| not' <<<\"$text\" >/dev/null 2>&1",
+          "to": "| not' <<<\"$(printf '%s' \"$3\" | jq -Rs .)\" >/dev/null 2>&1"
+        }
+      ],
+      "expect_fail": [
+        "gl-refused-approval"
+      ]
+    },
+    {
+      "name": "733-refuse-after-read",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-refused-approval",
+      "edits": [
+        {
+          "from": "  jq -e 'test(\"\\\\A\\\\s*approved?(\\\\s|\\\\z)\"; \"i\") | not' <<<\"$text\" >/dev/null 2>&1 \\\n    || die \"issue comment: not posted: a comment whose first word is approve or approved must be written by a person\"\n  need_host\n  issue=\"$(read_issue \"$number\")\" || exit 1\n",
+          "to": "  need_host\n  issue=\"$(read_issue \"$number\")\" || exit 1\n  jq -e 'test(\"\\\\A\\\\s*approved?(\\\\s|\\\\z)\"; \"i\") | not' <<<\"$text\" >/dev/null 2>&1 \\\n    || die \"issue comment: not posted: a comment whose first word is approve or approved must be written by a person\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-refused-approval"
+      ]
+    },
+    {
+      "name": "733-live-a1-editor",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-approval",
+      "edits": [
+        {
+          "from": "gql_note \"$id\" && holds \"$work/gql\" '.data.note.lastEditedBy == null' && updated",
+          "to": "gql_note \"$id\" && updated"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-approval"
+      ]
+    },
+    {
+      "name": "733-live-a1-time",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-approval",
+      "edits": [
+        {
+          "from": "holds \"$work/gql\" --arg t \"$(cat \"$work/updated\")\" '.data.note.createdAt[0:19] == $t[0:19]' || return 1",
+          "to": "true || return 1"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-approval"
+      ]
+    },
+    {
+      "name": "733-live-a1-link",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-approval",
+      "edits": [
+        {
+          "from": "for id in \"$plain\" \"$approve_id\"; do",
+          "to": "for id in \"$plain\"; do"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-approval"
+      ]
+    },
+    {
+      "name": "733-live-a1-plain",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-approval",
+      "edits": [
+        {
+          "from": "for id in \"$plain\" \"$approve_id\"; do",
+          "to": "for id in \"$approve_id\"; do"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-approval"
+      ]
+    },
+    {
+      "name": "733-live-a1-rest",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-approval",
+      "edits": [
+        {
+          "from": "holds \"$work/note\" '.updated_at == .created_at' && same=yes",
+          "to": "same=yes"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-approval"
+      ]
+    },
+    {
+      "name": "733-live-a2-editor",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-approval",
+      "edits": [
+        {
+          "from": "gql_note \"$approve_id\" && holds \"$work/gql\" '.data.note.lastEditedBy == null' \\",
+          "to": "gql_note \"$approve_id\" \\"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-approval"
+      ]
+    },
+    {
+      "name": "733-live-a2-answer",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-approval",
+      "edits": [
+        {
+          "from": " && cmp -s \"$work/before\" \"$work/updated\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-approval"
+      ]
+    },
+    {
+      "name": "733-live-a3-editor",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-approval",
+      "edits": [
+        {
+          "from": "gql_note \"$approve_id\" && holds \"$work/gql\" '.data.note.lastEditedBy != null' \\",
+          "to": "gql_note \"$approve_id\" \\"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-approval"
+      ]
+    },
+    {
+      "name": "733-live-a3-later",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-approval",
+      "edits": [
+        {
+          "from": " && [[ \"$(cat \"$work/updated\")\" > \"$before\" ]]",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-approval"
+      ]
+    },
+    {
+      "name": "733-live-a4",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-approval",
+      "edits": [
+        {
+          "from": "reads_back \"$plan_issue\" \"${plan_ref%#*}#note_$approve_id\" \"$approve_line\"",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-approval"
+      ]
+    },
+    {
+      "name": "733-live-a5-label",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-approval",
+      "edits": [
+        {
+          "from": "has_label \"$plan_issue\" \"$label_a\" || return 1",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-approval"
+      ]
+    },
+    {
+      "name": "733-live-a5-body",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-approval",
+      "edits": [
+        {
+          "from": "'any(.comments[]; .url == $u and (.body | sub(\"\\\\s+\\\\z\"; \"\")) == $b)'",
+          "to": "'any(.comments[]; .url == $u)'"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-approval"
+      ]
+    },
+    {
+      "name": "733-live-a-no-ref",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-approval",
+      "edits": [
+        {
+          "from": "  [ -n \"$plan_ref\" ] || return 1\n  approve_line=",
+          "to": "  approve_line="
+        }
+      ],
+      "expect_fail": [
+        "gl-live-approval"
+      ]
+    },
+    {
+      "name": "733-live-a-unposted",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "failed probes-a \"the approval comment for the probes could not be posted\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
     }
   ]
 }

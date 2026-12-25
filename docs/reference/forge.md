@@ -122,8 +122,8 @@ the PATH (see "Own-directory resolution").
 | `issue authors` | none | one line per open issue, pull requests excluded: `<number> <association> <login>` (association `MISSING`, login `unknown` when the forge omits it) |
 | `issue label-events` | `<number> <label>` | one line per label event (the label added or removed) naming `<label>` on that issue: its timestamp. The GitLab backend adds `added` or `removed`, the actor and the actor's association: `<timestamp> added\|removed <actor> <association>` |
 | `issue label-events` | `<number> <label> --added-and-closed` | one line per event that is either an addition of `<label>` (never a removal) or a close of the issue: `<event> <timestamp> <actor>`, event `labeled` or `closed`, actor `unknown` when the event carries none. The GitLab backend ends each `labeled` line with the actor's association |
-| `issue comment-updated` | `<comment-id>` | the comment's last-edit timestamp, one line, or nothing at all when the host reports none |
-| `issue comment` | `<number>` then `--body <text>` (the text is not empty and is one argument, however many lines it holds) or `--body-file <path>` | one opaque reference to the new comment; a caller may hold it or hand it back but never parses it. The GitHub backend passes the command's stdout through unchanged; the GitLab backend prints `<issue web_url>#note_<id>`, the `url` that `issue view --json comments` gives the same comment |
+| `issue comment-updated` | `<comment-id>` | the comment's last-edit timestamp, one line, or nothing at all when the host reports none. The GitLab backend prints the creation time of a comment never edited, and fails rather than print nothing (see "A comment's edit time") |
+| `issue comment` | `<number>` then `--body <text>` (the text is not empty and is one argument, however many lines it holds) or `--body-file <path>` | one opaque reference to the new comment; a caller may hold it or hand it back but never parses it. The GitHub backend passes the command's stdout through unchanged; the GitLab backend prints `<issue web_url>#note_<id>`, the `url` that `issue view --json comments` gives the same comment. The GitLab backend refuses, with exit 2 and no call, a text whose first word is `approve` or `approved` in any case |
 | `issue label-add` | `<number> <label>` | stdout is not part of the contract |
 | `issue label-remove` | `<number> <label>` | stdout is not part of the contract |
 | `issue block` | `<number> <number>[,<number>]...`: the blocked issue, then the issues that block it | stdout is not part of the contract |
@@ -248,7 +248,7 @@ parse rejects rather than a clean list. On failure the combined text goes to std
 | Code | Meaning |
 |---|---|
 | 0 | Success. `forge.sh backend` exits 0 only when a backend is chosen and installed |
-| 2 | Usage error: an unaccepted shape (a reason on stderr, nothing on stdout, no backend run), a `--body-file` that is not a readable file or a bad `--host` value included. Also the status of a backend that refuses a verb it does not implement |
+| 2 | Usage error: an unaccepted shape (a reason on stderr, nothing on stdout, no backend run), a `--body-file` that is not a readable file or a bad `--host` value included. Also the status of a backend that refuses a verb it does not implement, and of the GitLab backend's refusal to post an approval text with `issue comment` |
 | 3 | No usable backend: a bad `HARNESS_FORGE` value, a malformed `## Forge` section, an unknown or absent `origin` host, or a backend that is not installed. One stderr message names the three ways to fix it (`HARNESS_FORGE`, the `## Forge` section of `CLAUDE.md`, the `origin` host). `--host` is answered here too when that backend is not installed |
 | 5 | `change merge` only, from `forge.sh` itself: the settings check refused. One stderr line, nothing on stdout, no backend run |
 | 6 | Not supported on this backend: the host has no counterpart the backend offers. One stderr line containing `is not supported on this backend`, nothing on stdout, no call. Only the GitLab backend exits it, for every `snapshot` verb and for `repo protection --rules` |
@@ -421,12 +421,12 @@ number of comments `issue list --json comments` returns per issue are `gh`'s own
 
 GitLab support is **experimental** (#684). `bin/forge-gitlab.sh` implements `auth check`,
 `repo info`, `repo protection`, `issue list`, `issue view`, `issue authors`, `issue label-events`,
-`label list`, `milestone list`, `change list`, `change view`, `change checks`, `ci runs` and
-`ci run-log`, and the writes `issue create`, `issue comment`, `issue label-add`, `issue label-remove`,
+`issue comment-updated`, `label list`, `milestone list`, `change list`, `change view`,
+`change checks`, `ci runs` and `ci run-log`, and the writes `issue create`, `issue comment`, `issue label-add`, `issue label-remove`,
 `issue close` and `label ensure`, with the arguments in "Verbs" (`issue ref` and `change ref` never
 reach it). It reaches GitLab only through `glab api`, so it relies on no default of a wrapped `glab`
-command: a read is `--method GET`, adding `--paginate` for a list read to the end, and a write is
-described under "Writes".
+command: a read is `--method GET`, adding `--paginate` for a list read to the end, except the
+GraphQL query of `issue comment-updated`, which is a `POST`; a write is described under "Writes".
 A GitLab change is a merge request, and its number is the merge request's `iid`.
 `:id` in a path is `glab`'s own placeholder for the project of the current directory. Each answer is
 built in full before anything is printed: a call that fails, or returns something the backend cannot
@@ -442,7 +442,7 @@ on GitLab, and there are no rulesets. Any other verb it does not implement exits
 On this backend a failed or unreadable call exits 1,
 never 2; a missing `jq` or `glab` and a failing `--jq` filter exit 1 too.
 
-| Read | `glab api` path (all `--method GET`) | Paged |
+| Read | `glab api` path (all `--method GET` except `issue comment-updated`) | Paged |
 |---|---|---|
 | `auth check` | `user`; requires a numeric `id`, prints `gitlab: signed in` and never the user document. Exit 127 when `glab` is not installed | no |
 | `repo info` | `projects/:id` | no |
@@ -455,6 +455,7 @@ never 2; a missing `jq` or `glab` and a failing `--jq` filter exit 1 too.
 | field `comments` | `projects/:id/issues/<number>/notes?order_by=created_at&sort=asc&per_page=100`, per issue | yes |
 | field `stateReason` | `projects/:id/issues/<number>/resource_state_events?per_page=100`, per issue | yes |
 | `issue authors` | the open list without filters, then the role lookup | yes |
+| `issue comment-updated <comment-id>` | `graphql`, `--method POST`: `Query.note` with `gid://gitlab/Note/<comment-id>` as a variable, the JSON on stdin | no |
 | `issue label-events` | `projects/:id/issues/<number>/resource_label_events?per_page=100`, then the role lookup, never from the cache | yes |
 | `… --added-and-closed` | the label events, the state events, then the role lookup | yes |
 | role lookup | `projects/:id/members/all?per_page=100&user_ids[]=<id>…`, at most 50 ids a call | yes |
@@ -496,10 +497,39 @@ before it reports success. No write is retried.
   comment is sent with its carriage returns deleted and one space before each line that starts with
   `/`, inside code blocks too. Nothing else in the text is changed. Titles and label names are sent
   as they are.
+- **No approval text.** `issue comment` posts with the harness's token, and the harness quotes other
+  people's text. So a comment whose first word is `approve` or `approved`, in any case, after any
+  leading whitespace and judged after the carriage returns are deleted, is refused with exit 2 and no
+  call. A word ends at whitespace, so `approves` and `approve,` are posted, and so is the word further
+  into the text. This stops an approval posted through this verb only: a session that calls `glab` itself, or a GitLab
+  Duo session posting under a person's name, is not stopped by it.
 
 The write verbs have **not** been run against a live GitLab, and the probes of the live suite, Q1 to
-Q4 and B1 to B4, have **not** been run (ADR 0003 lists the assumptions they would test). That one
-space stops a quick action rests on GitLab's source and documentation, not on a measurement.
+Q4, B1 to B4 and A1 to A5, have **not** been run (ADR 0003 lists the assumptions they would test).
+That one space stops a quick action rests on GitLab's source and documentation, not on a measurement.
+
+**A comment's edit time.** `issue comment-updated` prints one time as UTC whole seconds with a `Z`:
+
+| The answer's `lastEditedBy` | Printed |
+|---|---|
+| set | `lastEditedAt` |
+| `null`, and `lastEditedAt` is `null` or equals `updatedAt` | `createdAt` |
+| `null`, and `lastEditedAt` differs from `updatedAt` | `lastEditedAt` |
+
+GitLab answers `updatedAt` as the `lastEditedAt` of a comment with no stored edit time, and a
+reaction moves `updatedAt`, so `updatedAt` alone says nothing about an edit.
+
+The query also asks for the author, to check that the token can read users. GitLab gives a
+fine-grained token that may read notes but not users a `null` author and a `null` `lastEditedBy`,
+with no `errors` entry, so an edited comment would read as never edited.
+
+The verb exits 1 with nothing on stdout on a failed call, an `errors` entry, no comment, another
+comment's `id`, a `url` on another host, an `author.id` that is missing or does not start
+`gid://gitlab/User/`, an unreadable `createdAt`, `updatedAt` or `lastEditedAt`, a missing
+`lastEditedBy` key, or an editor without an edit time. A reply in a thread has the `id`
+`gid://gitlab/DiscussionNote/<comment-id>`, which counts as that comment. `Query.note` is marked
+experimental in GitLab's source, so an instance without it fails the read. All of this about GitLab
+comes from a reading of its schema and source; no real comment has been read.
 
 **Fields.** `issue list` and `issue view` accept these nine and no other (exit 2): `number`,
 `title`, `body`, `url`, `state`, `stateReason`, `author`, `labels`, `comments`. `repo info` accepts
@@ -524,7 +554,8 @@ A comment carries **no `includesCreatedEdit`** key. `find-implementation-work.sh
 as "never edited"; with the key absent and a `#note_` url, an approval that would otherwise cover a
 plan ends `plan-edit-unreadable`, so nothing can be built from a GitLab issue yet. The build path is
 kept closed on purpose: giving the comments an edit time would open it, and a label is not enough
-proof for that (see "Label events").
+proof for that (see "Label events"). `issue comment-updated` does answer for a GitLab comment, but
+that script asks it only about a url holding `#issuecomment-`.
 
 **Labels.** `label list` accepts `name`, `color` and `description` (`""` when there is none), pages
 to the end and then cuts to `--limit` (30 when absent; `0` is refused). The labels of parent groups
@@ -727,7 +758,7 @@ line, and exits 0. A trace is the project's text and is printed as GitLab sends 
 
 **The host check.** `glab` uses `gitlab.com` when it has no signed-in host for the directory, which
 would read a same-named project there, with a stranger as its Owner. So every project or issue
-`web_url` must be an `http(s)` URL on the expected host: the first non-empty of `GITLAB_HOST`,
+`web_url`, and the `url` of the comment `issue comment-updated` reads, must be an `http(s)` URL on the expected host: the first non-empty of `GITLAB_HOST`,
 `GITLAB_URI` and `GITLAB_URL`, else the host of the `origin` remote, compared without scheme, user,
 port, path or case. A mismatch, or no expected host, exits 1 naming `GITLAB_HOST`. That covers the
 issue, merge request, run and job answers as well. No write is sent before an issue or project read
@@ -795,10 +826,17 @@ with a raw API call, adds and removes a label and closes the issue. It then runs
 | B1 | the candidate blocked-by line `<!-- harness-blocked-by: 12,34 -->` in an issue body reads back unchanged |
 | B2, B3 | the line survives a person's edit in the page's plain text and rich text editors |
 | B4 | the blocking issue gets no "mentioned in" note |
+| A1 | a comment nobody touched, one holding a link included, has no editor in GraphQL, and `issue comment-updated` prints its creation time; notes whether REST's `updated_at` equals `created_at` |
+| A2 | a reaction leaves no editor and the verb's answer unchanged |
+| A3 | an edit through the API sets an editor and a later edit time |
+| A4 | a comment `approve <plan comment url>` reads back byte for byte |
+| A5 | the same with a `/label` line below stores only the approval and adds the label |
+
+A1 to A5 post their approval comments with raw API calls, because `issue comment` refuses them.
 
 B2 and B3 need a person: with `TBF_LIVE_GITLAB_PAGE_EDIT=1` the suite names the issue by its title and
 waits for Enter; without it, or with nothing on standard input, it says they were not run. **None of Q1
-to Q4 or B1 to B4 has been run.** The suite is opt-in and never runs in CI. It reads
+to Q4, B1 to B4 or A1 to A5 has been run.** The suite is opt-in and never runs in CI. It reads
 `TBF_LIVE_GITLAB_HOST`, `TBF_LIVE_GITLAB_PROJECT`, `TBF_LIVE_GITLAB_TOKEN` and
 `TBF_LIVE_GITLAB_CONFIRM` (which must equal the project path), and optionally
 `TBF_LIVE_GITLAB_PROTOCOL` (`https`, the default, or `http`). Besides the issues, notes, labels and
