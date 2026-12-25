@@ -2883,8 +2883,8 @@
       "filter": "doctor-gh-",
       "edits": [
         {
-          "from": "    127) bad \"gh (GitHub CLI) not installed\" ;;\n    *) bad \"gh installed but not authenticated \u2014 run: gh auth login\" ;;",
-          "to": "    127) bad \"gh installed but not authenticated \u2014 run: gh auth login\" ;;\n    *) bad \"gh (GitHub CLI) not installed\" ;;"
+          "from": "      127) bad \"gh (GitHub CLI) not installed\" ;;\n      *) bad \"gh installed but not authenticated \u2014 run: gh auth login\" ;;",
+          "to": "      127) bad \"gh installed but not authenticated \u2014 run: gh auth login\" ;;\n      *) bad \"gh (GitHub CLI) not installed\" ;;"
         }
       ],
       "expect_fail": [
@@ -3208,16 +3208,16 @@
       "filter": "doctor-backend-",
       "edits": [
         {
-          "from": "(chosen by the HARNESS_FORGE environment variable)",
-          "to": "(swap)"
+          "from": "github (chosen by the HARNESS_FORGE environment variable)",
+          "to": "github (swap)"
         },
         {
-          "from": "(chosen by the origin remote's host)",
-          "to": "(chosen by the HARNESS_FORGE environment variable)"
+          "from": "github (chosen by the origin remote's host)",
+          "to": "github (chosen by the HARNESS_FORGE environment variable)"
         },
         {
-          "from": "(swap)",
-          "to": "(chosen by the origin remote's host)"
+          "from": "github (swap)",
+          "to": "github (chosen by the origin remote's host)"
         }
       ],
       "expect_fail": [
@@ -3232,16 +3232,16 @@
       "filter": "doctor-backend-",
       "edits": [
         {
-          "from": "(chosen by the '## Forge' section of CLAUDE.md)",
-          "to": "(swap)"
+          "from": "github (chosen by the '## Forge' section of CLAUDE.md)",
+          "to": "github (swap)"
         },
         {
-          "from": "(chosen by the origin remote's host)",
-          "to": "(chosen by the '## Forge' section of CLAUDE.md)"
+          "from": "github (chosen by the origin remote's host)",
+          "to": "github (chosen by the '## Forge' section of CLAUDE.md)"
         },
         {
-          "from": "(swap)",
-          "to": "(chosen by the origin remote's host)"
+          "from": "github (swap)",
+          "to": "github (chosen by the origin remote's host)"
         }
       ],
       "expect_fail": [
@@ -3256,7 +3256,7 @@
       "filter": "doctor-backend-env",
       "edits": [
         {
-          "from": "  case \"$(\"$FORGE\" backend --how 2>/dev/null || true)\" in\n    \"github env\") ok \"forge backend: github (chosen by the HARNESS_FORGE environment variable)\" ;;\n    \"github section\") ok \"forge backend: github (chosen by the '## Forge' section of CLAUDE.md)\" ;;\n    \"github origin\") ok \"forge backend: github (chosen by the origin remote's host)\" ;;\n    *) wrn \"forge backend: could not tell how it was chosen\" ;;\n  esac\n",
+          "from": "  case \"$forge_how\" in\n    \"github env\") ok \"forge backend: github (chosen by the HARNESS_FORGE environment variable)\" ;;\n    \"github section\") ok \"forge backend: github (chosen by the '## Forge' section of CLAUDE.md)\" ;;\n    \"github origin\") ok \"forge backend: github (chosen by the origin remote's host)\" ;;\n    \"gitlab env\") ok \"forge backend: gitlab (chosen by the HARNESS_FORGE environment variable)\" ;;\n    \"gitlab section\") ok \"forge backend: gitlab (chosen by the '## Forge' section of CLAUDE.md)\" ;;\n    \"gitlab origin\") ok \"forge backend: gitlab (chosen by the origin remote's host)\" ;;\n    *) wrn \"forge backend: could not tell how it was chosen\" ;;\n  esac\n",
           "to": ""
         }
       ],
@@ -3292,6 +3292,457 @@
       ],
       "expect_fail": [
         "doctor-forge-no-backend"
+      ]
+    },
+    {
+      "name": "721-doctor-gl-env-line",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-healthy",
+      "edits": [
+        {
+          "from": "    \"gitlab env\") ok \"forge backend: gitlab (chosen by the HARNESS_FORGE environment variable)\" ;;\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-healthy"
+      ]
+    },
+    {
+      "name": "721-doctor-gl-section-line",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-backend",
+      "edits": [
+        {
+          "from": "    \"gitlab section\") ok \"forge backend: gitlab (chosen by the '## Forge' section of CLAUDE.md)\" ;;\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-backend"
+      ]
+    },
+    {
+      "name": "721-doctor-gl-origin-line",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-backend",
+      "edits": [
+        {
+          "from": "    \"gitlab origin\") ok \"forge backend: gitlab (chosen by the origin remote's host)\" ;;\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-backend"
+      ]
+    },
+    {
+      "name": "721-doctor-gl-detect",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-healthy",
+      "edits": [
+        {
+          "from": "case \"$forge_how\" in gitlab*) on_gitlab=true ;; esac",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-healthy"
+      ]
+    },
+    {
+      "name": "721-doctor-glab-ok",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-healthy",
+      "edits": [
+        {
+          "from": "ok \"glab installed and authenticated\"",
+          "to": "ok \"gh installed and authenticated\""
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-healthy"
+      ]
+    },
+    {
+      "name": "721-doctor-gl-workflow-note",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-healthy",
+      "edits": [
+        {
+          "from": "$has_ci_workflow || $on_gitlab || merge_ci_note=",
+          "to": "$has_ci_workflow || merge_ci_note="
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-healthy"
+      ]
+    },
+    {
+      "name": "721-doctor-glab-auth-arms",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-",
+      "edits": [
+        {
+          "from": "      127) bad \"glab (GitLab CLI) not installed\" ;;\n      *) bad \"glab installed but not authenticated — run: glab auth login\" ;;",
+          "to": "      127) bad \"glab installed but not authenticated — run: glab auth login\" ;;\n      *) bad \"glab (GitLab CLI) not installed\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-not-installed",
+        "doctor-gl-signed-out"
+      ]
+    },
+    {
+      "name": "721-doctor-merge-any",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-method-squash",
+      "edits": [
+        {
+          "from": "    ff) ok \"GitLab merge method",
+          "to": "    ff|merge) ok \"GitLab merge method"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-method-squash"
+      ]
+    },
+    {
+      "name": "721-doctor-merge-unread",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-method-squash",
+      "edits": [
+        {
+          "from": "    \"\") wrn \"GitLab merge method: could not read it\" ;;\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-method-squash"
+      ]
+    },
+    {
+      "name": "721-doctor-merge-soft",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-method-squash",
+      "edits": [
+        {
+          "from": "*) bad \"GitLab merge method: not fast-forward",
+          "to": "*) wrn \"GitLab merge method: not fast-forward"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-method-squash"
+      ]
+    },
+    {
+      "name": "721-doctor-squash-always",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-method-squash",
+      "edits": [
+        {
+          "from": "always|default_on|default_off) ok",
+          "to": "default_on|default_off) ok"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-method-squash"
+      ]
+    },
+    {
+      "name": "721-doctor-squash-default-on",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-method-squash",
+      "edits": [
+        {
+          "from": "always|default_on|default_off) ok",
+          "to": "always|default_off) ok"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-method-squash"
+      ]
+    },
+    {
+      "name": "721-doctor-squash-default-off",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-method-squash",
+      "edits": [
+        {
+          "from": "always|default_on|default_off) ok",
+          "to": "always|default_on) ok"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-method-squash"
+      ]
+    },
+    {
+      "name": "721-doctor-squash-never",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-method-squash",
+      "edits": [
+        {
+          "from": "never) bad \"GitLab squash setting",
+          "to": "never) wrn \"GitLab squash setting"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-method-squash"
+      ]
+    },
+    {
+      "name": "721-doctor-squash-unknown",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-method-squash",
+      "edits": [
+        {
+          "from": "*) wrn \"GitLab squash setting: could not read it, or it is not one this doctor knows\"",
+          "to": "*) ok \"GitLab squash setting: could not read it, or it is not one this doctor knows\""
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-method-squash"
+      ]
+    },
+    {
+      "name": "721-doctor-close-off",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-autoclose",
+      "edits": [
+        {
+          "from": "false) wrn \"GitLab auto-close: off",
+          "to": "false) ok \"GitLab auto-close: off"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-autoclose"
+      ]
+    },
+    {
+      "name": "721-doctor-close-unread",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-autoclose",
+      "edits": [
+        {
+          "from": "*) wrn \"GitLab auto-close: could not read it\"",
+          "to": "*) ok \"GitLab auto-close: could not read it\""
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-autoclose"
+      ]
+    },
+    {
+      "name": "721-doctor-ci-off",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-ci-file",
+      "edits": [
+        {
+          "from": "    false) ok \"GitLab CI file: none needed",
+          "to": "    never) ok \"GitLab CI file: none needed"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-ci-file"
+      ]
+    },
+    {
+      "name": "721-doctor-ci-missing",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-ci-file",
+      "edits": [
+        {
+          "from": "bad \"GitLab CI file: \\\"Pipelines must succeed\\\" is on and there is no",
+          "to": "wrn \"GitLab CI file: \\\"Pipelines must succeed\\\" is on and there is no"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-ci-file"
+      ]
+    },
+    {
+      "name": "721-doctor-ci-directory",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-ci-file",
+      "edits": [
+        {
+          "from": "if [ -f \"$root/$ci_path\" ]; then",
+          "to": "if [ -e \"$root/$ci_path\" ]; then"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-ci-file"
+      ]
+    },
+    {
+      "name": "721-doctor-ci-configured",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-ci-file",
+      "edits": [
+        {
+          "from": "elif type == \"string\" then . else \":\" end",
+          "to": "elif type == \"string\" then \".gitlab-ci.yml\" else \":\" end"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-ci-file"
+      ]
+    },
+    {
+      "name": "721-doctor-ci-empty",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-ci-file",
+      "edits": [
+        {
+          "from": "if . == null or . == \"\" then \".gitlab-ci.yml\"",
+          "to": "if . == null then \".gitlab-ci.yml\""
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-ci-file"
+      ]
+    },
+    {
+      "name": "721-doctor-ci-unread",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-ci-file",
+      "edits": [
+        {
+          "from": "*) wrn \"GitLab CI file: could not read",
+          "to": "*) ok \"GitLab CI file: could not read"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-ci-file"
+      ]
+    },
+    {
+      "name": "721-doctor-ci-absolute",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-ci-path",
+      "edits": [
+        {
+          "from": "\"\"|/*|*..*|*[!A-Za-z0-9._/-]*)",
+          "to": "\"\"|*..*|*[!A-Za-z0-9._/-]*)"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-ci-path"
+      ]
+    },
+    {
+      "name": "721-doctor-ci-dots",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-ci-path",
+      "edits": [
+        {
+          "from": "\"\"|/*|*..*|*[!A-Za-z0-9._/-]*)",
+          "to": "\"\"|/*|*[!A-Za-z0-9._/-]*)"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-ci-path"
+      ]
+    },
+    {
+      "name": "721-doctor-ci-chars",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-ci-path",
+      "edits": [
+        {
+          "from": "\"\"|/*|*..*|*[!A-Za-z0-9._/-]*)",
+          "to": "\"\"|/*|*..*)"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-ci-path"
+      ]
+    },
+    {
+      "name": "721-doctor-ci-type",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-ci-path",
+      "edits": [
+        {
+          "from": "elif type == \"string\" then . else \":\" end",
+          "to": "elif type == \"string\" then . else \".gitlab-ci.yml\" end"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-ci-path"
+      ]
+    },
+    {
+      "name": "721-doctor-gl-crlf",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-crlf",
+      "edits": [
+        {
+          "from": "| jq_lf -r \"$1\" 2>/dev/null || true; }",
+          "to": "| jq -r \"$1\" 2>/dev/null || true; }"
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-crlf"
+      ]
+    },
+    {
+      "name": "721-doctor-gl-not-ready",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-signed-out",
+      "edits": [
+        {
+          "from": "  if $gh_ready; then\n    gl_settings=",
+          "to": "  if true; then\n    gl_settings="
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-signed-out"
+      ]
+    },
+    {
+      "name": "721-doctor-gl-always",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "doctor-gl-not-on-github",
+      "edits": [
+        {
+          "from": "if $on_gitlab; then\n  gl_settings=\"\"",
+          "to": "if true; then\n  gl_settings=\"\""
+        }
+      ],
+      "expect_fail": [
+        "doctor-gl-not-on-github"
       ]
     }
   ]

@@ -7,7 +7,9 @@
 # dev/planning-tests.sh assumes about the server, then deletes the issues (or closes them when it
 # may not delete), tries to delete the labels it made, cancels the pipelines, and removes the merge
 # request (or closes it) and the branch. It never runs in CI, and no CI step names it. No runner is
-# needed.
+# needed. It also reads the labels, the project settings the doctor checks and the protected
+# branches with the token; `repo protection` itself is checked only when the default branch has a
+# protection rule of its own name.
 #
 # The merge request pipeline probe has NOT been run: no result of it is recorded anywhere. It prints
 # the head pipeline's kind as one of branch, merge-request, merged-result, none or other. Merged
@@ -283,6 +285,37 @@ closed_by_hand() {
     && holds "$work/list" --arg b "$issue_b" 'map(.number | tostring) == [$b] and .[0].state == "CLOSED" and .[0].stateReason == "NOT_PLANNED"'
 }
 check state-reason-closed "an issue closed by hand did not read CLOSED and NOT_PLANNED" closed_by_hand
+
+# --- labels, project settings and branch protection -----------------------------------------------
+
+label_list() {
+  bash "$forge" label list --json name,color,description --limit 1000 >"$work/labels" \
+    && holds "$work/labels" --arg l "$run_label" 'any(.[]; .name == $l)'
+}
+check label-list "forge.sh label list did not list the seeded label" label_list
+
+project_settings() {
+  bash "$forge" repo info --json mergeMethod,squashOption,autocloseIssues,pipelinesMustSucceed,ciConfigPath >"$work/settings" \
+    && holds "$work/settings" '(.mergeMethod | type) == "string" and (.squashOption | type) == "string" and (.autocloseIssues | type) == "boolean" and (.pipelinesMustSucceed | type) == "boolean"'
+}
+check project-settings "the token could not read every project setting the doctor checks" project_settings
+
+protected_list() {
+  get "projects/$enc/protected_branches" "$work/protected" --paginate \
+    && jq -e -s 'length > 0 and all(.[]; type == "array")' "$work/protected" >"$work/jq"
+}
+check assumption-protected-branches "the token may not list the protected branches" protected_list
+
+default_branch="$(jq -r '.default_branch' "$work/project" | tr -d '\r')"
+repo_protection() {
+  bash "$forge" repo protection "$project" "$default_branch" >"$work/protection" \
+    && holds "$work/protection" '(.required_status_checks.strict | type) == "boolean" and (.allow_force_pushes.enabled | type) == "boolean"'
+}
+if jq -e -s --arg b "$default_branch" 'add | any(.[]; .name? == $b)' "$work/protected" >"$work/jq" 2>&1; then
+  check repo-protection "forge.sh repo protection did not describe the default branch" repo_protection
+else
+  say "  note  repo protection: the default branch has no rule of its own name, so the verb was not checked"
+fi
 
 paging() {
   get "projects/$enc/issues?state=all&labels=$run_label&per_page=1" "$work/pages" --paginate \

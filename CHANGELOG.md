@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #721: the experimental GitLab backend also reads labels, milestones and branch protection, and the
+  doctor checks a GitLab project's merge settings and CI file. `forge.sh` gains `issue ref`,
+  `change ref` and exit code 6 (not supported on this backend). No consumer step.
 - #721: the experimental GitLab backend reads merge requests, checks, CI runs and job logs, and an
   empty list is now believed only from the expected host. No consumer step; the GitHub path is
   unchanged.

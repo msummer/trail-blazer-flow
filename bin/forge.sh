@@ -22,6 +22,7 @@
 #   forge.sh issue close <number>
 #   forge.sh issue provenance <number>
 #   forge.sh issue body-edited <number>
+#   forge.sh issue ref <number>
 #   forge.sh auth check [--host github|gitlab]
 #   forge.sh auth whoami
 #   forge.sh repo info --json <fields> [--jq <filter>]
@@ -46,6 +47,7 @@
 #   forge.sh change edit [--branch <branch>] --body-file <path>
 #   forge.sh change update-branch <number>
 #   forge.sh change merge <number> --squash|--merge|--rebase --match-head-commit <sha>
+#   forge.sh change ref <number>
 #   forge.sh ci runs --workflow <name> --commit <sha> --event push --limit <n> --json <fields>
 #                    [--jq <filter>]
 #   forge.sh ci run-log <run-id>
@@ -56,7 +58,13 @@
 # own directory, never on PATH — with the arguments unchanged (except `--host` and its value,
 # consumed here), so the backend's stdout, stderr and exit status are the caller's. `backend`
 # prints the chosen backend's name and runs nothing else; `backend --how` prints the name, a space
-# and the rung below that chose it: `env`, `section` or `origin`.
+# and the rung below that chose it: `env`, `section` or `origin`. `issue ref` and `change ref` are
+# answered here too, after that choice, with no backend run: how a session writes a reference to
+# that issue or change on this host (`#<n>`; a change on GitLab is `!<n>`).
+#
+# An <owner/name> is two parts. `repo protection`, `milestone list` and the `snapshot` verbs that
+# take one also accept three or more (a project in a nested GitLab group); with any backend but
+# gitlab that is refused after the backend choice, as a usage error.
 #
 # `change merge` also reads the Claude Code settings files and refuses (exit 5, the backend not
 # run) while one of them denies merging, or when it cannot tell — see refuse_denied_merge below.
@@ -64,7 +72,8 @@
 # Exit codes: 0 success; 2 usage error; 3 no usable backend (a bad HARNESS_FORGE value, a malformed
 # `## Forge` section, an unknown or absent origin host, or a backend file that is not installed);
 # 5 `change merge` refused by the settings check; any other status is the backend's own
-# (`auth check` adds 127: the forge CLI is not installed).
+# (`auth check` adds 127: the forge CLI is not installed; the GitLab backend exits 6 for a verb
+# that is not supported on it).
 #
 # Backend choice, first rung that answers wins (`--host`, accepted by `auth check`, `repo create`
 # and `repo list` only, names the backend itself and is tried before all three):
@@ -92,7 +101,7 @@ script_dir="$(cd "$forge_dir" && pwd)"
 
 usage_err() {
   echo "forge.sh: $1" >&2
-  echo "forge.sh: usage: forge.sh issue list|view|create|authors|label-events|comment-updated|comment|label-add|label-remove|block|close|provenance|body-edited ... | auth check|whoami | repo info|protection|create|list ... | label list|ensure ... | milestone list ... | snapshot branch|checks|tree|blob|issues|changes ... | change list|view|checks|create|edit|update-branch|merge ... | ci runs|run-log ... | backend [--how] (see docs/reference/forge.md)" >&2
+  echo "forge.sh: usage: forge.sh issue list|view|create|authors|label-events|comment-updated|comment|label-add|label-remove|block|close|provenance|body-edited|ref ... | auth check|whoami | repo info|protection|create|list ... | label list|ensure ... | milestone list ... | snapshot branch|checks|tree|blob|issues|changes ... | change list|view|checks|create|edit|update-branch|merge|ref ... | ci runs|run-log ... | backend [--how] (see docs/reference/forge.md)" >&2
   exit 2
 }
 
@@ -132,6 +141,27 @@ valid_slug() {
     */./*|*/../*) return 1 ;;
   esac
   return 0
+}
+
+# valid_nested VALUE — three or more such parts, the path of a project in a nested group.
+valid_nested() {
+  case "$1" in
+    /*|*/|*//*|*[!A-Za-z0-9._/-]*) return 1 ;;
+    */*/*) ;;
+    *) return 1 ;;
+  esac
+  case "/$1/" in
+    */./*|*/../*) return 1 ;;
+  esac
+  return 0
+}
+
+# take_project VERB VALUE — an <owner/name> argument. A nested path is accepted here and its
+# refusal kept in nested_refusal, for every backend but gitlab (below the backend choice).
+take_project() {
+  valid_slug "$2" && return 0
+  valid_nested "$2" || usage_err "$1: '$2' is not an owner/name slug"
+  nested_refusal="$1: '$2' is not an owner/name slug"
 }
 
 # valid_branch VALUE — refuses an empty value, a leading dash, any whitespace or control character,
@@ -446,6 +476,7 @@ fi
 group="$1"
 verb=""
 host_flag=""
+nested_refusal=""
 case "$group" in
   backend)
     [ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [ "$2" = "--how" ]; } || usage_err "backend takes no argument but --how"
@@ -516,6 +547,10 @@ case "$group" in
         [ "$#" -eq 3 ] || usage_err "issue $verb <number>"
         valid_number "$3" || usage_err "issue $verb needs an issue number, got '$3'"
         ;;
+      ref)
+        [ "$#" -eq 3 ] || usage_err "issue ref <number>"
+        valid_number "$3" || usage_err "issue ref: '$3' is not an issue number"
+        ;;
       *) usage_err "unknown issue verb '$verb'" ;;
     esac
     ;;
@@ -536,7 +571,7 @@ case "$group" in
       info) validate_read "repo info" " --json --jq " 0 "" "${@:3}" ;;
       protection)
         [ "$#" -eq 4 ] || [ "$#" -eq 5 ] || usage_err "repo protection <owner/name> <branch> [--rules]"
-        valid_slug "$3" || usage_err "repo protection: '$3' is not an owner/name slug"
+        take_project "repo protection" "$3"
         valid_path_branch "$4" || usage_err "repo protection: '$4' is not an acceptable branch name"
         if [ "$#" -eq 5 ] && [ "$5" != "--rules" ]; then
           usage_err "repo protection: '$5' is not --rules"
@@ -585,7 +620,7 @@ case "$group" in
     case "$2" in
       list)
         [ "$#" -eq 3 ] || usage_err "milestone list <owner/name>"
-        valid_slug "$3" || usage_err "milestone list: '$3' is not an owner/name slug"
+        take_project "milestone list" "$3"
         ;;
       *) usage_err "unknown milestone verb '$2'" ;;
     esac
@@ -595,12 +630,12 @@ case "$group" in
     case "$2" in
       branch)
         [ "$#" -eq 4 ] || usage_err "snapshot branch <owner/name> <branch>"
-        valid_slug "$3" || usage_err "snapshot branch: '$3' is not an owner/name slug"
+        take_project "snapshot branch" "$3"
         valid_path_branch "$4" || usage_err "snapshot branch: '$4' is not an acceptable branch name"
         ;;
       checks|tree|blob)
         [ "$#" -eq 4 ] || usage_err "snapshot $2 <owner/name> <sha>"
-        valid_slug "$3" || usage_err "snapshot $2: '$3' is not an owner/name slug"
+        take_project "snapshot $2" "$3"
         valid_sha "$4" || usage_err "snapshot $2: '$4' is not a lowercase hexadecimal id"
         ;;
       issues) validate_snapshot_issues "${@:3}" ;;
@@ -677,6 +712,10 @@ case "$group" in
         esac
         [ "$5" = "--match-head-commit" ] || usage_err "change merge: expected --match-head-commit after the merge method"
         valid_commit "$6" || usage_err "change merge: --match-head-commit value '$6' is not 40 or 64 lowercase hexadecimal digits"
+        ;;
+      ref)
+        [ "$#" -eq 3 ] || usage_err "change ref <number>"
+        valid_number "$3" || usage_err "change ref: '$3' is not a change number"
         ;;
       *) usage_err "unknown change verb '$2'" ;;
     esac
@@ -895,6 +934,8 @@ if [ -z "$backend" ]; then
   esac
 fi
 
+[ -z "$nested_refusal" ] || [ "$backend" = "gitlab" ] || usage_err "$nested_refusal"
+
 backend_file="$script_dir/forge-$backend.sh"
 if [ ! -f "$backend_file" ] || [ ! -x "$backend_file" ]; then
   no_backend "backend '$backend' is not installed (no executable forge-$backend.sh beside forge.sh)"
@@ -911,5 +952,20 @@ if [ "$group" = "backend" ]; then
   printf '%s\n' "$backend"
   exit 0
 fi
+
+case "$group ${2:-}" in
+  "issue ref")
+    printf '#%s\n' "$3"
+    exit 0
+    ;;
+  "change ref")
+    if [ "$backend" = "gitlab" ]; then
+      printf '!%s\n' "$3"
+    else
+      printf '#%s\n' "$3"
+    fi
+    exit 0
+    ;;
+esac
 
 exec "$backend_file" "$@"

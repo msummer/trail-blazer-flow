@@ -15,7 +15,22 @@
 #   auth check                   GET user; requires a numeric id and prints `gitlab: signed in`,
 #                                never the user document (exit 127 when glab is not installed)
 #   repo info --json F [--jq J]  GET projects/:id. nameWithOwner is path_with_namespace, url is
-#                                web_url, defaultBranchRef is {name: default_branch or ""}
+#                                web_url, defaultBranchRef is {name: default_branch or ""};
+#                                mergeMethod, squashOption, autocloseIssues, pipelinesMustSucceed and
+#                                ciConfigPath are merge_method, squash_option,
+#                                autoclose_referenced_issues, only_allow_merge_if_pipeline_succeeds
+#                                and ci_config_path, each null when GitLab does not return it
+#   repo protection P B          GET projects/:id, whose path must be P (ignoring case), then
+#                                projects/:id/protected_branches?per_page=100, paged (below)
+#   label list --json F [--limit N] [--jq J]
+#                                GET projects/:id, for its host, then
+#                                projects/:id/labels?per_page=100, paged, parent groups' labels
+#                                included, cut to --limit (30 when absent; 0 is refused). F is name,
+#                                color (six hex digits, no `#`, or ""), description
+#   milestone list P             GET projects/:id, whose path must be P (ignoring case), then
+#                                projects/:id/milestones?state=active&per_page=100, one page. Each is
+#                                {number: iid, title, description, state: "open", due_on, html_url:
+#                                web_url or null}, with no issue counts
 #   issue list --state open [--label X]... [--without-label X]... --json F [--limit N] [--jq J]
 #                                GET projects/:id/issues?scope=all&state=opened
 #                                &order_by=created_at&sort=desc&per_page=100, then &labels=A,B,
@@ -61,8 +76,17 @@
 #   ci run-log ID                the jobs of pipeline ID, then projects/:id/jobs/<job>/trace for each
 #                                failed one, under a line naming it
 #
-# Every other verb exits 2 with one stderr line, before any tool check and without a call. On this
-# backend a failed or unreadable call exits 1, never 2.
+# Every `snapshot` verb and `repo protection --rules` are not supported here: exit 6, one stderr
+# line, before any tool check and without a call. Any other verb not listed above exits 2 the same
+# way. On this backend a failed or unreadable call exits 1, never 2.
+#
+# Branch protection: the rules matching B, by exact name or `*` wildcard, case-sensitively; none
+# exits 1. Over all matching rules the answer is {required_status_checks: {strict, contexts},
+# allow_force_pushes: {enabled}, push_access_levels, merge_access_levels}: strict is true for the
+# merge methods ff and rebase_merge, contexts is ["Pipelines must succeed"] when that project setting
+# is on, else [], enabled is true when any matching rule allows a force push, and each level list is
+# the distinct access_level values of all of them, null (a user, group or deploy key) kept. There is
+# no required_pull_request_reviews: approval rules are paid.
 #
 # Change fields accepted by --json, and no other: number, title, body, url, state, headRefName,
 # headRefOid, baseRefName, author, mergeStateStatus, statusCheckRollup, mergedAt, mergeCommit,
@@ -146,15 +170,16 @@
 # host: the first non-empty of GITLAB_HOST, GITLAB_URI and GITLAB_URL, else the host of the origin
 # remote. The project, issue, merge request, run and job answers are checked. An empty list carries
 # no url, so for `issue list`, `issue authors`, `change list`, `change view --branch`, `ci runs` and
-# `ci run-log` it costs one more read, of projects/:id, whose web_url is checked. `issue
-# label-events`, and the diffs, pipelines and commit read after a checked merge request, are not.
+# `ci run-log` it costs one more read, of projects/:id, whose web_url is checked. `label list`,
+# `milestone list` and `repo protection` read that project on every call. `issue label-events`, and
+# the diffs, pipelines and commit read after a checked merge request, are not checked.
 #
 # --jq J runs `jq -rc` over the answer, a null result printing an empty line.
 #
 # Exit codes: 0 the answer is on stdout; 1 a call failed or returned something unreadable, there is
 # no merge request for a branch, or `change checks --text` or `--watch` saw a failed or canceled
-# check; 2 a usage error, an unsupported field, or a verb not implemented; 8 `change checks --text`
-# with a check pending; 127 `auth check` without glab.
+# check; 2 a usage error, an unsupported field, or a verb not implemented; 6 a verb not supported on
+# this backend; 8 `change checks --text` with a check pending; 127 `auth check` without glab.
 # Requires: glab (signed in to the project's host), jq, and git for the origin remote; sleep for
 # --watch; mktemp, ls, mv and rm when a cache directory is set.
 set -uo pipefail
@@ -699,15 +724,111 @@ repo_info() {
     esac
     shift 2
   done
-  check_fields "repo info" "$json" "nameWithOwner url defaultBranchRef"
+  check_fields "repo info" "$json" "nameWithOwner url defaultBranchRef mergeMethod squashOption autocloseIssues pipelinesMustSucceed ciConfigPath"
   need_host
 
   project="$(read_project)" || exit 1
   doc="$(jq -c --arg fields "$json" '
     ($fields | split(",")) as $f
-    | {nameWithOwner: .path_with_namespace, url: .web_url, defaultBranchRef: {name: (.default_branch // "")}}
+    | {nameWithOwner: .path_with_namespace, url: .web_url, defaultBranchRef: {name: (.default_branch // "")},
+       mergeMethod: .merge_method, squashOption: .squash_option, autocloseIssues: .autoclose_referenced_issues,
+       pipelinesMustSucceed: .only_allow_merge_if_pipeline_succeeds, ciConfigPath: .ci_config_path}
     | with_entries(select(.key as $x | $f | index($x)))' <<<"$project")" || fail "could not build the answer"
   emit "$doc" "$have_jq" "$jqf"
+}
+
+# project_at PATH: the project of this directory, which must be PATH, ignoring case. Prints it.
+project_at() {
+  local found
+  found="$(read_project)" || exit 1
+  jq -e --arg want "$1" '(.path_with_namespace | ascii_downcase) == ($want | ascii_downcase)' <<<"$found" >/dev/null 2>&1 \
+    || fail "the project of this directory is not '$1'"
+  printf '%s\n' "$found"
+}
+
+label_list() {
+  local json="" jqf="" have_jq=0 limit=30 all doc
+  # forge.sh has checked the arguments: flag and value pairs.
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --json) json="$2" ;;
+      --limit) limit="$2" ;;
+      --jq) jqf="$2"; have_jq=1 ;;
+    esac
+    shift 2
+  done
+  while [ "${limit#0}" != "$limit" ]; do limit="${limit#0}"; done
+  [ -n "$limit" ] || die "label list: --limit 0 is not supported"
+  check_fields "label list" "$json" "name color description"
+  need_host
+
+  # A label carries no url, so the host is checked on the project.
+  read_project >/dev/null
+  all="$(api_list "projects/:id/labels?per_page=100")" || exit 1
+  jq -e 'all(.[]; (.name | type) == "string" and ((.description | type) == "string" or .description == null))' <<<"$all" >/dev/null 2>&1 \
+    || fail "GitLab returned a label this backend cannot read"
+  # No caller reads the colour, so an odd one is left out, not a failure.
+  doc="$(jq -c --arg limit "$limit" --arg fields "$json" '
+    ($fields | split(",")) as $f
+    | .[0:($limit | tonumber)]
+    | map({name: .name,
+           color: (.color | if type == "string" then ltrimstr("#") else "" end
+                   | if test("\\A[0-9A-Fa-f]{6}\\z") then . else "" end),
+           description: (.description // "")}
+        | with_entries(select(.key as $x | $f | index($x))))' <<<"$all")" || fail "could not build the label list"
+  emit "$doc" "$have_jq" "$jqf"
+}
+
+milestone_list() {
+  local all doc
+  need_host
+  project_at "$1" >/dev/null
+  all="$(api_page "projects/:id/milestones?state=active&per_page=100")" || exit 1
+  jq -e "$JQ_DEFS"'all(.[]; (.iid | posint) and (.title | type) == "string" and (.state | type) == "string"
+        and (.due_date == null or ((.due_date | type) == "string" and (.due_date | test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z")))))' <<<"$all" >/dev/null 2>&1 \
+    || fail "GitLab returned a milestone this backend cannot read"
+  # The state filter again, so a server that ignores it cannot report a closed milestone as open.
+  doc="$(jq -c '
+    [ .[] | select(.state == "active")
+      | {number: (.iid | floor),
+         title: .title,
+         description: .description,
+         state: "open",
+         due_on: (if .due_date == null then null else .due_date + "T00:00:00Z" end),
+         html_url: (.web_url | if type == "string" then . else null end)} ]' <<<"$all")" || fail "could not build the milestone list"
+  printf '%s\n' "$doc"
+}
+
+# repo protection PATH BRANCH: the protected branch rules that match BRANCH, as one document.
+repo_protection() {
+  local branch="$2" project rules doc
+  need_host
+  project="$(project_at "$1")" || exit 1
+  jq -e '(.merge_method | type) == "string" and (.only_allow_merge_if_pipeline_succeeds | type) == "boolean"' <<<"$project" >/dev/null 2>&1 \
+    || fail "GitLab gave no merge method or pipeline setting for the project"
+  rules="$(api_list "projects/:id/protected_branches?per_page=100")" || exit 1
+  jq -e '
+    def levels: type == "array" and all(.[]; type == "object" and (.access_level == null or (.access_level | type) == "number"));
+    all(.[]; (.name | type) == "string" and (.allow_force_push | type) == "boolean"
+             and (.push_access_levels | levels) and (.merge_access_levels | levels))' <<<"$rules" >/dev/null 2>&1 \
+    || fail "GitLab returned a protected branch this backend cannot read"
+  # A rule's name is a literal in which only `*` is a wildcard; every rule that matches counts, and
+  # an exact name does not override a wildcard.
+  doc="$(jq -c -n --arg branch "$branch" '
+    input as $p | input as $rules
+    | [ $rules[]
+        | select(("\\A" + ([ .name | split("*")[] | gsub("(?<c>[\\\\^$.|?+(){}\\[\\]])"; "\\" + .c) ] | join(".*")) + "\\z") as $re
+                 | $branch | test($re)) ] as $m
+    | if ($m | length) == 0 then empty
+      else {required_status_checks: {strict: ($p.merge_method == "ff" or $p.merge_method == "rebase_merge"),
+                                     contexts: (if $p.only_allow_merge_if_pipeline_succeeds then ["Pipelines must succeed"] else [] end)},
+            allow_force_pushes: {enabled: any($m[]; .allow_force_push)},
+            push_access_levels: ([ $m[].push_access_levels[].access_level ] | unique),
+            merge_access_levels: ([ $m[].merge_access_levels[].access_level ] | unique)}
+      end' <<<"$project
+$rules")" || fail "could not build the protection document"
+  [ -n "$doc" ] || fail "'$branch' is not a protected branch"
+  printf '%s\n' "$doc"
 }
 
 CHANGE_FIELDS="number title body url state headRefName headRefOid baseRefName author mergeStateStatus statusCheckRollup mergedAt mergeCommit files changedFiles"
@@ -1127,10 +1248,21 @@ auth_check() {
   echo "gitlab: signed in"
 }
 
+# unsupported WHAT: what GitLab has no counterpart here for, with its own exit status.
+unsupported() {
+  echo "forge-gitlab.sh: '$1' is not supported on this backend" >&2
+  exit 6
+}
+
 group="${1:-}"
 verb="${2:-}"
+[ "$group" != "snapshot" ] || unsupported "snapshot $verb"
+if [ "$group $verb" = "repo protection" ] && [ "${5:-}" = "--rules" ]; then
+  unsupported "repo protection --rules"
+fi
 case "$group $verb" in
   "auth check"|"repo info"|"issue list"|"issue view"|"issue authors"|"issue label-events") ;;
+  "repo protection"|"label list"|"milestone list") ;;
   "change list"|"change view"|"change checks"|"ci runs"|"ci run-log") ;;
   *) die "'$group $verb' is not implemented for GitLab yet (#684)" ;;
 esac
@@ -1145,6 +1277,9 @@ command -v glab >/dev/null 2>&1 || fail "glab (GitLab CLI) is not installed"
 case "$group $verb" in
   "auth check") auth_check "$@" ;;
   "repo info") repo_info "$@" ;;
+  "repo protection") repo_protection "$@" ;;
+  "label list") label_list "$@" ;;
+  "milestone list") milestone_list "$@" ;;
   "issue list") issue_list "$@" ;;
   "issue view") issue_view "$@" ;;
   "issue authors") issue_authors "$@" ;;

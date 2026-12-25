@@ -16,7 +16,7 @@
 # with the opt-in live suite dev/live/gitlab-read.sh, via Part 20 (a fake `glab` that behaves like
 # the server — see build_fake_glab below; other gl- cases run the discovery scripts,
 # bin/harness-status.sh (the owner of the role cache directory), bin/harness-stop.sh,
-# bin/merge-floor.sh and bin/cleanup-after-merge.sh end to end on it) — not
+# bin/merge-floor.sh, bin/cleanup-after-merge.sh and bin/tracker-sync.sh end to end on it) — not
 # this repo's own gate (that's dev/selfcheck.sh +
 # dev/selfcheck-tests.sh) and not the consumer doctor's harness (dev/doctor-tests.sh). Builds
 # throwaway fixture directories under mktemp, with a stub `gh` on PATH, and runs the REAL script(s)
@@ -19641,8 +19641,9 @@ case_fao_self_authored_plain_user() {
 # server; scripts run from one shared scratch repository whose origin is on gitlab.com, so the
 # backend is chosen the way a consumer's would be (gl_run unsets HARNESS_FORGE, which the mutant
 # driver sets for every suite run). Cases named gl-contract- run a verb on both backends: the
-# GitHub side answers from fixture JSON (build_contract_gh, and build_contract_change_gh for the
-# change and CI verbs), so they pin the documented contract, not a live gh.
+# GitHub side answers from fixture JSON (build_contract_gh, build_contract_change_gh for the change
+# and CI verbs, and build_contract_repo_gh for the label, milestone and protection verbs), so they
+# pin the documented contract, not a live gh.
 #
 # build_fake_glab DIR — an executable DIR/glab that accepts only
 # `api <path> --method GET [--paginate]`; anything else exits 1. Every call is logged to
@@ -19662,9 +19663,13 @@ case_fao_self_authored_plain_user() {
 # jobs-<pipeline>.json, commit-<sha>.json (a missing one a 404) and trace-<job>.txt (printed as it
 # is; a missing one a 404).
 #
+# For the label, milestone and protection verbs it serves labels.json (include_ancestor_groups=false
+# drops an entry with is_project_label false, as GitLab drops a parent group's label),
+# milestones.json (state applied) and protected.json (the protected branches).
+#
 # DIR/ignore-filters and DIR/ignore-user-ids make it ignore those filters. A call to <site> (user,
 # project, issues, issue, notes, state-events, label-events, members, changes, change, diffs,
-# change-pipelines, pipelines, jobs, trace, commit) fails when
+# change-pipelines, pipelines, jobs, trace, commit, labels, milestones, protected) fails when
 # DIR/reject-<site> or reject-<site>-once exists: the file's text is the HTTP status (`network`
 # for no response at all), the body goes to stdout, a message to stderr, exit 1. DIR/raw-<site>
 # replaces the answer with the file's bytes. DIR/partial-<site> makes the call print a valid answer
@@ -19688,7 +19693,7 @@ fi
 route="${2%%\?*}"
 query=""
 case "$2" in *\?*) query="${2#*\?}" ;; esac
-state=""; labels=""; nots=""; ids=""; size=100; branch=""; sha=""; source=""
+state=""; labels=""; nots=""; ids=""; size=100; branch=""; sha=""; source=""; ancestors=""
 set -f
 old_ifs="$IFS"; IFS='&'
 for kv in $query; do
@@ -19702,6 +19707,7 @@ for kv in $query; do
     source_branch) branch="$(printf '%b' "${v//\%/\\x}")" ;;
     sha) sha="$v" ;;
     source) source="$v" ;;
+    include_ancestor_groups) ancestors="$v" ;;
   esac
 done
 IFS="$old_ifs"
@@ -19724,6 +19730,9 @@ case "$route" in
   projects/:id/pipelines/*/jobs) site=jobs ;;
   projects/:id/jobs/*/trace) site=trace ;;
   projects/:id/repository/commits/*) site=commit; iid="${route##*/}" ;;
+  projects/:id/labels) site=labels ;;
+  projects/:id/milestones) site=milestones ;;
+  projects/:id/protected_branches) site=protected ;;
   *) site=unknown ;;
 esac
 refuse() {
@@ -19770,7 +19779,7 @@ case "$site" in
     [ -f "$d/trace-$iid.txt" ] || refuse 404
     cat "$d/trace-$iid.txt"
     answered ;;
-  issues|members|changes|pipelines) file="$d/$site.json" ;;
+  issues|members|changes|pipelines|labels|milestones|protected) file="$d/$site.json" ;;
   notes|state-events|label-events|diffs|change-pipelines|jobs) file="$d/$site-$iid.json" ;;
   *) refuse 404 ;;
 esac
@@ -19793,6 +19802,12 @@ fi
 if [ "$site" = "pipelines" ] && [ ! -f "$d/ignore-filters" ]; then
   doc="$(jq -c --arg sha "$sha" --arg source "$source" '
     [ .[] | select($sha == "" or .sha == $sha) | select($source == "" or .source == $source) ]' <<<"$doc")" || exit 1
+fi
+if [ "$site" = "milestones" ] && [ ! -f "$d/ignore-filters" ]; then
+  doc="$(jq -c --arg state "$state" '[ .[] | select($state == "" or .state == $state) ]' <<<"$doc")" || exit 1
+fi
+if [ "$site" = "labels" ] && [ "$ancestors" = "false" ]; then
+  doc="$(jq -c '[ .[] | select(.is_project_label != false) ]' <<<"$doc")" || exit 1
 fi
 if [ "$site" = "members" ] && [ -n "$ids" ] && [ ! -f "$d/ignore-user-ids" ]; then
   doc="$(jq -c --arg ids "$ids" '($ids | split(",") | map(select(length > 0) | tonumber)) as $w
@@ -20878,7 +20893,7 @@ case_gl_info_fields() {
   gl_no_out 1 "a default branch that is not a string"
 }
 
-# gl-unsupported-verbs — every verb this backend does not implement exits 2 with empty stdout, one
+# gl-unsupported-verbs — every verb this backend does not implement yet exits 2 with empty stdout, one
 # stderr line naming it, and no glab or gh call.
 # mutant:720-unsupported-exit — a verb that is not implemented exits 1.
 case_gl_unsupported_verbs() {
@@ -20898,18 +20913,9 @@ case_gl_unsupported_verbs() {
     "issue provenance 7" \
     "issue body-edited 7" \
     "auth whoami" \
-    "repo protection o/r main" \
     "repo create demo --private --host gitlab" \
     "repo list --host gitlab" \
-    "label list --json name" \
     "label ensure x --color ffffff --description d" \
-    "milestone list o/r" \
-    "snapshot branch o/r main" \
-    "snapshot checks o/r abc" \
-    "snapshot tree o/r abc" \
-    "snapshot blob o/r abc" \
-    "snapshot issues --state open --limit 5 --json number" \
-    "snapshot changes --state open --limit 5 --json number" \
     "change create --title t --body-file $dir/body" \
     "change edit --body-file $dir/body" \
     "change update-branch 1" \
@@ -22459,7 +22465,10 @@ gitlab live suite: 1 check(s) failed'
 
 # gl_live_server DIR — a DIR/glab that answers the live suite's writes and the reads of its merge
 # request probe: the merge request is DIR/mr.json with __BRANCH__ replaced by the branch the suite
-# made, its pipeline list DIR/list.json, the commit read DIR/commit.json. A CI file already exists
+# made, its pipeline list DIR/list.json, the commit read DIR/commit.json. It also answers the
+# project, label and protected branch reads of the verbs: DIR/other-label lists another label than
+# the seeded one, DIR/no-settings leaves settings out of the project, DIR/protected.json replaces the
+# one rule for main. A CI file already exists
 # when DIR/has-ci does, and DELETE of the merge request or branch fails when DIR/keep-mr or
 # DIR/keep-branch does. Every other read is refused. DIR/sleep returns at once.
 gl_live_server() {
@@ -22469,7 +22478,9 @@ gl_live_server() {
 p="projects/secretgroup%2Fsecretproject"
 case "$4 $2" in
   "GET $p") echo '{"path_with_namespace":"secretgroup/secretproject","default_branch":"main"}' ;;
-  "POST $p/issues") echo '{"iid":1}' ;;
+  "POST $p/issues")
+    for a in "$@"; do case "$a" in labels=*) l="${a#labels=}"; printf '%s' "${l%%,*}" > "$d/run-label" ;; esac; done
+    echo '{"iid":1}' ;;
   "POST $p/issues/1/notes") echo '{"id":1}' ;;
   "POST $p/repository/files/.gitlab-ci.yml"|"PUT $p/repository/files/.gitlab-ci.yml")
     [ "$4" != "POST" ] || [ ! -f "$d/has-ci" ] || exit 1
@@ -22481,6 +22492,16 @@ case "$4 $2" in
   "GET $p/merge_requests/5/diffs") echo '[{"new_path":".gitlab-ci.yml"}]' ;;
   "GET $p/pipelines?ref="*) echo '[{"id":9}]' ;;
   "GET $p/repository/commits/"*) cat "$d/commit.json" ;;
+  "GET projects/:id")
+    s=',"merge_method":"ff","squash_option":"default_on","autoclose_referenced_issues":true,"only_allow_merge_if_pipeline_succeeds":true'
+    [ ! -f "$d/no-settings" ] || s=',"merge_method":"ff","only_allow_merge_if_pipeline_succeeds":true'
+    printf '{"path_with_namespace":"secretgroup/secretproject","web_url":"https://secret-host.example.invalid/secretgroup/secretproject","default_branch":"main"%s}\n' "$s" ;;
+  "GET projects/:id/labels?"*)
+    if [ -f "$d/other-label" ]; then echo '[{"name":"other","color":"#000000","description":null}]'
+    else printf '[{"name":"%s","color":"#000000","description":null}]\n' "$(cat "$d/run-label")"; fi ;;
+  "GET $p/protected_branches"|"GET projects/:id/protected_branches?"*)
+    if [ -f "$d/protected.json" ]; then cat "$d/protected.json"
+    else echo '[{"name":"main","allow_force_push":false,"push_access_levels":[{"access_level":40}],"merge_access_levels":[{"access_level":40}]}]'; fi ;;
   "DELETE $p/merge_requests/5") [ ! -f "$d/keep-mr" ] || exit 1; echo '{}' ;;
   "DELETE $p/repository/branches/"*) [ ! -f "$d/keep-branch" ] || exit 1; echo '{}' ;;
   "POST "*|"PUT "*|"DELETE "*) echo '{}' ;;
@@ -22569,6 +22590,580 @@ case_gl_live_probe() {
   gl_probe "$dir" '{"ref":"refs/merge-requests/6/head","sha":"x"}'
   gl_line "$note other"
   gl_live_silent "other"
+}
+
+# ---------------------------------------------------------------------------------------------
+# Part 20, labels, milestones, branch protection, project settings and references (#721).
+
+# gl_label NAME COLOR_JSON [DESCRIPTION_JSON] — one label as GitLab lists it.
+gl_label() {
+  printf '{"name":"%s","color":%s,"description":%s}' "$1" "$2" "${3:-null}"
+}
+
+# gl-label-list — the name, the colour as six hex digits with no `#` or "", the description or "";
+# a parent group's label is listed; --jq; an unknown field and --limit 0 exit 2 without a call.
+# mutant:721-label-color-hash — the `#` is kept.
+# mutant:721-label-color-start — a colour with text before the six digits passes.
+# mutant:721-label-color-end — a colour with text after the six digits passes.
+# mutant:721-label-description — a missing description stays null.
+# mutant:721-label-fields-cut — every key is printed, whatever was asked for.
+# mutant:721-label-ancestors — the list asks for the project's own labels only.
+# mutant:721-label-limit-zero — --limit 0 is not refused.
+# mutant:721-label-limit-zeros — leading zeros are not stripped, so 0 passes.
+# mutant:721-label-fields-check — an unknown field is not refused.
+case_gl_label_list() {
+  local dir; dir="$(mk_fixture gl-label-list)"
+  gl_change_fixture "$dir"
+  gl_array "$(gl_label a '"#FF0000"' '"first"')" "$(gl_label b '"#fff"')" "$(gl_label c '"red"')" \
+    "$(gl_label d null)" '{"name":"e","description":""}' "$(gl_label f '"#00ff00x"')" \
+    "$(gl_label g '"x00ff00"')" "$(gl_label h '"aa11bb"')" \
+    '{"name":"group::one","color":"#428bca","description":null,"is_project_label":false}' > "$dir/labels.json"
+  gl "$dir" label list --json name,color,description
+  expect_rc 0
+  gl_out '[{"name":"a","color":"FF0000","description":"first"},{"name":"b","color":"","description":""},{"name":"c","color":"","description":""},{"name":"d","color":"","description":""},{"name":"e","color":"","description":""},{"name":"f","color":"","description":""},{"name":"g","color":"","description":""},{"name":"h","color":"aa11bb","description":""},{"name":"group::one","color":"428bca","description":""}]'
+  gl_log "$dir" '<api><projects/:id><--method><GET>
+<api><projects/:id/labels?per_page=100><--method><GET><--paginate>'
+  gl "$dir" label list --json name --limit 1
+  gl_is "one field" 0 '[{"name":"a"}]'
+  gl "$dir" label list --json name --jq '.[].name'
+  gl_is "--jq" 0 $'a\nb\nc\nd\ne\nf\ng\nh\ngroup::one'
+  rm -f "$dir/.glab-calls"
+  gl "$dir" label list --json name,isDefault
+  gl_no_out 2 "unknown field"
+  expect_err "label list: unknown JSON field 'isDefault'"
+  gl "$dir" label list --json name --limit 0
+  gl_no_out 2 "limit 0"
+  expect_err "forge-gitlab.sh: label list: --limit 0 is not supported"
+  gl_no_calls "$dir"
+}
+
+# gl-label-limit — the list is paged to the end, then cut to --limit, 30 when absent.
+# mutant:721-label-limit-default — the default limit is 100.
+# mutant:721-label-limit-cut — the list is not cut.
+# mutant:721-label-paged — only the first page is read.
+case_gl_label_limit() {
+  local dir n=1 items=""; dir="$(mk_fixture gl-label-limit)"
+  gl_change_fixture "$dir"
+  while [ "$n" -le 35 ]; do
+    items="$items${items:+,}$(gl_label "l$n" '"#000000"')"
+    n=$((n + 1))
+  done
+  printf '[%s]\n' "$items" > "$dir/labels.json"
+  gl "$dir" label list --json name
+  expect_rc 0
+  expect_jq 'length' '30'
+  gl "$dir" label list --json name --limit 2
+  gl_is "--limit 2" 0 '[{"name":"l1"},{"name":"l2"}]'
+  printf '2\n' > "$dir/page-size"
+  printf 'concat\n' > "$dir/page-style"
+  gl "$dir" label list --json name --limit 200
+  expect_rc 0
+  expect_jq 'length' '35'
+}
+
+# gl-label-host — a label carries no url, so the project is read and its host compared on every
+# call; a label of another shape or a failed read fails the verb.
+# mutant:721-label-host — the project is not read.
+# mutant:721-label-shape — a label of any shape is accepted.
+case_gl_label_host() {
+  local dir raw; dir="$(mk_fixture gl-label-host)"
+  gl_change_fixture "$dir"
+  gl_array "$(gl_label a '"#000000"')" > "$dir/labels.json"
+  printf '{"path_with_namespace":"o/r","web_url":"https://other.example/o/r","default_branch":"main"}\n' > "$dir/project.json"
+  gl "$dir" label list --json name
+  gl_fails "another host" "not on the expected GitLab host"
+  gl_log "$dir" '<api><projects/:id><--method><GET>'
+  gl_team "$dir"
+  printf '403\n' > "$dir/reject-project"
+  gl "$dir" label list --json name
+  gl_fails "unreadable project" "GET projects/:id failed"
+  rm -f "$dir/reject-project"
+  printf '403\n' > "$dir/reject-labels"
+  gl "$dir" label list --json name
+  gl_no_out 1 "rejected list"
+  rm -f "$dir/reject-labels"
+  for raw in '[{"color":"#000000"}]' '[{"name":5}]' '[{"name":"a","description":5}]'; do
+    printf '%s' "$raw" > "$dir/raw-labels"
+    gl "$dir" label list --json name
+    gl_fails "$raw" "a label this backend cannot read"
+  done
+}
+
+# gl_milestones DIR — four milestones: #1 with a url and a due date, #2 with neither, #3 closed,
+# #4 with a null url. Each id differs from its iid.
+gl_milestones() {
+  cat > "$1/milestones.json" <<'EOF'
+[{"id":901,"iid":1,"title":"v1","description":"first","state":"active","due_date":"2026-11-01","web_url":"https://gitlab.com/o/r/-/milestones/1"},
+ {"id":902,"iid":2,"title":"v2","description":null,"state":"active","due_date":null},
+ {"id":903,"iid":3,"title":"old","description":"","state":"closed","due_date":null},
+ {"id":904,"iid":4,"title":"v4","description":"","state":"active","due_date":null,"web_url":null}]
+EOF
+}
+
+# gl-milestone-list — the open milestones, numbered by iid, with due_on as a UTC midnight or null and
+# html_url the web_url or null, and no issue counts; one page of 100, after the project's path has
+# been compared, ignoring case.
+# mutant:721-milestone-number — the number is the id.
+# mutant:721-milestone-state — the state is GitLab's own word.
+# mutant:721-milestone-filter — a closed milestone the server sends is kept.
+# mutant:721-milestone-due — the due date gets no time.
+# mutant:721-milestone-due-null — a missing due date becomes a time with no date.
+# mutant:721-milestone-url — a missing web_url prints as an empty string.
+# mutant:721-milestone-query — every milestone is asked for.
+# mutant:721-milestone-one-page — the list is paged to the end.
+# mutant:721-milestone-project — the project is not checked.
+# mutant:721-project-path — any project path is accepted.
+# mutant:721-project-path-case — the path is compared exactly.
+case_gl_milestone_list() {
+  local dir want; dir="$(mk_fixture gl-milestone-list)"
+  gl_change_fixture "$dir"
+  gl_milestones "$dir"
+  want='[{"number":1,"title":"v1","description":"first","state":"open","due_on":"2026-11-01T00:00:00Z","html_url":"https://gitlab.com/o/r/-/milestones/1"},{"number":2,"title":"v2","description":null,"state":"open","due_on":null,"html_url":null},{"number":4,"title":"v4","description":"","state":"open","due_on":null,"html_url":null}]'
+  gl "$dir" milestone list o/r
+  gl_is "list" 0 "$want"
+  gl_log "$dir" '<api><projects/:id><--method><GET>
+<api><projects/:id/milestones?state=active&per_page=100><--method><GET>'
+  : > "$dir/ignore-filters"
+  gl "$dir" milestone list O/R
+  gl_is "a server that ignores the state filter" 0 "$want"
+  rm -f "$dir/ignore-filters" "$dir/.glab-calls"
+  gl "$dir" milestone list o/other
+  gl_fails "another path" "the project of this directory is not 'o/other'"
+  gl_log "$dir" '<api><projects/:id><--method><GET>'
+  printf '2\n' > "$dir/page-size"
+  gl "$dir" milestone list o/r
+  expect_rc 0
+  expect_jq 'map(.number)' '[1,2]'
+  rm -f "$dir/page-size"
+  printf '[]' > "$dir/milestones.json"
+  gl "$dir" milestone list o/r
+  gl_is "none" 0 '[]'
+}
+
+# gl-milestone-bad — a milestone of another shape, a failed read and a project on another host fail
+# the verb.
+# mutant:721-milestone-shape — a milestone of any shape is accepted.
+case_gl_milestone_bad() {
+  local dir raw; dir="$(mk_fixture gl-milestone-bad)"
+  gl_change_fixture "$dir"
+  for raw in '[{"title":"a","state":"active"}]' '[{"iid":1,"title":5,"state":"active"}]' '[{"iid":1,"title":"a"}]' \
+      '[{"iid":1,"title":"a","state":"active","due_date":"tomorrow"}]' '[{"iid":1,"title":"a","state":"active","due_date":5}]'; do
+    printf '%s' "$raw" > "$dir/raw-milestones"
+    gl "$dir" milestone list o/r
+    gl_fails "$raw" "a milestone this backend cannot read"
+  done
+  rm -f "$dir/raw-milestones"
+  printf '403\n' > "$dir/reject-milestones"
+  gl "$dir" milestone list o/r
+  gl_no_out 1 "rejected list"
+  rm -f "$dir/reject-milestones"
+  printf '{"path_with_namespace":"o/r","web_url":"https://other.example/o/r","default_branch":"main"}\n' > "$dir/project.json"
+  gl "$dir" milestone list o/r
+  gl_fails "another host" "not on the expected GitLab host"
+}
+
+# gl_rule NAME FORCE PUSH_JSON MERGE_JSON — one protected branch rule; the two lists hold levels.
+gl_rule() {
+  jq -nc --arg name "$1" --argjson force "$2" --argjson push "$3" --argjson merge "$4" \
+    '{name: $name, allow_force_push: $force,
+      push_access_levels: [$push[] | {access_level: .}], merge_access_levels: [$merge[] | {access_level: .}]}'
+}
+# gl_protect_fixture DIR — a fast-forward project with "Pipelines must succeed" on, and one rule for
+# main.
+gl_protect_fixture() {
+  gl_change_fixture "$1"
+  gl_set "$1/project.json" '.merge_method = "ff" | .only_allow_merge_if_pipeline_succeeds = true'
+  gl_array "$(gl_rule main false '[40]' '[30,40]')" > "$1/protected.json"
+}
+
+# gl-protection — the document of one protected branch; strict follows the merge method, contexts
+# the pipeline setting; a setting that is missing or of another type fails the verb.
+# mutant:721-protect-strict-ff — a fast-forward project is not strict.
+# mutant:721-protect-strict-rebase — a rebase-merge project is not strict.
+# mutant:721-protect-contexts — the context is listed whatever the setting says.
+# mutant:721-protect-contexts-none — no context is ever listed.
+# mutant:721-protect-merge-levels — the merge levels are the push levels.
+# mutant:721-protect-settings — the project's settings are not checked.
+# mutant:721-protect-path — any project path is accepted.
+case_gl_protection() {
+  local dir change; dir="$(mk_fixture gl-protection)"
+  gl_protect_fixture "$dir"
+  gl "$dir" repo protection o/r main
+  gl_is "main" 0 '{"required_status_checks":{"strict":true,"contexts":["Pipelines must succeed"]},"allow_force_pushes":{"enabled":false},"push_access_levels":[40],"merge_access_levels":[30,40]}'
+  gl_log "$dir" '<api><projects/:id><--method><GET>
+<api><projects/:id/protected_branches?per_page=100><--method><GET><--paginate>'
+  gl_set "$dir/project.json" '.merge_method = "rebase_merge"'
+  gl "$dir" repo protection o/r main
+  expect_jq '.required_status_checks.strict' 'true'
+  gl_set "$dir/project.json" '.merge_method = "merge" | .only_allow_merge_if_pipeline_succeeds = false'
+  gl "$dir" repo protection o/r main
+  expect_jq '.required_status_checks' '{"strict":false,"contexts":[]}'
+  expect_jq 'has("required_pull_request_reviews")' 'false'
+  for change in 'del(.merge_method)' '.merge_method = 5' 'del(.only_allow_merge_if_pipeline_succeeds)' \
+      '.only_allow_merge_if_pipeline_succeeds = "true"'; do
+    gl_protect_fixture "$dir"
+    gl_set "$dir/project.json" "$change"
+    gl "$dir" repo protection o/r main
+    gl_fails "$change" "no merge method or pipeline setting"
+  done
+  gl_protect_fixture "$dir"
+  rm -f "$dir/.glab-calls"
+  gl "$dir" repo protection o/other main
+  gl_fails "another path" "the project of this directory is not 'o/other'"
+  gl_log "$dir" '<api><projects/:id><--method><GET>'
+}
+
+# gl_protected_is DIR BRANCH RULE_NAME yes|no — whether RULE_NAME alone protects BRANCH.
+gl_protected_is() {
+  gl_array "$(gl_rule "$3" false '[40]' '[40]')" > "$1/protected.json"
+  gl "$1" repo protection o/r "$2"
+  if [ "$4" = "yes" ]; then
+    [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}rule $3 on $2: expected a match, rc $planning_rc ($planning_err)\n"; }
+  else
+    gl_fails "rule $3 on $2" "'$2' is not a protected branch"
+  fi
+}
+
+# gl-protection-match — a rule names a branch exactly, case included, or with `*` as the only
+# wildcard over the whole name; no matching rule exits 1.
+# mutant:721-protect-wildcard — `*` is a literal.
+# mutant:721-protect-wildcard-empty — `*` must match at least one character.
+# mutant:721-protect-anchor-start — a rule matches the end of a longer name.
+# mutant:721-protect-anchor-end — a rule matches the start of a longer name.
+# mutant:721-protect-escape — a rule's name is read as a regular expression.
+# mutant:721-protect-case — the case is ignored.
+# mutant:721-protect-none — no matching rule prints an empty answer.
+case_gl_protection_match() {
+  local dir; dir="$(mk_fixture gl-protection-match)"
+  gl_protect_fixture "$dir"
+  gl_protected_is "$dir" main main yes
+  gl_protected_is "$dir" main 'main*' yes
+  gl_protected_is "$dir" main Main no
+  gl_protected_is "$dir" release/1.x 'release/*' yes
+  gl_protected_is "$dir" release/a/b 'release/*' yes
+  gl_protected_is "$dir" release 'release/*' no
+  gl_protected_is "$dir" pre-release/1 'release/*' no
+  gl_protected_is "$dir" x-stable '*-stable' yes
+  gl_protected_is "$dir" x-stable-2 '*-stable' no
+  gl_protected_is "$dir" abcde 'a*c*e' yes
+  gl_protected_is "$dir" abde 'a*c*e' no
+  gl_protected_is "$dir" v1.0 v1.0 yes
+  gl_protected_is "$dir" v1x0 v1.0 no
+  gl_protected_is "$dir" 'a+(b)' 'a+(b)' yes
+  gl_protected_is "$dir" a 'a|b' no
+  gl_protected_is "$dir" main-2 main no
+  gl_protected_is "$dir" my-main main no
+  printf '[]' > "$dir/protected.json"
+  gl "$dir" repo protection o/r main
+  gl_fails "no rules" "'main' is not a protected branch"
+}
+
+# gl-protection-overlap — every matching rule counts, in either order and past the first page: a
+# force push any one allows is allowed, the levels are the distinct ones of all of them, and a null
+# level is kept.
+# mutant:721-protect-force-any — a force push needs every rule to allow it.
+# mutant:721-protect-push-first — only the first rule's push levels count.
+# mutant:721-protect-unique — a level is listed once per rule.
+# mutant:721-protect-null-level — a null level fails the verb.
+# mutant:721-protect-paged — only the first page of rules is read.
+# mutant:721-protect-shape — a rule of any shape is accepted.
+case_gl_protection_overlap() {
+  local dir tight loose raw order; dir="$(mk_fixture gl-protection-overlap)"
+  gl_protect_fixture "$dir"
+  for order in exact-tight wildcard-tight; do
+    if [ "$order" = "exact-tight" ]; then
+      tight="$(gl_rule main false '[40]' '[40]')"
+      loose="$(gl_rule 'ma*' true '[30,40]' '[30]')"
+    else
+      tight="$(gl_rule 'ma*' false '[40]' '[40]')"
+      loose="$(gl_rule main true '[30,40]' '[30]')"
+    fi
+    gl_array "$tight" "$loose" > "$dir/protected.json"
+    gl "$dir" repo protection o/r main
+    expect_jq '[.allow_force_pushes.enabled, .push_access_levels, .merge_access_levels]' '[true,[30,40],[30,40]]'
+    gl_array "$loose" "$tight" > "$dir/protected.json"
+    gl "$dir" repo protection o/r main
+    expect_jq '[.allow_force_pushes.enabled, .push_access_levels, .merge_access_levels]' '[true,[30,40],[30,40]]'
+  done
+  # The rule that adds level 30 is on the second page.
+  gl_array "$tight" "$loose" > "$dir/protected.json"
+  printf '1\n' > "$dir/page-size"
+  gl "$dir" repo protection o/r main
+  expect_jq '.push_access_levels' '[30,40]'
+  rm -f "$dir/page-size"
+  gl_array "$(gl_rule main false '[null,40]' '[null]')" > "$dir/protected.json"
+  gl "$dir" repo protection o/r main
+  expect_rc 0
+  expect_jq '[.push_access_levels, .merge_access_levels]' '[[null,40],[null]]'
+  for raw in '[{"name":5,"allow_force_push":false,"push_access_levels":[],"merge_access_levels":[]}]' \
+      '[{"name":"main","allow_force_push":"false","push_access_levels":[],"merge_access_levels":[]}]' \
+      '[{"name":"main","allow_force_push":false,"merge_access_levels":[]}]' \
+      '[{"name":"main","allow_force_push":false,"push_access_levels":[]}]' \
+      '[{"name":"main","allow_force_push":false,"push_access_levels":[{"access_level":"40"}],"merge_access_levels":[]}]'; do
+    printf '%s' "$raw" > "$dir/raw-protected"
+    gl "$dir" repo protection o/r main
+    gl_fails "$raw" "a protected branch this backend cannot read"
+  done
+  rm -f "$dir/raw-protected"
+  printf '403\n' > "$dir/reject-protected"
+  gl "$dir" repo protection o/r main
+  gl_no_out 1 "rejected list"
+}
+
+# gl-nested-path — a path of three or more parts is a project in a nested group: accepted on GitLab,
+# and on GitHub refused by forge.sh with the two-part message and no call. A path with an empty, `.`
+# or `..` part is refused on both.
+# mutant:721-nested-refused — GitHub takes a nested path too.
+# mutant:721-nested-protection — `repo protection` takes two parts only.
+# mutant:721-nested-milestone — `milestone list` takes two parts only.
+# mutant:721-nested-snapshot-branch — `snapshot branch` takes two parts only.
+# mutant:721-nested-snapshot-id — `snapshot checks`, `tree` and `blob` take two parts only.
+# mutant:721-nested-dots — a `..` part is accepted.
+# mutant:721-nested-empty — an empty part is accepted.
+# mutant:721-nested-chars — any character is accepted.
+# mutant:721-nested-one-part — a path of one part is accepted.
+case_gl_nested_path() {
+  local dir row slug; dir="$(mk_fixture gl-nested-path)"
+  gl_protect_fixture "$dir"
+  gl_set "$dir/project.json" '.path_with_namespace = "a/b/c"'
+  printf '[]' > "$dir/milestones.json"
+  gl "$dir" repo protection a/b/c main
+  expect_rc 0
+  expect_jq '.push_access_levels' '[40]'
+  gl "$dir" milestone list a/b/c
+  gl_is "milestones" 0 '[]'
+  for row in "snapshot branch a/b/c main" "snapshot checks a/b/c abc" "snapshot tree a/b/c/d abc" "snapshot blob a/b/c abc"; do
+    # shellcheck disable=SC2086
+    gl "$dir" $row
+    gl_no_out 6 "$row"
+  done
+  rm -f "$dir/.glab-calls"
+  gl_forge="github"
+  for row in "repo protection|a/b/c main" "milestone list|a/b/c" "snapshot branch|a/b/c main" \
+      "snapshot checks|a/b/c abc" "snapshot tree|a/b/c abc" "snapshot blob|a/b/c abc"; do
+    # shellcheck disable=SC2086
+    gl "$dir" ${row%%|*} ${row#*|}
+    gl_no_out 2 "github: $row"
+    expect_err "forge.sh: ${row%%|*}: 'a/b/c' is not an owner/name slug"
+  done
+  gl_forge=""
+  for slug in ab a//c /a/b/c a/b/c/ a/../c a/./c 'a/b c/d' 'a/b/c?'; do
+    gl "$dir" milestone list "$slug"
+    gl_no_out 2 "$slug"
+    expect_err "forge.sh: milestone list: '$slug' is not an owner/name slug"
+  done
+  gl_no_calls "$dir"
+}
+
+# gl-ref — `issue ref` prints #<n> on both backends and `change ref` #<n> on GitHub and !<n> on
+# GitLab, with no call to either CLI.
+# mutant:721-ref-change-gitlab — a GitLab change reads #<n>.
+# mutant:721-ref-change-github — a GitHub change reads !<n>.
+# mutant:721-ref-issue — a GitLab issue reads !<n>.
+# mutant:721-ref-issue-number — `issue ref` takes any word.
+# mutant:721-ref-change-number — `change ref` takes any word.
+# mutant:721-ref-issue-arity — `issue ref` takes a second argument.
+# mutant:721-ref-change-arity — `change ref` takes a second argument.
+case_gl_ref() {
+  local dir row; dir="$(mk_fixture gl-ref)"
+  build_gl_fixture "$dir"
+  gl "$dir" issue ref 7
+  gl_is "gitlab issue" 0 '#7'
+  gl "$dir" change ref 12
+  gl_is "gitlab change" 0 '!12'
+  gl_forge="github"
+  gl "$dir" issue ref 7
+  gl_is "github issue" 0 '#7'
+  gl "$dir" change ref 12
+  gl_is "github change" 0 '#12'
+  gl_forge=""
+  for row in "issue ref x" "issue ref" "issue ref 1 2" "change ref x" "change ref" "change ref 1 2"; do
+    # shellcheck disable=SC2086
+    gl "$dir" $row
+    gl_no_out 2 "$row"
+    expect_err "forge.sh: "
+  done
+  gl_forge="bogus"
+  gl "$dir" change ref 12
+  gl_no_out 3 "no backend"
+  gl_forge=""
+  gl_no_calls "$dir"
+}
+
+# gl-not-supported — every `snapshot` verb and `repo protection --rules` exit 6 with one stderr line,
+# empty stdout and no call, before any tool check.
+# mutant:721-unsupported-code — the exit status is 2.
+# mutant:721-unsupported-snapshot — `snapshot` reads as not implemented yet.
+# mutant:721-unsupported-rules — --rules is answered like the plain form.
+# mutant:721-unsupported-after-tools — the tools are checked first.
+case_gl_not_supported() {
+  local dir row what tools; dir="$(mk_fixture gl-not-supported)"
+  build_gl_fixture "$dir"
+  mkdir -p "$dir/tools"
+  ln -s "$bash_bin" "$dir/tools/bash"
+  for tools in "" "$dir/tools"; do
+    for row in "snapshot branch|o/r main" "snapshot checks|o/r abc" "snapshot tree|o/r abc" "snapshot blob|o/r abc" \
+        "snapshot issues|--state open --limit 5 --json number" "snapshot changes|--state open --limit 5 --json number" \
+        "repo protection --rules|o/r main --rules"; do
+      what="${row%%|*}"
+      gl_forge="gitlab"
+      gl_path="$tools"
+      # shellcheck disable=SC2086
+      gl "$dir" ${what% --rules} ${row#*|}
+      gl_forge=""
+      gl_path=""
+      gl_no_out 6 "$row"
+      [ "$planning_err" = "forge-gitlab.sh: '$what' is not supported on this backend" ] \
+        || { __ok=0; __why="${__why}$row: unexpected stderr: $planning_err\n"; }
+    done
+  done
+  gl_no_calls "$dir"
+}
+
+# gl-info-settings — `repo info` also gives the five settings the doctor reads, false kept as false
+# and each null when GitLab does not return it.
+# mutant:721-info-merge-method — mergeMethod is always null.
+# mutant:721-info-squash — squashOption is always null.
+# mutant:721-info-autoclose — a false autocloseIssues reads null.
+# mutant:721-info-pipeline — pipelinesMustSucceed is always null.
+# mutant:721-info-ci-path — ciConfigPath is always null.
+case_gl_info_settings() {
+  local dir fields="mergeMethod,squashOption,autocloseIssues,pipelinesMustSucceed,ciConfigPath"
+  dir="$(mk_fixture gl-info-settings)"
+  gl_change_fixture "$dir"
+  gl "$dir" repo info --json "$fields"
+  gl_is "absent" 0 '{"mergeMethod":null,"squashOption":null,"autocloseIssues":null,"pipelinesMustSucceed":null,"ciConfigPath":null}'
+  gl_set "$dir/project.json" '.merge_method = "ff" | .squash_option = "never" | .autoclose_referenced_issues = false
+    | .only_allow_merge_if_pipeline_succeeds = false | .ci_config_path = "ci/x.yml"'
+  gl "$dir" repo info --json "$fields"
+  gl_is "present" 0 '{"mergeMethod":"ff","squashOption":"never","autocloseIssues":false,"pipelinesMustSucceed":false,"ciConfigPath":"ci/x.yml"}'
+}
+
+# gl-snapshot-stop — tracker-sync.sh, unchanged, reads the milestones on GitLab and stops at the first
+# `snapshot` query.
+case_gl_snapshot_stop() {
+  local dir repo; dir="$(mk_fixture gl-snapshot-stop)"
+  gl_change_fixture "$dir"
+  repo="$(forge_mk_repo "$dir" repo "https://gitlab.com/o/r.git")"
+  forge_claude "$repo" $'## Tracker\n\n```\nurl: https://example.invalid/artifact/abc\n```'
+  gl_repo="$repo"
+  gl_run "$dir" "$root/bin/tracker-sync.sh"
+  gl_repo=""
+  expect_rc 1
+  grep -qxF -- 'reason=query-failed site=issues-open' <<<"$planning_out" || { __ok=0; __why="${__why}unexpected: $planning_out ($planning_err)\n"; }
+  grep -qxF -- '<api><projects/:id/milestones?state=active&per_page=100><--method><GET>' "$dir/.glab-calls" \
+    || { __ok=0; __why="${__why}the milestones were not read\n"; }
+}
+
+# build_contract_repo_gh DIR — the GitHub side of the label, milestone and protection contract cases:
+# an executable DIR/gh serving label-list.json (cut to --json, then --jq), gh-milestones.json and
+# gh-protection.json.
+build_contract_repo_gh() {
+  local dir="$1" tmpl="$dir/gh.tmpl"
+  {
+    printf '#!%s\n' "$bash_bin"
+    cat <<'EOF'
+d="__DIR__"
+case "$1 $2" in
+  "label list")
+    json=""; jqf=""; prev=""
+    for a in "$@"; do
+      case "$prev" in
+        --json) json="$a" ;;
+        --jq) jqf="$a" ;;
+      esac
+      prev="$a"
+    done
+    doc="$(jq -c --arg f "$json" '($f | split(",")) as $k | map(with_entries(select(.key as $x | $k | index($x))))' "$d/label-list.json")" || exit 1
+    if [ -n "$jqf" ]; then jq -r "$jqf" <<<"$doc"; else printf '%s\n' "$doc"; fi ;;
+  "api repos/o/r/milestones?state=open&per_page=100") cat "$d/gh-milestones.json" ;;
+  "api repos/o/r/branches/main/protection") cat "$d/gh-protection.json" ;;
+  *) exit 1 ;;
+esac
+EOF
+  } > "$tmpl"
+  sed "s#__DIR__#$dir#g" "$tmpl" > "$dir/gh"
+  rm -f "$tmpl"
+  chmod +x "$dir/gh"
+}
+
+# gl-contract-labels — `label list` prints the same names, colours and descriptions.
+# mutant:721-contract-labels — the description key is named otherwise.
+case_gl_contract_labels() {
+  local dir; dir="$(mk_fixture gl-contract-labels)"
+  gl_change_fixture "$dir"
+  build_contract_repo_gh "$dir"
+  gl_array "$(gl_label plan-approved '"#1d76db"' '"Ready"')" > "$dir/labels.json"
+  printf '[{"id":"LA_1","name":"plan-approved","color":"1d76db","description":"Ready","isDefault":false}]\n' > "$dir/label-list.json"
+  gl_contract "$dir" label list --limit 200 --json name,color,description
+  gl_same "list"
+  gl_contract "$dir" label list --limit 200 --json name --jq '.[].name'
+  gl_same "--jq"
+}
+
+# gl-contract-milestones — `milestone list` has the same number, title, description, state and due
+# date, and a url that is a string where GitLab gives one. GitHub's other keys are not read.
+# mutant:721-contract-milestones — the number is a string.
+case_gl_contract_milestones() {
+  local dir norm='map({number, title, description, state, due_on, url: (.html_url | type)})'
+  dir="$(mk_fixture gl-contract-milestones)"
+  gl_change_fixture "$dir"
+  build_contract_repo_gh "$dir"
+  printf '[{"id":901,"iid":1,"title":"v1","description":"first","state":"active","due_date":"2026-11-01","web_url":"https://gitlab.com/o/r/-/milestones/1"}]\n' > "$dir/milestones.json"
+  printf '[{"id":1,"number":1,"title":"v1","description":"first","state":"open","due_on":"2026-11-01T00:00:00Z","html_url":"https://github.com/o/r/milestone/1","open_issues":2}]\n' > "$dir/gh-milestones.json"
+  gl_contract "$dir" milestone list o/r
+  gl_side="$(jq -cS "$norm" <<<"$gl_side")"
+  planning_out="$(jq -cS "$norm" <<<"$planning_out")"
+  gl_same "list"
+}
+
+# gl-contract-protection — `repo protection` has the two keys the doctor reads for strictness and
+# contexts, and the force-push one, with the same types and verdicts.
+# mutant:721-contract-protection — contexts is a count.
+case_gl_contract_protection() {
+  local dir norm='{strict: .required_status_checks.strict, contexts: (.required_status_checks.contexts | map(type)), force: .allow_force_pushes.enabled}'
+  dir="$(mk_fixture gl-contract-protection)"
+  gl_protect_fixture "$dir"
+  build_contract_repo_gh "$dir"
+  printf '{"required_status_checks":{"strict":true,"contexts":["selfcheck"],"checks":[]},"allow_force_pushes":{"enabled":false}}\n' > "$dir/gh-protection.json"
+  gl_contract "$dir" repo protection o/r main
+  gl_side="$(jq -cS "$norm" <<<"$gl_side")"
+  planning_out="$(jq -cS "$norm" <<<"$planning_out")"
+  gl_same "protection"
+}
+
+# gl-live-reads — the live suite checks the label list, the project settings and the protected
+# branches it can read, and the protection verb when the default branch has a rule of its own name.
+# mutant:721-live-labels — any label list passes.
+# mutant:721-live-settings — missing settings pass.
+# mutant:721-live-protected-list — any answer passes for the protected branches.
+# mutant:721-live-protected-note — the protection verb runs with no rule for the default branch.
+# mutant:721-live-protection — any protection answer passes.
+case_gl_live_reads() {
+  local dir; dir="$(mk_fixture gl-live-reads)"
+  gl_live_server "$dir"
+  printf '[{"sha":"%s","id":9}]\n' "$gl_head" > "$dir/list.json"
+  gl_probe "$dir" 'null'
+  gl_line '  PASS  label-list'
+  gl_line '  PASS  project-settings'
+  gl_line '  PASS  assumption-protected-branches'
+  gl_line '  PASS  repo-protection'
+  gl_live_silent "all present"
+  : > "$dir/other-label"
+  : > "$dir/no-settings"
+  printf '[{"name":"other","allow_force_push":false,"push_access_levels":[],"merge_access_levels":[]}]\n' > "$dir/protected.json"
+  gl_probe "$dir" 'null'
+  gl_line '  FAIL  label-list — forge.sh label list did not list the seeded label'
+  gl_line '  FAIL  project-settings — the token could not read every project setting the doctor checks'
+  gl_line '  note  repo protection: the default branch has no rule of its own name, so the verb was not checked'
+  gl_no_line 'repo-protection'
+  printf '{"message":"403"}\n' > "$dir/protected.json"
+  gl_probe "$dir" 'null'
+  gl_line '  FAIL  assumption-protected-branches — the token may not list the protected branches'
+  printf '[{"name":"main"}]\n' > "$dir/protected.json"
+  gl_probe "$dir" 'null'
+  gl_line '  FAIL  repo-protection — forge.sh repo protection did not describe the default branch'
+  gl_live_silent "failures"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -23799,6 +24394,23 @@ cases=(
   "gl-contract-checks|case_gl_contract_checks|#721: change checks: the same rows, words and exit statuses on both backends"
   "gl-contract-ci|case_gl_contract_ci|#721: ci runs and run-log on both backends"
   "gl-live-probe|case_gl_live_probe|#721: the live suite's pipeline probe prints a fixed word and no variable's value"
+  "gl-label-list|case_gl_label_list|#721: label list: the fields, the colour and a parent group's label; an unknown field and --limit 0 exit 2"
+  "gl-label-limit|case_gl_label_limit|#721: label list is paged, then cut to --limit, 30 by default"
+  "gl-label-host|case_gl_label_host|#721: label list checks the project's host and each label's shape"
+  "gl-milestone-list|case_gl_milestone_list|#721: milestone list: the open milestones of the named project"
+  "gl-milestone-bad|case_gl_milestone_bad|#721: an unreadable milestone, read or host fails milestone list"
+  "gl-protection|case_gl_protection|#721: repo protection: the document, the project's settings and its path"
+  "gl-protection-match|case_gl_protection_match|#721: repo protection: exact and wildcard rule names, case-sensitive; no match exits 1"
+  "gl-protection-overlap|case_gl_protection_overlap|#721: repo protection: every matching rule counts; a null level is kept"
+  "gl-nested-path|case_gl_nested_path|#721: a nested project path is taken on GitLab and refused on GitHub"
+  "gl-ref|case_gl_ref|#721: issue ref and change ref on both backends, with no call"
+  "gl-not-supported|case_gl_not_supported|#721: snapshot and repo protection --rules exit 6 with no call"
+  "gl-info-settings|case_gl_info_settings|#721: repo info gives the settings the doctor reads"
+  "gl-snapshot-stop|case_gl_snapshot_stop|#721: tracker-sync on GitLab reads milestones and stops at the first snapshot query"
+  "gl-contract-labels|case_gl_contract_labels|#721: label list on both backends"
+  "gl-contract-milestones|case_gl_contract_milestones|#721: milestone list on both backends"
+  "gl-contract-protection|case_gl_contract_protection|#721: repo protection on both backends"
+  "gl-live-reads|case_gl_live_reads|#721: the live suite's label, settings and protection checks"
 )
 
 # MEASURED MUTANTS (#275/#281) — #281 replaced #275's exclusion-based $planC test
