@@ -6,7 +6,8 @@
 #   harness_will_handle:
 #     unplanned          : open issues with no plan-* label (next planner run plans them)
 #     in_revision        : plan-proposed issues with unaddressed maintainer feedback (next planner run revises)
-#     ready_to_implement : plan-approved, not pr-open / impl-blocked (next implementer run)
+#     ready_to_implement : plan-approved, not pr-open / impl-blocked (next implementer run); off
+#                         GitHub, without those in approvals_not_counted below
 #   waiting_on_human:
 #     plans_to_review    : plan-proposed issues with NO new maintainer feedback — your review/approval
 #     prs_to_review      : open claude/* PRs, with a coarse CI state — your review/merge
@@ -29,6 +30,10 @@
 #                         stop-measure-353.md), empty under "unavailable" because this script
 #                         discards whatever an untrusted exit printed rather than trust it, or
 #                         "true" with no carrier line printed at all (see the honest limits below)
+#     approvals_not_counted : (#733) off GitHub only, and absent on GitHub: each ready issue whose
+#                         covers_plan is false, as {number, title, url, reason}, reason being
+#                         find-implementation-work.sh's approval.reason. It is not listed in
+#                         ready_to_implement. An issue whose verdict is unknown stays there.
 #   stop                 : (#353) {state, reason, exit_code} — one bin/harness-stop.sh invocation's
 #                         verdict for THIS run: state is one of harness-stop.sh's own three tokens,
 #                         "false"/"true"/"unknown", or this script's OWN "unavailable" slug for
@@ -93,7 +98,7 @@
 # publishes stop_routes as [] regardless (see the discard step further below) — so stop.state,
 # never stop_routes' own length, is the authority on whether a stop is in effect. human_actions is
 # therefore, today, the sum of every waiting_on_human member: plans_to_review, prs_to_review,
-# blocked, followups_to_triage, escalations, and stop_routes.
+# blocked, followups_to_triage, escalations, stop_routes and, off GitHub, approvals_not_counted.
 #
 # Honest limits on followups_to_triage (#333, #346): (a) a follow-up a maintainer read and parked
 # WITHOUT applying the triaged-held label still counts; (b) a hand-written no-plan issue whose
@@ -241,6 +246,16 @@ degraded_reasons=$(jq -n --argjson p "$planning" --argjson i "$implementation" '
 unplanned=$(jq .needs_initial_plan <<<"$planning")
 in_revision=$(jq .needs_revision <<<"$planning")
 ready=$(jq .ready <<<"$implementation")
+
+# (#733) Off GitHub a ready issue whose approval does not count waits for a person. The
+# implementation script says it ran off GitHub by publishing counts.uncounted_approvals, so this
+# needs no further forge call. not_counted stays the JSON null on GitHub, and no key is added.
+not_counted=null
+if jq -e '(.counts // {}) | has("uncounted_approvals")' >/dev/null <<<"$implementation"; then
+  not_counted=$(jq -c '(.plan_selection | map(select(.approval.covers_plan == false) | {key: (.number | tostring), value: .approval.reason}) | from_entries) as $r
+    | [ .ready[] | (.number | tostring) as $k | select($r | has($k)) | {number, title, url, reason: $r[$k]} ]' <<<"$implementation")
+  ready=$(jq -c --argjson nc "$not_counted" '($nc | map(.number)) as $held | [ .ready[] | select(.number as $n | ($held | index($n)) == null) ]' <<<"$implementation")
+fi
 
 # list_proposed / list_blocked / list_prs / list_followups / list_escalations (#297, #333, #309) —
 # each call's last command is the forge.sh call itself, with no pipe inside, so a retry can re-run just
@@ -479,6 +494,7 @@ jq -n \
   --argjson src "$stop_rc" \
   --argjson scu "$stop_check_unavailable" \
   --argjson sp "$stop_parsed" \
+  --argjson nc "$not_counted" \
   '{proposed_query_retried: $pqr, proposed_query_unavailable: $pqu,
     blocked_query_retried: $bqr, blocked_query_unavailable: $bqu,
     prs_query_retried: $prqr, prs_query_unavailable: $prqu,
@@ -489,6 +505,7 @@ jq -n \
    | (($all | length) > 0) as $deg
    | {state: $sst, reason: $sp.reason, exit_code: $src} as $stop
    | {plans_to_review: $plans, prs_to_review: $prs, blocked: $blocked, followups_to_triage: $followups, escalations: $escalations, stop_routes: $sp.routes} as $woh
+   | ($woh + (if $nc == null then {} else {approvals_not_counted: $nc} end)) as $woh
    | [] as $excluded
    | {
      harness_will_handle: {unplanned: $unplanned, in_revision: $in_revision, ready_to_implement: $ready},
@@ -511,5 +528,5 @@ jq -n \
                          | .key as $k | select(($excluded | index($k)) | not)
                          | (.value | length) ] | add // 0),
        degraded: $deg
-     } + $sf)
+     } + $sf + (if $nc == null then {} else {approvals_not_counted: ($nc | length)} end))
    }'

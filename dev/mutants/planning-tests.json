@@ -10180,7 +10180,7 @@
       "name": "720-created-edit-false",
       "target": "bin/forge-gitlab.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-build-path-closed",
+      "filter": "gl-comment-ties",
       "edits": [
         {
           "from": "url: ($web + \"#note_\" + (.id | tostring))});",
@@ -10188,7 +10188,7 @@
         }
       ],
       "expect_fail": [
-        "gl-build-path-closed"
+        "gl-comment-ties"
       ]
     },
     {
@@ -15681,21 +15681,6 @@
       ]
     },
     {
-      "name": "722-history-keeps-uncounted",
-      "target": "bin/find-implementation-work.sh",
-      "suite": "dev/planning-tests.sh",
-      "filter": "gl-approval-readded",
-      "edits": [
-        {
-          "from": "      events=$(printf '%s' \"$additions\" | jq -r '.counted[]')\n",
-          "to": ""
-        }
-      ],
-      "expect_fail": [
-        "gl-approval-readded"
-      ]
-    },
-    {
       "name": "722-gh-history-keeps-uncounted",
       "target": "bin/find-implementation-work.sh",
       "suite": "dev/planning-tests.sh",
@@ -15731,7 +15716,7 @@
       "name": "722-approved-dropped",
       "target": "bin/find-implementation-work.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-approval-readded",
+      "filter": "impl-label-",
       "edits": [
         {
           "from": "reason=\"approval-label-untrusted\"\n",
@@ -15739,7 +15724,7 @@
         }
       ],
       "expect_fail": [
-        "gl-approval-readded"
+        "impl-label-association-readded"
       ]
     },
     {
@@ -17513,21 +17498,6 @@
       ]
     },
     {
-      "name": "733-updated-note-id",
-      "target": "bin/find-implementation-work.sh",
-      "suite": "dev/planning-tests.sh",
-      "filter": "gl-updated-path-closed",
-      "edits": [
-        {
-          "from": "    case \"$plan_url\" in\n      *\"#issuecomment-\"*)\n        plan_comment_id=\"${plan_url##*#issuecomment-}\"\n",
-          "to": "    case \"$plan_url\" in\n      *\"#issuecomment-\"*|*\"#note_\"*)\n        plan_comment_id=\"${plan_url##*#issuecomment-}\"\n        plan_comment_id=\"${plan_comment_id##*#note_}\"\n"
-        }
-      ],
-      "expect_fail": [
-        "gl-updated-path-closed"
-      ]
-    },
-    {
       "name": "733-refuse-none",
       "target": "bin/forge-gitlab.sh",
       "suite": "dev/planning-tests.sh",
@@ -17870,6 +17840,1188 @@
       ],
       "expect_fail": [
         "gl-live-writes"
+      ]
+    },
+    {
+      "name": "733r-form-contains",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-form",
+      "edits": [
+        {
+          "from": "def exact: trimmed as $t | any($lines[]; . == $t);",
+          "to": "def exact: trimmed as $t | any($lines[]; . as $l | $t | contains($l));"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-form"
+      ]
+    },
+    {
+      "name": "733r-form-untrimmed",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-form",
+      "edits": [
+        {
+          "from": "def exact: trimmed as $t | any($lines[]; . == $t);",
+          "to": "def exact: (. // \"\") as $t | any($lines[]; . == $t);"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-form"
+      ]
+    },
+    {
+      "name": "733r-form-no-trailing-trim",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-form",
+      "edits": [
+        {
+          "from": "def exact: trimmed as $t | any($lines[]; . == $t);",
+          "to": "def exact: (. // \"\") as $r | ($r | sub(\"\\\\A\\\\s+\"; \"\")) as $t | any($lines[]; . == $t);"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-form"
+      ]
+    },
+    {
+      "name": "733r-form-no-work-items",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-form",
+      "edits": [
+        {
+          "from": "($url | sub(\"/-/issues/\"; \"/-/work_items/\"))\n",
+          "to": "$url\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-form"
+      ]
+    },
+    {
+      "name": "733r-form-no-issues",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-form",
+      "edits": [
+        {
+          "from": "[ ($url | sub(\"/-/work_items/\"; \"/-/issues/\")), ",
+          "to": "[ $url, "
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-form"
+      ]
+    },
+    {
+      "name": "733r-form-no-capital",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-form",
+      "edits": [
+        {
+          "from": "| \"approve \" + ., \"Approve \" + . ];",
+          "to": "| \"approve \" + . ];"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-form"
+      ]
+    },
+    {
+      "name": "733r-form-any-case",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-form",
+      "edits": [
+        {
+          "from": "def exact: trimmed as $t | any($lines[]; . == $t);",
+          "to": "def exact: (trimmed | ascii_downcase) as $t | any($lines[]; ascii_downcase == $t);"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-form"
+      ]
+    },
+    {
+      "name": "733r-near-anywhere",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-form",
+      "edits": [
+        {
+          "from": "def near_miss: trimmed | test(\"\\\\Aapproved?(\\\\s|\\\\z)\"; \"i\");",
+          "to": "def near_miss: trimmed | test(\"approve\"; \"i\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-form"
+      ]
+    },
+    {
+      "name": "733r-near-dropped",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-form",
+      "edits": [
+        {
+          "from": "| select(.body | near_miss) | select((.body | exact) | not)",
+          "to": "| select(false)"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-form"
+      ]
+    },
+    {
+      "name": "733r-near-exact",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-form",
+      "edits": [
+        {
+          "from": "| select(.body | near_miss) | select((.body | exact) | not)",
+          "to": "| select(.body | near_miss)"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-form"
+      ]
+    },
+    {
+      "name": "733r-who-anyone",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-who",
+      "edits": [
+        {
+          "from": "{ approvals: [ $trustedC[] | select",
+          "to": "{ approvals: [ $c[] | select"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-who"
+      ]
+    },
+    {
+      "name": "733r-who-untrusted-missing",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-who",
+      "edits": [
+        {
+          "from": "(if ($ca.untrusted | length) > 0 then \"approval-comment-untrusted\" else \"approval-comment-missing\" end)",
+          "to": "\"approval-comment-missing\""
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-who"
+      ]
+    },
+    {
+      "name": "733r-who-before-plan",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-who",
+      "edits": [
+        {
+          "from": "{ approvals: [ $trustedC[] | select(.createdAt > $lastPlan) |",
+          "to": "{ approvals: [ $trustedC[] |"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-who"
+      ]
+    },
+    {
+      "name": "733r-who-plan-tie",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-who",
+      "edits": [
+        {
+          "from": "{ approvals: [ $trustedC[] | select(.createdAt > $lastPlan) |",
+          "to": "{ approvals: [ $trustedC[] | select(.createdAt >= $lastPlan) |"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-who"
+      ]
+    },
+    {
+      "name": "733r-who-untrusted-before-plan",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-who",
+      "edits": [
+        {
+          "from": "| select(.createdAt > $lastPlan) | select(.body | exact) | who + {why: \"untrusted\"} ],",
+          "to": "| select(.body | exact) | who + {why: \"untrusted\"} ],"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-who"
+      ]
+    },
+    {
+      "name": "733r-withdraw-any-age",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-withdraw",
+      "edits": [
+        {
+          "from": "$ca.withdrawn_at >= $newest) as $withdrawn",
+          "to": "true) as $withdrawn"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-withdraw"
+      ]
+    },
+    {
+      "name": "733r-withdraw-tie",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-withdraw",
+      "edits": [
+        {
+          "from": "$ca.withdrawn_at >= $newest) as $withdrawn",
+          "to": "$ca.withdrawn_at > $newest) as $withdrawn"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-withdraw"
+      ]
+    },
+    {
+      "name": "733r-withdraw-anyone",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-withdraw",
+      "edits": [
+        {
+          "from": "withdrawn_at: ([ $trustedC[] |",
+          "to": "withdrawn_at: ([ $c[] |"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-withdraw"
+      ]
+    },
+    {
+      "name": "733r-withdraw-case",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-withdraw",
+      "edits": [
+        {
+          "from": "def withdrawal: trimmed | test(\"\\\\Awithdraw\"; \"i\");",
+          "to": "def withdrawal: trimmed | test(\"\\\\Awithdraw\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-withdraw"
+      ]
+    },
+    {
+      "name": "733r-withdraw-anywhere",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-withdraw",
+      "edits": [
+        {
+          "from": "def withdrawal: trimmed | test(\"\\\\Awithdraw\"; \"i\");",
+          "to": "def withdrawal: trimmed | test(\"withdraw\"; \"i\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-withdraw"
+      ]
+    },
+    {
+      "name": "733r-withdraw-after-edit",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-withdraw",
+      "edits": [
+        {
+          "from": "                         elif $withdrawn then \"approval-withdrawn\"\n",
+          "to": ""
+        },
+        {
+          "from": "elif any($top[]; . == \"edited\") then \"approval-comment-edited\"\n",
+          "to": "elif any($top[]; . == \"edited\") then \"approval-comment-edited\"\n                         elif $withdrawn then \"approval-withdrawn\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-withdraw"
+      ]
+    },
+    {
+      "name": "733r-withdraw-unlisted",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-withdraw",
+      "edits": [
+        {
+          "from": "select($withdrawn or .state != \"ok\")",
+          "to": "select(.state != \"ok\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-withdraw"
+      ]
+    },
+    {
+      "name": "733r-edit-ignored",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-edited",
+      "edits": [
+        {
+          "from": "edit_states=\"$edit_states edited\"",
+          "to": "edit_states=\"$edit_states ok\""
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-edited"
+      ]
+    },
+    {
+      "name": "733r-edit-older-stands-in",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-edited",
+      "edits": [
+        {
+          "from": "([ $a[].createdAt ] | max) as $newest",
+          "to": "([ $a[] | select(.state == \"ok\") | .createdAt ] | max) as $newest"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-edited"
+      ]
+    },
+    {
+      "name": "733r-edit-tie-first",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-edited",
+      "edits": [
+        {
+          "from": "[ $a[] | select(.createdAt == $newest) | .state ] as $top",
+          "to": "[ $a[] | select(.createdAt == $newest) | .state ] | .[:1] as $top"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-edited"
+      ]
+    },
+    {
+      "name": "733r-edit-tie-last",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-edited",
+      "edits": [
+        {
+          "from": "[ $a[] | select(.createdAt == $newest) | .state ] as $top",
+          "to": "[ $a[] | select(.createdAt == $newest) | .state ] | .[-1:] as $top"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-edited"
+      ]
+    },
+    {
+      "name": "733r-edit-history-keeps",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-edited",
+      "edits": [
+        {
+          "from": "lines: [ $a[] | select(.state == \"ok\") |",
+          "to": "lines: [ $a[] |"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-edited"
+      ]
+    },
+    {
+      "name": "733r-unreadable-ok",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-unreadable",
+      "edits": [
+        {
+          "from": "edit_states=\"$edit_states unreadable\"",
+          "to": "edit_states=\"$edit_states ok\""
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-unreadable"
+      ]
+    },
+    {
+      "name": "733r-unreadable-edited",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-unreadable",
+      "edits": [
+        {
+          "from": "edit_states=\"$edit_states unreadable\"",
+          "to": "edit_states=\"$edit_states edited\""
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-unreadable"
+      ]
+    },
+    {
+      "name": "733r-tie-plan-edit",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-ties",
+      "edits": [
+        {
+          "from": "elif after_approval \"$plan_updated\"; then",
+          "to": "elif [[ \"$plan_updated\" > \"$approved_at\" ]]; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-ties"
+      ]
+    },
+    {
+      "name": "733r-tie-decision-edit",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-ties",
+      "edits": [
+        {
+          "from": "elif after_approval \"$d_updated\"; then",
+          "to": "elif [[ \"$d_updated\" > \"$approved_at\" ]]; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-ties"
+      ]
+    },
+    {
+      "name": "733r-tie-covered",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-ties",
+      "edits": [
+        {
+          "from": "else .createdAt < $at end)",
+          "to": "else ((.createdAt > $at) | not) end)"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-ties"
+      ]
+    },
+    {
+      "name": "733r-label-time-kept",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-label",
+      "edits": [
+        {
+          "from": "  if [ \"$FORGE_BACKEND\" != \"github\" ] && [ \"$comments_read\" != true ]; then\n",
+          "to": "  if false; then\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-label"
+      ]
+    },
+    {
+      "name": "733r-gate-open",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-history",
+      "edits": [
+        {
+          "from": "BUILD_BACKENDS=\"github\"",
+          "to": "BUILD_BACKENDS=\"github gitlab\""
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-history"
+      ]
+    },
+    {
+      "name": "733r-missing-continues",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-updated-path-closed",
+      "edits": [
+        {
+          "from": "        if [ -n \"$comment_reason\" ]; then\n          reason=\"$comment_reason\"\n",
+          "to": "        if [ -n \"$comment_reason\" ] && [ \"$comment_reason\" != \"approval-comment-missing\" ]; then\n          reason=\"$comment_reason\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-updated-path-closed"
+      ]
+    },
+    {
+      "name": "733r-tpp-keeps-attempts",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-excluded",
+      "edits": [
+        {
+          "from": "trusted_post_plan_quiet: ($tppSel | map($byComment and (.body | attempt or withdrawal)))",
+          "to": "trusted_post_plan_quiet: ($tppSel | map($byComment and (.body | withdrawal)))"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-excluded"
+      ]
+    },
+    {
+      "name": "733r-tpp-keeps-withdrawals",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-excluded",
+      "edits": [
+        {
+          "from": "trusted_post_plan_quiet: ($tppSel | map($byComment and (.body | attempt or withdrawal)))",
+          "to": "trusted_post_plan_quiet: ($tppSel | map($byComment and (.body | attempt)))"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-excluded"
+      ]
+    },
+    {
+      "name": "733r-attempt-multiline",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-excluded",
+      "edits": [
+        {
+          "from": "def attempt: trimmed | (contains(\"\\n\") | not) and test(\"\\\\Aapproved?(\\\\s+\\\\S+)?\\\\z\"; \"i\");",
+          "to": "def attempt: trimmed | test(\"\\\\Aapproved?(\\\\s+\\\\S+)?\\\\z\"; \"i\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-excluded"
+      ]
+    },
+    {
+      "name": "733r-attempt-long",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-excluded",
+      "edits": [
+        {
+          "from": "def attempt: trimmed | (contains(\"\\n\") | not) and test(\"\\\\Aapproved?(\\\\s+\\\\S+)?\\\\z\"; \"i\");",
+          "to": "def attempt: trimmed | (contains(\"\\n\") | not) and test(\"\\\\Aapproved?(\\\\s|\\\\z)\"; \"i\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-excluded"
+      ]
+    },
+    {
+      "name": "733r-attempt-case",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-excluded",
+      "edits": [
+        {
+          "from": "def attempt: trimmed | (contains(\"\\n\") | not) and test(\"\\\\Aapproved?(\\\\s+\\\\S+)?\\\\z\"; \"i\");",
+          "to": "def attempt: trimmed | (contains(\"\\n\") | not) and test(\"\\\\Aapproved?(\\\\s+\\\\S+)?\\\\z\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-excluded"
+      ]
+    },
+    {
+      "name": "733r-attempt-approved",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-excluded",
+      "edits": [
+        {
+          "from": "def attempt: trimmed | (contains(\"\\n\") | not) and test(\"\\\\Aapproved?(\\\\s+\\\\S+)?\\\\z\"; \"i\");",
+          "to": "def attempt: trimmed | (contains(\"\\n\") | not) and test(\"\\\\Aapprove(\\\\s+\\\\S+)?\\\\z\"; \"i\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-excluded"
+      ]
+    },
+    {
+      "name": "733r-near-marker",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-excluded",
+      "edits": [
+        {
+          "from": "| select((.body | contains($m) or contains($a) or contains($v) or contains($e)) | not)\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-excluded"
+      ]
+    },
+    {
+      "name": "733r-empty-edit-time",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-stub",
+      "edits": [
+        {
+          "from": " || [ -z \"$a_updated\" ]; then",
+          "to": "; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-stub"
+      ]
+    },
+    {
+      "name": "733r-note-id-digits",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-stub",
+      "edits": [
+        {
+          "from": "  case \"$id\" in *[!0-9]*) id=\"\" ;; esac\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-stub"
+      ]
+    },
+    {
+      "name": "733r-unreadable-over-edited",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-stub",
+      "edits": [
+        {
+          "from": "                         elif any($top[]; . == \"unreadable\") then \"approval-comment-unreadable\"\n",
+          "to": ""
+        },
+        {
+          "from": "elif any($top[]; . == \"edited\") then \"approval-comment-edited\"\n",
+          "to": "elif any($top[]; . == \"edited\") then \"approval-comment-edited\"\n                         elif any($top[]; . == \"unreadable\") then \"approval-comment-unreadable\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-stub"
+      ]
+    },
+    {
+      "name": "733r-note-id-unread",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-stub",
+      "edits": [
+        {
+          "from": "[ \"$FORGE_BACKEND\" = \"github\" ] || id=\"${1##*#note_}\" ;;",
+          "to": ": ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-stub"
+      ]
+    },
+    {
+      "name": "733r-note-id-github",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-stub",
+      "edits": [
+        {
+          "from": "[ \"$FORGE_BACKEND\" = \"github\" ] || id=\"${1##*#note_}\" ;;",
+          "to": "id=\"${1##*#note_}\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-stub"
+      ]
+    },
+    {
+      "name": "733r-issue-cached",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-fresh",
+      "edits": [
+        {
+          "from": "      unset HARNESS_FORGE_CACHE_DIR\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-fresh"
+      ]
+    },
+    {
+      "name": "733r-plan-attempt-feedback",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-planning",
+      "edits": [
+        {
+          "from": "| select(($byComment and (.body | attempt)) | not) ] | length) > 0",
+          "to": "] | length) > 0"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-planning"
+      ]
+    },
+    {
+      "name": "733r-plan-no-warn",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-planning",
+      "edits": [
+        {
+          "from": "      echo \"warn: issue #$n: trusted comment by $desc does not approve the latest plan, and is not counted as feedback — to approve, post a comment that holds only: approve $plan_url\" >&2\n",
+          "to": "      :\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-planning"
+      ]
+    },
+    {
+      "name": "733r-plan-warns-approval",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-planning",
+      "edits": [
+        {
+          "from": "                | select((.body | trimmed) as $t | any($lines[]; . == $t) | not)\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-planning"
+      ]
+    },
+    {
+      "name": "733r-plan-warns-before-plan",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-planning",
+      "edits": [
+        {
+          "from": "            | [ $trustedC[] | select(.createdAt > $lastPlan) | select(.body | attempt)\n",
+          "to": "            | [ $trustedC[] | select(.body | attempt)\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-planning"
+      ]
+    },
+    {
+      "name": "733r-status-not-moved",
+      "target": "bin/harness-status.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-status",
+      "edits": [
+        {
+          "from": "  ready=$(jq -c --argjson nc \"$not_counted\"",
+          "to": "  : $(jq -c --argjson nc \"$not_counted\""
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-status"
+      ]
+    },
+    {
+      "name": "733r-status-unreadable-moved",
+      "target": "bin/harness-status.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-status",
+      "edits": [
+        {
+          "from": "select(.approval.covers_plan == false)",
+          "to": "select(.approval.covers_plan != true)"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-status"
+      ]
+    },
+    {
+      "name": "733r-status-reason",
+      "target": "bin/harness-status.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-status",
+      "edits": [
+        {
+          "from": "{number, title, url, reason: $r[$k]}",
+          "to": "{number, title, url}"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-status"
+      ]
+    },
+    {
+      "name": "733r-github-comment-rule",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-github",
+      "edits": [
+        {
+          "from": "        if [ \"$FORGE_BACKEND\" != \"github\" ]; then\n          comments_read=true\n",
+          "to": "        if true; then\n          comments_read=true\n"
+        },
+        {
+          "from": "| ($backend != \"github\") as $byComment",
+          "to": "| true as $byComment"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-github"
+      ]
+    },
+    {
+      "name": "733r-github-excluded",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-github",
+      "edits": [
+        {
+          "from": "| ($backend != \"github\") as $byComment",
+          "to": "| true as $byComment"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-github"
+      ]
+    },
+    {
+      "name": "733r-github-ties-strict",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-github",
+      "edits": [
+        {
+          "from": "{ [ \"$FORGE_BACKEND\" != \"github\" ] && [ \"$1\" = \"$approved_at\" ]; }",
+          "to": "[ \"$1\" = \"$approved_at\" ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-github"
+      ]
+    },
+    {
+      "name": "733r-github-covered-strict",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-github",
+      "edits": [
+        {
+          "from": "elif $backend == \"github\" then ((.createdAt > $at) | not)",
+          "to": "elif false then ((.createdAt > $at) | not)"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-github"
+      ]
+    },
+    {
+      "name": "733r-github-planning",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-github",
+      "edits": [
+        {
+          "from": "| ($backend != \"github\") as $byComment",
+          "to": "| true as $byComment"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-github"
+      ]
+    },
+    {
+      "name": "733r-github-keys",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-github",
+      "edits": [
+        {
+          "from": "+ (if $backend == \"github\" then {} else {uncounted_approvals: $unc} end)",
+          "to": "+ {uncounted_approvals: $unc}"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-github"
+      ]
+    },
+    {
+      "name": "733r-github-count",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-github",
+      "edits": [
+        {
+          "from": "if $backend == \"github\" then . else .counts.uncounted_approvals = $unc end",
+          "to": ".counts.uncounted_approvals = $unc"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-github"
+      ]
+    },
+    {
+      "name": "733r-github-status",
+      "target": "bin/harness-status.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-github",
+      "edits": [
+        {
+          "from": "if jq -e '(.counts // {}) | has(\"uncounted_approvals\")' >/dev/null <<<\"$implementation\"; then",
+          "to": "if true; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-github"
+      ]
+    },
+    {
+      "name": "733r-live-a6-approved",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-approval",
+      "edits": [
+        {
+          "from": "  gate_reads \"$n\" build-not-supported || return 1\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-approval"
+      ]
+    },
+    {
+      "name": "733r-live-a6-deleted",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-approval",
+      "edits": [
+        {
+          "from": "  gate_reads \"$n\" approval-comment-missing\n",
+          "to": "  true\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-approval"
+      ]
+    },
+    {
+      "name": "733r-form-trims-zero-width",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-form",
+      "edits": [
+        {
+          "from": "def exact: trimmed as $t | any($lines[]; . == $t);",
+          "to": "def exact: (trimmed | sub(\"\\\\A\\u200b\"; \"\")) as $t | any($lines[]; . == $t);"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-form"
+      ]
+    },
+    {
+      "name": "733r-uncounted-no-warn",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-form",
+      "edits": [
+        {
+          "from": "      echo \"warn: issue #$n: approval not counted, by $desc\" >&2\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-form"
+      ]
+    },
+    {
+      "name": "733r-uncounted-not-counted",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-form",
+      "edits": [
+        {
+          "from": "uncounted_total=$((uncounted_total+1))",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-form"
+      ]
+    },
+    {
+      "name": "733r-close-off-github",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-ties",
+      "edits": [
+        {
+          "from": "elif [ -n \"$closed_latest\" ] && ! [[",
+          "to": "elif [ \"$FORGE_BACKEND\" = \"github\" ] && [ -n \"$closed_latest\" ] && ! [["
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-ties"
+      ]
+    },
+    {
+      "name": "733r-history-newest-only",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-history",
+      "edits": [
+        {
+          "from": "lines: [ $a[] | select(.state == \"ok\") |",
+          "to": "lines: [ $a[] | select(.state == \"ok\" and .createdAt == $newest) |"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-history"
+      ]
+    },
+    {
+      "name": "733r-withdraw-oldest",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-withdraw",
+      "edits": [
+        {
+          "from": "select(.body | withdrawal) | .createdAt ] | max)",
+          "to": "select(.body | withdrawal) | .createdAt ] | min)"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-withdraw"
+      ]
+    },
+    {
+      "name": "733r-left-out-exact-checked",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-edited",
+      "edits": [
+        {
+          "from": "| select(($byComment and (.body | exact)) | not) ]",
+          "to": "]"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-edited"
+      ]
+    },
+    {
+      "name": "733r-left-out-withdrawal-unchecked",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-left-out",
+      "edits": [
+        {
+          "from": "| select(($byComment and (.body | exact)) | not) ]",
+          "to": "| select(($byComment and (.body | exact or withdrawal)) | not) ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-left-out"
+      ]
+    },
+    {
+      "name": "733r-left-out-attempt-unchecked",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-left-out",
+      "edits": [
+        {
+          "from": "| select(($byComment and (.body | exact)) | not) ]",
+          "to": "| select(($byComment and (.body | exact or attempt)) | not) ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-left-out"
+      ]
+    },
+    {
+      "name": "733r-left-out-after-approval",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-left-out",
+      "edits": [
+        {
+          "from": "if [ \"$entry_covered\" = \"true\" ]; then",
+          "to": "if [ \"$entry_covered\" = \"true\" ] || [ \"$(printf '%s' \"$result\" | jq -r --argjson i \"$i\" '.trusted_post_plan_quiet[$i]')\" = \"true\" ]; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-left-out"
+      ]
+    },
+    {
+      "name": "733r-left-out-unreadable",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-left-out",
+      "edits": [
+        {
+          "from": "elif ! d_updated=$(\"$FORGE\" issue comment-updated \"$d_id\" 2>/dev/null); then\n          d_verdict=\"unreadable\"",
+          "to": "elif ! d_updated=$(\"$FORGE\" issue comment-updated \"$d_id\" 2>/dev/null); then\n          d_verdict=\"\""
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-left-out"
+      ]
+    },
+    {
+      "name": "733r-left-out-not-listed",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-left-out",
+      "edits": [
+        {
+          "from": "'[ to_entries[] | select(($quiet[.key] | not) or .value.covered_by_approval_reason != null) | .value ]'",
+          "to": "'[ to_entries[] | select($quiet[.key] | not) | .value ]'"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-left-out"
+      ]
+    },
+    {
+      "name": "733r-left-out-all-listed",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-left-out",
+      "edits": [
+        {
+          "from": "'[ to_entries[] | select(($quiet[.key] | not) or .value.covered_by_approval_reason != null) | .value ]'",
+          "to": "'[ to_entries[] | .value ]'"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-left-out"
       ]
     }
   ]

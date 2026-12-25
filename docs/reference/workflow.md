@@ -93,7 +93,8 @@ of scope.
 
 A maintainer (`OWNER`/`MEMBER`/`COLLABORATOR`) comments on the issue to request changes
 (comment-driven, no label needed) — a comment from anyone else is reported to the human but
-never treated as feedback. Add `plan-approved` to accept. **Approving a plan whose open questions are all ADVISORY accepts the stated
+never treated as feedback. Add `plan-approved` to accept (on GitLab the label only queues the
+issue, and the approval is a comment: see "Approving on GitLab" below). **Approving a plan whose open questions are all ADVISORY accepts the stated
 defaults** — no extra revision round; the orchestrator passes the defaults to the implementer as
 resolved decisions. Plans with unanswered BLOCKING questions shouldn't be approved. The
 approval binds to the *specific plan comment* the label's newest application postdates (#174,
@@ -101,6 +102,11 @@ see "Approval provenance" in [safety-model.md](safety-model.md)), and only an ap
 someone trusted counts (#722, same section) — approving, then commenting again to trigger a same-run
 revision, returns the issue to review instead of letting the implementer build the revised plan
 under the old approval.
+
+**Approving on GitLab** (experimental; nothing can be built there yet). Copy the plan comment's link,
+post a comment that holds only `approve <link>`, then add `plan-approved`. To take it back, comment
+`withdraw`, with a reason if you like. The exact rule, the reasons an approval does not count and
+every way of withdrawing one are in [forge.md](forge.md#the-gitlab-mapping), "Approving a plan".
 
 **Plan auto-approval (opt-in).** If the repo's `CLAUDE.md` contains a section titled **"Plan
 auto-approval policy"**, the planner may add `plan-approved` itself for plans that satisfy the
@@ -142,7 +148,9 @@ The `issue-implementer` skill, for each `plan-approved` issue (sequential by def
    cannot be established is un-covered too (`"decision-edit-unreadable"`) — taken from that fresh, per-issue
    run, not read from the thread by hand) + `LESSONS.md` entries.
    **Plan-binding gate (#174, split by verdict since #219; #229 adds a label pre-filter, checked
-   first, at zero extra API cost; #722 counts only a trusted addition of the label):** `plan-approved` must currently be on the issue — its absence
+   first, at zero extra API cost; #722 counts only a trusted addition of the label; this and step 5
+   describe GitHub, where the label is the approval — on GitLab it is a comment, see "Approving on
+   GitLab" above):** `plan-approved` must currently be on the issue — its absence
    ("approval-label-absent") means the human withdrew (or never applied) it, so the issue is
    **not dispatched**, but the remedy is non-destructive: no label change (nothing to remove), no
    revision-triggering comment (nothing to revise); a `<!-- harness-audit -->`-marked comment
@@ -490,7 +498,8 @@ becomes a pull request, opened once the verifier passes, with the verification r
 body. You only see either one if you're watching the repo or subscribed to the issue/PR —
 GitHub's own notification settings govern that, not this harness.
 
-**Reviewing a plan.** Read the issue comment. To accept it, add the `plan-approved` label. To
+**Reviewing a plan.** Read the issue comment. To accept it, add the `plan-approved` label (on
+GitLab, post the approval comment first; see "Approving on GitLab" above). To
 request changes, comment on the issue with what to change — no label needed; the next cycle
 reads your comment and revises. To take an issue out of planning entirely, add `no-plan`.
 
@@ -507,7 +516,10 @@ blocking; see `skills/issue-implementer/SKILL.md`'s "Durable escalation" subsect
 `stop_routes` (one `{route, clear}` entry per SET stop-switch carrier, pasted verbatim from
 `bin/harness-stop.sh`'s own stdout — see "Stopping a cycle" below and the new top-level `stop`
 object it feeds) —
-`counts.human_actions` is a generic sum over all six today (no bucket is excluded; the sum's
+and, on GitLab only, a seventh, `approvals_not_counted` (`{number, title, url, reason}` for each
+ready issue whose approval does not count, which is then not in `ready_to_implement`; `reason` is
+`build-not-supported` for a good approval).
+`counts.human_actions` is a generic sum over all of them (no bucket is excluded; the sum's
 named-exclusion mechanism is retained, empty, as an extension point for a future member). Since
 #346, `followups_to_triage` is untriaged-only: a harness-filed follow-up (#308) is born with
 `no-plan`, and once you have read one and decided to keep it held, park it with
@@ -624,7 +636,9 @@ DOES honour the removal — dispatch, the pre-push recheck, and (under a merge a
 autonomous merge floor all re-check the label's CURRENT state and halt at the next check they run,
 non-destructively (no label change, no revision-triggering comment — just a
 `<!-- harness-audit -->` comment noting the withdrawal); the issue resumes automatically once a
-human re-adds `plan-approved`. Humans gate
+human re-adds `plan-approved`. On GitLab the
+`issue-implementer` skill changes no label for the approval-comment reasons or
+`build-not-supported`: it posts one hold comment on the issue saying what to do. Humans gate
 twice: plan approval and PR merge — each manual unless the repo's CLAUDE.md explicitly
 delegates it or a human grants one full-auto run (see "The CLAUDE.md contract" and "Full auto" above; merge delegation additionally requires the human
 to lift both merge denies).

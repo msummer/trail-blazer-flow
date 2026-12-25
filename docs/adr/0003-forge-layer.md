@@ -601,3 +601,34 @@ itself, or a GitLab Duo session posting under a person's name.
 | A3 | an edit through the API sets `lastEditedBy` and a later `lastEditedAt` | not run | no approval may be accepted: an edited one would count |
 | A4 | `approve <plan comment url>` reads back byte for byte | not run | an exact match fails; the accepted form must be adapted |
 | A5 | the same with a `/label` line below stores only the first line and adds the label | not run | approving and adding the label stay two separate steps |
+
+## Amendment 2026-12-25: on GitLab a comment approves a plan (#733)
+
+The second part of #733. Off GitHub the approval is now a comment, by the rule in
+`docs/reference/forge.md`, "Approving a plan": a trusted user's unedited comment, later than the
+plan, whose whole text is `approve <plan comment url>`, with `plan-approved` still the queue signal
+and its newest addition still trusted, and `withdraw` taking it back. The rule lives in
+`find-implementation-work.sh`; `merge-floor.sh` is unchanged and reads its verdict. GitHub's rule,
+calls and output are unchanged.
+
+**What this supersedes.** The amendments above that call the build path closed for want of a proof:
+a proof now exists. The path stays shut behind an explicit gate instead, `BUILD_BACKENDS` in
+`find-implementation-work.sh`, so a plan that passes every check reads `build-not-supported`: GitLab
+has no change verbs yet, and building could only fail at `change create`. #724 removes the gate. The
+edit-time part of this decision said that script asks for a comment's edit time only for an
+`#issuecomment-` url; it now reads `#note_` urls too, off GitHub.
+
+**The other option.** A label's last-changed time would not say which plan was approved, and no
+label time can repair a withdrawal hidden by a rename.
+
+**Probes.** **A1 to A5 have still NOT been run**, and neither have the two added here: no token for a
+sandbox project had been given. **Until A3 has passed, the gate must not be removed**: if an edit
+through the API left no editor, an edited approval would count.
+
+| Probe | Assumption | Result | If wrong |
+|---|---|---|---|
+| A6 (scripted) | an approval gives `build-not-supported`, and deleting it `approval-comment-missing` | not run | the rule does not work on a real GitLab; the gate stays |
+| A7 (a person, in the page) | "Copy link" plus typing, in both editors, stores the plain line | not run | the approval is reported as `not-exact`; the stored form is added to the accepted lines |
+
+A5 being unknown, the planner's footer keeps the comment and the label as two separate steps and
+says nothing about a `/label` line in the same comment.

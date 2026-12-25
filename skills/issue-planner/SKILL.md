@@ -32,12 +32,13 @@ the orchestrator: you handle all GitHub I/O, and you delegate the actual plan-wr
 (`OWNER`/`MEMBER`/`COLLABORATOR` — see "Trust and provenance" below) simply comments on the
 issue. On the next run, any `plan-proposed` issue with a maintainer comment posted *after* its
 latest trusted plan comment is treated as having unaddressed feedback and is revised. To
-approve, the human adds `plan-approved` — or, if the repo's CLAUDE.md defines a **plan
+approve, the human adds `plan-approved` (off GitHub they first post the approval comment of step
+2c's footer, #733) — or, if the repo's CLAUDE.md defines a **plan
 auto-approval policy**, this skill may add it for plans that clear both the policy and the
 non-negotiable hard floor (step 6). Three known limits of feedback detection, worth telling
 users who hit them: edits to the issue *body* are not detected (comment instead — or comment
 "revise against the updated description"); a trusted comment posted after the newest
-`plan-approved` labeling event is marked `covered_by_approval: false` by
+`plan-approved` labeling event (off GitHub: the approval comment) is marked `covered_by_approval: false` by
 `find-implementation-work.sh` (#194) — the implementer reports it to the human rather than treats
 it as binding feedback or as thread context, and no revision re-triggers on the planner side
 either, since the label is still on; and a comment from anyone who isn't a maintainer is never
@@ -272,6 +273,9 @@ forge.sh issue comment <number> --body-file <tempfile>
 *To request changes, just reply with a comment — the planner will revise on its next run.
 To accept, add the `plan-approved` label.*
 ```
+   When `counts.labels_unproven` is `true` (#733: off GitHub a label proves no approval), the
+   footer's last sentence is instead: *To accept, copy this comment's link and post a comment that
+   holds only `approve <link>`, then add the `plan-approved` label.* Keep `<link>` as written.
 
 d. Add the awaiting-review label:
 ```bash
@@ -502,7 +506,8 @@ count split BLOCKING / ADVISORY. Note any issues you skipped and why, any stale 
 plans and what you did about them, and whether discovery reported `truncated: true` (more
 issues exist than the query limit returned — run again after this batch). Plans whose questions
 are all ADVISORY can be approved as-is (the defaults are accepted); say so explicitly so the
-human doesn't assume another round is needed.
+human doesn't assume another round is needed. When `counts.labels_unproven` is `true`, also give
+each plan's ready-made line `approve <url>`, `<url>` being what step 2c's comment printed (#733).
 
 **Report untrusted comments.** List every issue in `find-planning-work.sh`'s
 `untrusted_comments` bucket (issue, author, association, timestamp, whether it carried the plan

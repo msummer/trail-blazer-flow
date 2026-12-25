@@ -505,7 +505,8 @@ before it reports success. No write is retried.
   Duo session posting under a person's name, is not stopped by it.
 
 The write verbs have **not** been run against a live GitLab, and the probes of the live suite, Q1 to
-Q4, B1 to B4 and A1 to A5, have **not** been run (ADR 0003 lists the assumptions they would test).
+Q4, B1 to B4 and A1 to A6, have **not** been run, nor has A7 (ADR 0003 lists the assumptions they
+would test).
 That one space stops a quick action rests on GitLab's source and documentation, not on a measurement.
 
 **A comment's edit time.** `issue comment-updated` prints one time as UTC whole seconds with a `Z`:
@@ -518,6 +519,10 @@ That one space stops a quick action rests on GitLab's source and documentation, 
 
 GitLab answers `updatedAt` as the `lastEditedAt` of a comment with no stored edit time, and a
 reaction moves `updatedAt`, so `updatedAt` alone says nothing about an edit.
+
+An approval comment counts as unedited only when the printed time equals its own `createdAt` (see
+"Approving a plan"). Both are whole seconds, so an edit made within the second the comment was
+created cannot be seen.
 
 The query also asks for the author, to check that the token can read users. GitLab gives a
 fine-grained token that may read notes but not users a `null` author and a `null` `lastEditedBy`,
@@ -550,12 +555,10 @@ and `ciConfigPath` (`ci_config_path`), each `null` when GitLab does not return i
 | `comments` | the notes that are not system notes, oldest first, each `{author:{login}, authorAssociation, body, createdAt, url}`: `body` byte for byte, `url` `<web_url>#note_<id>` |
 | `nameWithOwner`, `url`, `defaultBranchRef` | `path_with_namespace` (which may have more than two parts, in a nested group), `web_url`, `{name: default_branch or ""}` |
 
-A comment carries **no `includesCreatedEdit`** key. `find-implementation-work.sh` reads `false` there
-as "never edited"; with the key absent and a `#note_` url, an approval that would otherwise cover a
-plan ends `plan-edit-unreadable`, so nothing can be built from a GitLab issue yet. The build path is
-kept closed on purpose: giving the comments an edit time would open it, and a label is not enough
-proof for that (see "Label events"). `issue comment-updated` does answer for a GitLab comment, but
-that script asks it only about a url holding `#issuecomment-`.
+A comment carries **no `includesCreatedEdit`** key, so `find-implementation-work.sh` asks
+`issue comment-updated` about each approval comment and, of an approved plan, about the plan comment
+and each covered decision comment (a withdrawal or an approval attempt posted before the approval
+included), reading the id from the `#note_` url.
 
 **Labels.** `label list` accepts `name`, `color` and `description` (`""` when there is none), pages
 to the end and then cuts to `--limit` (30 when absent; `0` is refused). The labels of parent groups
@@ -662,11 +665,82 @@ association is trusted; the newest addition decides, and an issue it rejects rea
   `plan-proposed`, let the planner add "plan-proposed" by name to a new plan, then rename both
   back. That event has the right name, the pinned id, a trusted user and a time after the plan.
 
-So the build path stays closed (no approval covers a plan, above), and **every auto-approval is
-refused**: a label that vetoes or grants one can be renamed away or in without a removal event, so
+So a label proves no approval here, and the approval is a comment (next). **Every auto-approval is
+refused** too: a label that vetoes or grants one can be renamed away or in without a removal event, so
 `find-planning-work.sh` reports `counts.labels_unproven: true` on any backend but GitHub and the
-planner approves nothing itself. Opening the build path needs a proof of approval that is not a
-label, such as a trusted comment that names the plan.
+planner approves nothing itself.
+
+**Approving a plan.** To approve, copy the plan comment's link, post a comment that holds only
+`approve <link>`, and add the `plan-approved` label. **A GitLab issue cannot be built yet**: there are
+no change verbs, so an approval that passes every check reads `build-not-supported`.
+
+`plan-approved` queues the issue, and its newest addition must still be trusted (above). The proof is
+a comment by a user at Developer or above, later than the plan, whose whole text is `approve <link>`
+or `Approve <link>`. `<link>` is the plan comment's URL in its `/-/issues/` or `/-/work_items/` form.
+Outer whitespace, as jq's `\s` reads it, is trimmed, and nothing in Markdown is parsed: a quote, a
+code span or block, a second line, a Markdown link, a query string, another comment's link or a
+zero-width space makes it something else. It counts when:
+
+- it was never edited, and the newest approval is the one judged: an older one never stands in for an
+  edited one;
+- no comment by such a user that starts with `withdraw`, in any case, is as new or newer;
+- the issue was not closed at or after it;
+- neither the plan comment nor a covered decision comment was edited at or after it. A withdrawal or
+  a short approval attempt (below) posted after the plan and before the approval is a decision comment
+  for this: edited at or after the approval, or with an edit time that cannot be read, it is listed in
+  `trusted_post_plan` and the reason is `decision-edited-after-approval` or `decision-edit-unreadable`.
+
+Every tie in time fails closed, and a post-plan comment is covered only when it is strictly older
+than the approval. `approval.approved_at` and `approved_by` are the newest unedited approval's time
+and author, and `approved_at_history` lists all of them. The label reasons (`approval-label-absent`,
+`approval-label-untrusted`, `no-approval-event`, `approval-unreadable`) and `no-plan` and
+`plan-url-missing` are decided first, as on GitHub. After them:
+
+| `approval.reason` | `covers_plan` | When |
+|---|---|---|
+| `approval-comment-untrusted` | `false` | the exact line is there only from users below Developer |
+| `approval-comment-missing` | `false` | there is no approval |
+| `approval-withdrawn` | `false` | a withdrawal is as new as or newer than the newest approval |
+| `approval-comment-unreadable` | `null` | the newest approval's edit time cannot be read |
+| `approval-comment-edited` | `false` | the newest approval was edited |
+| `closed-after-approval` and the plan and decision edit reasons | as on GitHub | measured from the approval comment's time |
+| `build-not-supported` | `false` | everything above passed |
+
+Under a label reason the comments are not judged: `approved_at` and `approved_by` are `null`, and the
+history and `uncounted_approvals` are empty. Otherwise each comment that did not count for a reason of
+its own (not a close, or a plan or decision edit) is listed in the entry's `uncounted_approvals` with a `why`
+(`untrusted`, `not-exact`, `edited`, `edit-unreadable`, `withdrawn`) and has one `warn:` line.
+`not-exact` is a comment by a trusted user whose first word is `approve` or `approved` but which is
+not an approval. A comment of one line and at most two words that starts with either word, the
+approval among them, is not revision feedback and not a post-plan decision, and neither is a
+withdrawal when the implementer reads the thread, unless the edit check above lists it. A withdrawal
+is still revision feedback, so the reason written after the word is what the next plan answers. Any
+trusted comment that happens to start with `withdraw` counts as a withdrawal.
+
+That edit check has two limits. A comment edited into the exact approval line is listed as `edited`
+and does not void a newer approval. A withdrawal is dated by its creation, so a comment posted between
+the plan and the approval and edited into a withdrawal after it gives
+`decision-edited-after-approval`, not `approval-withdrawn`; one posted before the plan is not a
+decision comment, and editing it into a withdrawal leaves the approval standing.
+
+**Taking an approval back.**
+
+| Action | Effect |
+|---|---|
+| Comment `withdraw`, with a reason if wanted | withdrawn. **The documented way.** Undoing it means editing or deleting that comment, which GitLab leaves to its author or a Maintainer |
+| Delete the approval comment, or edit it so that it no longer reads as one | that approval is gone, and an older one of the same plan counts again |
+| Edit the approval comment so that it still reads as one | it no longer counts, and no older one does |
+| Remove the label | a pause: a trusted user may put it back, and somebody who may edit labels could by a rename |
+| A newer plan is posted | the old approval names another comment and no longer counts |
+| Approve the same plan again | post the line again. It covers the comments made before it |
+
+**What the rule does not stop.** The harness's own account is normally trusted: `issue comment`
+refuses an approval text, but a session that calls `glab` itself, or a GitLab Duo session posting
+under a person's name, can post one. An Owner or administrator can back-date a comment. A Maintainer
+can delete a withdrawal, and one who edits a comment and then loses the account may leave no trace.
+All of these could approve anyway. Roles are read at the time of the check, as everywhere in this
+backend; `find-implementation-work.sh --issue` reads them without the role cache. The GitLab behaviour
+behind this rule was read from its schema and source, not measured live.
 
 **Change fields.** `change list` and `change view` accept these fifteen and no other (exit 2):
 
@@ -776,11 +850,11 @@ have GitLab-specific code; several callers still name `gh` in what they print.
 
 | Caller | Behaviour |
 |---|---|
-| `find-planning-work.sh` | works; it reports `counts.labels_unproven: true`, so the planner auto-approves nothing, and under `--carry-over` lists an untrusted addition of `plan-approved` in `untrusted_approval_labels` |
-| `find-implementation-work.sh` | reads, but no approval covers a plan: a label added below the trust threshold ends `approval-label-untrusted`, and an otherwise good approval `plan-edit-unreadable`; it never calls `issue comment-updated` |
-| `harness-status.sh` | works: the issue buckets, with a role cache for the run, and the open `claude/*` merge requests with `ci` `passing`, `failing`, `pending` or `none`. Each open merge request costs one read, plus its pipeline list when it has no head pipeline. A merge request that cannot be read (one whose pipelines the user may not view included) fails the whole list: `prs_query_unavailable` and `degraded: true` |
+| `find-planning-work.sh` | works; it reports `counts.labels_unproven: true`, so the planner auto-approves nothing, and under `--carry-over` lists an untrusted addition of `plan-approved` in `untrusted_approval_labels`. An approval or a short approval attempt is not revision feedback, and an attempt that approves nothing gets a `warn:` line |
+| `find-implementation-work.sh` | reads the approval from a comment (see "Approving a plan") and adds `uncounted_approvals` and its count. No plan is covered yet: an approval that passes every check ends `build-not-supported` |
+| `harness-status.sh` | works: the issue buckets, with each ready issue whose `covers_plan` is `false` in `waiting_on_human.approvals_not_counted`, with its reason, in place of `ready_to_implement`; a role cache for the run, and the open `claude/*` merge requests with `ci` `passing`, `failing`, `pending` or `none`. Each open merge request costs one read, plus its pipeline list when it has no head pipeline. A merge request that cannot be read (one whose pipelines the user may not view included) fails the whole list: `prs_query_unavailable` and `degraded: true` |
 | `harness-stop.sh` | works through `issue list --direct`; it still requires `gh` on the PATH and reports `stop=unknown`, which halts, without it; its `clear=` line names `gh` |
-| `merge-floor.sh` | exits 2 without `gh` on the PATH; with it, reads the merge request and its checks and holds: `fail=binding` in the harness's mode (it names the implementation script's reason, `approval-label-untrusted` or `plan-edit-unreadable` among them), `fail=author` with `--dependabot`. It can never pass |
+| `merge-floor.sh` | exits 2 without `gh` on the PATH; with it, reads the merge request and its checks and holds: `fail=binding` in the harness's mode (it names the implementation script's reason, `build-not-supported` for a good approval), `fail=author` with `--dependabot`. It can never pass |
 | the doctor | a `PASS` naming the backend and what chose it, sign-in lines that name `glab`, the lifecycle labels and branch protection read as on GitHub, and one verdict for each of the four settings below. Its other lines keep their GitHub wording (`gh not ready`, `run: setup-labels.sh`, which creates them here too) |
 | `cleanup-after-merge.sh` | syncs the default branch, deletes the local `claude/*` branch of a merged merge request (never of a fork's), and with `--fix` comments on, closes and relabels issues as on GitHub. Its comments still write the merge request as `#<n>`, which on GitLab links to an issue |
 | `tracker-sync.sh` | page mode reads only `repo info`, so it works, except for a nested-group project (`bad-repo-name`); sync mode reads the milestones and ends `query-failed site=issues-open` at its first `snapshot` query |
@@ -831,12 +905,19 @@ with a raw API call, adds and removes a label and closes the issue. It then runs
 | A3 | an edit through the API sets an editor and a later edit time |
 | A4 | a comment `approve <plan comment url>` reads back byte for byte |
 | A5 | the same with a `/label` line below stores only the approval and adds the label |
+| A6 | on an issue of its own, `find-implementation-work.sh` reads `build-not-supported` for an approval, and `approval-comment-missing` once the comment is deleted |
 
-A1 to A5 post their approval comments with raw API calls, because `issue comment` refuses them.
+A1 to A6 post their approval comments with raw API calls, because `issue comment` refuses them. A6
+makes the label `plan-approved` when the project has none, and then tries to delete it.
+
+**A7 is not scripted and needs a person:** in the page, copy the plan comment's link with "Copy
+link", post `approve ` and the pasted link, once from the plain text editor and once from the rich
+text editor, and read the stored body back with `issue view`. A stored form that is not the plain
+line is reported as `not-exact`.
 
 B2 and B3 need a person: with `TBF_LIVE_GITLAB_PAGE_EDIT=1` the suite names the issue by its title and
 waits for Enter; without it, or with nothing on standard input, it says they were not run. **None of Q1
-to Q4, B1 to B4 or A1 to A5 has been run.** The suite is opt-in and never runs in CI. It reads
+to Q4, B1 to B4, A1 to A6 or A7 has been run.** The suite is opt-in and never runs in CI. It reads
 `TBF_LIVE_GITLAB_HOST`, `TBF_LIVE_GITLAB_PROJECT`, `TBF_LIVE_GITLAB_TOKEN` and
 `TBF_LIVE_GITLAB_CONFIRM` (which must equal the project path), and optionally
 `TBF_LIVE_GITLAB_PROTOCOL` (`https`, the default, or `http`). Besides the issues, notes, labels and

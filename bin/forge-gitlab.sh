@@ -98,7 +98,8 @@
 #                                `errors` entry, so an edit could be hidden), an answer without
 #                                lastEditedBy, an editor without an edit time, and an unreadable
 #                                time. find-implementation-work.sh asks this verb only about a url
-#                                holding #issuecomment-, which no GitLab comment has.
+#                                holding #issuecomment-, or, off GitHub, #note_. It takes a comment
+#                                as an approval only when this prints the comment's createdAt.
 #   issue comment N (--body B | --body-file P)
 #                                GET the issue, then POST projects/:id/issues/N/notes. Prints
 #                                <issue web_url>#note_<id>, the url `issue view` gives that comment.
@@ -184,7 +185,7 @@
 #                 authorAssociation, body, createdAt, url}: body byte for byte, url
 #                 <web_url>#note_<id>. There is deliberately NO includesCreatedEdit key:
 #                 bin/find-implementation-work.sh reads `false` there as "never edited", and with
-#                 the key absent and a #note_ url it cannot conclude an approval covers a plan.
+#                 the key absent it asks `issue comment-updated` about the comment.
 #
 # After paging, `issue list` filters again here (state, every --label present, no --without-label
 # present, an exact milestone title), then cuts to --limit (30 when absent; 0 is refused). A label
@@ -203,9 +204,8 @@
 # call fails the verb.
 # A trusted association is necessary for an approval, never proof of one: a label event names the
 # label's PRESENT name, and whoever may edit labels can rename one, so an event can read as
-# plan-approved although its user added another label. Adding an edit time to the comments below
-# would let an approval cover a plan and open the build path, and a label is not enough proof for
-# that.
+# plan-approved although its user added another label. So bin/find-implementation-work.sh takes the
+# approval on this backend from a comment, not from the label.
 #
 # Role cache: off unless the caller sets HARNESS_FORGE_CACHE_DIR to a directory it owns
 # (bin/harness-status.sh does, for one run). Without it every verb reads the roles afresh. One file
