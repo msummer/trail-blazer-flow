@@ -11551,6 +11551,2826 @@
       "expect_fail": [
         "gl-cache-read-at"
       ]
+    },
+    {
+      "name": "721-empty-check-off",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-empty-list-host",
+      "edits": [
+        {
+          "from": "  read_project >/dev/null\n}",
+          "to": "  :\n}"
+        }
+      ],
+      "expect_fail": [
+        "gl-empty-list-host"
+      ]
+    },
+    {
+      "name": "721-empty-check-stop",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-stop",
+      "edits": [
+        {
+          "from": "  read_project >/dev/null\n}",
+          "to": "  :\n}"
+        }
+      ],
+      "expect_fail": [
+        "gl-stop"
+      ]
+    },
+    {
+      "name": "721-empty-check-impl",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-impl-discovery",
+      "edits": [
+        {
+          "from": "  read_project >/dev/null\n}",
+          "to": "  :\n}"
+        }
+      ],
+      "expect_fail": [
+        "gl-impl-discovery"
+      ]
+    },
+    {
+      "name": "721-empty-check-always",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-empty-list-host",
+      "edits": [
+        {
+          "from": "  jq -e 'length == 0' <<<\"$1\" >/dev/null 2>&1 || return 0\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-empty-list-host"
+      ]
+    },
+    {
+      "name": "721-empty-issue-list",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-empty-list-host",
+      "edits": [
+        {
+          "from": "  check_empty \"$all\"\n  check_issues \"$all\"\n  # The same filters",
+          "to": "  check_issues \"$all\"\n  # The same filters"
+        }
+      ],
+      "expect_fail": [
+        "gl-empty-list-host"
+      ]
+    },
+    {
+      "name": "721-empty-authors",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-empty-list-host",
+      "edits": [
+        {
+          "from": "  check_empty \"$all\"\n  check_issues \"$all\"\n  open=",
+          "to": "  check_issues \"$all\"\n  open="
+        }
+      ],
+      "expect_fail": [
+        "gl-empty-list-host"
+      ]
+    },
+    {
+      "name": "721-empty-change-list",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-empty-list-host",
+      "edits": [
+        {
+          "from": "  check_empty \"$all\"\n  check_changes \"$all\"\n  jq -e --arg want",
+          "to": "  check_changes \"$all\"\n  jq -e --arg want"
+        }
+      ],
+      "expect_fail": [
+        "gl-empty-list-host"
+      ]
+    },
+    {
+      "name": "721-empty-branch",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-empty-list-host",
+      "edits": [
+        {
+          "from": "  check_empty \"$all\"\n  check_changes \"$all\"\n  chosen=",
+          "to": "  check_changes \"$all\"\n  chosen="
+        }
+      ],
+      "expect_fail": [
+        "gl-empty-list-host"
+      ]
+    },
+    {
+      "name": "721-empty-runs",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-empty-list-host",
+      "edits": [
+        {
+          "from": "  check_empty \"$all\"\n  jq -e \"$JQ_DEFS\"",
+          "to": "  jq -e \"$JQ_DEFS\""
+        }
+      ],
+      "expect_fail": [
+        "gl-empty-list-host"
+      ]
+    },
+    {
+      "name": "721-empty-runlog",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-empty-list-host",
+      "edits": [
+        {
+          "from": "  check_empty \"$jobs\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-empty-list-host"
+      ]
+    },
+    {
+      "name": "721-change-unknown-field",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-fields",
+      "edits": [
+        {
+          "from": "  check_fields \"change view\" \"$json\" \"$CHANGE_FIELDS\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-fields"
+      ]
+    },
+    {
+      "name": "721-list-unknown-field",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-fields",
+      "edits": [
+        {
+          "from": "  check_fields \"change list\" \"$json\" \"$CHANGE_FIELDS\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-fields"
+      ]
+    },
+    {
+      "name": "721-state-locked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-fields",
+      "edits": [
+        {
+          "from": "if . == \"opened\" or . == \"locked\" then \"OPEN\"",
+          "to": "if . == \"opened\" then \"OPEN\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-fields"
+      ]
+    },
+    {
+      "name": "721-state-closed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-fields",
+      "edits": [
+        {
+          "from": "elif . == \"closed\" then \"CLOSED\" else \"MERGED\" end;",
+          "to": "else \"MERGED\" end;"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-fields"
+      ]
+    },
+    {
+      "name": "721-author-shape",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-fields",
+      "edits": [
+        {
+          "from": "author: {login: ($c.author.username? // null)},",
+          "to": "author: {login: ($c.author.username? // null), is_bot: false},"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-fields"
+      ]
+    },
+    {
+      "name": "721-floor-author",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-floor",
+      "edits": [
+        {
+          "from": "author: {login: ($c.author.username? // null)},",
+          "to": "author: {login: null},"
+        }
+      ],
+      "expect_fail": [
+        "gl-floor"
+      ]
+    },
+    {
+      "name": "721-body-null",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-fields",
+      "edits": [
+        {
+          "from": "body: ($c.description // \"\"),",
+          "to": "body: $c.description,"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-fields"
+      ]
+    },
+    {
+      "name": "721-merged-at-raw",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-fields",
+      "edits": [
+        {
+          "from": "else ($c.merged_at | ghtime) end),",
+          "to": "else $c.merged_at end),"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-fields"
+      ]
+    },
+    {
+      "name": "721-view-jq",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-fields",
+      "edits": [
+        {
+          "from": "  doc=\"$(render_change \"$change\" \"$json\")\" || exit 1\n  emit \"$doc\" \"$have_jq\" \"$jqf\"",
+          "to": "  doc=\"$(render_change \"$change\" \"$json\")\" || exit 1\n  emit \"$doc\" 0 \"\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-fields"
+      ]
+    },
+    {
+      "name": "721-change-wrong-iid",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": "jq -e --arg want \"$1\" '.iid == ($want | tonumber)'",
+          "to": "jq -e --arg want \"$1\" 'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-change-host",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": "    || fail \"GitLab returned a merge request this backend cannot read\"\n  check_hosts \"$1\"\n",
+          "to": "    || fail \"GitLab returned a merge request this backend cannot read\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-list-state",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": "'$want == \"\" or all(.[]; (.state | change_state) == $want)'",
+          "to": "'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-shape-title",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": "    all(.[]; (.iid | posint) and (.title | type) == \"string\"\n             and ((.description | type) == \"string\" or .description == null)\n             and (.state == \"opened\" or .state == \"locked\"",
+          "to": "    all(.[]; (.iid | posint)\n             and ((.description | type) == \"string\" or .description == null)\n             and (.state == \"opened\" or .state == \"locked\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-shape-description",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": "             and ((.description | type) == \"string\" or .description == null)\n             and (.state == \"opened\" or .state == \"locked\"",
+          "to": "             and (.state == \"opened\" or .state == \"locked\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-shape-state",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": "             and (.state == \"opened\" or .state == \"locked\" or .state == \"closed\" or .state == \"merged\")\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-shape-source",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": "and (.source_branch | type) == \"string\" ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-shape-target",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": " and (.target_branch | type) == \"string\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-shape-sha",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": "\n             and (.sha | type) == \"string\")' <<<\"$1\"",
+          "to": ")' <<<\"$1\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-shape-iid",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": "    all(.[]; (.iid | posint) and (.title | type) == \"string\"\n             and ((.description | type) == \"string\" or .description == null)\n             and (.state == \"opened\" or .state == \"locked\"",
+          "to": "    all(.[]; (.title | type) == \"string\"\n             and ((.description | type) == \"string\" or .description == null)\n             and (.state == \"opened\" or .state == \"locked\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-page-one-document",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": "if length == 1 and (.[0] | type) == \"array\" and",
+          "to": "if (.[0] | type) == \"array\" and"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-page-array",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": " and all(.[0][]; type == \"object\") then .[0]",
+          "to": " then .[0]"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-page-status",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": "out=\"$(glab api \"$path\" --method GET </dev/null)\" || fail \"GET $path failed\"",
+          "to": "out=\"$(glab api \"$path\" --method GET </dev/null)\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-page-no-method",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": "out=\"$(glab api \"$path\" --method GET </dev/null)\"",
+          "to": "out=\"$(glab api \"$path\" </dev/null)\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-branch-time",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": "| sort_by([(.created_at | ghtime), .iid])",
+          "to": "| sort_by([(.created_at), .iid])"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-limit-zero",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-limit",
+      "edits": [
+        {
+          "from": "  [ -n \"$limit\" ] || die \"change list: --limit 0 is not supported\"\n",
+          "to": "  [ -n \"$limit\" ] || limit=30\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-limit"
+      ]
+    },
+    {
+      "name": "721-limit-boundary",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-limit",
+      "edits": [
+        {
+          "from": "[ \"$limit\" -gt 100 ]",
+          "to": "[ \"$limit\" -ge 100 ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-limit"
+      ]
+    },
+    {
+      "name": "721-limit-over-single",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-limit",
+      "edits": [
+        {
+          "from": "[ \"$limit\" -gt 100 ]",
+          "to": "[ \"$limit\" -gt 1000 ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-limit"
+      ]
+    },
+    {
+      "name": "721-limit-cut",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-limit",
+      "edits": [
+        {
+          "from": "'.[0:($n | tonumber)][]'",
+          "to": "'.[]'"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-limit"
+      ]
+    },
+    {
+      "name": "721-branch-open-first",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-branch",
+      "edits": [
+        {
+          "from": "| ((map(select(.state == \"opened\" or .state == \"locked\")) | last) // last) // empty",
+          "to": "| last // empty"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-branch"
+      ]
+    },
+    {
+      "name": "721-branch-locked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-branch",
+      "edits": [
+        {
+          "from": "select(.state == \"opened\" or .state == \"locked\")",
+          "to": "select(.state == \"opened\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-branch"
+      ]
+    },
+    {
+      "name": "721-branch-newest",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-branch",
+      "edits": [
+        {
+          "from": "| sort_by([(.created_at | ghtime), .iid])",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-branch"
+      ]
+    },
+    {
+      "name": "721-branch-fork",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-branch",
+      "edits": [
+        {
+          "from": "\n                   and .source_project_id == .target_project_id) ]",
+          "to": ") ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-branch"
+      ]
+    },
+    {
+      "name": "721-cleanup-fork",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cleanup",
+      "edits": [
+        {
+          "from": "\n                   and .source_project_id == .target_project_id) ]",
+          "to": ") ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-cleanup"
+      ]
+    },
+    {
+      "name": "721-branch-ids",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-branch",
+      "edits": [
+        {
+          "from": "                   and (.source_project_id | type) == \"number\" and (.target_project_id | type) == \"number\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-branch"
+      ]
+    },
+    {
+      "name": "721-branch-name",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-branch",
+      "edits": [
+        {
+          "from": "select(.source_branch == $b\n",
+          "to": "select(true\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-branch"
+      ]
+    },
+    {
+      "name": "721-branch-encode",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-branch",
+      "edits": [
+        {
+          "from": "encoded=\"$(jq -rn --arg t \"$1\" '$t | @uri' | tr -d '\\r')\"",
+          "to": "encoded=\"$1\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-branch"
+      ]
+    },
+    {
+      "name": "721-branch-none",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-branch",
+      "edits": [
+        {
+          "from": "  [ -n \"$chosen\" ] || fail \"no merge request of this project has the branch '$1'\"\n",
+          "to": "  [ -n \"$chosen\" ] || exit 0\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-branch"
+      ]
+    },
+    {
+      "name": "721-branch-single",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-branch",
+      "edits": [
+        {
+          "from": "    change=\"$(branch_change \"$branch\")\" || exit 1\n    if needs_single \"$json\"; then",
+          "to": "    change=\"$(branch_change \"$branch\")\" || exit 1\n    if false; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-branch"
+      ]
+    },
+    {
+      "name": "721-needs-status",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-branch",
+      "edits": [
+        {
+          "from": "wants \"$1\" mergeStateStatus || ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-branch"
+      ]
+    },
+    {
+      "name": "721-needs-count",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-branch",
+      "edits": [
+        {
+          "from": " || wants \"$1\" changedFiles",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-branch"
+      ]
+    },
+    {
+      "name": "721-needs-rollup",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-branch",
+      "edits": [
+        {
+          "from": "wants \"$1\" statusCheckRollup || ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-branch"
+      ]
+    },
+    {
+      "name": "721-merge-commit-squash",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge-commit",
+      "edits": [
+        {
+          "from": "// $c.squash_commit_sha ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-merge-commit"
+      ]
+    },
+    {
+      "name": "721-merge-commit-head",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge-commit",
+      "edits": [
+        {
+          "from": " // $c.sha)} else null end),",
+          "to": ")} else null end),"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-merge-commit"
+      ]
+    },
+    {
+      "name": "721-merge-commit-open",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge-commit",
+      "edits": [
+        {
+          "from": "mergeCommit: (if $c.state == \"merged\" then",
+          "to": "mergeCommit: (if true then"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-merge-commit"
+      ]
+    },
+    {
+      "name": "721-contract-merge-commit",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-changes",
+      "edits": [
+        {
+          "from": "{oid: ($c.merge_commit_sha //",
+          "to": "{sha: ($c.merge_commit_sha //"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-changes"
+      ]
+    },
+    {
+      "name": "721-files-added",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-files",
+      "edits": [
+        {
+          "from": "(if .new_file then \"ADDED\" elif",
+          "to": "(if false then \"ADDED\" elif"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-files"
+      ]
+    },
+    {
+      "name": "721-files-deleted",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-files",
+      "edits": [
+        {
+          "from": "elif .deleted_file then \"DELETED\"",
+          "to": "elif false then \"DELETED\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-files"
+      ]
+    },
+    {
+      "name": "721-files-renamed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-files",
+      "edits": [
+        {
+          "from": "elif .renamed_file then \"RENAMED\"",
+          "to": "elif false then \"RENAMED\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-files"
+      ]
+    },
+    {
+      "name": "721-files-header",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-files",
+      "edits": [
+        {
+          "from": "(if $h == null then [] else $l[$h + 1:] end) as $body",
+          "to": "$l as $body"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-files"
+      ]
+    },
+    {
+      "name": "721-files-no-hunk",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-files",
+      "edits": [
+        {
+          "from": "(if $h == null then [] else $l[$h + 1:] end)",
+          "to": "(if $h == null then $l else $l[$h + 1:] end)"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-files"
+      ]
+    },
+    {
+      "name": "721-files-empty",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-files",
+      "edits": [
+        {
+          "from": "(.diff == \"\" or .collapsed == true",
+          "to": "(.collapsed == true"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-files"
+      ]
+    },
+    {
+      "name": "721-files-collapsed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-files",
+      "edits": [
+        {
+          "from": " or .collapsed == true or",
+          "to": " or"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-files"
+      ]
+    },
+    {
+      "name": "721-files-large",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-files",
+      "edits": [
+        {
+          "from": " or .too_large == true) as $unread",
+          "to": ") as $unread"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-files"
+      ]
+    },
+    {
+      "name": "721-files-shape",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-files",
+      "edits": [
+        {
+          "from": "  if all(.[]; (.new_path | type)",
+          "to": "  if true or all(.[]; (.new_path | type)"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-files"
+      ]
+    },
+    {
+      "name": "721-count-shape",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-count",
+      "edits": [
+        {
+          "from": "if type == \"string\" and test(\"\\\\A[0-9]+\\\\z\") then tonumber else null end",
+          "to": "if type == \"string\" then ((.[0:1] | tonumber?) // 0) else null end"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-count"
+      ]
+    },
+    {
+      "name": "721-state-mergeable",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-merge-state",
+      "edits": [
+        {
+          "from": "if . == \"mergeable\" then \"CLEAN\"",
+          "to": "if . == \"never\" then \"CLEAN\""
+        }
+      ],
+      "expect_fail": [
+        "gl-merge-state"
+      ]
+    },
+    {
+      "name": "721-state-conflict",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-merge-state",
+      "edits": [
+        {
+          "from": "elif . == \"conflict\" then",
+          "to": "elif . == \"never\" then"
+        }
+      ],
+      "expect_fail": [
+        "gl-merge-state"
+      ]
+    },
+    {
+      "name": "721-state-rebase",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-merge-state",
+      "edits": [
+        {
+          "from": "elif . == \"need_rebase\" then",
+          "to": "elif . == \"never\" then"
+        }
+      ],
+      "expect_fail": [
+        "gl-merge-state"
+      ]
+    },
+    {
+      "name": "721-state-unchecked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-merge-state",
+      "edits": [
+        {
+          "from": "elif . == \"unchecked\" or ",
+          "to": "elif "
+        }
+      ],
+      "expect_fail": [
+        "gl-merge-state"
+      ]
+    },
+    {
+      "name": "721-state-checking",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-merge-state",
+      "edits": [
+        {
+          "from": " or . == \"checking\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-merge-state"
+      ]
+    },
+    {
+      "name": "721-state-preparing",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-merge-state",
+      "edits": [
+        {
+          "from": " or . == \"preparing\" or . == \"approvals_syncing\"",
+          "to": " or . == \"approvals_syncing\""
+        }
+      ],
+      "expect_fail": [
+        "gl-merge-state"
+      ]
+    },
+    {
+      "name": "721-state-approvals",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-merge-state",
+      "edits": [
+        {
+          "from": " or . == \"approvals_syncing\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-merge-state"
+      ]
+    },
+    {
+      "name": "721-state-unlisted",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-merge-state",
+      "edits": [
+        {
+          "from": "else \"BLOCKED\" end;",
+          "to": "else \"CLEAN\" end;"
+        }
+      ],
+      "expect_fail": [
+        "gl-merge-state"
+      ]
+    },
+    {
+      "name": "721-state-absent",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-merge-state",
+      "edits": [
+        {
+          "from": "      || fail \"GitLab gave no detailed_merge_status for merge request $number\"\n",
+          "to": "      || :\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-merge-state"
+      ]
+    },
+    {
+      "name": "721-state-always-required",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-merge-state",
+      "edits": [
+        {
+          "from": "  if wants \"$fields\" mergeStateStatus; then\n",
+          "to": "  if true; then\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-merge-state"
+      ]
+    },
+    {
+      "name": "721-status-success",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "if $status == \"success\" then \"SUCCESS\"",
+          "to": "if $status == \"never\" then \"SUCCESS\""
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-status-allowed-failed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "elif $allowed and ($status == \"failed\" or ",
+          "to": "elif $allowed and ("
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-status-allowed-canceled",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "($status == \"failed\" or $status == \"canceled\") then \"NEUTRAL\"",
+          "to": "($status == \"failed\") then \"NEUTRAL\""
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-status-failed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "elif $status == \"failed\" then \"FAILURE\"",
+          "to": "elif false then \"FAILURE\""
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-status-canceled",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "elif $status == \"canceled\" then \"CANCELLED\"",
+          "to": "elif false then \"CANCELLED\""
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-status-skipped",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "elif $status == \"skipped\" or ",
+          "to": "elif "
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-status-manual",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": " or ($allowed and $status == \"manual\")",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-status-manual-required",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "($allowed and $status == \"manual\")",
+          "to": "($status == \"manual\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-status-running",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "elif $status == \"running\" or ",
+          "to": "elif "
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-status-canceling",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": " or $status == \"canceling\" then \"IN_PROGRESS\"",
+          "to": " then \"IN_PROGRESS\""
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-status-unknown",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "else \"PENDING\" end;",
+          "to": "else \"SKIPPED\" end;"
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-bucket-pass",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "if . == \"SUCCESS\" then \"pass\"",
+          "to": "if . == \"never\" then \"pass\""
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-bucket-fail",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "elif . == \"FAILURE\" then \"fail\"",
+          "to": "elif false then \"fail\""
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-bucket-cancel",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "elif . == \"CANCELLED\" then \"cancel\"",
+          "to": "elif false then \"cancel\""
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-bucket-neutral",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "elif . == \"NEUTRAL\" or ",
+          "to": "elif "
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-bucket-skipped",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": " or . == \"SKIPPED\" then \"skipping\"",
+          "to": " then \"skipping\""
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-rollup-running",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "if $s == \"IN_PROGRESS\" or ",
+          "to": "if "
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-rollup-pending",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": " or $s == \"PENDING\" then {name",
+          "to": " then {name"
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-status-rollup",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-status",
+      "edits": [
+        {
+          "from": "status: \"COMPLETED\", conclusion: $s} end;",
+          "to": "status: \"COMPLETED\", conclusion: \"SUCCESS\"} end;"
+        }
+      ],
+      "expect_fail": [
+        "gl-status"
+      ]
+    },
+    {
+      "name": "721-allow-failure",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "allowed: (.allow_failure == true)",
+          "to": "allowed: true"
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-jobs-shape-name",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "(.id | posint) and (.name | type) == \"string\" and ",
+          "to": "(.id | posint) and "
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-jobs-shape-status",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": " and (.name | type) == \"string\" and (.status | type) == \"string\")' <<<\"$jobs\"",
+          "to": " and (.name | type) == \"string\")' <<<\"$jobs\""
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-jobs-shape-id",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "all(.[]; (.id | posint) and (.name | type)",
+          "to": "all(.[]; (.name | type)"
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-jobs-host",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "  check_hosts \"$jobs\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-checks-fields",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-check-status",
+      "edits": [
+        {
+          "from": "map(with_entries(select(.key as $x | $f | index($x))))",
+          "to": "."
+        }
+      ],
+      "expect_fail": [
+        "gl-check-status"
+      ]
+    },
+    {
+      "name": "721-head-key",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-head-pipeline",
+      "edits": [
+        {
+          "from": "jq -e 'has(\"head_pipeline\")' <<<\"$change\"",
+          "to": "jq -e 'true' <<<\"$change\""
+        }
+      ],
+      "expect_fail": [
+        "gl-head-pipeline"
+      ]
+    },
+    {
+      "name": "721-head-null-listed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-head-pipeline",
+      "edits": [
+        {
+          "from": "      echo \"$PENDING_PIPELINE\"\n    else\n      echo null",
+          "to": "      echo null\n    else\n      echo null"
+        }
+      ],
+      "expect_fail": [
+        "gl-head-pipeline"
+      ]
+    },
+    {
+      "name": "721-head-null-any",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-head-pipeline",
+      "edits": [
+        {
+          "from": "any(.[]; .sha == $c.sha)",
+          "to": "any(.[]; true)"
+        }
+      ],
+      "expect_fail": [
+        "gl-head-pipeline"
+      ]
+    },
+    {
+      "name": "721-head-null-first",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-head-pipeline",
+      "edits": [
+        {
+          "from": "any(.[]; .sha == $c.sha)",
+          "to": ".[0].sha? == $c.sha"
+        }
+      ],
+      "expect_fail": [
+        "gl-head-pipeline"
+      ]
+    },
+    {
+      "name": "721-head-listed-shape",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-head-pipeline",
+      "edits": [
+        {
+          "from": "'all(.[]; (.sha | type) == \"string\")' <<<\"$listed\"",
+          "to": "'true' <<<\"$listed\""
+        }
+      ],
+      "expect_fail": [
+        "gl-head-pipeline"
+      ]
+    },
+    {
+      "name": "721-head-shape-id",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-head-pipeline",
+      "edits": [
+        {
+          "from": ".head_pipeline | (.id | posint) and ",
+          "to": ".head_pipeline | "
+        }
+      ],
+      "expect_fail": [
+        "gl-head-pipeline"
+      ]
+    },
+    {
+      "name": "721-head-shape-sha",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-head-pipeline",
+      "edits": [
+        {
+          "from": " and (.sha | test(\"\\\\A[0-9a-f]+\\\\z\"))",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-head-pipeline"
+      ]
+    },
+    {
+      "name": "721-head-shape-status",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-head-pipeline",
+      "edits": [
+        {
+          "from": " and (.status | type) == \"string\"' \\\n    <<<\"$change\"",
+          "to": "' \\\n    <<<\"$change\""
+        }
+      ],
+      "expect_fail": [
+        "gl-head-pipeline"
+      ]
+    },
+    {
+      "name": "721-head-stale",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-head-pipeline",
+      "edits": [
+        {
+          "from": "jq -e '.head_pipeline.sha == .sha' <<<\"$change\"",
+          "to": "jq -e 'true' <<<\"$change\""
+        }
+      ],
+      "expect_fail": [
+        "gl-head-pipeline"
+      ]
+    },
+    {
+      "name": "721-head-merge-ref",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-head-pipeline",
+      "edits": [
+        {
+          "from": "'.head_pipeline.ref == $ref'",
+          "to": "'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-head-pipeline"
+      ]
+    },
+    {
+      "name": "721-head-parent",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-head-pipeline",
+      "edits": [
+        {
+          "from": "any(.parent_ids[]?; . == $c.sha)",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "gl-head-pipeline"
+      ]
+    },
+    {
+      "name": "721-head-parents-string",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-head-pipeline",
+      "edits": [
+        {
+          "from": "any(.parent_ids[]?; . == $c.sha)",
+          "to": "(.parent_ids // \"\" | index($c.sha)) != null"
+        }
+      ],
+      "expect_fail": [
+        "gl-head-pipeline"
+      ]
+    },
+    {
+      "name": "721-head-commit-capture",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-head-pipeline",
+      "edits": [
+        {
+          "from": "commits/$sha\")\" || exit 1",
+          "to": "commits/$sha\")\""
+        }
+      ],
+      "expect_fail": [
+        "gl-head-pipeline"
+      ]
+    },
+    {
+      "name": "721-head-jobs-none",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-head-pipeline",
+      "edits": [
+        {
+          "from": "  if [ -n \"$id\" ]; then\n    jobs=",
+          "to": "  if true; then\n    jobs="
+        }
+      ],
+      "expect_fail": [
+        "gl-head-pipeline"
+      ]
+    },
+    {
+      "name": "721-rollup-none",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-head-pipeline",
+      "edits": [
+        {
+          "from": "'if . == null then [] else [rollup_entry] end'",
+          "to": "'[rollup_entry]'"
+        }
+      ],
+      "expect_fail": [
+        "gl-head-pipeline"
+      ]
+    },
+    {
+      "name": "721-pipeline-row",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-failed-pipeline",
+      "edits": [
+        {
+          "from": "    | [ {name: \"pipeline\", status: $p.status, link: $p.url, allowed: false},\n        ($jobs[]",
+          "to": "    | [ ($jobs[]"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-failed-pipeline"
+      ]
+    },
+    {
+      "name": "721-text-fail",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-text",
+      "edits": [
+        {
+          "from": "'if any(.[]; .bucket == \"fail\" or ",
+          "to": "'if any(.[]; "
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-text"
+      ]
+    },
+    {
+      "name": "721-text-cancel",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-text",
+      "edits": [
+        {
+          "from": " or .bucket == \"cancel\") then 1",
+          "to": ") then 1"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-text"
+      ]
+    },
+    {
+      "name": "721-text-pending",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-text",
+      "edits": [
+        {
+          "from": "then 8 else 0 end'",
+          "to": "then 0 else 0 end'"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-text"
+      ]
+    },
+    {
+      "name": "721-text-order",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-text",
+      "edits": [
+        {
+          "from": "'if any(.[]; .bucket == \"fail\" or .bucket == \"cancel\") then 1 elif any(.[]; .bucket == \"pending\") then 8 else 0 end'",
+          "to": "'if any(.[]; .bucket == \"pending\") then 8 elif any(.[]; .bucket == \"fail\" or .bucket == \"cancel\") then 1 else 0 end'"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-text"
+      ]
+    },
+    {
+      "name": "721-text-stderr",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-text",
+      "edits": [
+        {
+          "from": "  printf '%s\\n' \"$out\" >&2\n",
+          "to": "  printf '%s\\n' \"$out\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-text"
+      ]
+    },
+    {
+      "name": "721-text-printable",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-text",
+      "edits": [
+        {
+          "from": "if . < 32 or (",
+          "to": "if ("
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-text"
+      ]
+    },
+    {
+      "name": "721-text-printable-del",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-text",
+      "edits": [
+        {
+          "from": "(. >= 127 and . < 160)",
+          "to": "(. >= 128 and . < 160)"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-text"
+      ]
+    },
+    {
+      "name": "721-text-printable-link",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-text",
+      "edits": [
+        {
+          "from": "\\(.link | printable)",
+          "to": "\\(.link)"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-text"
+      ]
+    },
+    {
+      "name": "721-text-none",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-text",
+      "edits": [
+        {
+          "from": "  if [ \"$rows\" = \"none\" ]; then\n    echo none\n",
+          "to": "  if [ \"$rows\" = \"none\" ]; then\n    :\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-text"
+      ]
+    },
+    {
+      "name": "721-contract-checks",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-checks",
+      "edits": [
+        {
+          "from": "  if [ \"$rows\" = \"none\" ]; then\n    echo none\n",
+          "to": "  if [ \"$rows\" = \"none\" ]; then\n    echo '[]'\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-checks"
+      ]
+    },
+    {
+      "name": "721-watch-once",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-watch",
+      "edits": [
+        {
+          "from": "; then break; fi\n",
+          "to": "; then :; fi\n    break\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-watch"
+      ]
+    },
+    {
+      "name": "721-watch-interval",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-watch",
+      "edits": [
+        {
+          "from": "sleep 10 ||",
+          "to": "sleep 30 ||"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-watch"
+      ]
+    },
+    {
+      "name": "721-watch-exit",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-watch",
+      "edits": [
+        {
+          "from": ".bucket == \"skipping\")' <<<\"$rows\" >/dev/null 2>&1 || exit 1",
+          "to": ".bucket == \"skipping\")' <<<\"$rows\" >/dev/null 2>&1 || :"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-watch"
+      ]
+    },
+    {
+      "name": "721-watch-pending-exit",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-watch",
+      "edits": [
+        {
+          "from": "all(.[]; .bucket == \"pass\" or .bucket == \"skipping\")",
+          "to": "all(.[]; .bucket != \"fail\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-watch"
+      ]
+    },
+    {
+      "name": "721-watch-skipping",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-watch",
+      "edits": [
+        {
+          "from": " or .bucket == \"skipping\")'",
+          "to": ")'"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-watch"
+      ]
+    },
+    {
+      "name": "721-watch-sleep-status",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-watch",
+      "edits": [
+        {
+          "from": "sleep 10 || fail \"could not wait for the next read\"",
+          "to": "sleep 10"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-watch"
+      ]
+    },
+    {
+      "name": "721-watch-none",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-watch",
+      "edits": [
+        {
+          "from": "    [ \"$rows\" != \"none\" ] || fail \"no checks reported on the '$branch' branch\"\n",
+          "to": "    [ \"$rows\" != \"none\" ] || exit 0\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-watch"
+      ]
+    },
+    {
+      "name": "721-runs-sha",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "select(.sha == $sha and .source",
+          "to": "select(.source"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-source",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": " and .source == \"push\") ]",
+          "to": ") ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-cut",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "| .[0:($limit | tonumber)]\n    | map(.status as $s",
+          "to": "| map(.status as $s"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-limit-zero",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "  [ -n \"$limit\" ] || die \"ci runs: --limit 0 is not supported\"\n",
+          "to": "  [ -n \"$limit\" ] || limit=1\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-fields",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "  check_fields \"ci runs\" \"$json\" \"databaseId status conclusion url\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-host",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "  check_hosts \"$all\"\n  # The same",
+          "to": "  # The same"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-shape-id",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "'all(.[]; (.id | posint) and (.sha | type) == \"string\" and (.source",
+          "to": "'all(.[]; (.sha | type) == \"string\" and (.source"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-shape-sha",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "(.id | posint) and (.sha | type) == \"string\" and (.source",
+          "to": "(.id | posint) and (.source"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-shape-source",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": " and (.source | type) == \"string\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-shape-status",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "(.source | type) == \"string\" and (.status | type) == \"string\")' <<<\"$all\"",
+          "to": "(.source | type) == \"string\")' <<<\"$all\""
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-completed-success",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "status: (if $s == \"success\" or ",
+          "to": "status: (if "
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-completed-failed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "or $s == \"failed\" or $s == \"canceled\" or",
+          "to": "or $s == \"canceled\" or"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-completed-canceled",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "or $s == \"canceled\" or $s == \"skipped\" then \"completed\"",
+          "to": "or $s == \"skipped\" then \"completed\""
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-completed-skipped",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": " or $s == \"skipped\" then \"completed\"",
+          "to": " then \"completed\""
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-running",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "elif $s == \"running\" or ",
+          "to": "elif "
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-canceling",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": " or $s == \"canceling\" then \"in_progress\"",
+          "to": " then \"in_progress\""
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-waiting",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "elif $s == \"manual\" then \"waiting\"",
+          "to": "elif false then \"waiting\""
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-success",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "then \"success\"\n",
+          "to": "then \"\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-failure",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "then \"failure\"\n",
+          "to": "then \"\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-cancelled",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "then \"cancelled\"\n",
+          "to": "then \"\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-skipped",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "then \"skipped\"\n",
+          "to": "then \"\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-runs-jq",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "|| fail \"could not build the run list\"\n  emit \"$doc\" \"$have_jq\" \"$jqf\"",
+          "to": "|| fail \"could not build the run list\"\n  emit \"$doc\" 0 \"\""
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-contract-ci",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-ci",
+      "edits": [
+        {
+          "from": "{ databaseId: (.id | floor),",
+          "to": "{ databaseId: (.id | tostring),"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-ci"
+      ]
+    },
+    {
+      "name": "721-log-failed-only",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-run-log",
+      "edits": [
+        {
+          "from": "select(.status == \"failed\") | \"\\(.id | floor)",
+          "to": "\"\\(.id | floor)"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-run-log"
+      ]
+    },
+    {
+      "name": "721-log-none",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-run-log",
+      "edits": [
+        {
+          "from": "    echo \"forge-gitlab.sh: pipeline $1 has no failed job\" >&2\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-run-log"
+      ]
+    },
+    {
+      "name": "721-log-newline",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-run-log",
+      "edits": [
+        {
+          "from": "      *) trace=\"$trace\"$'\\n' ;;\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-run-log"
+      ]
+    },
+    {
+      "name": "721-log-trailing",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-run-log",
+      "edits": [
+        {
+          "from": "trace=\"${trace%x}\"",
+          "to": "trace=\"$(printf '%s' \"${trace%x}\")\""
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-run-log"
+      ]
+    },
+    {
+      "name": "721-log-printable",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-run-log",
+      "edits": [
+        {
+          "from": "\\t\\(.name | printable)\"' <<<\"$jobs\"",
+          "to": "\\t\\(.name)\"' <<<\"$jobs\""
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-run-log"
+      ]
+    },
+    {
+      "name": "721-log-capture",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-run-log",
+      "edits": [
+        {
+          "from": "jobs/$job/trace\" && printf x)\" || exit 1",
+          "to": "jobs/$job/trace\" && printf x)\""
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-run-log"
+      ]
+    },
+    {
+      "name": "721-text-no-method",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-run-log",
+      "edits": [
+        {
+          "from": "glab api \"$path\" --method GET </dev/null || fail",
+          "to": "glab api \"$path\" </dev/null || fail"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-run-log"
+      ]
+    },
+    {
+      "name": "721-text-status",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-run-log",
+      "edits": [
+        {
+          "from": "glab api \"$path\" --method GET </dev/null || fail \"GET $path failed\"",
+          "to": "glab api \"$path\" --method GET </dev/null || true"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-run-log"
+      ]
+    },
+    {
+      "name": "721-live-kind-head",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-probe",
+      "edits": [
+        {
+          "from": "if $r == \"refs/merge-requests/\\($n)/head\"",
+          "to": "if $r == \"refs/merge-requests/\\($n)/none\""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-probe"
+      ]
+    },
+    {
+      "name": "721-live-kind-merged",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-probe",
+      "edits": [
+        {
+          "from": "elif $r == \"refs/merge-requests/\\($n)/merge\"",
+          "to": "elif false"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-probe"
+      ]
+    },
+    {
+      "name": "721-live-kind-branch",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-probe",
+      "edits": [
+        {
+          "from": "elif $r == $branch then \"branch\"",
+          "to": "elif false then \"branch\""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-probe"
+      ]
+    },
+    {
+      "name": "721-live-kind-none",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-probe",
+      "edits": [
+        {
+          "from": "elif .head_pipeline == null then \"none\"",
+          "to": "elif .head_pipeline == null then \"other\""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-probe"
+      ]
+    },
+    {
+      "name": "721-live-free-note",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-probe",
+      "edits": [
+        {
+          "from": "say \"  note  probe merge-request-pipeline: a Free instance can only show branch, merge-request or none, so merged-result stays unmeasured there\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-probe"
+      ]
+    },
+    {
+      "name": "721-live-head-sha",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-probe",
+      "edits": [
+        {
+          "from": "holds \"$work/mr\" '.head_pipeline.sha == .sha'",
+          "to": "holds \"$work/mr\" 'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-probe"
+      ]
+    },
+    {
+      "name": "721-live-parent",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-probe",
+      "edits": [
+        {
+          "from": "'any(.parent_ids[]; . == $head)'",
+          "to": "'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-probe"
+      ]
+    },
+    {
+      "name": "721-live-ci-put",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-probe",
+      "edits": [
+        {
+          "from": "write_ci POST \"$base\" || write_ci PUT \"$base\" || return 1",
+          "to": "write_ci POST \"$base\" || return 1"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-probe"
+      ]
+    },
+    {
+      "name": "721-live-close",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-probe",
+      "edits": [
+        {
+          "from": "glab api \"projects/$enc/merge_requests/$mr_iid\" --method PUT -f state_event=close",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-probe"
+      ]
+    },
+    {
+      "name": "721-live-branch-left",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-probe",
+      "edits": [
+        {
+          "from": "--method DELETE </dev/null >\"$work/cleanup\" 2>&1 || left=1\n  mr_branch=\"\"",
+          "to": "--method DELETE </dev/null >\"$work/cleanup\" 2>&1 || true\n  mr_branch=\"\""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-probe"
+      ]
+    },
+    {
+      "name": "721-live-cancel",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-probe",
+      "edits": [
+        {
+          "from": "glab api \"projects/$enc/pipelines/$id/cancel\" --method POST",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-probe"
+      ]
+    },
+    {
+      "name": "721-log-jobs-capture",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-run-log",
+      "edits": [
+        {
+          "from": "jobs=\"$(pipeline_jobs \"$1\")\" || exit 1",
+          "to": "jobs=\"$(pipeline_jobs \"$1\")\""
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-run-log"
+      ]
+    },
+    {
+      "name": "721-log-empty-trace",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-run-log",
+      "edits": [
+        {
+          "from": "      \"\"|*$'\\n') ;;\n",
+          "to": "      *$'\\n') ;;\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-run-log"
+      ]
+    },
+    {
+      "name": "721-watch-rows-capture",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-watch",
+      "edits": [
+        {
+          "from": "    rows=\"$(change_rows \"$change\" \"$number\")\" || exit 1\n    [ \"$rows\" != \"none\" ]",
+          "to": "    rows=\"$(change_rows \"$change\" \"$number\")\"\n    [ \"$rows\" != \"none\" ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-watch"
+      ]
+    },
+    {
+      "name": "721-lazy-files",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-fields",
+      "edits": [
+        {
+          "from": "if wants \"$fields\" files; then",
+          "to": "if true; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-fields"
+      ]
+    },
+    {
+      "name": "721-lazy-rollup",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-fields",
+      "edits": [
+        {
+          "from": "if wants \"$fields\" statusCheckRollup; then",
+          "to": "if true; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-fields"
+      ]
+    },
+    {
+      "name": "721-checks-unknown-field",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-fields",
+      "edits": [
+        {
+          "from": "    check_fields \"change checks\" \"$fields\" \"name state bucket link\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-fields"
+      ]
+    },
+    {
+      "name": "721-list-open-word",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-limit",
+      "edits": [
+        {
+          "from": "open) state=\"opened\"; want=\"OPEN\" ;;",
+          "to": "open) want=\"OPEN\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-limit"
+      ]
+    },
+    {
+      "name": "721-list-merged-want",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-refusals",
+      "edits": [
+        {
+          "from": "    merged) want=\"MERGED\" ;;\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-refusals"
+      ]
+    },
+    {
+      "name": "721-list-limit-strip",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-limit",
+      "edits": [
+        {
+          "from": "  while [ \"${limit#0}\" != \"$limit\" ]; do limit=\"${limit#0}\"; done\n  [ -n \"$limit\" ] || die \"change list",
+          "to": "  [ -n \"$limit\" ] || die \"change list"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-limit"
+      ]
+    },
+    {
+      "name": "721-runs-limit-strip",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-runs",
+      "edits": [
+        {
+          "from": "  while [ \"${limit#0}\" != \"$limit\" ]; do limit=\"${limit#0}\"; done\n  [ -n \"$limit\" ] || die \"ci runs",
+          "to": "  [ -n \"$limit\" ] || die \"ci runs"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-runs"
+      ]
+    },
+    {
+      "name": "721-live-list-head",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-probe",
+      "edits": [
+        {
+          "from": "'add | any(.[]; .sha == $head)'",
+          "to": "'add | any(.[]; true)'"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-probe"
+      ]
+    },
+    {
+      "name": "721-live-nothing-made",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-silent",
+      "edits": [
+        {
+          "from": "  [ -n \"$mr_branch\" ] || return 0\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-silent"
+      ]
+    },
+    {
+      "name": "721-info-capture",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-partial-answer",
+      "edits": [
+        {
+          "from": "project=\"$(read_project)\" || exit 1",
+          "to": "project=\"$(read_project)\""
+        }
+      ],
+      "expect_fail": [
+        "gl-partial-answer"
+      ]
     }
   ]
 }

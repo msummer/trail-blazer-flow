@@ -381,3 +381,42 @@ appears in the events, `source_commit` on a close by commit, and GitLab 16.0. `d
 checks the first. If one of the others is wrong, an older instance's answer fails the verb, a close by
 commit reads `NOT_PLANNED`, or (a deleted label that keeps its name) nothing changes.
 
+## Amendment 2026-12-25: the GitLab backend reads changes and CI (#721)
+
+This part adds `change list`, `change view`, `change checks`, `ci runs` and `ci run-log` to
+`bin/forge-gitlab.sh`. "The GitLab mapping" in `docs/reference/forge.md` holds the fields and the
+status tables; this amendment records where they settle or depart from the decisions above.
+
+**Decision 7, changes.** A change is a merge request and its number is the `iid`. Fifteen fields are
+accepted and no other. `author` has no `is_bot`, `statusCheckRollup` is the head pipeline alone, and
+`files` can be shorter than `changedFiles` under GitLab's diff limits, which a caller detects by
+comparing the two. `change view --branch` counts only a merge request whose source project is the
+target project, because the cleanup deletes a local branch on `MERGED`.
+
+**Decision 7, checks.** The first check row is the pipeline itself, so the verdict does not depend on
+whether the jobs list includes trigger jobs. A status that is not known reads `pending`, and a
+merge status that is not known reads `BLOCKED`. A change has no checks only when `head_pipeline` is
+`null` and the merge request's pipeline list has none for the head commit; a missing `head_pipeline`
+key, which means the user may not view the pipelines, fails the verb.
+
+**CI runs.** `ci runs` accepts `--workflow` and does not filter on it, because GitLab has no named
+workflows.
+
+**The host, empty lists.** An empty list carries no `web_url`, so for it the backend reads
+`projects/:id` once and checks that project's host. This adds one read to an empty answer, the stop
+switch's usual one.
+
+**Probes.** Merge request pipelines: **not run**; `dev/live/gitlab-read.sh` has the probe. Merged
+results pipelines are a Premium feature, so a Free instance cannot show that kind. Also not confirmed
+against a live GitLab, each with what follows if the assumption is wrong:
+
+| Assumption | If wrong |
+|---|---|
+| `glab api` prints a job trace (plain text) unchanged | `ci run-log` fails, or its text is altered; no script decides on it |
+| a merged results commit has the head commit as a parent | the change reads `pending` for good |
+| `head_pipeline.sha` is the head commit for a merge request pipeline | it reads `pending` |
+| `merge_commit_sha` or `squash_commit_sha` is set under fast-forward with squash | `mergeCommit` names the source head, which is not on the default branch |
+| `…/diffs` exists in GitLab 16.0 | any call asking for `files` fails |
+| before GitLab 18.4 an excluded diff is an empty `diff` | counts could be too low, so a file could look add-only; the merge floor's own diff check of the lessons file still applies |
+| a merge request carries numeric `source_project_id` and `target_project_id` | no branch matches, so the local branch is kept |
+

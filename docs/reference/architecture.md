@@ -37,7 +37,7 @@
 │   ├── find-planning-work.sh
 │   ├── forge.sh                   # the forge layer's dispatcher: validates a verb, chooses the backend, runs it (ADR 0003, #689) — see forge.md
 │   ├── forge-github.sh            # the GitHub backend, run only by forge.sh from its own directory; never granted or gated by itself (#689)
-│   ├── forge-gitlab.sh            # the GitLab backend (experimental): six read verbs through `glab api`, run only by forge.sh; never granted or gated by itself (#720)
+│   ├── forge-gitlab.sh            # the GitLab backend (experimental): read verbs through `glab api`, run only by forge.sh; never granted or gated by itself (#720, #721)
 │   ├── setup-labels.sh            # creates the workflow labels (run once per repo)
 │   ├── find-implementation-work.sh
 │   ├── harness-status.sh          # who acts next: harness queues vs. items waiting on the human

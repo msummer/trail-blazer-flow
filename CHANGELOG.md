@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #721: the experimental GitLab backend reads merge requests, checks, CI runs and job logs, and an
+  empty list is now believed only from the expected host. No consumer step; the GitHub path is
+  unchanged.
 - #720: the GitLab backend caches member roles for one run, in a private directory that
   `harness-status.sh` makes and removes, so one run looks each user up once. No consumer step.
 - #720: experimental GitLab backend, `bin/forge-gitlab.sh`, with the six read verbs planning

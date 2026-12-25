@@ -2,10 +2,17 @@
 #
 # gitlab-read.sh — the opt-in live suite for the GitLab read verbs (docs/reference/forge.md, "The
 # GitLab mapping"). It runs bin/forge.sh against a real GitLab project that you can throw away: it
-# creates two issues, a note and label events, checks each verb and what the fake glab in
+# creates two issues, a note and label events, then a branch holding a CI file with a push job and a
+# merge request job, and a merge request from it. It checks each verb and what the fake glab in
 # dev/planning-tests.sh assumes about the server, then deletes the issues (or closes them when it
-# may not delete) and tries to delete the labels it made. It never runs in CI, and no CI step names
-# it.
+# may not delete), tries to delete the labels it made, cancels the pipelines, and removes the merge
+# request (or closes it) and the branch. It never runs in CI, and no CI step names it. No runner is
+# needed.
+#
+# The merge request pipeline probe has NOT been run: no result of it is recorded anywhere. It prints
+# the head pipeline's kind as one of branch, merge-request, merged-result, none or other. Merged
+# results pipelines are a Premium feature, so a Free instance can only show branch, merge-request or
+# none, and the merged results path stays unmeasured there.
 #
 # Usage:
 #   TBF_LIVE_GITLAB_HOST=<host[:port]> TBF_LIVE_GITLAB_PROJECT=<group/project> \
@@ -106,10 +113,33 @@ remove_seeded() {
     say "  note  cleanup: the seeded issues could not all be deleted; those were closed"
   fi
 }
-trap 'remove_seeded; rm -rf "$work"' EXIT
+mr_branch=""
+mr_iid=""
+# remove_change — cancels the probe's pipelines, then removes its merge request (or closes it) and
+# its branch.
+remove_change() {
+  local id left=0
+  [ -n "$mr_branch" ] || return 0
+  : >"$work/ids"
+  if get "projects/$enc/pipelines?ref=$mr_branch" "$work/cleanup"; then jq -r '.[].id' "$work/cleanup" >>"$work/ids"; fi
+  if [ -n "$mr_iid" ] && get "projects/$enc/merge_requests/$mr_iid/pipelines" "$work/cleanup"; then
+    jq -r '.[].id' "$work/cleanup" >>"$work/ids"
+  fi
+  for id in $(tr -d '\r' <"$work/ids"); do
+    glab api "projects/$enc/pipelines/$id/cancel" --method POST </dev/null >"$work/cleanup" 2>&1 || true
+  done
+  if [ -n "$mr_iid" ] && ! glab api "projects/$enc/merge_requests/$mr_iid" --method DELETE </dev/null >"$work/cleanup" 2>&1; then
+    glab api "projects/$enc/merge_requests/$mr_iid" --method PUT -f state_event=close </dev/null >"$work/cleanup" 2>&1 || left=1
+  fi
+  glab api "projects/$enc/repository/branches/$mr_branch" --method DELETE </dev/null >"$work/cleanup" 2>&1 || left=1
+  mr_branch=""
+  [ "$left" -eq 0 ] || failed cleanup "the probe's merge request or branch could not be removed"
+}
+trap 'remove_change; remove_seeded; rm -rf "$work"' EXIT
 trap 'exit 1' INT TERM
 
 finish() {
+  remove_change
   remove_seeded
   if [ "$fails" -eq 0 ]; then
     say "gitlab live suite: every check passed"
@@ -272,5 +302,140 @@ not_found() {
   ! get "projects/$enc/issues/999999999" "$work/missing"
 }
 check assumption-not-found "glab api exited 0 for an issue that does not exist" not_found
+
+# --- the merge request and its pipelines ----------------------------------------------------------
+
+cat >"$work/ci.yml" <<'EOF'
+push-job:
+  script: [echo push]
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push"'
+merge-request-job:
+  script: [echo merge-request]
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+EOF
+# write_ci METHOD BASE — the CI file committed on the probe's branch, made from BASE.
+write_ci() {
+  glab api "projects/$enc/repository/files/.gitlab-ci.yml" --method "$1" -f "branch=$mr_branch" -f "start_branch=$2" \
+    -f "content=$(cat "$work/ci.yml")" -f "commit_message=$run_label ci" </dev/null >"$work/put"
+}
+seed_change() {
+  local base
+  base="$(jq -r '.default_branch' "$work/project" | tr -d '\r')" || return 1
+  mr_branch="$run_label-mr"
+  # POST creates the file; a project that already has one needs PUT.
+  write_ci POST "$base" || write_ci PUT "$base" || return 1
+  glab api "projects/$enc/merge_requests" --method POST -f "source_branch=$mr_branch" -f "target_branch=$base" \
+    -f "title=$run_label" </dev/null >"$work/new" || return 1
+  mr_iid="$(jq -r '.iid | floor' "$work/new" | tr -d '\r')" || return 1
+  case "$mr_iid" in ""|*[!0-9]*) mr_iid=""; return 1 ;; esac
+}
+if seed_change; then
+  passed seed-change
+else
+  failed seed-change "could not create the branch and the merge request"
+  finish
+fi
+
+# pipeline_kind — the kind of the head pipeline of the merge request in $work/mr, a fixed word.
+pipeline_kind() {
+  jq -r --arg branch "$mr_branch" --arg n "$mr_iid" '
+    if (has("head_pipeline") | not) then "other"
+    elif .head_pipeline == null then "none"
+    else .head_pipeline.ref as $r
+      | if $r == "refs/merge-requests/\($n)/head" then "merge-request"
+        elif $r == "refs/merge-requests/\($n)/merge" then "merged-result"
+        elif $r == $branch then "branch"
+        else "other" end
+    end' "$work/mr" | tr -d '\r'
+}
+# GitLab makes the pipelines after the merge request, so read until a merge request one shows.
+kind=other
+tries=0
+while [ "$tries" -lt 10 ]; do
+  tries=$((tries + 1))
+  if get "projects/$enc/merge_requests/$mr_iid" "$work/mr"; then
+    kind="$(pipeline_kind)" || kind=other
+  fi
+  case "$kind" in merge-request|merged-result) break ;; esac
+  sleep 3
+done
+case "$kind" in
+  branch|merge-request|merged-result|none) ;;
+  *) kind=other ;;
+esac
+say "  note  probe merge-request-pipeline: the head pipeline kind is $kind"
+say "  note  probe merge-request-pipeline: a Free instance can only show branch, merge-request or none, so merged-result stays unmeasured there"
+
+head_sha="$(jq -r '.sha' "$work/mr" 2>/dev/null | tr -d '\r')"
+case "$head_sha" in ""|*[!0-9a-f]*) head_sha=0000000000000000000000000000000000000000 ;; esac
+
+head_sha_matches() {
+  holds "$work/mr" '.head_pipeline.sha == .sha'
+}
+merged_result_parent() {
+  local sha
+  sha="$(jq -r '.head_pipeline.sha' "$work/mr" | tr -d '\r')" || return 1
+  get "projects/$enc/repository/commits/$sha" "$work/commit" \
+    && holds "$work/commit" --arg head "$head_sha" 'any(.parent_ids[]; . == $head)'
+}
+listed_for_head() {
+  get "projects/$enc/merge_requests/$mr_iid/pipelines" "$work/mr-pipelines" --paginate \
+    && jq -e -s --arg head "$head_sha" 'add | any(.[]; .sha == $head)' "$work/mr-pipelines" >"$work/jq"
+}
+case "$kind" in
+  branch|merge-request)
+    check assumption-head-sha "head_pipeline.sha is not the head commit" head_sha_matches
+    check assumption-pipeline-list "the pipeline list has no entry for the head commit" listed_for_head
+    ;;
+  merged-result)
+    check assumption-merged-result-parent "the head commit is not a parent of the pipeline's commit" merged_result_parent
+    ;;
+  *) say "  note  probe merge-request-pipeline: no head pipeline to compare with the head commit" ;;
+esac
+
+diffs_answer() {
+  get "projects/$enc/merge_requests/$mr_iid/diffs" "$work/diffs" --paginate \
+    && jq -e -s 'add | any(.[]; .new_path == ".gitlab-ci.yml")' "$work/diffs" >"$work/jq"
+}
+check assumption-diffs "the merge request diffs did not list the CI file" diffs_answer
+
+change_list() {
+  bash "$forge" change list --state open --json number,headRefName,mergeStateStatus,statusCheckRollup >"$work/changes" \
+    && holds "$work/changes" --arg n "$mr_iid" --arg b "$mr_branch" 'any(.[]; (.number | tostring) == $n and .headRefName == $b)'
+}
+check change-list "forge.sh change list did not list the merge request" change_list
+
+change_view() {
+  bash "$forge" change view "$mr_iid" --json state,headRefOid,mergeStateStatus,files,changedFiles >"$work/change" \
+    && holds "$work/change" '.state == "OPEN" and any(.files[]; .path == ".gitlab-ci.yml")'
+}
+check change-view "forge.sh change view did not describe the merge request" change_view
+
+change_view_branch() {
+  bash "$forge" change view --branch "$mr_branch" --json number >"$work/change" \
+    && holds "$work/change" --arg n "$mr_iid" '(.number | tostring) == $n'
+}
+check change-view-branch "forge.sh change view --branch did not find the merge request" change_view_branch
+
+change_checks() {
+  bash "$forge" change checks "$mr_iid" --json name,state,bucket >"$work/checks" \
+    && { [ "$(cat "$work/checks")" = "none" ] || holds "$work/checks" 'type == "array"'; }
+}
+check change-checks "forge.sh change checks could not be read" change_checks
+
+ci_runs() {
+  bash "$forge" ci runs --workflow probe --commit "$head_sha" --event push --limit 5 --json databaseId,status,conclusion,url >"$work/runs" \
+    && holds "$work/runs" 'length >= 1'
+}
+check ci-runs "forge.sh ci runs did not list the branch's push pipeline" ci_runs
+
+ci_run_log() {
+  local id
+  id="$(jq -r '.[0].databaseId' "$work/runs" | tr -d '\r')" || return 1
+  bash "$forge" ci run-log "$id" >"$work/trace"
+}
+check ci-run-log "forge.sh ci run-log could not be read" ci_run_log
 
 finish
