@@ -8,7 +8,8 @@
 # bin/forge.sh and its backend (recorded behind a
 # wrapper around the unchanged stub) and the doctor's backend (usable or not, and, since #695, the
 # line naming what chose it), gh-installed and gh-authenticated
-# verdicts — not this repo's own gate (that's
+# verdicts, and (#721) the doctor on a GitLab backend with a fake glab: its backend and sign-in lines
+# and its merge method, squash, auto-close and CI file checks — not this repo's own gate (that's
 # dev/selfcheck.sh + dev/selfcheck-tests.sh). Builds throwaway
 # git repos under mktemp, runs a COPY of the real scripts against each, and pins verdicts that
 # were previously only hand-verified: the settings.json block, the template-diff scenarios, the
@@ -922,7 +923,7 @@ doctor_out=""
 doctor_rc=0
 run_doctor() {
   local dir="$1" pathval="$2"
-  doctor_out="$(cd "$dir" && HOME="$dir/home" CLAUDE_CONFIG_DIR="$dir/claudecfg" HARNESS_FORGE="${doctor_forge-github}" PATH="$pathval" "$bash_bin" "$dir/bin/check-harness.sh" 2>&1)"
+  doctor_out="$(cd "$dir" && unset GITLAB_HOST GITLAB_URI GITLAB_URL GITLAB_TOKEN GLAB_DEBUG_HTTP && HOME="$dir/home" CLAUDE_CONFIG_DIR="$dir/claudecfg" HARNESS_FORGE="${doctor_forge-github}" PATH="$pathval" "$bash_bin" "$dir/bin/check-harness.sh" 2>&1)"
   doctor_rc=$?
 }
 
@@ -10673,6 +10674,298 @@ case_doctor_forge_decoy_not_run() {
   expect_no_file "$decoy/.ran"
 }
 
+# ---------------------------------------------------------------------------------------------
+# The doctor on GitLab (#721): mk_repo's "merge" fixture with the GitLab backend beside the doctor,
+# a gitlab.com origin and a fake glab first on PATH. run_gl_doctor runs it with HARNESS_FORGE=gitlab
+# unless the case set $doctor_forge.
+
+# build_doctor_glab DIR — an executable DIR/glab that accepts only `api <path> --method GET
+# [--paginate]` for the reads the doctor makes, serving DIR/user.json, project.json, labels.json and
+# protected.json. A read fails when DIR/reject-user, reject-project, reject-labels or
+# reject-protected exists.
+build_doctor_glab() {
+  local dir="$1"
+  { printf '#!%s\nd=%q\n' "$bash_bin" "$dir"; cat <<'EOF'
+{ printf '<%s>' "$@"; printf '\n'; } >> "$d/.glab-calls"
+[ "$1" = "api" ] && [ "$3" = "--method" ] && [ "$4" = "GET" ] || exit 1
+case "${2%%\?*}" in
+  user) site=user ;;
+  projects/:id) site=project ;;
+  projects/:id/labels) site=labels ;;
+  projects/:id/protected_branches) site=protected ;;
+  *) exit 1 ;;
+esac
+[ ! -f "$d/reject-$site" ] || { echo "fake-glab: HTTP 401" >&2; exit 1; }
+cat "$d/$site.json"
+EOF
+  } > "$dir/glab"
+  chmod +x "$dir/glab"
+}
+
+# mk_gl_repo NAME — the fixture: every lifecycle label, a protected main, a CI file, and a project
+# whose settings pass every check. Prints the repository path; the fake glab is in its glab/.
+mk_gl_repo() {
+  local dir
+  dir="$(mk_repo "$1" merge merge-allow-only)"
+  cp "$root/bin/forge-gitlab.sh" "$dir/bin/forge-gitlab.sh"
+  chmod +x "$dir/bin/forge-gitlab.sh"
+  (cd "$dir" && git remote set-url origin https://gitlab.com/o/r.git)
+  mkdir -p "$dir/glab"
+  build_doctor_glab "$dir/glab"
+  printf '{"id":1,"username":"alice"}\n' > "$dir/glab/user.json"
+  printf '{"id":7,"path_with_namespace":"o/r","web_url":"https://gitlab.com/o/r","default_branch":"main","merge_method":"ff","squash_option":"default_on","autoclose_referenced_issues":true,"only_allow_merge_if_pipeline_succeeds":true,"ci_config_path":null}\n' > "$dir/glab/project.json"
+  sed -nE 's/^create_or_update "([^"]+)".*/\1/p' "$root/bin/setup-labels.sh" \
+    | jq -R -s -c 'split("\n") | map(select(length > 0) | {name: ., color: "#000000", description: null})' > "$dir/glab/labels.json"
+  printf '[{"name":"main","allow_force_push":false,"push_access_levels":[{"access_level":40}],"merge_access_levels":[{"access_level":40}]}]\n' > "$dir/glab/protected.json"
+  : > "$dir/.gitlab-ci.yml"
+  printf '%s' "$dir"
+}
+
+# gl_settings DIR FILTER — rewrites the fixture's project through jq.
+gl_settings() {
+  jq -c "$2" "$1/glab/project.json" > "$1/glab/project.tmp" && mv "$1/glab/project.tmp" "$1/glab/project.json"
+}
+
+run_gl_doctor() {
+  local dir="$1" forge="${doctor_forge-gitlab}"
+  local doctor_forge="$forge"
+  rm -f "$dir/glab/.glab-calls"
+  run_doctor "$dir" "$dir/glab:$PATH"
+}
+
+# expect_one_line PREFIX LINE — exactly one line of the doctor's output holds PREFIX, and it is LINE.
+expect_one_line() {
+  local got
+  needle_required expect_one_line "$1" || return 0
+  got="$(grep -F -- "$1" <<<"$doctor_out" || true)"
+  [ "$got" = "$2" ] || { __ok=0; __why="${__why}line '$1': expected '$2', got '$got'\n"; }
+}
+
+gl_merge_ok="  PASS  GitLab merge method: fast-forward"
+gl_merge_bad="  FAIL  GitLab merge method: not fast-forward — choose \"Fast-forward merge\" under Settings > Merge requests"
+gl_merge_unread="  WARN  GitLab merge method: could not read it"
+gl_squash_ok="  PASS  GitLab squash setting: squashing is allowed"
+gl_squash_bad="  FAIL  GitLab squash setting: \"Do not allow\" — allow squashing under Settings > Merge requests"
+gl_squash_unread="  WARN  GitLab squash setting: could not read it, or it is not one this doctor knows"
+gl_close_ok="  PASS  GitLab auto-close: a merged merge request closes its issue"
+gl_close_off="  WARN  GitLab auto-close: off, so a merged merge request does not close its issue — turn on \"Auto-close referenced issues on default branch\" under Settings > Repository"
+gl_close_unread="  WARN  GitLab auto-close: could not read it"
+gl_ci_off="  PASS  GitLab CI file: none needed, \"Pipelines must succeed\" is off"
+gl_ci_unread="  WARN  GitLab CI file: could not read \"Pipelines must succeed\""
+gl_ci_unchecked="  WARN  GitLab CI file: the configured path is a URL, in another project or not a plain path, so it was not checked"
+gl_ci_found() { printf '  PASS  GitLab CI file: %s exists ("Pipelines must succeed" is on)' "$1"; }
+gl_ci_missing() { printf '  FAIL  GitLab CI file: "Pipelines must succeed" is on and there is no %s, so no merge request can merge' "$1"; }
+
+# expect_gl_checks MERGE SQUASH CLOSE CI — the four settings lines, one each.
+expect_gl_checks() {
+  expect_one_line "GitLab merge method:" "$1"
+  expect_one_line "GitLab squash setting:" "$2"
+  expect_one_line "GitLab auto-close:" "$3"
+  expect_one_line "GitLab CI file:" "$4"
+}
+
+# doctor-gl-healthy — a GitLab project set up as the harness needs: the backend and sign-in lines in
+# GitLab words, the labels and branch protection read through the backend, one PASS for each of the
+# four settings, and no .github/workflows note; then an unprotected branch.
+# mutant:721-doctor-gl-env-line — no line for a backend chosen by the variable.
+# mutant:721-doctor-gl-detect — a GitLab backend is not recognised.
+# mutant:721-doctor-glab-ok — the sign-in line names gh.
+# mutant:721-doctor-gl-workflow-note — the .github/workflows note is printed on GitLab.
+case_doctor_gl_healthy() {
+  local dir; dir="$(mk_gl_repo doctor-gl-healthy)"
+  run_gl_doctor "$dir"
+  expect_rc 0
+  expect_backend_line "  PASS  forge backend: gitlab (chosen by the HARNESS_FORGE environment variable)"
+  expect "  PASS  glab installed and authenticated"
+  expect_absent "gh installed"
+  expect "  PASS  default branch: main"
+  expect "  PASS  all 12 lifecycle labels exist"
+  expect "  PASS  branch protection enabled on main"
+  expect "  PASS  branch protection: up-to-date branches are required"
+  expect "  PASS  branch protection: 1 required status check context(s)"
+  expect "  PASS  branch protection: required PR reviews are not configured"
+  expect "merge autonomy: active"
+  expect_absent "no .github/workflows file"
+  expect_gl_checks "$gl_merge_ok" "$gl_squash_ok" "$gl_close_ok" "$(gl_ci_found .gitlab-ci.yml)"
+  printf '[]\n' > "$dir/glab/protected.json"
+  run_gl_doctor "$dir"
+  expect "  WARN  no branch protection detected on main"
+}
+
+# doctor-gl-backend — a `## Forge` section or a gitlab.com origin chooses the backend: one PASS
+# naming which.
+# mutant:721-doctor-gl-section-line — no line for a backend chosen by the section.
+# mutant:721-doctor-gl-origin-line — no line for a backend chosen by the origin.
+case_doctor_gl_backend() {
+  local dir doctor_forge=""; dir="$(mk_gl_repo doctor-gl-backend)"
+  run_gl_doctor "$dir"
+  expect_backend_line "  PASS  forge backend: gitlab (chosen by the origin remote's host)"
+  expect_gl_checks "$gl_merge_ok" "$gl_squash_ok" "$gl_close_ok" "$(gl_ci_found .gitlab-ci.yml)"
+  printf '\n## Forge\n\n```\nhost: gitlab\n```\n' >> "$dir/CLAUDE.md"
+  run_gl_doctor "$dir"
+  expect_backend_line "  PASS  forge backend: gitlab (chosen by the '## Forge' section of CLAUDE.md)"
+}
+
+# doctor-gl-method-squash — the merge method must be ff, and squash not "never"; a value that cannot
+# be read, or a squash setting the doctor does not know, is a WARN.
+# mutant:721-doctor-merge-any — a merge commit passes.
+# mutant:721-doctor-merge-unread — a missing merge method is a FAIL.
+# mutant:721-doctor-merge-soft — another merge method is only a WARN.
+# mutant:721-doctor-squash-always — `always` is not recognised.
+# mutant:721-doctor-squash-default-on — `default_on` is not recognised.
+# mutant:721-doctor-squash-default-off — `default_off` is not recognised.
+# mutant:721-doctor-squash-never — `never` is only a WARN.
+# mutant:721-doctor-squash-unknown — an unknown squash setting passes.
+case_doctor_gl_method_squash() {
+  local dir value; dir="$(mk_gl_repo doctor-gl-method-squash)"
+  for value in merge rebase_merge; do
+    gl_settings "$dir" ".merge_method = \"$value\""
+    run_gl_doctor "$dir"
+    expect_rc 1
+    expect_one_line "GitLab merge method:" "$gl_merge_bad"
+  done
+  for value in always default_on default_off; do
+    gl_settings "$dir" ".squash_option = \"$value\""
+    run_gl_doctor "$dir"
+    expect_one_line "GitLab squash setting:" "$gl_squash_ok"
+  done
+  gl_settings "$dir" '.merge_method = "ff" | .squash_option = "never"'
+  run_gl_doctor "$dir"
+  expect_rc 1
+  expect_one_line "GitLab squash setting:" "$gl_squash_bad"
+  gl_settings "$dir" '.squash_option = "sometimes"'
+  run_gl_doctor "$dir"
+  expect_one_line "GitLab squash setting:" "$gl_squash_unread"
+  gl_settings "$dir" 'del(.merge_method, .squash_option)'
+  run_gl_doctor "$dir"
+  expect_rc 0
+  expect_one_line "GitLab merge method:" "$gl_merge_unread"
+  expect_one_line "GitLab squash setting:" "$gl_squash_unread"
+}
+
+# doctor-gl-autoclose — auto-close off, or unreadable, is a WARN.
+# mutant:721-doctor-close-off — auto-close off passes.
+# mutant:721-doctor-close-unread — a missing setting passes.
+case_doctor_gl_autoclose() {
+  local dir; dir="$(mk_gl_repo doctor-gl-autoclose)"
+  gl_settings "$dir" '.autoclose_referenced_issues = false'
+  run_gl_doctor "$dir"
+  expect_rc 0
+  expect_one_line "GitLab auto-close:" "$gl_close_off"
+  gl_settings "$dir" 'del(.autoclose_referenced_issues)'
+  run_gl_doctor "$dir"
+  expect_one_line "GitLab auto-close:" "$gl_close_unread"
+}
+
+# doctor-gl-ci-file — with "Pipelines must succeed" on, the CI file at ciConfigPath, or
+# .gitlab-ci.yml, must exist; off, none is needed; unreadable is a WARN.
+# mutant:721-doctor-ci-off — a project that does not require a pipeline is checked for a file.
+# mutant:721-doctor-ci-missing — a missing file is only a WARN.
+# mutant:721-doctor-ci-configured — the configured path is ignored.
+# mutant:721-doctor-ci-directory — a directory at the path counts as the file.
+# mutant:721-doctor-ci-empty — an empty path is not the default name.
+# mutant:721-doctor-ci-unread — an unreadable pipeline setting passes.
+case_doctor_gl_ci_file() {
+  local dir; dir="$(mk_gl_repo doctor-gl-ci-file)"
+  rm -f "$dir/.gitlab-ci.yml"
+  run_gl_doctor "$dir"
+  expect_rc 1
+  expect_one_line "GitLab CI file:" "$(gl_ci_missing .gitlab-ci.yml)"
+  gl_settings "$dir" '.only_allow_merge_if_pipeline_succeeds = false'
+  run_gl_doctor "$dir"
+  expect_rc 0
+  expect_one_line "GitLab CI file:" "$gl_ci_off"
+  gl_settings "$dir" '.only_allow_merge_if_pipeline_succeeds = true | .ci_config_path = "ci/build.yml"'
+  run_gl_doctor "$dir"
+  expect_one_line "GitLab CI file:" "$(gl_ci_missing ci/build.yml)"
+  mkdir -p "$dir/ci"
+  : > "$dir/ci/build.yml"
+  run_gl_doctor "$dir"
+  expect_one_line "GitLab CI file:" "$(gl_ci_found ci/build.yml)"
+  gl_settings "$dir" '.ci_config_path = "ci"'
+  run_gl_doctor "$dir"
+  expect_rc 1
+  expect_one_line "GitLab CI file:" "$(gl_ci_missing ci)"
+  : > "$dir/.gitlab-ci.yml"
+  gl_settings "$dir" '.ci_config_path = ""'
+  run_gl_doctor "$dir"
+  expect_one_line "GitLab CI file:" "$(gl_ci_found .gitlab-ci.yml)"
+  gl_settings "$dir" 'del(.only_allow_merge_if_pipeline_succeeds)'
+  run_gl_doctor "$dir"
+  expect_one_line "GitLab CI file:" "$gl_ci_unread"
+}
+
+# doctor-gl-ci-path — a CI path that is a URL, names another project, is absolute, holds `..` or any
+# other character, or is not a string is not looked up, though a file is there to find.
+# mutant:721-doctor-ci-absolute — an absolute path is looked up.
+# mutant:721-doctor-ci-dots — a path with `..` is looked up.
+# mutant:721-doctor-ci-chars — a path with any character is looked up.
+# mutant:721-doctor-ci-type — a path that is not a string reads as the default name.
+case_doctor_gl_ci_path() {
+  local dir value; dir="$(mk_gl_repo doctor-gl-ci-path)"
+  mkdir -p "$dir/sub"
+  : > "$dir/a b.yml"
+  : > "$dir/ci.yml@group"
+  for value in '"https://example.invalid/ci.yml"' '".gitlab-ci.yml@group/project"' '"ci.yml@group"' '"/.gitlab-ci.yml"' \
+      '"sub/../.gitlab-ci.yml"' '"a b.yml"' '5'; do
+    gl_settings "$dir" ".ci_config_path = $value"
+    run_gl_doctor "$dir"
+    expect_rc 0
+    expect_one_line "GitLab CI file:" "$gl_ci_unchecked"
+  done
+}
+
+# doctor-gl-crlf — a jq that ends its lines with CRLF reads the four settings alike.
+# mutant:721-doctor-gl-crlf — the settings are read with bare jq.
+case_doctor_gl_crlf() {
+  local dir jqdir="$tmpbase/doctor-gl-crlf-jq" doctor_forge=gitlab; dir="$(mk_gl_repo doctor-gl-crlf)"
+  build_stub_crlf_jq "$jqdir"
+  run_doctor "$dir" "$jqdir:$dir/glab:$PATH"
+  expect_gl_checks "$gl_merge_ok" "$gl_squash_ok" "$gl_close_ok" "$(gl_ci_found .gitlab-ci.yml)"
+}
+
+# doctor-gl-signed-out — a failed sign-in: the GitLab FAIL line, each of the four settings a WARN,
+# and no project read.
+# mutant:721-doctor-glab-auth-arms — the two failure lines are swapped.
+# mutant:721-doctor-gl-not-ready — the settings are read although sign-in failed.
+case_doctor_gl_signed_out() {
+  local dir; dir="$(mk_gl_repo doctor-gl-signed-out)"
+  : > "$dir/glab/reject-user"
+  run_gl_doctor "$dir"
+  expect_rc 1
+  expect "  FAIL  glab installed but not authenticated — run: glab auth login"
+  expect_absent "gh auth login"
+  expect_absent "not installed"
+  expect_gl_checks "$gl_merge_unread" "$gl_squash_unread" "$gl_close_unread" "$gl_ci_unread"
+  [ "$(cat "$dir/glab/.glab-calls")" = "<api><user><--method><GET>" ] \
+    || { __ok=0; __why="${__why}calls: $(cat "$dir/glab/.glab-calls")\n"; }
+}
+
+# doctor-gl-not-installed — no glab on PATH: the not-installed FAIL and four WARNs.
+# mutant:721-doctor-glab-auth-arms — the same swap, seen from the other arm.
+case_doctor_gl_not_installed() {
+  local dir farm doctor_forge=gitlab; dir="$(mk_gl_repo doctor-gl-not-installed)"
+  farm="$(mk_farm "$tmpbase/doctor-gl-not-installed-farm")"
+  run_doctor "$dir" "$farm"
+  expect_rc 1
+  expect "  FAIL  glab (GitLab CLI) not installed"
+  expect_absent "not authenticated"
+  expect_gl_checks "$gl_merge_unread" "$gl_squash_unread" "$gl_close_unread" "$gl_ci_unread"
+}
+
+# doctor-gl-not-on-github — a GitHub repository gets none of the four lines, no GitLab wording, and
+# keeps the .github/workflows note.
+# mutant:721-doctor-gl-always — the GitLab checks run on every backend.
+case_doctor_gl_not_on_github() {
+  local dir; dir="$(mk_repo doctor-gl-not-on-github merge merge-allow-only)"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "  PASS  gh installed and authenticated"
+  expect "no .github/workflows file"
+  expect_absent "GitLab"
+  expect_absent "glab"
+}
+
 # record-forge-argv — check-decision-record.sh, run end to end against the recording wrapper, reaches
 # gh with exactly the one body read it always made, through forge.sh and its backend.
 # mutant:691-record-field — the body read asks for more fields than the body.
@@ -10846,6 +11139,16 @@ cases=(
   "doctor-backend-section|case_doctor_backend_section|#695: a Forge section chose the backend -> one PASS naming the section"
   "doctor-backend-origin|case_doctor_backend_origin|#695: the origin host chose the backend -> one PASS naming it"
   "doctor-backend-unreadable|case_doctor_backend_unreadable|#695: an unrecognised backend --how answer -> one WARN, the auth check still runs"
+  "doctor-gl-healthy|case_doctor_gl_healthy|#721: a GitLab project set up as needed: GitLab sign-in lines and one PASS per setting"
+  "doctor-gl-backend|case_doctor_gl_backend|#721: the backend line for a GitLab section or origin"
+  "doctor-gl-method-squash|case_doctor_gl_method_squash|#721: merge method and squash: PASS, FAIL and unreadable"
+  "doctor-gl-autoclose|case_doctor_gl_autoclose|#721: auto-close off or unreadable is a WARN"
+  "doctor-gl-ci-file|case_doctor_gl_ci_file|#721: the CI file is needed only while pipelines must succeed"
+  "doctor-gl-ci-path|case_doctor_gl_ci_path|#721: a CI path that is not a plain relative one is not looked up"
+  "doctor-gl-crlf|case_doctor_gl_crlf|#721: a CRLF jq reads the settings alike"
+  "doctor-gl-signed-out|case_doctor_gl_signed_out|#721: a failed GitLab sign-in: four WARNs and no project read"
+  "doctor-gl-not-installed|case_doctor_gl_not_installed|#721: no GitLab CLI: the not-installed FAIL and four WARNs"
+  "doctor-gl-not-on-github|case_doctor_gl_not_on_github|#721: a GitHub repository gets no GitLab line"
   "record-forge-argv|case_record_forge_argv|check-decision-record.sh reaches gh with exactly the one issue body read it always made"
   "record-forge-no-backend|case_record_forge_no_backend|check-decision-record.sh exits 2 before any fetch when the backend is unusable"
   "record-forge-decoy-not-run|case_record_forge_decoy_not_run|check-decision-record.sh runs forge.sh from its own directory only, never a decoy on PATH"

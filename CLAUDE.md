@@ -127,7 +127,7 @@ rolling pool `dev/selfcheck-tests.sh` uses — one child per case, sized from th
 finish in, a child that dies before reporting counting as a FAIL naming the case; its time-bound
 rows run in that pool like every other row. The suite runs in CI as the third command, but
 it is not part of `dev/selfcheck.sh` itself; run it by hand whenever `bin/check-harness.sh`,
-`bin/forge.sh`, `bin/forge-github.sh`, `bin/check-decision-record.sh`, `bin/governance-paths.sh`, `bin/reserve-paths.sh`,
+`bin/forge.sh`, `bin/forge-github.sh`, `bin/forge-gitlab.sh`, `bin/check-decision-record.sh`, `bin/governance-paths.sh`, `bin/reserve-paths.sh`,
 `bin/changelog-merge.sh`, `bin/codex-setup.sh`, or `bin/codex-scheduled-run.sh` changes.
 
 `dev/hook-tests.sh` is a separate negative-test harness for all five plugin-shipped `PreToolUse`

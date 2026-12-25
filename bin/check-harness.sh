@@ -3,7 +3,8 @@
 # check-harness.sh — preflight "doctor" for the issue-workflow harness.
 #
 # Checks everything mechanical the harness needs in a repo: gh/jq, the git remote, the forge
-# backend and what chose it (`forge.sh backend --how`, #695), the lifecycle
+# backend and what chose it (`forge.sh backend --how`, #695), on GitLab the project's merge method,
+# squash, auto-close and CI file settings (#721), the lifecycle
 # labels, executable scripts, a CLAUDE.md with a verification section and a size guideline,
 # LESSONS.md, the toolchain allow-list (checked against the three-file settings union — see
 # below — read exclusively through jq, never a raw-text grep/sed/awk of any settings* path
@@ -296,30 +297,48 @@ fi
 # (an origin host forge.sh does not recognise, a bad HARNESS_FORGE value) is one FAIL naming the
 # fix, and every forge-dependent check below takes its existing "gh not ready" branch. A usable one
 # is reported with what chose it, asked of forge.sh (`backend --how`, #695) rather than worked out
-# here; an answer this script does not recognise is a WARN.
+# here; an answer this script does not recognise is a WARN. That answer also says whether this is a
+# GitLab repository, whose sign-in lines name glab; gh_ready means "the forge CLI is ready" on either.
 FORGE="$(cd "$(dirname "$0")" && pwd)/forge.sh"
 gh_ready=false
+on_gitlab=false
 forge_err="$("$FORGE" backend 2>&1 >/dev/null)" && forge_rc=0 || forge_rc=$?
 if [ "$forge_rc" -ne 0 ]; then
   forge_why="${forge_err%%$'\n'*}"
   forge_why="${forge_why#forge.sh: no usable forge backend — }"
   bad "no usable forge backend — ${forge_why:-forge.sh could not choose one}; see docs/reference/forge.md"
 else
-  case "$("$FORGE" backend --how 2>/dev/null || true)" in
+  forge_how="$("$FORGE" backend --how 2>/dev/null || true)"
+  case "$forge_how" in gitlab*) on_gitlab=true ;; esac
+  case "$forge_how" in
     "github env") ok "forge backend: github (chosen by the HARNESS_FORGE environment variable)" ;;
     "github section") ok "forge backend: github (chosen by the '## Forge' section of CLAUDE.md)" ;;
     "github origin") ok "forge backend: github (chosen by the origin remote's host)" ;;
+    "gitlab env") ok "forge backend: gitlab (chosen by the HARNESS_FORGE environment variable)" ;;
+    "gitlab section") ok "forge backend: gitlab (chosen by the '## Forge' section of CLAUDE.md)" ;;
+    "gitlab origin") ok "forge backend: gitlab (chosen by the origin remote's host)" ;;
     *) wrn "forge backend: could not tell how it was chosen" ;;
   esac
   "$FORGE" auth check >/dev/null 2>&1 && auth_rc=0 || auth_rc=$?
-  case "$auth_rc" in
-    0)
-      ok "gh installed and authenticated"
-      gh_ready=true
-      ;;
-    127) bad "gh (GitHub CLI) not installed" ;;
-    *) bad "gh installed but not authenticated — run: gh auth login" ;;
-  esac
+  if $on_gitlab; then
+    case "$auth_rc" in
+      0)
+        ok "glab installed and authenticated"
+        gh_ready=true
+        ;;
+      127) bad "glab (GitLab CLI) not installed" ;;
+      *) bad "glab installed but not authenticated — run: glab auth login" ;;
+    esac
+  else
+    case "$auth_rc" in
+      0)
+        ok "gh installed and authenticated"
+        gh_ready=true
+        ;;
+      127) bad "gh (GitHub CLI) not installed" ;;
+      *) bad "gh installed but not authenticated — run: gh auth login" ;;
+    esac
+  fi
 fi
 
 # --- jq -----------------------------------------------------------------------
@@ -367,6 +386,54 @@ if $gh_ready; then
   fi
 else
   wrn "skipped label check (gh not ready)"
+fi
+
+# --- GitLab project settings (#721) ---------------------------------------------
+# One verdict each, on GitLab only: the merge method must be fast-forward and squashing allowed; a
+# merged merge request should close its issue; and with "Pipelines must succeed" on there must be a
+# CI file. A setting that cannot be read is a WARN. The CI path is text from the project: it is
+# looked up, and printed, only when it is a plain relative path without `..`.
+if $on_gitlab; then
+  gl_settings=""
+  if $gh_ready; then
+    gl_settings="$("$FORGE" repo info --json mergeMethod,squashOption,autocloseIssues,pipelinesMustSucceed,ciConfigPath 2>/dev/null || true)"
+  fi
+  # gl_setting FILTER — one value of $gl_settings, or nothing when it cannot be read.
+  gl_setting() { printf '%s' "$gl_settings" | jq_lf -r "$1" 2>/dev/null || true; }
+
+  case "$(gl_setting '.mergeMethod | strings')" in
+    ff) ok "GitLab merge method: fast-forward" ;;
+    "") wrn "GitLab merge method: could not read it" ;;
+    *) bad "GitLab merge method: not fast-forward — choose \"Fast-forward merge\" under Settings > Merge requests" ;;
+  esac
+  case "$(gl_setting '.squashOption | strings')" in
+    always|default_on|default_off) ok "GitLab squash setting: squashing is allowed" ;;
+    never) bad "GitLab squash setting: \"Do not allow\" — allow squashing under Settings > Merge requests" ;;
+    *) wrn "GitLab squash setting: could not read it, or it is not one this doctor knows" ;;
+  esac
+  case "$(gl_setting '.autocloseIssues | booleans')" in
+    true) ok "GitLab auto-close: a merged merge request closes its issue" ;;
+    false) wrn "GitLab auto-close: off, so a merged merge request does not close its issue — turn on \"Auto-close referenced issues on default branch\" under Settings > Repository" ;;
+    *) wrn "GitLab auto-close: could not read it" ;;
+  esac
+  case "$(gl_setting '.pipelinesMustSucceed | booleans')" in
+    false) ok "GitLab CI file: none needed, \"Pipelines must succeed\" is off" ;;
+    true)
+      # Null or empty is GitLab's default name. Anything but a string is not a path.
+      ci_path="$(gl_setting '.ciConfigPath | if . == null or . == "" then ".gitlab-ci.yml" elif type == "string" then . else ":" end')"
+      case "$ci_path" in
+        ""|/*|*..*|*[!A-Za-z0-9._/-]*) wrn "GitLab CI file: the configured path is a URL, in another project or not a plain path, so it was not checked" ;;
+        *)
+          if [ -f "$root/$ci_path" ]; then
+            ok "GitLab CI file: $ci_path exists (\"Pipelines must succeed\" is on)"
+          else
+            bad "GitLab CI file: \"Pipelines must succeed\" is on and there is no $ci_path, so no merge request can merge"
+          fi
+          ;;
+      esac
+      ;;
+    *) wrn "GitLab CI file: could not read \"Pipelines must succeed\"" ;;
+  esac
 fi
 
 # --- harness scripts executable (auto-fix) -------------------------------------
@@ -1283,7 +1350,8 @@ else
       [ -f "$wf" ] && { has_ci_workflow=true; break; }
     done
     merge_ci_note=""
-    $has_ci_workflow || merge_ci_note=" — but no .github/workflows file exists, so gh pr checks likely reports 'no checks configured', which the merge pass's hard floor treats as NOT green: no PR qualifies unless a declared 'Merge autonomy policy' section explicitly opts a no-CI repo in (the policy 'Autonomy mode' implies never does)"
+    # On GitLab a .github/workflows file says nothing about CI.
+    $has_ci_workflow || $on_gitlab || merge_ci_note=" — but no .github/workflows file exists, so gh pr checks likely reports 'no checks configured', which the merge pass's hard floor treats as NOT green: no PR qualifies unless a declared 'Merge autonomy policy' section explicitly opts a no-CI repo in (the policy 'Autonomy mode' implies never does)"
 
     if $merge_effective && $merge_denied; then
       wrn "merge autonomy: half-activated — $merge_decl but $merge_deny_said — a deny wins over any allow, in any settings file; to activate, remove each standing deny from permissions.deny in the file named AND add \"Bash(forge.sh change merge:*)\" to permissions.allow in .claude/settings.json (these edits are yours, never an agent's)"

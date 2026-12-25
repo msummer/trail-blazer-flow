@@ -420,3 +420,50 @@ against a live GitLab, each with what follows if the assumption is wrong:
 | before GitLab 18.4 an excluded diff is an empty `diff` | counts could be too low, so a file could look add-only; the merge floor's own diff check of the lessons file still applies |
 | a merge request carries numeric `source_project_id` and `target_project_id` | no branch matches, so the local branch is kept |
 
+
+## Amendment 2026-12-25: labels, milestones, protection, references and the doctor (#721)
+
+The second half of #721 adds `label list`, `milestone list` and `repo protection` to
+`bin/forge-gitlab.sh`, the `issue ref` and `change ref` verbs, and the doctor's GitLab checks. "The
+GitLab mapping" in `docs/reference/forge.md` holds the fields and tables; this amendment records
+where they settle or depart from the decisions above.
+
+**Decision 3, references.** `issue ref <n>` and `change ref <n>` are answered by `forge.sh` itself
+after the backend choice: `#<n>`, and `!<n>` for a change on GitLab. The callers that write `PR #<n>`
+by hand are not changed here.
+
+**Decision 3, not supported.** What GitLab will not be given at all has its own exit code, 6: every
+`snapshot` verb (the tracker on GitLab is out of scope, decision 9) and `repo protection --rules`. A
+verb left for a later part still exits 2.
+
+**Nested groups.** `repo protection`, `milestone list` and the `snapshot` verbs that take a project
+accept a path of three or more parts on GitLab. On GitHub such a path is still refused with exit 2,
+now after the backend choice.
+
+**Labels and milestones.** Labels of parent groups are listed, because they can be put on the
+project's issues. A colour that is not six hex digits is `""`. A milestone's number is its `iid`,
+`html_url` is `null` when GitLab sends no `web_url`, there are no issue counts, and group milestones
+are not listed.
+
+**Decision 7, protection.** The document holds what the free tier has: `strict` from the merge method
+(`ff` or `rebase_merge`), a `Pipelines must succeed` context from that setting, the force-push flag
+and the push and merge access levels. There is no `required_pull_request_reviews`, because approval
+rules are paid. A branch that Maintainers may push to is reported as protected like any other, with
+the levels in the document.
+
+**The doctor.** It reports the backend with the same `PASS` line form as for GitHub. A merge method
+other than fast-forward and squash set to "do not allow" are a `FAIL`, as is "Pipelines must succeed"
+with no CI file. Auto-close turned off is a `WARN`, and so is every setting it cannot read.
+
+**Probes.** None of this part was measured against a live GitLab. Merge request pipelines stay **not
+run**. Not confirmed, each with what follows if the assumption is wrong:
+
+| Assumption | If wrong |
+|---|---|
+| the harness's token may list protected branches | `repo protection` fails, and the doctor reports no protection detected or no admin scope |
+| `squash_option` is one of `never`, `always`, `default_on`, `default_off` | the doctor prints a `WARN` |
+| a role that reads the project is given `merge_method`, `only_allow_merge_if_pipeline_succeeds` and the other three settings | `repo protection` fails without the first two, and the doctor's checks `WARN` |
+| a `null` `access_level` marks a user, group or deploy-key entry | only the reported level is less precise; no caller reads it |
+
+`dev/live/gitlab-read.sh` now reads the labels, those settings and the protected branches with the
+token.

@@ -2272,7 +2272,9 @@
         "forge-issue-comment-body-file-argv",
         "forge-issue-create-full-argv",
         "forge-issue-list-milestone-argv",
-        "forge-backend-how-env"
+        "forge-backend-how-env",
+        "forge-reject-part2",
+        "forge-reject-part5"
       ]
     },
     {
@@ -4459,7 +4461,7 @@
       "filter": "forge-reject-part5",
       "edits": [
         {
-          "from": "valid_slug \"$3\" || usage_err \"milestone list: '$3' is not an owner/name slug\"",
+          "from": "take_project \"milestone list\" \"$3\"",
           "to": ":"
         }
       ],
@@ -4519,7 +4521,7 @@
       "filter": "forge-reject-part5",
       "edits": [
         {
-          "from": "valid_slug \"$3\" || usage_err \"snapshot $2: '$3' is not an owner/name slug\"",
+          "from": "take_project \"snapshot $2\" \"$3\"",
           "to": ":"
         }
       ],
@@ -14370,6 +14372,1196 @@
       ],
       "expect_fail": [
         "gl-partial-answer"
+      ]
+    },
+    {
+      "name": "721-ref-change-gitlab",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ref",
+      "edits": [
+        {
+          "from": "printf '!%s\\n' \"$3\"",
+          "to": "printf '#%s\\n' \"$3\""
+        }
+      ],
+      "expect_fail": [
+        "gl-ref"
+      ]
+    },
+    {
+      "name": "721-ref-change-github",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ref",
+      "edits": [
+        {
+          "from": "if [ \"$backend\" = \"gitlab\" ]; then\n      printf '!%s\\n'",
+          "to": "if true; then\n      printf '!%s\\n'"
+        }
+      ],
+      "expect_fail": [
+        "gl-ref"
+      ]
+    },
+    {
+      "name": "721-ref-issue",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ref",
+      "edits": [
+        {
+          "from": "  \"issue ref\")\n    printf '#%s\\n' \"$3\"",
+          "to": "  \"issue ref\")\n    printf '!%s\\n' \"$3\""
+        }
+      ],
+      "expect_fail": [
+        "gl-ref"
+      ]
+    },
+    {
+      "name": "721-ref-issue-number",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ref",
+      "edits": [
+        {
+          "from": "        valid_number \"$3\" || usage_err \"issue ref: '$3' is not an issue number\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-ref"
+      ]
+    },
+    {
+      "name": "721-ref-change-number",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ref",
+      "edits": [
+        {
+          "from": "        valid_number \"$3\" || usage_err \"change ref: '$3' is not a change number\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-ref"
+      ]
+    },
+    {
+      "name": "721-nested-refused",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-nested-path",
+      "edits": [
+        {
+          "from": "[ -z \"$nested_refusal\" ] || [ \"$backend\" = \"gitlab\" ] || usage_err \"$nested_refusal\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-nested-path"
+      ]
+    },
+    {
+      "name": "721-nested-protection",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-nested-path",
+      "edits": [
+        {
+          "from": "take_project \"repo protection\" \"$3\"",
+          "to": "valid_slug \"$3\" || usage_err \"repo protection: '$3' is not an owner/name slug\""
+        }
+      ],
+      "expect_fail": [
+        "gl-nested-path"
+      ]
+    },
+    {
+      "name": "721-nested-milestone",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-nested-path",
+      "edits": [
+        {
+          "from": "take_project \"milestone list\" \"$3\"",
+          "to": "valid_slug \"$3\" || usage_err \"milestone list: '$3' is not an owner/name slug\""
+        }
+      ],
+      "expect_fail": [
+        "gl-nested-path"
+      ]
+    },
+    {
+      "name": "721-nested-snapshot-branch",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-nested-path",
+      "edits": [
+        {
+          "from": "take_project \"snapshot branch\" \"$3\"",
+          "to": "valid_slug \"$3\" || usage_err \"snapshot branch: '$3' is not an owner/name slug\""
+        }
+      ],
+      "expect_fail": [
+        "gl-nested-path"
+      ]
+    },
+    {
+      "name": "721-nested-snapshot-id",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-nested-path",
+      "edits": [
+        {
+          "from": "take_project \"snapshot $2\" \"$3\"",
+          "to": "valid_slug \"$3\" || usage_err \"snapshot $2: '$3' is not an owner/name slug\""
+        }
+      ],
+      "expect_fail": [
+        "gl-nested-path"
+      ]
+    },
+    {
+      "name": "721-nested-dots",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-nested-path",
+      "edits": [
+        {
+          "from": "    */./*|*/../*) return 1 ;;\n  esac\n  return 0\n}\n\n# take_project",
+          "to": "    */./*) return 1 ;;\n  esac\n  return 0\n}\n\n# take_project"
+        }
+      ],
+      "expect_fail": [
+        "gl-nested-path"
+      ]
+    },
+    {
+      "name": "721-nested-empty",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-nested-path",
+      "edits": [
+        {
+          "from": "    /*|*/|*//*|*[!A-Za-z0-9._/-]*) return 1 ;;",
+          "to": "    *[!A-Za-z0-9._/-]*) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-nested-path"
+      ]
+    },
+    {
+      "name": "721-unsupported-code",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-not-supported",
+      "edits": [
+        {
+          "from": "  exit 6\n}",
+          "to": "  exit 2\n}"
+        }
+      ],
+      "expect_fail": [
+        "gl-not-supported"
+      ]
+    },
+    {
+      "name": "721-unsupported-snapshot",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-not-supported",
+      "edits": [
+        {
+          "from": "[ \"$group\" != \"snapshot\" ] || unsupported \"snapshot $verb\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-not-supported"
+      ]
+    },
+    {
+      "name": "721-unsupported-rules",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-not-supported",
+      "edits": [
+        {
+          "from": "  unsupported \"repo protection --rules\"\n",
+          "to": "  :\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-not-supported"
+      ]
+    },
+    {
+      "name": "721-unsupported-after-tools",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-not-supported",
+      "edits": [
+        {
+          "from": "[ \"$group\" != \"snapshot\" ] || unsupported \"snapshot $verb\"\n",
+          "to": ""
+        },
+        {
+          "from": "command -v glab >/dev/null 2>&1 || fail \"glab (GitLab CLI) is not installed\"\n",
+          "to": "command -v glab >/dev/null 2>&1 || fail \"glab (GitLab CLI) is not installed\"\n[ \"$group\" != \"snapshot\" ] || unsupported \"snapshot $verb\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-not-supported"
+      ]
+    },
+    {
+      "name": "721-info-merge-method",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-info-settings",
+      "edits": [
+        {
+          "from": "mergeMethod: .merge_method,",
+          "to": "mergeMethod: null,"
+        }
+      ],
+      "expect_fail": [
+        "gl-info-settings"
+      ]
+    },
+    {
+      "name": "721-info-squash",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-info-settings",
+      "edits": [
+        {
+          "from": "squashOption: .squash_option,",
+          "to": "squashOption: null,"
+        }
+      ],
+      "expect_fail": [
+        "gl-info-settings"
+      ]
+    },
+    {
+      "name": "721-info-autoclose",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-info-settings",
+      "edits": [
+        {
+          "from": "autocloseIssues: .autoclose_referenced_issues,",
+          "to": "autocloseIssues: (.autoclose_referenced_issues // null),"
+        }
+      ],
+      "expect_fail": [
+        "gl-info-settings"
+      ]
+    },
+    {
+      "name": "721-info-pipeline",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-info-settings",
+      "edits": [
+        {
+          "from": "pipelinesMustSucceed: .only_allow_merge_if_pipeline_succeeds,",
+          "to": "pipelinesMustSucceed: null,"
+        }
+      ],
+      "expect_fail": [
+        "gl-info-settings"
+      ]
+    },
+    {
+      "name": "721-info-ci-path",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-info-settings",
+      "edits": [
+        {
+          "from": "ciConfigPath: .ci_config_path}",
+          "to": "ciConfigPath: null}"
+        }
+      ],
+      "expect_fail": [
+        "gl-info-settings"
+      ]
+    },
+    {
+      "name": "721-label-color-hash",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-list",
+      "edits": [
+        {
+          "from": "ltrimstr(\"#\") else",
+          "to": ". else"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-list"
+      ]
+    },
+    {
+      "name": "721-label-color-start",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-list",
+      "edits": [
+        {
+          "from": "test(\"\\\\A[0-9A-Fa-f]{6}\\\\z\")",
+          "to": "test(\"[0-9A-Fa-f]{6}\\\\z\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-list"
+      ]
+    },
+    {
+      "name": "721-label-color-end",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-list",
+      "edits": [
+        {
+          "from": "test(\"\\\\A[0-9A-Fa-f]{6}\\\\z\")",
+          "to": "test(\"\\\\A[0-9A-Fa-f]{6}\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-list"
+      ]
+    },
+    {
+      "name": "721-label-description",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-list",
+      "edits": [
+        {
+          "from": "description: (.description // \"\")}",
+          "to": "description: .description}"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-list"
+      ]
+    },
+    {
+      "name": "721-label-fields-cut",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-list",
+      "edits": [
+        {
+          "from": "description: (.description // \"\")}\n        | with_entries(select(.key as $x | $f | index($x))))",
+          "to": "description: (.description // \"\")})"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-list"
+      ]
+    },
+    {
+      "name": "721-label-ancestors",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-list",
+      "edits": [
+        {
+          "from": "\"projects/:id/labels?per_page=100\"",
+          "to": "\"projects/:id/labels?include_ancestor_groups=false&per_page=100\""
+        }
+      ],
+      "expect_fail": [
+        "gl-label-list"
+      ]
+    },
+    {
+      "name": "721-label-limit-zero",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-list",
+      "edits": [
+        {
+          "from": "[ -n \"$limit\" ] || die \"label list: --limit 0 is not supported\"",
+          "to": "[ -n \"$limit\" ] || limit=30"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-list"
+      ]
+    },
+    {
+      "name": "721-label-fields-check",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-list",
+      "edits": [
+        {
+          "from": "  check_fields \"label list\" \"$json\" \"name color description\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-label-list"
+      ]
+    },
+    {
+      "name": "721-label-limit-default",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-limit",
+      "edits": [
+        {
+          "from": "jqf=\"\" have_jq=0 limit=30 all doc",
+          "to": "jqf=\"\" have_jq=0 limit=100 all doc"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-limit"
+      ]
+    },
+    {
+      "name": "721-label-limit-cut",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-limit",
+      "edits": [
+        {
+          "from": "    | .[0:($limit | tonumber)]\n    | map({name: .name,",
+          "to": "    | map({name: .name,"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-limit"
+      ]
+    },
+    {
+      "name": "721-label-paged",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-limit",
+      "edits": [
+        {
+          "from": "all=\"$(api_list \"projects/:id/labels?per_page=100\")\"",
+          "to": "all=\"$(api_page \"projects/:id/labels?per_page=100\")\""
+        }
+      ],
+      "expect_fail": [
+        "gl-label-limit"
+      ]
+    },
+    {
+      "name": "721-label-host",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-host",
+      "edits": [
+        {
+          "from": "  # A label carries no url, so the host is checked on the project.\n  read_project >/dev/null\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-label-host"
+      ]
+    },
+    {
+      "name": "721-label-shape",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-host",
+      "edits": [
+        {
+          "from": "jq -e 'all(.[]; (.name | type) == \"string\" and ((.description | type) == \"string\" or .description == null))' <<<\"$all\"",
+          "to": "jq -e 'true' <<<\"$all\""
+        }
+      ],
+      "expect_fail": [
+        "gl-label-host"
+      ]
+    },
+    {
+      "name": "721-milestone-number",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-milestone-list",
+      "edits": [
+        {
+          "from": "| {number: (.iid | floor),\n         title: .title,",
+          "to": "| {number: (.id | floor),\n         title: .title,"
+        }
+      ],
+      "expect_fail": [
+        "gl-milestone-list"
+      ]
+    },
+    {
+      "name": "721-milestone-state",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-milestone-list",
+      "edits": [
+        {
+          "from": "         state: \"open\",\n",
+          "to": "         state: .state,\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-milestone-list"
+      ]
+    },
+    {
+      "name": "721-milestone-filter",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-milestone-list",
+      "edits": [
+        {
+          "from": "[ .[] | select(.state == \"active\")\n",
+          "to": "[ .[]\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-milestone-list"
+      ]
+    },
+    {
+      "name": "721-milestone-due",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-milestone-list",
+      "edits": [
+        {
+          "from": "else .due_date + \"T00:00:00Z\" end",
+          "to": "else .due_date end"
+        }
+      ],
+      "expect_fail": [
+        "gl-milestone-list"
+      ]
+    },
+    {
+      "name": "721-milestone-due-null",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-milestone-list",
+      "edits": [
+        {
+          "from": "due_on: (if .due_date == null then null else .due_date + \"T00:00:00Z\" end)",
+          "to": "due_on: (.due_date + \"T00:00:00Z\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-milestone-list"
+      ]
+    },
+    {
+      "name": "721-milestone-url",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-milestone-list",
+      "edits": [
+        {
+          "from": "(.web_url | if type == \"string\" then . else null end)} ]",
+          "to": "(.web_url // \"\")} ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-milestone-list"
+      ]
+    },
+    {
+      "name": "721-milestone-query",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-milestone-list",
+      "edits": [
+        {
+          "from": "\"projects/:id/milestones?state=active&per_page=100\"",
+          "to": "\"milestones?state=all&per_page=100\""
+        }
+      ],
+      "expect_fail": [
+        "gl-milestone-list"
+      ]
+    },
+    {
+      "name": "721-milestone-one-page",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-milestone-list",
+      "edits": [
+        {
+          "from": "all=\"$(api_page \"projects/:id/milestones",
+          "to": "all=\"$(api_list \"projects/:id/milestones"
+        }
+      ],
+      "expect_fail": [
+        "gl-milestone-list"
+      ]
+    },
+    {
+      "name": "721-milestone-project",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-milestone-list",
+      "edits": [
+        {
+          "from": "  project_at \"$1\" >/dev/null\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-milestone-list"
+      ]
+    },
+    {
+      "name": "721-project-path",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-milestone-list",
+      "edits": [
+        {
+          "from": "    || fail \"the project of this directory is not '$1'\"\n",
+          "to": "    || true\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-milestone-list"
+      ]
+    },
+    {
+      "name": "721-project-path-case",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-milestone-list",
+      "edits": [
+        {
+          "from": "(.path_with_namespace | ascii_downcase) == ($want | ascii_downcase)' <<<\"$found\"",
+          "to": ".path_with_namespace == $want' <<<\"$found\""
+        }
+      ],
+      "expect_fail": [
+        "gl-milestone-list"
+      ]
+    },
+    {
+      "name": "721-milestone-shape",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-milestone-bad",
+      "edits": [
+        {
+          "from": "jq -e \"$JQ_DEFS\"'all(.[]; (.iid | posint) and (.title | type) == \"string\" and (.state | type) == \"string\"\n",
+          "to": "jq -e \"$JQ_DEFS\"'true or all(.[]; (.iid | posint) and (.title | type) == \"string\" and (.state | type) == \"string\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-milestone-bad"
+      ]
+    },
+    {
+      "name": "721-protect-strict-ff",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection",
+      "edits": [
+        {
+          "from": "($p.merge_method == \"ff\" or $p.merge_method == \"rebase_merge\")",
+          "to": "($p.merge_method == \"rebase_merge\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection"
+      ]
+    },
+    {
+      "name": "721-protect-strict-rebase",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection",
+      "edits": [
+        {
+          "from": "($p.merge_method == \"ff\" or $p.merge_method == \"rebase_merge\")",
+          "to": "($p.merge_method == \"ff\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection"
+      ]
+    },
+    {
+      "name": "721-protect-contexts",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection",
+      "edits": [
+        {
+          "from": "(if $p.only_allow_merge_if_pipeline_succeeds then [\"Pipelines must succeed\"] else [] end)",
+          "to": "[\"Pipelines must succeed\"]"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection"
+      ]
+    },
+    {
+      "name": "721-protect-contexts-none",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection",
+      "edits": [
+        {
+          "from": "(if $p.only_allow_merge_if_pipeline_succeeds then [\"Pipelines must succeed\"] else [] end)",
+          "to": "[]"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection"
+      ]
+    },
+    {
+      "name": "721-protect-merge-levels",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection",
+      "edits": [
+        {
+          "from": "[ $m[].merge_access_levels[].access_level ]",
+          "to": "[ $m[].push_access_levels[].access_level ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection",
+        "gl-protection-overlap"
+      ]
+    },
+    {
+      "name": "721-protect-settings",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection",
+      "edits": [
+        {
+          "from": "jq -e '(.merge_method | type) == \"string\" and (.only_allow_merge_if_pipeline_succeeds | type) == \"boolean\"' <<<\"$project\"",
+          "to": "jq -e 'true' <<<\"$project\""
+        }
+      ],
+      "expect_fail": [
+        "gl-protection"
+      ]
+    },
+    {
+      "name": "721-protect-path",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection",
+      "edits": [
+        {
+          "from": "project=\"$(project_at \"$1\")\" || exit 1",
+          "to": "project=\"$(read_project)\" || exit 1"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection"
+      ]
+    },
+    {
+      "name": "721-protect-wildcard",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection-match",
+      "edits": [
+        {
+          "from": "[ .name | split(\"*\")[] |",
+          "to": "[ .name |"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection-match"
+      ]
+    },
+    {
+      "name": "721-protect-wildcard-empty",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection-match",
+      "edits": [
+        {
+          "from": "join(\".*\")",
+          "to": "join(\".+\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection-match"
+      ]
+    },
+    {
+      "name": "721-protect-anchor-start",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection-match",
+      "edits": [
+        {
+          "from": "select((\"\\\\A\" + (",
+          "to": "select((\"\" + ("
+        }
+      ],
+      "expect_fail": [
+        "gl-protection-match"
+      ]
+    },
+    {
+      "name": "721-protect-anchor-end",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection-match",
+      "edits": [
+        {
+          "from": "| join(\".*\")) + \"\\\\z\") as $re",
+          "to": "| join(\".*\")) + \"\") as $re"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection-match"
+      ]
+    },
+    {
+      "name": "721-protect-escape",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection-match",
+      "edits": [
+        {
+          "from": "| gsub(\"(?<c>[\\\\\\\\^$.|?+(){}\\\\[\\\\]])\"; \"\\\\\" + .c) ]",
+          "to": "]"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection-match"
+      ]
+    },
+    {
+      "name": "721-protect-case",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection-match",
+      "edits": [
+        {
+          "from": "| $branch | test($re)) ] as $m",
+          "to": "| $branch | test($re; \"i\")) ] as $m"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection-match"
+      ]
+    },
+    {
+      "name": "721-protect-none",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection-match",
+      "edits": [
+        {
+          "from": "[ -n \"$doc\" ] || fail \"'$branch' is not a protected branch\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-protection-match"
+      ]
+    },
+    {
+      "name": "721-protect-force-any",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection-overlap",
+      "edits": [
+        {
+          "from": "any($m[]; .allow_force_push)",
+          "to": "all($m[]; .allow_force_push)"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection-overlap"
+      ]
+    },
+    {
+      "name": "721-protect-push-first",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection-overlap",
+      "edits": [
+        {
+          "from": "[ $m[].push_access_levels[].access_level ]",
+          "to": "[ $m[0].push_access_levels[].access_level ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection-overlap"
+      ]
+    },
+    {
+      "name": "721-protect-unique",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection-overlap",
+      "edits": [
+        {
+          "from": "push_access_levels: ([ $m[].push_access_levels[].access_level ] | unique),",
+          "to": "push_access_levels: [ $m[].push_access_levels[].access_level ],"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection-overlap"
+      ]
+    },
+    {
+      "name": "721-protect-null-level",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection-overlap",
+      "edits": [
+        {
+          "from": "(.access_level == null or (.access_level | type) == \"number\")",
+          "to": "((.access_level | type) == \"number\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection-overlap"
+      ]
+    },
+    {
+      "name": "721-protect-paged",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection-overlap",
+      "edits": [
+        {
+          "from": "rules=\"$(api_list \"projects/:id/protected_branches",
+          "to": "rules=\"$(api_page \"projects/:id/protected_branches"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection-overlap"
+      ]
+    },
+    {
+      "name": "721-protect-shape",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-protection-overlap",
+      "edits": [
+        {
+          "from": "all(.[]; (.name | type) == \"string\" and (.allow_force_push | type) == \"boolean\"\n",
+          "to": "true or all(.[]; (.name | type) == \"string\" and (.allow_force_push | type) == \"boolean\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-protection-overlap"
+      ]
+    },
+    {
+      "name": "721-contract-labels",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-labels",
+      "edits": [
+        {
+          "from": "description: (.description // \"\")}",
+          "to": "summary: (.description // \"\")}"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-labels"
+      ]
+    },
+    {
+      "name": "721-contract-milestones",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-milestones",
+      "edits": [
+        {
+          "from": "| {number: (.iid | floor),\n         title: .title,",
+          "to": "| {number: (.iid | tostring),\n         title: .title,"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-milestones"
+      ]
+    },
+    {
+      "name": "721-contract-protection",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-protection",
+      "edits": [
+        {
+          "from": "(if $p.only_allow_merge_if_pipeline_succeeds then [\"Pipelines must succeed\"] else [] end)",
+          "to": "1"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-protection"
+      ]
+    },
+    {
+      "name": "721-live-labels",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-reads",
+      "edits": [
+        {
+          "from": "'any(.[]; .name == $l)'",
+          "to": "'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-reads"
+      ]
+    },
+    {
+      "name": "721-live-settings",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-reads",
+      "edits": [
+        {
+          "from": "holds \"$work/settings\" '",
+          "to": "holds \"$work/settings\" 'true or "
+        }
+      ],
+      "expect_fail": [
+        "gl-live-reads"
+      ]
+    },
+    {
+      "name": "721-live-protected-list",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-reads",
+      "edits": [
+        {
+          "from": "jq -e -s 'length > 0 and all(.[]; type == \"array\")'",
+          "to": "jq -e -s 'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-reads"
+      ]
+    },
+    {
+      "name": "721-live-protected-note",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-reads",
+      "edits": [
+        {
+          "from": "'add | any(.[]; .name? == $b)'",
+          "to": "'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-reads"
+      ]
+    },
+    {
+      "name": "721-live-protection",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-reads",
+      "edits": [
+        {
+          "from": "check repo-protection \"forge.sh repo protection did not describe the default branch\" repo_protection",
+          "to": "check repo-protection \"forge.sh repo protection did not describe the default branch\" true"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-reads"
+      ]
+    },
+    {
+      "name": "721-nested-chars",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-nested-path",
+      "edits": [
+        {
+          "from": "    /*|*/|*//*|*[!A-Za-z0-9._/-]*) return 1 ;;",
+          "to": "    /*|*/|*//*) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-nested-path"
+      ]
+    },
+    {
+      "name": "721-nested-one-part",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-nested-path",
+      "edits": [
+        {
+          "from": "    */*/*) ;;\n    *) return 1 ;;",
+          "to": "    */*/*) ;;\n    *) ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-nested-path"
+      ]
+    },
+    {
+      "name": "721-ref-issue-arity",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ref",
+      "edits": [
+        {
+          "from": "        [ \"$#\" -eq 3 ] || usage_err \"issue ref <number>\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-ref"
+      ]
+    },
+    {
+      "name": "721-ref-change-arity",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ref",
+      "edits": [
+        {
+          "from": "        [ \"$#\" -eq 3 ] || usage_err \"change ref <number>\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-ref"
+      ]
+    },
+    {
+      "name": "721-label-limit-zeros",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-list",
+      "edits": [
+        {
+          "from": "  while [ \"${limit#0}\" != \"$limit\" ]; do limit=\"${limit#0}\"; done\n  [ -n \"$limit\" ] || die \"label list",
+          "to": "  [ -n \"$limit\" ] || die \"label list"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-list"
       ]
     }
   ]
