@@ -5,7 +5,7 @@
 # validated the verb and its arguments; it is never granted a permission entry of its own and never
 # invoked by name from a skill. `--host` never reaches it: forge.sh consumes it.
 #
-# Six verbs are implemented. Each is answered from GitLab's REST API with
+# The implemented verbs are the ones listed below. Each is answered from GitLab's REST API with
 # `glab api <path> --method GET [--paginate]` and `jq`, never with another `glab` command, so no
 # default of a wrapped command matters and nothing on GitLab is ever written (the only files this
 # script writes are the role cache's, below). The whole answer is built before it is printed, and a
@@ -37,9 +37,62 @@
 #                                <actor>" for each closed event of projects/:id/issues/N/
 #                                resource_state_events, merged by time. An event whose label is
 #                                null is skipped, which only removes an approval.
+#   change list --state open|all|merged --json F [--limit N]
+#                                GET projects/:id/merge_requests?scope=all&state=<opened|all|merged>
+#                                &order_by=created_at&sort=desc&per_page=<N>, one page; with N over
+#                                100, per_page=100 paged to the end. An element in another state than
+#                                the one asked for fails the verb.
+#   change view N --json F [--jq J]
+#                                GET projects/:id/merge_requests/N
+#   change view --branch B --json F [--jq J]
+#                                the list with state=all&source_branch=<B, URL-encoded>, paged; the
+#                                newest open match, else the newest, among the merge requests of
+#                                branch B whose source project is the target project; exit 1 when
+#                                there is none
+#   change checks N --json F     the head pipeline and its jobs (below); `none` for no pipeline
+#   change checks N --text       the same as name, bucket and link lines; exit 0, 8 pending, 1 failed
+#                                or canceled, the lines on stderr when not 0
+#   change checks --branch B --watch
+#                                reads every 10 seconds until the pipeline row is not pending, then
+#                                prints the lines; exit 0 when every row is pass or skipping, else 1
+#   ci runs --workflow W --commit SHA --event push --limit N --json F [--jq J]
+#                                GET projects/:id/pipelines?sha=SHA&source=push&order_by=id&sort=desc
+#                                &per_page=100, paged. W is not used: GitLab has no named workflows.
+#   ci run-log ID                the jobs of pipeline ID, then projects/:id/jobs/<job>/trace for each
+#                                failed one, under a line naming it
 #
 # Every other verb exits 2 with one stderr line, before any tool check and without a call. On this
 # backend a failed or unreadable call exits 1, never 2.
+#
+# Change fields accepted by --json, and no other: number, title, body, url, state, headRefName,
+# headRefOid, baseRefName, author, mergeStateStatus, statusCheckRollup, mergedAt, mergeCommit,
+# files, changedFiles.
+#   number        the merge request's iid
+#   state         opened and locked are OPEN, closed is CLOSED, merged is MERGED
+#   author        {login}, with no is_bot key
+#   mergeStateStatus
+#                 from detailed_merge_status: mergeable CLEAN, conflict DIRTY, need_rebase BEHIND,
+#                 unchecked, checking, preparing and approvals_syncing UNKNOWN, every other word
+#                 BLOCKED; absent fails the verb
+#   statusCheckRollup
+#                 the head pipeline alone, as {name, status, conclusion}, or []
+#   mergeCommit   {oid} for a merged change (merge_commit_sha, else squash_commit_sha, else sha)
+#   files         [{path, changeType, additions, deletions}] from .../diffs; the counts are null for
+#                 an empty, collapsed or too large diff, and GitLab's diff limits can leave the list
+#                 shorter than changedFiles
+#   changedFiles  changes_count as a number, or null when it is absent or not plain digits
+# A list element carries no head_pipeline or changes_count, so asking for mergeStateStatus,
+# statusCheckRollup or changedFiles costs one read per listed merge request.
+#
+# Head pipeline: the merge request's head_pipeline is used when its sha is the head commit, or when
+# its ref is refs/merge-requests/N/merge and the head commit is a parent of that commit (merged
+# results). Any other sha reads as one pending row. A null head_pipeline means no checks only when
+# the merge request's pipeline list has none for the head commit; with one listed it is pending. A
+# missing key fails the verb: GitLab leaves it out for a user who may not view the pipelines.
+#
+# Check rows: first one named `pipeline`, then one per job. success is pass; failed fail; canceled
+# cancel; skipped skipping; a failed, canceled or manual job with allow_failure is skipping; every
+# other status, an unknown one too, is pending.
 #
 # Issue fields accepted by --json, and no other: number, title, body, url, state, stateReason,
 # author, labels, comments.
@@ -89,16 +142,21 @@
 # is printed as UTC whole seconds with a Z, the form callers compare as strings.
 #
 # Host: glab falls back to gitlab.com when it has no signed-in host for the directory, which would
-# read a same-named project there. So every project or issue web_url must be an http(s) url on the
-# expected host: the first non-empty of GITLAB_HOST, GITLAB_URI and GITLAB_URL, else the host of
-# the origin remote. `issue label-events` carries no url; an empty list carries none either.
+# read a same-named project there. So every web_url checked must be an http(s) url on the expected
+# host: the first non-empty of GITLAB_HOST, GITLAB_URI and GITLAB_URL, else the host of the origin
+# remote. The project, issue, merge request, run and job answers are checked. An empty list carries
+# no url, so for `issue list`, `issue authors`, `change list`, `change view --branch`, `ci runs` and
+# `ci run-log` it costs one more read, of projects/:id, whose web_url is checked. `issue
+# label-events`, and the diffs, pipelines and commit read after a checked merge request, are not.
 #
 # --jq J runs `jq -rc` over the answer, a null result printing an empty line.
 #
-# Exit codes: 0 the answer is on stdout; 1 a call failed or returned something unreadable; 2 a
-# usage error, an unsupported field, or a verb not implemented; 127 `auth check` without glab.
-# Requires: glab (signed in to the project's host), jq, and git for the origin remote; mktemp, ls,
-# mv and rm when a cache directory is set.
+# Exit codes: 0 the answer is on stdout; 1 a call failed or returned something unreadable, there is
+# no merge request for a branch, or `change checks --text` or `--watch` saw a failed or canceled
+# check; 2 a usage error, an unsupported field, or a verb not implemented; 8 `change checks --text`
+# with a check pending; 127 `auth check` without glab.
+# Requires: glab (signed in to the project's host), jq, and git for the origin remote; sleep for
+# --watch; mktemp, ls, mv and rm when a cache directory is set.
 set -uo pipefail
 export LC_ALL=C
 # With this set, glab prints the HTTP requests and responses, headers included, to stderr.
@@ -159,6 +217,20 @@ api_list() {
     || fail "GET $1 did not return a JSON array of objects"
 }
 
+# api_page PATH: one unpaged GET returning a JSON array of objects, so the first page only.
+api_page() {
+  local path="$1" out
+  out="$(glab api "$path" --method GET </dev/null)" || fail "GET $path failed"
+  jq -c -s 'if length == 1 and (.[0] | type) == "array" and all(.[0][]; type == "object") then .[0] else error("not an array of objects") end' <<<"$out" 2>/dev/null \
+    || fail "GET $path did not return a JSON array of objects"
+}
+
+# api_text PATH: one GET that returns plain text, passed on unchanged.
+api_text() {
+  local path="$1"
+  glab api "$path" --method GET </dev/null || fail "GET $path failed"
+}
+
 # host_of URL: the host, lower-cased, without scheme, user, port or path. An scp-style
 # user@host:path reads the same way.
 host_of() {
@@ -190,6 +262,28 @@ wrong_host() {
   fail "an answer's web_url is not on the expected GitLab host — set GITLAB_HOST to the project's host"
 }
 
+# check_hosts ARRAY: every element's web_url is on the expected host.
+check_hosts() {
+  jq -e --arg host "$expected_host" "$JQ_DEFS"'all(.[]; (.web_url | urlhost) == $host)' <<<"$1" >/dev/null 2>&1 || wrong_host
+}
+
+# read_project: GET projects/:id, checked for its shape and its host. Prints it.
+read_project() {
+  local project
+  project="$(api_one "projects/:id")" || exit 1
+  jq -e '(.path_with_namespace | type) == "string" and ((.default_branch | type) == "string" or .default_branch == null)' \
+    <<<"$project" >/dev/null 2>&1 || fail "GitLab returned a project this backend cannot read"
+  jq -e --arg host "$expected_host" "$JQ_DEFS"'(.web_url | urlhost) == $host' <<<"$project" >/dev/null 2>&1 || wrong_host
+  printf '%s\n' "$project"
+}
+
+# check_empty ARRAY: an empty list carries no web_url, so the project itself is read and its host
+# compared. Give it the answer as GitLab sent it, before any filter of this script.
+check_empty() {
+  jq -e 'length == 0' <<<"$1" >/dev/null 2>&1 || return 0
+  read_project >/dev/null
+}
+
 # check_issues ARRAY: every raw issue has the shape the mapping reads, and is on the expected host.
 check_issues() {
   jq -e "$JQ_DEFS"'
@@ -198,7 +292,7 @@ check_issues() {
              and (.state == "opened" or .state == "closed")
              and (.labels | type) == "array" and all(.labels[]; type == "string"))' <<<"$1" >/dev/null 2>&1 \
     || fail "GitLab returned an issue this backend cannot read"
-  jq -e --arg host "$expected_host" "$JQ_DEFS"'all(.[]; (.web_url | urlhost) == $host)' <<<"$1" >/dev/null 2>&1 || wrong_host
+  check_hosts "$1"
 }
 
 # read_roles IDS: IDS is one user id per line (digits). Prints {"<id>": "<role>"} for every
@@ -491,6 +585,7 @@ issue_list() {
     path="$path&milestone=$encoded"
   fi
   all="$(api_list "$path")" || exit 1
+  check_empty "$all"
   check_issues "$all"
   # The same filters again, so a server that ignores or reinterprets one cannot widen the answer.
   issues="$(jq -c --arg state "$state" --arg with "$with" --arg without "$without" \
@@ -541,6 +636,7 @@ issue_authors() {
   local all open ids roles lines
   need_host
   all="$(api_list "projects/:id/issues?scope=all&state=opened&order_by=created_at&sort=desc&per_page=100")" || exit 1
+  check_empty "$all"
   check_issues "$all"
   open="$(jq -c '[.[] | select(.state == "opened")]' <<<"$all")" || fail "could not filter the issue list"
   ids="$(jq -r "$JQ_DEFS"'[.[] | author_key | select(. != "")] | unique | .[]' <<<"$open" | tr -d '\r')" \
@@ -606,15 +702,421 @@ repo_info() {
   check_fields "repo info" "$json" "nameWithOwner url defaultBranchRef"
   need_host
 
-  project="$(api_one "projects/:id")" || exit 1
-  jq -e '(.path_with_namespace | type) == "string" and ((.default_branch | type) == "string" or .default_branch == null)' \
-    <<<"$project" >/dev/null 2>&1 || fail "GitLab returned a project this backend cannot read"
-  jq -e --arg host "$expected_host" "$JQ_DEFS"'(.web_url | urlhost) == $host' <<<"$project" >/dev/null 2>&1 || wrong_host
+  project="$(read_project)" || exit 1
   doc="$(jq -c --arg fields "$json" '
     ($fields | split(",")) as $f
     | {nameWithOwner: .path_with_namespace, url: .web_url, defaultBranchRef: {name: (.default_branch // "")}}
     | with_entries(select(.key as $x | $f | index($x)))' <<<"$project")" || fail "could not build the answer"
   emit "$doc" "$have_jq" "$jqf"
+}
+
+CHANGE_FIELDS="number title body url state headRefName headRefOid baseRefName author mergeStateStatus statusCheckRollup mergedAt mergeCommit files changedFiles"
+
+# The jq definitions of the change and CI verbs: the two mapping tables, the file list, and the
+# cleaning of a name or link printed as text.
+CHANGE_DEFS='
+def change_state: if . == "opened" or . == "locked" then "OPEN" elif . == "closed" then "CLOSED" else "MERGED" end;
+def merge_state:
+  if . == "mergeable" then "CLEAN"
+  elif . == "conflict" then "DIRTY"
+  elif . == "need_rebase" then "BEHIND"
+  elif . == "unchecked" or . == "checking" or . == "preparing" or . == "approvals_syncing" then "UNKNOWN"
+  else "BLOCKED" end;
+def check_state($status; $allowed):
+  if $status == "success" then "SUCCESS"
+  elif $allowed and ($status == "failed" or $status == "canceled") then "NEUTRAL"
+  elif $status == "failed" then "FAILURE"
+  elif $status == "canceled" then "CANCELLED"
+  elif $status == "skipped" or ($allowed and $status == "manual") then "SKIPPED"
+  elif $status == "running" or $status == "canceling" then "IN_PROGRESS"
+  else "PENDING" end;
+def bucket:
+  if . == "SUCCESS" then "pass"
+  elif . == "FAILURE" then "fail"
+  elif . == "CANCELLED" then "cancel"
+  elif . == "NEUTRAL" or . == "SKIPPED" then "skipping"
+  else "pending" end;
+def rollup_entry:
+  check_state(.status; false) as $s
+  | if $s == "IN_PROGRESS" or $s == "PENDING" then {name: "pipeline", status: $s, conclusion: ""}
+    else {name: "pipeline", status: "COMPLETED", conclusion: $s} end;
+def diff_files:
+  if all(.[]; (.new_path | type) == "string" and (.diff | type) == "string"
+              and (.new_file | type) == "boolean" and (.deleted_file | type) == "boolean" and (.renamed_file | type) == "boolean")
+  then map((.diff == "" or .collapsed == true or .too_large == true) as $unread
+    | (.diff | split("\n")) as $l
+    | ([ range(0; $l | length) | select($l[.] | startswith("@@")) ][0]) as $h
+    | (if $h == null then [] else $l[$h + 1:] end) as $body
+    | {path: .new_path,
+       changeType: (if .new_file then "ADDED" elif .deleted_file then "DELETED" elif .renamed_file then "RENAMED" else "MODIFIED" end),
+       additions: (if $unread then null else ([ $body[] | select(startswith("+")) ] | length) end),
+       deletions: (if $unread then null else ([ $body[] | select(startswith("-")) ] | length) end)})
+  else error("diff") end;
+def printable: explode | map(if . < 32 or (. >= 127 and . < 160) then 63 else . end) | implode;
+'
+
+# The row of a change whose head commit has no pipeline that can be shown yet.
+PENDING_PIPELINE='{"id":null,"status":"pending","url":""}'
+
+# check_changes ARRAY: every raw merge request has the shape the mapping reads, and is on the
+# expected host.
+check_changes() {
+  jq -e "$JQ_DEFS"'
+    all(.[]; (.iid | posint) and (.title | type) == "string"
+             and ((.description | type) == "string" or .description == null)
+             and (.state == "opened" or .state == "locked" or .state == "closed" or .state == "merged")
+             and (.source_branch | type) == "string" and (.target_branch | type) == "string"
+             and (.sha | type) == "string")' <<<"$1" >/dev/null 2>&1 \
+    || fail "GitLab returned a merge request this backend cannot read"
+  check_hosts "$1"
+}
+
+# read_change NUMBER: the single merge request, checked. Prints it.
+read_change() {
+  local change
+  change="$(api_one "projects/:id/merge_requests/$1")" || exit 1
+  check_changes "[$change]"
+  jq -e --arg want "$1" '.iid == ($want | tonumber)' <<<"$change" >/dev/null 2>&1 \
+    || fail "GitLab answered for a different merge request than number $1"
+  printf '%s\n' "$change"
+}
+
+# branch_change BRANCH: the merge request of BRANCH, as the list gives it: the newest open one, else
+# the newest. One from another project (a fork) never counts.
+branch_change() {
+  local encoded all chosen
+  encoded="$(jq -rn --arg t "$1" '$t | @uri' | tr -d '\r')" || fail "could not encode the branch name"
+  all="$(api_list "projects/:id/merge_requests?scope=all&state=all&order_by=created_at&sort=desc&per_page=100&source_branch=$encoded")" || exit 1
+  check_empty "$all"
+  check_changes "$all"
+  chosen="$(jq -c --arg b "$1" "$JQ_DEFS"'
+    [ .[] | select(.source_branch == $b
+                   and (.source_project_id | type) == "number" and (.target_project_id | type) == "number"
+                   and .source_project_id == .target_project_id) ]
+    | sort_by([(.created_at | ghtime), .iid])
+    | ((map(select(.state == "opened" or .state == "locked")) | last) // last) // empty' <<<"$all" 2>/dev/null)" \
+    || fail "the merge requests of branch '$1' are not readable"
+  [ -n "$chosen" ] || fail "no merge request of this project has the branch '$1'"
+  printf '%s\n' "$chosen"
+}
+
+# head_pipeline CHANGE NUMBER: the pipeline the change is judged by, as {id, status, url}; the same
+# with a null id when it reads as pending with no pipeline to show; `null` when it has no checks.
+# CHANGE is the single merge request.
+head_pipeline() {
+  local change="$1" number="$2" listed sha commit
+  jq -e 'has("head_pipeline")' <<<"$change" >/dev/null 2>&1 \
+    || fail "GitLab gave no head_pipeline for merge request $number: it leaves the key out for a user who may not view this project's pipelines"
+  if jq -e '.head_pipeline == null' <<<"$change" >/dev/null 2>&1; then
+    listed="$(api_list "projects/:id/merge_requests/$number/pipelines?per_page=100")" || exit 1
+    jq -e 'all(.[]; (.sha | type) == "string")' <<<"$listed" >/dev/null 2>&1 \
+      || fail "the pipelines of merge request $number are not readable"
+    # The list has no documented order, so any entry for the head commit counts.
+    if jq -e -n 'input as $c | input | any(.[]; .sha == $c.sha)' <<<"$change
+$listed" >/dev/null 2>&1; then
+      echo "$PENDING_PIPELINE"
+    else
+      echo null
+    fi
+    return 0
+  fi
+  jq -e "$JQ_DEFS"'.head_pipeline | (.id | posint) and (.sha | type) == "string" and (.sha | test("\\A[0-9a-f]+\\z")) and (.status | type) == "string"' \
+    <<<"$change" >/dev/null 2>&1 || fail "the head pipeline of merge request $number is not readable"
+  if ! jq -e '.head_pipeline.sha == .sha' <<<"$change" >/dev/null 2>&1; then
+    if ! jq -e --arg ref "refs/merge-requests/$number/merge" '.head_pipeline.ref == $ref' <<<"$change" >/dev/null 2>&1; then
+      echo "$PENDING_PIPELINE"
+      return 0
+    fi
+    sha="$(jq -r '.head_pipeline.sha' <<<"$change" | tr -d '\r')"
+    commit="$(api_one "projects/:id/repository/commits/$sha")" || exit 1
+    if ! jq -e -n 'input as $c | input | any(.parent_ids[]?; . == $c.sha)' <<<"$change
+$commit" >/dev/null 2>&1; then
+      echo "$PENDING_PIPELINE"
+      return 0
+    fi
+  fi
+  jq -c '.head_pipeline | {id, status, url: (.web_url // "")}' <<<"$change" || fail "could not build the pipeline"
+}
+
+# pipeline_jobs ID: the jobs of one pipeline, checked. GitLab leaves retried jobs out.
+pipeline_jobs() {
+  local jobs
+  jobs="$(api_list "projects/:id/pipelines/$1/jobs?per_page=100")" || exit 1
+  jq -e "$JQ_DEFS"'all(.[]; (.id | posint) and (.name | type) == "string" and (.status | type) == "string")' <<<"$jobs" >/dev/null 2>&1 \
+    || fail "the jobs of pipeline $1 are not readable"
+  check_hosts "$jobs"
+  printf '%s\n' "$jobs"
+}
+
+# change_rows CHANGE NUMBER: the check rows [{name, state, bucket, link}], or the word `none`. The
+# first row is the pipeline itself, so the verdict does not depend on which jobs the job list holds.
+change_rows() {
+  local head id jobs="[]"
+  head="$(head_pipeline "$1" "$2")" || exit 1
+  if [ "$head" = "null" ]; then
+    echo none
+    return 0
+  fi
+  id="$(jq -r '.id // ""' <<<"$head" | tr -d '\r')"
+  if [ -n "$id" ]; then
+    jobs="$(pipeline_jobs "$id")" || exit 1
+  fi
+  jq -c -n "$CHANGE_DEFS"'
+    input as $p | input as $jobs
+    | [ {name: "pipeline", status: $p.status, link: $p.url, allowed: false},
+        ($jobs[] | {name, status, link: (.web_url // ""), allowed: (.allow_failure == true)}) ]
+    | map(check_state(.status; .allowed) as $s | {name, state: $s, bucket: ($s | bucket), link})' <<<"$head
+$jobs" || fail "could not build the check list"
+}
+
+# text_rows ROWS: one line per check: name, bucket and link, separated by tabs.
+text_rows() {
+  jq -r "$CHANGE_DEFS"'.[] | "\(.name | printable)\t\(.bucket)\t\(.link | printable)"' <<<"$1" | tr -d '\r'
+}
+
+# needs_single FIELDS: a list element carries no head_pipeline or changes_count, and its merge status
+# may be out of date, so these fields need the single read.
+needs_single() {
+  wants "$1" mergeStateStatus || wants "$1" statusCheckRollup || wants "$1" changedFiles
+}
+
+# render_change CHANGE FIELDS: the raw merge request as the contract's change object, cut to FIELDS.
+# CHANGE is the single read whenever needs_single says so.
+render_change() {
+  local change="$1" fields="$2" number diffs head files="null" rollup="null"
+  number="$(jq -r '.iid | floor' <<<"$change" | tr -d '\r')" || fail "could not read the merge request number"
+  if wants "$fields" mergeStateStatus; then
+    jq -e '(.detailed_merge_status | type) == "string"' <<<"$change" >/dev/null 2>&1 \
+      || fail "GitLab gave no detailed_merge_status for merge request $number"
+  fi
+  if wants "$fields" files; then
+    diffs="$(api_list "projects/:id/merge_requests/$number/diffs?per_page=100")" || exit 1
+    files="$(jq -c "$CHANGE_DEFS"'diff_files' <<<"$diffs" 2>/dev/null)" || fail "the diffs of merge request $number are not readable"
+  fi
+  if wants "$fields" statusCheckRollup; then
+    head="$(head_pipeline "$change" "$number")" || exit 1
+    rollup="$(jq -c "$CHANGE_DEFS"'if . == null then [] else [rollup_entry] end' <<<"$head")" || fail "could not build the check rollup"
+  fi
+  jq -c -n --arg fields "$fields" "$JQ_DEFS$CHANGE_DEFS"'
+    input as $c | input as $files | input as $rollup
+    | ($fields | split(",")) as $f
+    | { number: ($c.iid | floor),
+        title: $c.title,
+        body: ($c.description // ""),
+        url: $c.web_url,
+        state: ($c.state | change_state),
+        headRefName: $c.source_branch,
+        headRefOid: $c.sha,
+        baseRefName: $c.target_branch,
+        author: {login: ($c.author.username? // null)},
+        mergeStateStatus: ($c.detailed_merge_status | merge_state),
+        statusCheckRollup: $rollup,
+        mergedAt: (if $c.merged_at == null then null else ($c.merged_at | ghtime) end),
+        mergeCommit: (if $c.state == "merged" then {oid: ($c.merge_commit_sha // $c.squash_commit_sha // $c.sha)} else null end),
+        files: $files,
+        changedFiles: ($c.changes_count | if type == "string" and test("\\A[0-9]+\\z") then tonumber else null end) }
+    | with_entries(select(.key as $x | $f | index($x)))' <<<"$change
+$files
+$rollup" 2>/dev/null || fail "could not build merge request $number (an unreadable timestamp, for one)"
+}
+
+change_list() {
+  local state="" want="" json="" limit=30 path all lines line number doc stream=""
+  # forge.sh has checked the arguments: flag and value pairs.
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --state) state="$2" ;;
+      --json) json="$2" ;;
+      --limit) limit="$2" ;;
+    esac
+    shift 2
+  done
+  case "$state" in
+    open) state="opened"; want="OPEN" ;;
+    merged) want="MERGED" ;;
+  esac
+  while [ "${limit#0}" != "$limit" ]; do limit="${limit#0}"; done
+  [ -n "$limit" ] || die "change list: --limit 0 is not supported"
+  check_fields "change list" "$json" "$CHANGE_FIELDS"
+  need_host
+
+  path="projects/:id/merge_requests?scope=all&state=$state&order_by=created_at&sort=desc"
+  if [ "$limit" -gt 100 ]; then
+    all="$(api_list "$path&per_page=100")" || exit 1
+  else
+    all="$(api_page "$path&per_page=$limit")" || exit 1
+  fi
+  check_empty "$all"
+  check_changes "$all"
+  jq -e --arg want "$want" "$CHANGE_DEFS"'$want == "" or all(.[]; (.state | change_state) == $want)' <<<"$all" >/dev/null 2>&1 \
+    || fail "GitLab listed a merge request in another state than the one asked for"
+  lines="$(jq -c --arg n "$limit" '.[0:($n | tonumber)][]' <<<"$all")" || fail "could not cut the list"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    if needs_single "$json"; then
+      number="$(jq -r '.iid | floor' <<<"$line" | tr -d '\r')"
+      line="$(read_change "$number")" || exit 1
+    fi
+    doc="$(render_change "$line" "$json")" || exit 1
+    stream="$stream$doc
+"
+  done <<<"$lines"
+  doc="$(jq -c -s '.' <<<"$stream")" || fail "could not build the list"
+  printf '%s\n' "$doc"
+}
+
+change_view() {
+  local number="" branch="" json="" jqf="" have_jq=0 change doc
+  if [ "$1" = "--branch" ]; then
+    branch="$2"
+    shift 2
+  else
+    number="$1"
+    shift
+  fi
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --json) json="$2" ;;
+      --jq) jqf="$2"; have_jq=1 ;;
+    esac
+    shift 2
+  done
+  check_fields "change view" "$json" "$CHANGE_FIELDS"
+  need_host
+
+  if [ -n "$branch" ]; then
+    change="$(branch_change "$branch")" || exit 1
+    if needs_single "$json"; then
+      number="$(jq -r '.iid | floor' <<<"$change" | tr -d '\r')"
+      change="$(read_change "$number")" || exit 1
+    fi
+  else
+    change="$(read_change "$number")" || exit 1
+  fi
+  doc="$(render_change "$change" "$json")" || exit 1
+  emit "$doc" "$have_jq" "$jqf"
+}
+
+# watch_checks BRANCH: reads the change of BRANCH until its pipeline row is not pending. It has no
+# limit of its own.
+watch_checks() {
+  local branch="$1" change number rows
+  need_host
+  change="$(branch_change "$branch")" || exit 1
+  number="$(jq -r '.iid | floor' <<<"$change" | tr -d '\r')"
+  while :; do
+    change="$(read_change "$number")" || exit 1
+    rows="$(change_rows "$change" "$number")" || exit 1
+    [ "$rows" != "none" ] || fail "no checks reported on the '$branch' branch"
+    if jq -e '.[0].bucket != "pending"' <<<"$rows" >/dev/null 2>&1; then break; fi
+    sleep 10 || fail "could not wait for the next read"
+  done
+  text_rows "$rows"
+  jq -e 'all(.[]; .bucket == "pass" or .bucket == "skipping")' <<<"$rows" >/dev/null 2>&1 || exit 1
+}
+
+change_checks() {
+  local number fields="" change rows rc out
+  if [ "$1" = "--branch" ]; then
+    watch_checks "$2"
+    return 0
+  fi
+  number="$1"
+  if [ "$2" = "--json" ]; then
+    fields="$3"
+    check_fields "change checks" "$fields" "name state bucket link"
+  fi
+  need_host
+  change="$(read_change "$number")" || exit 1
+  rows="$(change_rows "$change" "$number")" || exit 1
+  if [ "$rows" = "none" ]; then
+    echo none
+    return 0
+  fi
+  if [ -n "$fields" ]; then
+    out="$(jq -c --arg fields "$fields" '($fields | split(",")) as $f | map(with_entries(select(.key as $x | $f | index($x))))' <<<"$rows")" \
+      || fail "could not build the answer"
+    printf '%s\n' "$out"
+    return 0
+  fi
+  out="$(text_rows "$rows")" || fail "could not build the answer"
+  rc="$(jq -r 'if any(.[]; .bucket == "fail" or .bucket == "cancel") then 1 elif any(.[]; .bucket == "pending") then 8 else 0 end' <<<"$rows" | tr -d '\r')" \
+    || fail "could not judge the checks"
+  if [ "$rc" = "0" ]; then
+    printf '%s\n' "$out"
+    return 0
+  fi
+  printf '%s\n' "$out" >&2
+  exit "$rc"
+}
+
+ci_runs() {
+  local sha="" limit="" json="" jqf="" have_jq=0 all doc
+  # forge.sh has checked the arguments, their order included. --workflow is not read.
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --commit) sha="$2" ;;
+      --limit) limit="$2" ;;
+      --json) json="$2" ;;
+      --jq) jqf="$2"; have_jq=1 ;;
+    esac
+    shift 2
+  done
+  while [ "${limit#0}" != "$limit" ]; do limit="${limit#0}"; done
+  [ -n "$limit" ] || die "ci runs: --limit 0 is not supported"
+  check_fields "ci runs" "$json" "databaseId status conclusion url"
+  need_host
+
+  all="$(api_list "projects/:id/pipelines?sha=$sha&source=push&order_by=id&sort=desc&per_page=100")" || exit 1
+  check_empty "$all"
+  jq -e "$JQ_DEFS"'all(.[]; (.id | posint) and (.sha | type) == "string" and (.source | type) == "string" and (.status | type) == "string")' <<<"$all" >/dev/null 2>&1 \
+    || fail "GitLab returned a pipeline this backend cannot read"
+  check_hosts "$all"
+  # The same filters again, so a server that ignores one cannot report another commit or source.
+  doc="$(jq -c --arg sha "$sha" --arg limit "$limit" --arg fields "$json" '
+    ($fields | split(",")) as $f
+    | [ .[] | select(.sha == $sha and .source == "push") ]
+    | .[0:($limit | tonumber)]
+    | map(.status as $s
+        | { databaseId: (.id | floor),
+            status: (if $s == "success" or $s == "failed" or $s == "canceled" or $s == "skipped" then "completed"
+                     elif $s == "running" or $s == "canceling" then "in_progress"
+                     elif $s == "manual" then "waiting"
+                     else "queued" end),
+            conclusion: (if $s == "success" then "success"
+                         elif $s == "failed" then "failure"
+                         elif $s == "canceled" then "cancelled"
+                         elif $s == "skipped" then "skipped"
+                         else "" end),
+            url: .web_url }
+        | with_entries(select(.key as $x | $f | index($x))))' <<<"$all")" || fail "could not build the run list"
+  emit "$doc" "$have_jq" "$jqf"
+}
+
+# ci run-log ID: the trace of each failed job of pipeline ID, all read before any is printed.
+ci_run_log() {
+  local jobs failed job name trace out=""
+  need_host
+  jobs="$(pipeline_jobs "$1")" || exit 1
+  # The one job list not read after a checked merge request.
+  check_empty "$jobs"
+  failed="$(jq -r "$CHANGE_DEFS"'.[] | select(.status == "failed") | "\(.id | floor)\t\(.name | printable)"' <<<"$jobs" | tr -d '\r')" \
+    || fail "could not read the failed jobs"
+  if [ -z "$failed" ]; then
+    echo "forge-gitlab.sh: pipeline $1 has no failed job" >&2
+    return 0
+  fi
+  while IFS=$'\t' read -r job name; do
+    # The x keeps the trailing newlines of the trace.
+    trace="$(api_text "projects/:id/jobs/$job/trace" && printf x)" || exit 1
+    trace="${trace%x}"
+    case "$trace" in
+      ""|*$'\n') ;;
+      *) trace="$trace"$'\n' ;;
+    esac
+    out="$out==== job $name ($job) ===="$'\n'"$trace"
+  done <<<"$failed"
+  printf '%s' "$out"
 }
 
 auth_check() {
@@ -629,6 +1131,7 @@ group="${1:-}"
 verb="${2:-}"
 case "$group $verb" in
   "auth check"|"repo info"|"issue list"|"issue view"|"issue authors"|"issue label-events") ;;
+  "change list"|"change view"|"change checks"|"ci runs"|"ci run-log") ;;
   *) die "'$group $verb' is not implemented for GitLab yet (#684)" ;;
 esac
 shift 2
@@ -646,4 +1149,9 @@ case "$group $verb" in
   "issue view") issue_view "$@" ;;
   "issue authors") issue_authors "$@" ;;
   "issue label-events") issue_label_events "$@" ;;
+  "change list") change_list "$@" ;;
+  "change view") change_view "$@" ;;
+  "change checks") change_checks "$@" ;;
+  "ci runs") ci_runs "$@" ;;
+  "ci run-log") ci_run_log "$@" ;;
 esac

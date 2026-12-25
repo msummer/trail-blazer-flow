@@ -9,7 +9,8 @@ The forge layer is the one place the harness talks to the code host
 instead of calling `gh` itself; `forge.sh` validates the call, chooses the backend, and runs that
 backend, `bin/forge-<name>.sh`, which turns the verb into calls to that host. There are two
 backends: GitHub (`bin/forge-github.sh`), which implements every verb, and GitLab
-(`bin/forge-gitlab.sh`), experimental, which implements six read verbs (see "The GitLab mapping").
+(`bin/forge-gitlab.sh`), experimental, which implements some of the read verbs and no write verb (see
+"The GitLab mapping").
 Twelve scripts are on the layer:
 `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`, `bin/harness-status.sh`, the doctor,
 `bin/check-harness.sh`, the merge path, `bin/merge-floor.sh` and `bin/check-decision-record.sh`, the
@@ -143,11 +144,11 @@ the PATH (see "Own-directory resolution").
 | `snapshot issues` | `--state open` or `--state closed`, then optionally `--milestone <n>` or `--closed-since <YYYY-MM-DD>` (not both), then `--limit <n>` and `--json <fields>`, in that order | JSON array of issues with the requested fields |
 | `snapshot changes` | `--state open` or `--state all`, `--limit <n>`, `--json <fields>`, in that order | JSON array of changes with the requested fields |
 | `change list` | `--state open`, `--state all` or `--state merged` (required, once); `--json <fields>` (required, once); `--limit <n>` (at most once) | JSON array of changes (pull requests) in that state (`all`: every state), with the requested fields |
-| `change view` | `<number>` then `--json <fields>`, then optionally `--jq <filter>` (non-empty) | one JSON object with the requested fields of that change; any field list is passed through, with no bundling and no fixed field set; with `--jq`, whatever the filter prints |
+| `change view` | `<number>` then `--json <fields>`, then optionally `--jq <filter>` (non-empty) | one JSON object with the requested fields of that change; on GitHub any field list is passed through, with no bundling and no fixed field set, and GitLab accepts only the fields listed under "The GitLab mapping"; with `--jq`, whatever the filter prints |
 | `change view --branch` | `--branch <branch> --json <fields>`, then optionally `--jq <filter>` | the same, for the change whose head is `<branch>`; with `--jq`, whatever the filter prints |
 | `change checks` | `<number>` then `--json <fields>` | the JSON array of the change's checks with the requested fields, or exactly `none` (one line, exit 0) when the change has no checks at all |
-| `change checks --text` | `<number> --text` | the host's own text listing of the change's checks, or exactly `none` as above |
-| `change checks --watch` | `--branch <branch> --watch` | the host's own watch output, untouched, until the checks finish; a change with no checks shows in the host's words with its status, not as `none` |
+| `change checks --text` | `<number> --text` | a text listing of the change's checks (GitHub: `gh`'s own), or exactly `none` as above |
+| `change checks --watch` | `--branch <branch> --watch` | waits until the checks finish. GitHub: `gh`'s own watch output, untouched; GitLab: the final listing. A change with no checks is not shown as `none`: it is a message with a non-zero status |
 | `change create` | `--title <text>` (non-empty), `--body-file <path>`, then optionally `--head <branch>`, in that order | the host's own output (for GitHub, the new pull request's url) |
 | `change edit` | optionally `--branch <branch>`, then `--body-file <path>`: replaces the body of that change, or with no `--branch` of the current branch's | stdout is not part of the contract |
 | `change update-branch` | `<number>`: merges the base branch into the change's branch | stdout is not part of the contract |
@@ -212,7 +213,8 @@ differences under "The GitLab mapping"). `issue list --jq`, `issue authors` and
 `issue label-events` print text lines, because they hand a filter's output through unchanged, and so
 do `issue comment-updated` and any verb given `--jq`. The line formats are the ones in the table.
 `ci runs` prints JSON too. `repo list`, `change checks --text`, `change checks --watch` and
-`ci run-log` print the host's own text, which a session reads and no script parses.
+`ci run-log` print text a session reads and no script parses: the host CLI's own on GitHub, and lines
+the backend builds on GitLab (see "The GitLab mapping").
 `change checks` prints the single token `none`, not JSON, for a change with no checks at all
 (not with `--watch`); the
 backend owns recognising that case, so a caller compares stdout with `none` and never reads the
@@ -242,7 +244,7 @@ parse rejects rather than a clean list. On failure the combined text goes to std
 | 3 | No usable backend: a bad `HARNESS_FORGE` value, a malformed `## Forge` section, an unknown or absent `origin` host, or a backend that is not installed. One stderr message names the three ways to fix it (`HARNESS_FORGE`, the `## Forge` section of `CLAUDE.md`, the `origin` host). `--host` is answered here too when that backend is not installed |
 | 5 | `change merge` only, from `forge.sh` itself: the settings check refused. One stderr line, nothing on stdout, no backend run |
 | 127 | `auth check` only: the forge CLI is not installed (the backend says so on stderr). Every other verb leaves 127 to the backend's own status |
-| anything else | The backend's own status — for GitHub, `gh`'s (1, 2 and 4 are all possible); for GitLab, 1 for a failed or unreadable call. A caller treats any non-zero status of a verb as a failure and uses `forge.sh backend` to tell a missing backend from an outage |
+| anything else | The backend's own status — for GitHub, `gh`'s (1, 2, 4 and 8 are all possible; `change checks` exits 8 while checks are pending); for GitLab, 1 for a failed or unreadable call, for a branch with no merge request, and for a failed or canceled check in `change checks --text` or `--watch`, and 8 for a pending one in `--text`. A caller treats any non-zero status of a verb as a failure, except that 8 from `change checks` means pending, and uses `forge.sh backend` to tell a missing backend from an outage |
 
 ## Backend choice
 
@@ -407,10 +409,12 @@ number of comments `issue list --json comments` returns per issue are `gh`'s own
 
 ## The GitLab mapping
 
-GitLab support is **experimental** (#684). `bin/forge-gitlab.sh` implements six verbs: `auth check`,
-`repo info`, `issue list`, `issue view`, `issue authors` and `issue label-events`, with the
-arguments in "Verbs". It reaches GitLab only through `glab api <path> --method GET`, adding
-`--paginate` for lists, so it writes nothing and relies on no default of a wrapped `glab` command.
+GitLab support is **experimental** (#684). `bin/forge-gitlab.sh` implements `auth check`,
+`repo info`, `issue list`, `issue view`, `issue authors`, `issue label-events`, `change list`,
+`change view`, `change checks`, `ci runs` and `ci run-log`, with the arguments in "Verbs". It reaches
+GitLab only through `glab api <path> --method GET`, adding `--paginate` for a list read to the end,
+so it writes nothing on GitLab and relies on no default of a wrapped `glab` command.
+A GitLab change is a merge request, and its number is the merge request's `iid`.
 `:id` in a path is `glab`'s own placeholder for the project of the current directory. Each answer is
 built in full before anything is printed: a call that fails, or returns something the backend cannot
 read, fails the whole verb with exit 1 and nothing on stdout. An empty response is a failure, never
@@ -435,6 +439,14 @@ never 2; a missing `jq` or `glab` and a failing `--jq` filter exit 1 too.
 | `issue label-events` | `projects/:id/issues/<number>/resource_label_events?per_page=100` | yes |
 | `… --added-and-closed` | that, plus the state events | yes |
 | role lookup | `projects/:id/members/all?per_page=100&user_ids[]=<id>…`, at most 50 ids a call | yes |
+| `change list` | `projects/:id/merge_requests?scope=all&state=opened\|merged\|all&order_by=created_at&sort=desc&per_page=<n>`; above 100, `per_page=100` | up to 100, one page; above, yes |
+| `change view <number>` | `projects/:id/merge_requests/<number>` | no |
+| `change view --branch` | the list with `state=all&per_page=100&source_branch=<URL-encoded branch>` | yes |
+| field `files` | `projects/:id/merge_requests/<number>/diffs?per_page=100` | yes |
+| head pipeline | `projects/:id/merge_requests/<number>`; with no head pipeline, `…/<number>/pipelines?per_page=100`; for merged results, `projects/:id/repository/commits/<sha>` | the list |
+| `change checks` | the head pipeline, then `projects/:id/pipelines/<id>/jobs?per_page=100` | the jobs |
+| `ci runs` | `projects/:id/pipelines?sha=<sha>&source=push&order_by=id&sort=desc&per_page=100` | yes |
+| `ci run-log <run-id>` | `projects/:id/pipelines/<run-id>/jobs?per_page=100`, then `projects/:id/jobs/<id>/trace` per failed job | the jobs |
 
 **Fields.** `issue list` and `issue view` accept these nine and no other (exit 2): `number`,
 `title`, `body`, `url`, `state`, `stateReason`, `author`, `labels`, `comments`. `repo info` accepts
@@ -512,42 +524,141 @@ withhold a carry-over approval, so "cannot tell" must not read as "no event". `-
 prints `labeled` for an `add` only and `closed` for a closed state event, merged by time, and skips a
 null-label event, which can only remove an approval.
 
+**Change fields.** `change list` and `change view` accept these fifteen and no other (exit 2):
+
+| Field | Source |
+|---|---|
+| `number`, `title` | the merge request's `iid` (for `change view <number>` it must be that number) and `title` |
+| `body`, `url` | `description`, or `""`; `web_url` |
+| `state` | `opened` and `locked` are `OPEN`, `closed` is `CLOSED`, `merged` is `MERGED`; anything else fails the verb |
+| `headRefName`, `headRefOid`, `baseRefName` | `source_branch`, `sha`, `target_branch` |
+| `author` | `{login: author.username}`, with no `is_bot` key |
+| `mergeStateStatus` | `detailed_merge_status`, by the merge-state table below |
+| `statusCheckRollup` | the head pipeline alone, `[{name: "pipeline", status, conclusion}]`, or `[]` when there is none. `status` is `COMPLETED` with the pipeline's state as `conclusion`, or `IN_PROGRESS` or `PENDING` with `conclusion` `""` |
+| `mergedAt` | `merged_at`, or `null` |
+| `mergeCommit` | for a merged change `{oid}`: `merge_commit_sha`, else `squash_commit_sha`, else `sha`; otherwise `null` |
+| `files` | `[{path, changeType, additions, deletions}]` from the diffs: `new_path`; `ADDED`, `DELETED`, `RENAMED` or `MODIFIED`; the `+` and `-` lines after the first `@@` line. Both counts are `null` when the diff is empty, `collapsed` or `too_large` (the last two exist from GitLab 18.4) |
+| `changedFiles` | `changes_count` as a number, or `null` when it is absent, `null`, empty or not plain digits (`1000+`) |
+
+GitLab's diff limits can make `files` shorter than `changedFiles`, and the verb still succeeds, so a
+caller that needs the whole list compares the two, as `merge-floor.sh` does. The planner's look at
+recently merged changes does not, so it can miss a file there. A listed merge request in a state
+other than the one asked for fails the verb. A list element carries no `head_pipeline` or
+`changes_count`, so asking for `mergeStateStatus`, `statusCheckRollup` or `changedFiles` takes one
+read of every listed merge request. `--limit` is 30 when absent and `0` is refused.
+
+`change view --branch` takes the merge requests whose source branch is exactly `<branch>` and whose
+source project is the target project, so one from a fork never counts. It prefers the newest open one,
+else the newest, and exits 1 with nothing on stdout when there is none.
+
+**Merge state.**
+
+| `detailed_merge_status` | `mergeStateStatus` |
+|---|---|
+| `mergeable` | `CLEAN` |
+| `conflict` | `DIRTY` |
+| `need_rebase` | `BEHIND` |
+| `unchecked`, `checking`, `preparing`, `approvals_syncing` | `UNKNOWN` |
+| every other value: `ci_must_pass`, `ci_still_running`, `commits_status`, `discussions_not_resolved`, `draft_status`, `jira_association_missing`, `merge_request_blocked`, `merge_time`, `not_approved`, `not_open`, `requested_changes`, `security_policy_pipeline_check`, `security_policy_violations`, `status_checks_must_pass`, `locked_paths`, `locked_lfs_files`, `title_regex`, and any value not listed here | `BLOCKED` |
+| absent or `null` | the verb fails |
+
+**Head pipeline.** `change checks` and `statusCheckRollup` judge a change by one pipeline:
+
+| The merge request's `head_pipeline` | Result |
+|---|---|
+| its `sha` is the head commit (a branch or merge request pipeline) | that pipeline |
+| another `sha`, its `ref` `refs/merge-requests/<number>/merge`, and the head commit a parent of that commit (merged results) | that pipeline |
+| any other `sha` | one `pending` row |
+| `null`, and the merge request's pipeline list has an entry for the head commit | one `pending` row |
+| `null`, and the list has none | no checks: `none` |
+| the key is absent | the verb fails. GitLab leaves it out for a user who may not view the project's pipelines, so it means "may not see", not "no checks" |
+
+**Checks.** `change checks` accepts `name`, `state`, `bucket` and `link`. The first row is named
+`pipeline` and carries the pipeline's own status, so the verdict does not depend on which jobs GitLab
+lists; one row per job follows (retried jobs are not listed). Job states and pipeline statuses map so:
+
+| GitLab status | `state` | `bucket` |
+|---|---|---|
+| `success` | `SUCCESS` | `pass` |
+| `failed` or `canceled`, on a job with `allow_failure: true` | `NEUTRAL` | `skipping` |
+| `failed` | `FAILURE` | `fail` |
+| `canceled` | `CANCELLED` | `cancel` |
+| `skipped`; `manual` on a job with `allow_failure: true` | `SKIPPED` | `skipping` |
+| `running`, `canceling` | `IN_PROGRESS` | `pending` |
+| `created`, `waiting_for_resource`, `preparing`, `waiting_for_callback`, `pending`, `scheduled`, `manual`, and any other value | `PENDING` | `pending` |
+
+`--json` exits 0 whenever it could be read. `--text` prints name, bucket and link separated by tabs,
+control characters shown as `?`, and exits 1 when a check failed or was canceled, else 8 while one is
+pending, else 0; when the status is not 0 the lines go to stderr, as on GitHub. `--watch` reads again
+every 10 seconds until the pipeline row is not pending, with no limit of its own, then prints those
+lines once on stdout and exits 0 when every row is `pass` or `skipping`, else 1. With no pipeline it
+exits 1 with a `no checks reported` line on stderr. A child pipeline whose failure does not fail its
+parent reads as passing, as GitLab gates on the parent, and just after a push, before GitLab has made
+a pipeline, a change reads `none`.
+
+**CI runs.** A run is a pipeline; `ci runs` accepts `databaseId`, `status`, `conclusion` and `url`, and
+lists the push pipelines of exactly that commit, newest first, cut to `--limit` (`0` is refused).
+`--workflow` is validated as on GitHub and **not used as a filter**, because GitLab has no named
+workflows: every push pipeline of the commit is listed.
+
+| Pipeline status | `status` | `conclusion` |
+|---|---|---|
+| `success`, `failed`, `canceled`, `skipped` | `completed` | `success`, `failure`, `cancelled`, `skipped` |
+| `running`, `canceling` | `in_progress` | `""` |
+| `manual` | `waiting` | `""` |
+| any other value | `queued` | `""` |
+
+`ci run-log` prints the trace of each failed job under a `==== job <name> (<id>) ====` line, and
+nothing unless every trace could be read. With no failed job it prints nothing on stdout, one stderr
+line, and exits 0. A trace is the project's text and is printed as GitLab sends it.
+
 **The host check.** `glab` uses `gitlab.com` when it has no signed-in host for the directory, which
 would read a same-named project there, with a stranger as its Owner. So every project or issue
 `web_url` must be an `http(s)` URL on the expected host: the first non-empty of `GITLAB_HOST`,
 `GITLAB_URI` and `GITLAB_URL`, else the host of the `origin` remote, compared without scheme, user,
-port, path or case. A mismatch, or no expected host, exits 1 naming `GITLAB_HOST`. `issue
-label-events` carries no URL (its caller has read the issue in the same pass), and an empty list
-carries none either, so neither is checked: an empty answer from the wrong host is not detected (the
-stop switch, for one, would read it as no stop issue).
+port, path or case. A mismatch, or no expected host, exits 1 naming `GITLAB_HOST`. That covers the
+issue, merge request, run and job answers as well. An empty list carries no URL, so `issue list`,
+`issue authors`, `change list`, `change view --branch`, `ci runs` and `ci run-log` then make one more
+read, of `projects/:id`, and fail when that project is on another host or cannot be read; without it,
+the stop switch would take an empty answer from the wrong host for no stop issue. `issue
+label-events` carries no URL (its caller has read the issue in the same pass) and is not checked, and
+neither are the diffs, the pipeline list and the commit read after a checked merge request.
 
 **What each caller does on GitLab.** No caller was changed for GitLab; several still name `gh` in
 what they print.
 
 | Caller | Behaviour |
 |---|---|
-| `find-planning-work.sh` | works; it uses only the six verbs |
+| `find-planning-work.sh` | works |
 | `find-implementation-work.sh` | reads, but no approval covers a plan (an otherwise good one ends `plan-edit-unreadable`); it never calls `issue comment-updated` |
-| `harness-status.sh` | the issue buckets work, with a role cache for the run; `change list` is retried after 30 s, then `prs_query_unavailable` and `degraded: true`, and the "not implemented" line shows on stderr |
+| `harness-status.sh` | works: the issue buckets, with a role cache for the run, and the open `claude/*` merge requests with `ci` `passing`, `failing`, `pending` or `none`. Each open merge request costs one read, plus its pipeline list when it has no head pipeline. A merge request that cannot be read (one whose pipelines the user may not view included) fails the whole list: `prs_query_unavailable` and `degraded: true` |
 | `harness-stop.sh` | works through `issue list --direct`; it still requires `gh` on the PATH and reports `stop=unknown`, which halts, without it; its `clear=` line names `gh` |
-| `merge-floor.sh` | exits 2 without `gh` on the PATH; with it, `change view` fails twice and it holds. It can never pass |
+| `merge-floor.sh` | exits 2 without `gh` on the PATH; with it, reads the merge request and its checks and holds: `fail=binding` in the harness's mode, `fail=author` with `--dependabot`. It can never pass |
 | the doctor | the `WARN` on how the backend was chosen, sign-in lines that name `gh`, and every lifecycle label reported missing |
-| `cleanup-after-merge.sh` | syncs the default branch, keeps every branch, skips all label repair |
+| `cleanup-after-merge.sh` | syncs the default branch, deletes the local `claude/*` branch of a merged merge request (never of a fork's), and every issue write it then tries is refused, so no issue changes |
 | `tracker-sync.sh` | page mode reads only `repo info`, so it works, except for a nested-group project (`bad-repo-name`); sync mode fails at `milestone list` |
 | `setup-labels.sh`, `full-auto-order.sh` | fail or reject at their first unimplemented verb |
 
 A GitLab Reporter can add labels, `plan-approved` among them, though its role reads `NONE` here. No
 script on this backend acts on such a label: the build path stays closed, as above.
 
-**The live suite.** `dev/live/gitlab-read.sh` runs the six verbs against a real project you can throw
-away, and checks what the suites' fake `glab` assumes about the server (paging, the `user_ids[]` and
-`not[labels]` filters, the exit status of a missing issue). It is opt-in and never runs in CI. It
-reads `TBF_LIVE_GITLAB_HOST`, `TBF_LIVE_GITLAB_PROJECT`, `TBF_LIVE_GITLAB_TOKEN` and
+**The live suite.** `dev/live/gitlab-read.sh` runs the GitLab verbs against a real project you can
+throw away, and checks what the suites' fake `glab` assumes about the server (paging, the
+`user_ids[]` and `not[labels]` filters, the exit status of a missing issue, the merge request diffs,
+and the head pipeline's commit). It is opt-in and never runs in CI. It reads
+`TBF_LIVE_GITLAB_HOST`, `TBF_LIVE_GITLAB_PROJECT`, `TBF_LIVE_GITLAB_TOKEN` and
 `TBF_LIVE_GITLAB_CONFIRM` (which must equal the project path), and optionally
-`TBF_LIVE_GITLAB_PROTOCOL` (`https`, the default, or `http`). It creates two issues, a note and
-label events, then deletes them, or closes them when it may not delete. It exits 0 when every check
-passed, 1 when one failed, and 2 when it did not run, and prints only check names, `PASS` or `FAIL`
-and fixed reasons, never a variable's value.
+`TBF_LIVE_GITLAB_PROTOCOL` (`https`, the default, or `http`). It creates two issues, a note, label
+events, a branch with a CI file and a merge request; it then deletes the issues (or closes them when
+it may not delete), cancels the pipelines, and removes the merge request (or closes it) and the
+branch. No runner is needed. It exits 0 when every check passed, 1 when one failed, and 2 when it did
+not run, and prints only check names, `PASS` or `FAIL`, notes and fixed reasons, never a variable's
+value.
+
+**The merge request pipeline probe has not been run.** The suite prints the head pipeline's kind as
+`branch`, `merge-request`, `merged-result`, `none` or `other`. Merged results pipelines are a Premium
+feature, so a Free instance can show only `branch`, `merge-request` or `none`, and the merged results
+rule above stays unmeasured there.
 
 ## Permissions
 

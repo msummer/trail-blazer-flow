@@ -14,8 +14,9 @@
 # via Part 19 (a copy of the script beside copies of forge.sh and forge-github.sh, with a stub `gh`,
 # `git`, `date` and `sleep` — see build_fao_env below), and the GitLab backend, bin/forge-gitlab.sh,
 # with the opt-in live suite dev/live/gitlab-read.sh, via Part 20 (a fake `glab` that behaves like
-# the server — see build_fake_glab below; its gl-cache- cases also run bin/harness-status.sh,
-# which owns the role cache directory) — not
+# the server — see build_fake_glab below; other gl- cases run the discovery scripts,
+# bin/harness-status.sh (the owner of the role cache directory), bin/harness-stop.sh,
+# bin/merge-floor.sh and bin/cleanup-after-merge.sh end to end on it) — not
 # this repo's own gate (that's dev/selfcheck.sh +
 # dev/selfcheck-tests.sh) and not the consumer doctor's harness (dev/doctor-tests.sh). Builds
 # throwaway fixture directories under mktemp, with a stub `gh` on PATH, and runs the REAL script(s)
@@ -19640,8 +19641,8 @@ case_fao_self_authored_plain_user() {
 # server; scripts run from one shared scratch repository whose origin is on gitlab.com, so the
 # backend is chosen the way a consumer's would be (gl_run unsets HARNESS_FORGE, which the mutant
 # driver sets for every suite run). Cases named gl-contract- run a verb on both backends: the
-# GitHub side answers from fixture JSON (build_contract_gh), so they pin the documented contract,
-# not a live gh.
+# GitHub side answers from fixture JSON (build_contract_gh, and build_contract_change_gh for the
+# change and CI verbs), so they pin the documented contract, not a live gh.
 #
 # build_fake_glab DIR — an executable DIR/glab that accepts only
 # `api <path> --method GET [--paginate]`; anything else exits 1. Every call is logged to
@@ -19650,10 +19651,20 @@ case_fao_self_authored_plain_user() {
 # notes-<iid>.json, state-events-<iid>.json, label-events-<iid>.json and members.json (a missing
 # list file is an empty list, a missing object a 404). Like the server it applies state, labels,
 # not[labels] and user_ids[] — not milestone, so a case sees the backend's own milestone filter —
-# and pages: DIR/page-size sets the page length, DIR/page-style is `merged` (one array, the
-# default) or `concat` (one array per page), and without --paginate only the first page comes back.
+# and pages: per_page sets the page length (DIR/page-size overrides it), DIR/page-style is `merged`
+# (one array, the default) or `concat` (one array per page), and without --paginate only the first
+# page comes back.
+#
+# For the change and CI verbs it serves changes.json (the merge requests: the single read picks one
+# by iid, and the list applies state and the URL-decoded source_branch, leaves out head_pipeline and
+# changes_count, and answers `unchecked` for every merge status, as a list that does not recalculate
+# them), diffs-<iid>.json, change-pipelines-<iid>.json, pipelines.json (sha and source applied),
+# jobs-<pipeline>.json, commit-<sha>.json (a missing one a 404) and trace-<job>.txt (printed as it
+# is; a missing one a 404).
+#
 # DIR/ignore-filters and DIR/ignore-user-ids make it ignore those filters. A call to <site> (user,
-# project, issues, issue, notes, state-events, label-events, members) fails when
+# project, issues, issue, notes, state-events, label-events, members, changes, change, diffs,
+# change-pipelines, pipelines, jobs, trace, commit) fails when
 # DIR/reject-<site> or reject-<site>-once exists: the file's text is the HTTP status (`network`
 # for no response at all), the body goes to stdout, a message to stderr, exit 1. DIR/raw-<site>
 # replaces the answer with the file's bytes. DIR/partial-<site> makes the call print a valid answer
@@ -19677,7 +19688,7 @@ fi
 route="${2%%\?*}"
 query=""
 case "$2" in *\?*) query="${2#*\?}" ;; esac
-state=""; labels=""; nots=""; ids=""; size=100
+state=""; labels=""; nots=""; ids=""; size=100; branch=""; sha=""; source=""
 set -f
 old_ifs="$IFS"; IFS='&'
 for kv in $query; do
@@ -19688,10 +19699,13 @@ for kv in $query; do
     "not[labels]") nots="$v" ;;
     per_page) size="$v" ;;
     "user_ids[]") ids="$ids$v," ;;
+    source_branch) branch="$(printf '%b' "${v//\%/\\x}")" ;;
+    sha) sha="$v" ;;
+    source) source="$v" ;;
   esac
 done
 IFS="$old_ifs"
-iid="${route#projects/:id/issues/}"
+iid="${route#projects/:id/*/}"
 iid="${iid%%/*}"
 case "$route" in
   user) site=user ;;
@@ -19702,6 +19716,14 @@ case "$route" in
   projects/:id/issues/*/resource_label_events) site=label-events ;;
   projects/:id/issues/*) site=issue ;;
   projects/:id/members/all) site=members ;;
+  projects/:id/merge_requests) site=changes ;;
+  projects/:id/merge_requests/*/diffs) site=diffs ;;
+  projects/:id/merge_requests/*/pipelines) site=change-pipelines ;;
+  projects/:id/merge_requests/*) site=change ;;
+  projects/:id/pipelines) site=pipelines ;;
+  projects/:id/pipelines/*/jobs) site=jobs ;;
+  projects/:id/jobs/*/trace) site=trace ;;
+  projects/:id/repository/commits/*) site=commit; iid="${route##*/}" ;;
   *) site=unknown ;;
 esac
 refuse() {
@@ -19735,8 +19757,21 @@ case "$site" in
     [ -n "$out" ] || refuse 404
     printf '%s\n' "$out"
     answered ;;
-  issues|members) file="$d/$site.json" ;;
-  notes|state-events|label-events) file="$d/$site-$iid.json" ;;
+  change)
+    out="$(jq -c --arg n "$iid" '.[] | select((.iid | tostring) == $n)' "$d/changes.json" 2>/dev/null)"
+    [ -n "$out" ] || refuse 404
+    printf '%s\n' "$out"
+    answered ;;
+  commit)
+    [ -f "$d/commit-$iid.json" ] || refuse 404
+    cat "$d/commit-$iid.json"
+    answered ;;
+  trace)
+    [ -f "$d/trace-$iid.txt" ] || refuse 404
+    cat "$d/trace-$iid.txt"
+    answered ;;
+  issues|members|changes|pipelines) file="$d/$site.json" ;;
+  notes|state-events|label-events|diffs|change-pipelines|jobs) file="$d/$site-$iid.json" ;;
   *) refuse 404 ;;
 esac
 doc='[]'
@@ -19747,6 +19782,17 @@ if [ "$site" = "issues" ] && [ ! -f "$d/ignore-filters" ]; then
       | select($state == "" or $state == "all" or .state == $state)
       | select(all($labels | split(",")[]; . as $w | $l | index($w) != null))
       | select(all($nots | split(",")[]; . as $w | $l | index($w) == null)) ]' <<<"$doc")" || exit 1
+fi
+if [ "$site" = "changes" ]; then
+  [ ! -f "$d/ignore-filters" ] || { state=""; branch=""; }
+  doc="$(jq -c --arg state "$state" --arg branch "$branch" '
+    [ .[] | select($state == "" or $state == "all" or .state == $state)
+      | select($branch == "" or .source_branch == $branch)
+      | del(.head_pipeline, .changes_count) | .detailed_merge_status = "unchecked" ]' <<<"$doc")" || exit 1
+fi
+if [ "$site" = "pipelines" ] && [ ! -f "$d/ignore-filters" ]; then
+  doc="$(jq -c --arg sha "$sha" --arg source "$source" '
+    [ .[] | select($sha == "" or .sha == $sha) | select($source == "" or .source == $source) ]' <<<"$doc")" || exit 1
 fi
 if [ "$site" = "members" ] && [ -n "$ids" ] && [ ! -f "$d/ignore-user-ids" ]; then
   doc="$(jq -c --arg ids "$ids" '($ids | split(",") | map(select(length > 0) | tonumber)) as $w
@@ -20029,7 +20075,8 @@ EOF
 }
 
 # gl-list-paths — the exact request of each list shape: the state, order and page size, then
-# labels, then not[labels], and with --direct the encoded milestone title last.
+# labels, then not[labels], and with --direct the encoded milestone title last. The first list is
+# empty, so the project is read after it.
 case_gl_list_paths() {
   local dir; dir="$(mk_fixture gl-list-paths)"
   gl_list_fixture "$dir"
@@ -20040,6 +20087,7 @@ case_gl_list_paths() {
   gl "$dir" issue list --direct --state all --json number
   expect_rc 0
   gl_log "$dir" '<api><projects/:id/issues?scope=all&state=opened&order_by=created_at&sort=desc&per_page=100&labels=want,also&not[labels]=skip,other><--method><GET><--paginate>
+<api><projects/:id><--method><GET>
 <api><projects/:id/issues?scope=all&state=closed&order_by=created_at&sort=desc&per_page=100&labels=want&milestone=v1%20a%26b><--method><GET><--paginate>
 <api><projects/:id/issues?scope=all&state=all&order_by=created_at&sort=desc&per_page=100><--method><GET><--paginate>'
 }
@@ -20057,12 +20105,13 @@ case_gl_list_page_styles() {
   done
 }
 
-# gl-list-empty-output — an answer with no document at all fails the verb; an empty array is an
-# empty list.
+# gl-list-empty-output — an answer with no document at all fails the verb; an empty array from
+# the expected host is an empty list.
 # mutant:720-empty-output — zero documents read as an empty list.
 case_gl_list_empty_output() {
   local dir; dir="$(mk_fixture gl-list-empty-output)"
   build_gl_fixture "$dir"
+  gl_team "$dir"
   : > "$dir/raw-issues"
   gl "$dir" issue list --state open --json number
   gl_no_out 1
@@ -20516,7 +20565,8 @@ case_gl_roles_authors_lines() {
   gl "$dir" issue authors
   expect_rc 0
   gl_out ''
-  gl_log "$dir" '<api><projects/:id/issues?scope=all&state=opened&order_by=created_at&sort=desc&per_page=100><--method><GET><--paginate>'
+  gl_log "$dir" '<api><projects/:id/issues?scope=all&state=opened&order_by=created_at&sort=desc&per_page=100><--method><GET><--paginate>
+<api><projects/:id><--method><GET>'
 }
 
 # gl_events_fixture DIR — label events for plan-approved (two adds, one remove, out of order) and
@@ -20620,6 +20670,7 @@ case_gl_events_bad() {
 # object, or the first page, is not the answer.
 # mutant:720-list-status — the exit status of a list call is not read.
 # mutant:720-object-status — the exit status of a single-object call is not read.
+# mutant:721-info-capture — `repo info` carries on past a failed project read.
 case_gl_partial_answer() {
   local dir row site; dir="$(mk_fixture gl-partial-answer)"
   gl_authors_fixture "$dir" "$(gl_alice)"
@@ -20859,15 +20910,10 @@ case_gl_unsupported_verbs() {
     "snapshot blob o/r abc" \
     "snapshot issues --state open --limit 5 --json number" \
     "snapshot changes --state open --limit 5 --json number" \
-    "change list --state open --json number" \
-    "change view 1 --json number" \
-    "change checks 1 --json name" \
     "change create --title t --body-file $dir/body" \
     "change edit --body-file $dir/body" \
     "change update-branch 1" \
-    "change merge 1 --squash --match-head-commit $sha" \
-    "ci runs --workflow w --commit $sha --event push --limit 1 --json status" \
-    "ci run-log 1"; do
+    "change merge 1 --squash --match-head-commit $sha"; do
     # shellcheck disable=SC2086
     gl "$dir" $row
     gl_no_out 2 "$row"
@@ -21070,6 +21116,1232 @@ EOF
   gl_same "added-and-closed"
 }
 
+# ---------------------------------------------------------------------------------------------
+# Part 20, the change and CI verbs (#721), and the host check for an empty list.
+
+gl_head="1111111111111111111111111111111111111111"
+gl_other="2222222222222222222222222222222222222222"
+gl_merged="3333333333333333333333333333333333333333"
+gl_change_all="number,title,body,url,state,headRefName,headRefOid,baseRefName,author,mergeStateStatus,statusCheckRollup,mergedAt,mergeCommit,files,changedFiles"
+gl_runs_args="ci runs --workflow w --commit $gl_head --event push --limit"
+
+# gl_mr IID STATE BRANCH [OVERRIDES_JSON] — one merge request as the single read gives it: of this
+# project, at gl_head, mergeable, with no head pipeline.
+gl_mr() {
+  local extra="${4:-}"
+  [ -n "$extra" ] || extra='{}'
+  jq -nc --argjson iid "$1" --arg state "$2" --arg branch "$3" --arg sha "$gl_head" --argjson extra "$extra" '
+    {iid: $iid, title: "Change \($iid)", description: "Body", web_url: "https://gitlab.com/o/r/-/merge_requests/\($iid)",
+     state: $state, source_branch: $branch, target_branch: "main", sha: $sha, source_project_id: 7, target_project_id: 7,
+     author: {id: 2, username: "bob"}, detailed_merge_status: "mergeable", merged_at: null, merge_commit_sha: null,
+     squash_commit_sha: null, created_at: "2026-01-01T00:00:00Z", changes_count: "1", head_pipeline: null} + $extra'
+}
+# gl_pipeline ID STATUS [SHA] [REF] [SOURCE]
+gl_pipeline() {
+  printf '{"id":%s,"status":"%s","sha":"%s","ref":"%s","source":"%s","web_url":"https://gitlab.com/o/r/-/pipelines/%s"}' \
+    "$1" "$2" "${3:-$gl_head}" "${4:-claude/12-thing}" "${5:-push}" "$1"
+}
+# gl_job ID NAME STATUS [ALLOW_FAILURE] — NAME is JSON-escaped text.
+gl_job() {
+  printf '{"id":%s,"name":"%s","status":"%s","allow_failure":%s,"web_url":"https://gitlab.com/o/r/-/jobs/%s"}' \
+    "$1" "$2" "$3" "${4:-false}" "$1"
+}
+# gl_diff PATH DIFF [OVERRIDES_JSON] — one entry of a merge request's diffs.
+gl_diff() {
+  local extra="${3:-}"
+  [ -n "$extra" ] || extra='{}'
+  jq -nc --arg path "$1" --arg diff "$2" --argjson extra "$extra" \
+    '{old_path: $path, new_path: $path, diff: $diff, new_file: false, renamed_file: false, deleted_file: false} + $extra'
+}
+# gl_change_fixture DIR — the fake glab, the team and the project.
+gl_change_fixture() {
+  build_gl_fixture "$1"
+  gl_team "$1"
+}
+# gl_set FILE FILTER — rewrites a fixture document through jq.
+gl_set() {
+  jq -c "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+}
+# gl_one DIR [OVERRIDES_JSON] — merge request 5, open, on claude/12-thing, alone in changes.json.
+gl_one() {
+  gl_array "$(gl_mr 5 opened claude/12-thing "${2:-}")" > "$1/changes.json"
+}
+# gl_piped DIR STATUS [JOB...] — merge request 5 with head pipeline 9 of STATUS and those jobs.
+gl_piped() {
+  local dir="$1" status="$2"
+  shift 2
+  gl_one "$dir" "{\"head_pipeline\":$(gl_pipeline 9 "$status")}"
+  gl_array "$@" > "$dir/jobs-9.json"
+}
+# gl_fails NAME NEEDLE — exit 1, empty stdout, NEEDLE on stderr.
+gl_fails() {
+  gl_no_out 1 "$1"
+  needle_required gl_fails "$2" || return 0
+  grep -qF -- "$2" <<<"$planning_err" || { __ok=0; __why="${__why}$1: missing stderr: $2, got: $planning_err\n"; }
+}
+# gl_is NAME RC EXPECTED — exit RC and stdout exactly EXPECTED.
+gl_is() {
+  [ "$planning_rc" -eq "$2" ] && [ "$planning_out" = "$3" ] \
+    || { __ok=0; __why="${__why}$1: expected rc $2 and '$3', got rc $planning_rc: $planning_out ($planning_err)\n"; }
+}
+# gl_project_reads DIR N NAME — the call log holds N reads of projects/:id.
+gl_project_reads() {
+  local n
+  n="$(grep -cxF -- '<api><projects/:id><--method><GET>' "$1/.glab-calls" 2>/dev/null || true)"
+  [ "${n:-0}" = "$2" ] || { __ok=0; __why="${__why}$3: expected $2 project read(s), got ${n:-0}\n"; }
+}
+
+# gl-empty-list-host — an empty list from the expected host is an empty answer; from another host,
+# or with a project that cannot be read, the verb fails. A list that is not empty costs no project
+# read.
+# mutant:721-empty-check-off — an empty list costs no project read.
+# mutant:721-empty-check-always — every list costs a project read.
+# mutant:721-empty-issue-list — `issue list` skips the check.
+# mutant:721-empty-authors — `issue authors` skips the check.
+# mutant:721-empty-change-list — `change list` skips the check.
+# mutant:721-empty-branch — `change view --branch` skips the check.
+# mutant:721-empty-runs — `ci runs` skips the check.
+# mutant:721-empty-runlog — `ci run-log` skips the check.
+case_gl_empty_list_host() {
+  local dir row; dir="$(mk_fixture gl-empty-list-host)"
+  gl_change_fixture "$dir"
+  local rows=(
+    "0|[]|issue list --state open --json number"
+    "0||issue authors"
+    "0|[]|change list --state open --json number"
+    "1||change view --branch claude/12-thing --json number"
+    "0|[]|$gl_runs_args 1 --json url"
+    "0||ci run-log 9"
+  )
+  local rc out verb
+  for row in "${rows[@]}"; do
+    rc="${row%%|*}"; row="${row#*|}"; out="${row%%|*}"; verb="${row#*|}"
+    rm -f "${dir:?}/.glab-calls"
+    # shellcheck disable=SC2086
+    gl "$dir" $verb
+    gl_is "$verb" "$rc" "$out"
+    gl_project_reads "$dir" 1 "$verb"
+  done
+  printf '{"path_with_namespace":"o/r","web_url":"https://gitlab.example.invalid/o/r","default_branch":"main"}\n' > "$dir/project.json"
+  for row in "${rows[@]}"; do
+    verb="${row##*|}"
+    # shellcheck disable=SC2086
+    gl "$dir" $verb
+    gl_fails "other host: $verb" "GITLAB_HOST"
+  done
+  gl_team "$dir"
+  printf '403\n' > "$dir/reject-project"
+  for row in "${rows[@]}"; do
+    verb="${row##*|}"
+    # shellcheck disable=SC2086
+    gl "$dir" $verb
+    gl_fails "unreadable project: $verb" "GET projects/:id failed"
+  done
+  gl_array "$(gl_issue 1 '[]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_one "$dir"
+  gl_array "$(gl_pipeline 9 success)" > "$dir/pipelines.json"
+  gl_array "$(gl_job 1 build success)" > "$dir/jobs-9.json"
+  rm -f "${dir:?}/.glab-calls"
+  for row in "${rows[@]}"; do
+    verb="${row##*|}"
+    # shellcheck disable=SC2086
+    gl "$dir" $verb
+    expect_rc 0
+  done
+  gl_project_reads "$dir" 0 "lists that are not empty"
+}
+
+# gl-stop — harness-stop.sh, unchanged: an empty stop list from the right host reads unset, one from
+# another host unknown, and a stop issue set.
+# mutant:721-empty-check-stop — an empty stop list from another host reads unset.
+case_gl_stop() {
+  local dir; dir="$(mk_fixture gl-stop)"
+  gl_change_fixture "$dir"
+  gl_run "$dir" "$root/bin/harness-stop.sh"
+  gl_is "unset" 0 'stop=false'
+  printf '{"path_with_namespace":"o/r","web_url":"https://gitlab.example.invalid/o/r","default_branch":"main"}\n' > "$dir/project.json"
+  gl_run "$dir" "$root/bin/harness-stop.sh"
+  gl_is "another host" 4 'stop=unknown
+reason=github-query-unavailable'
+  gl_team "$dir"
+  gl_array "$(gl_issue 1 '["harness-stop"]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_run "$dir" "$root/bin/harness-stop.sh"
+  gl_is "set" 3 'stop=true
+route=github issue=1 url=https://gitlab.com/o/r/-/issues/1
+clear=gh issue edit 1 --remove-label harness-stop'
+  [ ! -e "$dir/.gh-calls" ] || { __ok=0; __why="${__why}gh was called\n"; }
+}
+
+# gl-change-fields — the fifteen fields of a change, their names and values, from `change view` and
+# `change list` alike; --jq; any other field exits 2 without a call.
+# mutant:721-change-unknown-field — `change view` accepts any field.
+# mutant:721-list-unknown-field — `change list` accepts any field.
+# mutant:721-state-locked — a locked merge request is not OPEN.
+# mutant:721-state-closed — a closed one reads MERGED.
+# mutant:721-author-shape — the author carries more than a login.
+# mutant:721-body-null — a missing description stays null.
+# mutant:721-merged-at-raw — mergedAt is not normalised.
+# mutant:721-view-jq — `change view` drops --jq.
+# mutant:721-lazy-files — the diffs are read whatever is asked for.
+# mutant:721-lazy-rollup — the head pipeline is read whatever is asked for.
+# mutant:721-checks-unknown-field — `change checks` accepts any field.
+case_gl_change_fields() {
+  local dir expected verb extra; dir="$(mk_fixture gl-change-fields)"
+  gl_change_fixture "$dir"
+  extra="{\"merged_at\":\"2026-01-02T12:00:00.500+02:00\",\"merge_commit_sha\":\"$gl_merged\",\"head_pipeline\":$(gl_pipeline 9 success)}"
+  gl_array "$(gl_mr 5 merged claude/12-thing "$extra")" > "$dir/changes.json"
+  gl_array "$(gl_diff a.txt $'@@ -1 +1 @@\n-x\n+y\n')" > "$dir/diffs-5.json"
+  expected="{\"number\":5,\"title\":\"Change 5\",\"body\":\"Body\",\"url\":\"https://gitlab.com/o/r/-/merge_requests/5\",\"state\":\"MERGED\",\"headRefName\":\"claude/12-thing\",\"headRefOid\":\"$gl_head\",\"baseRefName\":\"main\",\"author\":{\"login\":\"bob\"},\"mergeStateStatus\":\"CLEAN\",\"statusCheckRollup\":[{\"name\":\"pipeline\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\"}],\"mergedAt\":\"2026-01-02T10:00:00Z\",\"mergeCommit\":{\"oid\":\"$gl_merged\"},\"files\":[{\"path\":\"a.txt\",\"changeType\":\"MODIFIED\",\"additions\":1,\"deletions\":1}],\"changedFiles\":1}"
+  gl "$dir" change view 5 --json "$gl_change_all"
+  gl_is "view" 0 "$expected"
+  gl "$dir" change list --state merged --json "$gl_change_all"
+  gl_is "list" 0 "[$expected]"
+  gl "$dir" change view 5 --json state --jq .state
+  gl_is "--jq" 0 'MERGED'
+  gl "$dir" change view 5 --json title,number
+  gl_is "cut" 0 '{"number":5,"title":"Change 5"}'
+  gl_one "$dir" '{"state":"locked","description":null}'
+  gl "$dir" change view 5 --json state,body,mergedAt,mergeCommit,statusCheckRollup
+  gl_is "locked" 0 '{"body":"","state":"OPEN","statusCheckRollup":[],"mergedAt":null,"mergeCommit":null}'
+  gl_one "$dir" '{"state":"closed"}'
+  rm -f "${dir:?}/.glab-calls"
+  gl "$dir" change view 5 --json state
+  gl_is "closed" 0 '{"state":"CLOSED"}'
+  gl_log "$dir" '<api><projects/:id/merge_requests/5><--method><GET>'
+  rm -f "${dir:?}/.glab-calls"
+  for verb in "change view 5 --json isDraft" "change view --branch b --json number,reviews" \
+      "change list --state open --json number,isDraft" "change checks 5 --json name,workflow"; do
+    # shellcheck disable=SC2086
+    gl "$dir" $verb
+    gl_no_out 2 "$verb"
+    expect_err "unknown JSON field"
+  done
+  gl_no_calls "$dir"
+}
+
+# gl-change-refusals — an answer for another number, on another host, of another state than asked
+# for, or of a shape the mapping cannot read fails the verb.
+# mutant:721-change-wrong-iid — the answered number is not compared.
+# mutant:721-change-host — a merge request's host is not compared.
+# mutant:721-list-state — the listed state is not checked.
+# mutant:721-shape-title — the title need not be a string.
+# mutant:721-shape-description — the description may be anything.
+# mutant:721-shape-state — any state is accepted.
+# mutant:721-shape-source — the source branch need not be a string.
+# mutant:721-shape-target — the target branch need not be a string.
+# mutant:721-shape-sha — the head commit need not be a string.
+# mutant:721-shape-iid — the number need not be a positive integer.
+# mutant:721-page-one-document — the first document of several is taken.
+# mutant:721-page-array — a list element need not be an object.
+# mutant:721-page-status — the exit status of a one-page list is not read.
+# mutant:721-page-no-method — a one-page list carries no --method GET.
+# mutant:721-branch-time — the branch list need not carry a readable time.
+# mutant:721-list-merged-want — the merged list takes any state.
+case_gl_change_refusals() {
+  local dir edit raw; dir="$(mk_fixture gl-change-refusals)"
+  gl_change_fixture "$dir"
+  gl_one "$dir"
+  gl_mr 6 opened claude/12-thing > "$dir/raw-change"
+  gl "$dir" change view 5 --json number
+  gl_fails "another number" "a different merge request"
+  rm -f "${dir:?}/raw-change"
+  gl_one "$dir" '{"web_url":"https://gitlab.example.invalid/o/r/-/merge_requests/5"}'
+  gl "$dir" change view 5 --json number
+  gl_fails "view host" "GITLAB_HOST"
+  gl "$dir" change list --state open --json number
+  gl_fails "list host" "GITLAB_HOST"
+  gl "$dir" change view --branch claude/12-thing --json number
+  gl_fails "branch host" "GITLAB_HOST"
+  : > "$dir/ignore-filters"
+  gl_one "$dir" '{"state":"merged"}'
+  gl "$dir" change list --state open --json number
+  gl_fails "merged in the open list" "another state"
+  gl "$dir" change list --state all --json number
+  gl_is "all takes any state" 0 '[{"number":5}]'
+  gl_one "$dir"
+  gl "$dir" change list --state merged --json number
+  gl_fails "open in the merged list" "another state"
+  for edit in '.[0].title = null' '.[0].description = 5' '.[0].state = "weird"' '.[0].source_branch = null' \
+      '.[0].target_branch = null' '.[0].sha = null' '.[0].iid = 1.5'; do
+    gl_one "$dir"
+    gl_set "$dir/changes.json" "$edit"
+    gl "$dir" change list --state all --json number
+    gl_fails "$edit" "cannot read"
+  done
+  gl_one "$dir"
+  for raw in '' '{}' '[1]' '[] []'; do
+    printf '%s' "$raw" > "$dir/raw-changes"
+    gl "$dir" change list --state open --json number
+    gl_fails "raw list '$raw'" "did not return a JSON array of objects"
+  done
+  rm -f "${dir:?}/raw-changes"
+  : > "$dir/partial-changes"
+  gl "$dir" change list --state open --json number
+  gl_fails "partial list" "fake-glab: a partial answer"
+  rm -f "${dir:?}/partial-changes"
+  printf '503\n' > "$dir/reject-change"
+  gl "$dir" change view 5 --json number
+  gl_fails "rejected single read" "fake-glab: HTTP 503"
+  gl "$dir" change list --state open --json number,changedFiles
+  gl_fails "rejected single read of a list element" "fake-glab: HTTP 503"
+  rm -f "${dir:?}/reject-change"
+  printf '503\n' > "$dir/reject-changes"
+  gl "$dir" change view --branch claude/12-thing --json number
+  gl_fails "rejected branch list" "fake-glab: HTTP 503"
+  rm -f "${dir:?}/reject-changes"
+  gl_one "$dir" '{"created_at":null}'
+  gl "$dir" change view --branch claude/12-thing --json number
+  gl_fails "no creation time" "not readable"
+}
+
+# gl-change-limit — one page of --limit up to 100, every page above, the answer cut to the limit, 30
+# by default; 0 is refused.
+# mutant:721-limit-zero — a limit of 0 is passed on.
+# mutant:721-limit-boundary — 100 is paged.
+# mutant:721-limit-over-single — a limit above 100 reads one page.
+# mutant:721-limit-cut — the list is not cut.
+# mutant:721-list-open-word — the open list asks for state=open.
+# mutant:721-list-limit-strip — a limit of 00 is not seen as 0.
+case_gl_change_limit() {
+  local dir style; dir="$(mk_fixture gl-change-limit)"
+  gl_change_fixture "$dir"
+  gl_mr 1 opened b | jq -c '. as $m | [range(1; 106) | . as $i | $m + {iid: $i}]' > "$dir/changes.json"
+  gl "$dir" change list --state open --json number
+  expect_jq 'length' '30'
+  gl "$dir" change list --state open --json number --limit 2
+  gl_is "two" 0 '[{"number":1},{"number":2}]'
+  gl "$dir" change list --state all --json number --limit 100
+  expect_jq 'length' '100'
+  gl "$dir" change list --state merged --json number --limit 101
+  gl_is "none merged" 0 '[]'
+  for style in merged concat; do
+    printf '%s\n' "$style" > "$dir/page-style"
+    gl "$dir" change list --state open --json number --limit 101
+    expect_jq '[length, .[0].number, .[-1].number]' '[101,1,101]'
+  done
+  gl_log "$dir" '<api><projects/:id/merge_requests?scope=all&state=opened&order_by=created_at&sort=desc&per_page=30><--method><GET>
+<api><projects/:id/merge_requests?scope=all&state=opened&order_by=created_at&sort=desc&per_page=2><--method><GET>
+<api><projects/:id/merge_requests?scope=all&state=all&order_by=created_at&sort=desc&per_page=100><--method><GET>
+<api><projects/:id/merge_requests?scope=all&state=merged&order_by=created_at&sort=desc&per_page=100><--method><GET><--paginate>
+<api><projects/:id><--method><GET>
+<api><projects/:id/merge_requests?scope=all&state=opened&order_by=created_at&sort=desc&per_page=100><--method><GET><--paginate>
+<api><projects/:id/merge_requests?scope=all&state=opened&order_by=created_at&sort=desc&per_page=100><--method><GET><--paginate>'
+  rm -f "${dir:?}/.glab-calls"
+  gl "$dir" change list --state open --json number --limit 00
+  gl_no_out 2 "limit 0"
+  expect_err "change list: --limit 0 is not supported"
+  gl_no_calls "$dir"
+}
+
+# gl-change-branch — the newest open merge request of the branch, a locked one counting as open, else
+# the newest; a fork's, or one without both project ids, never counts; the branch is URL-encoded; fields a list cannot give come
+# from the single read.
+# mutant:721-branch-open-first — the newest of any state wins.
+# mutant:721-branch-locked — a locked merge request loses to a newer closed or merged one.
+# mutant:721-branch-newest — the list is not sorted by creation time.
+# mutant:721-branch-fork — a fork's merge request counts.
+# mutant:721-branch-ids — absent project ids match each other.
+# mutant:721-branch-name — a server that ignores the filter chooses the branch.
+# mutant:721-branch-encode — the branch is not encoded.
+# mutant:721-branch-none — no match prints nothing and exits 0.
+# mutant:721-branch-single — `change view --branch` answers from the list element.
+# mutant:721-needs-status — the merge status is taken from the list.
+# mutant:721-needs-count — the file count is taken from the list.
+# mutant:721-needs-rollup — the rollup is taken from the list.
+case_gl_change_branch() {
+  local dir row; dir="$(mk_fixture gl-change-branch)"
+  gl_change_fixture "$dir"
+  gl_array "$(gl_mr 1 closed claude/12-thing '{"created_at":"2026-01-05T00:00:00Z"}')" \
+    "$(gl_mr 2 opened claude/12-thing '{"created_at":"2026-01-03T00:00:00Z"}')" \
+    "$(gl_mr 3 opened claude/12-thing '{"created_at":"2026-01-02T00:00:00Z"}')" \
+    "$(gl_mr 4 merged done '{"created_at":"2026-01-01T00:00:00Z"}')" \
+    "$(gl_mr 5 closed done '{"created_at":"2026-01-06T00:00:00Z"}')" \
+    "$(gl_mr 6 merged done '{"created_at":"2026-01-07T00:00:00Z","source_project_id":99}')" \
+    "$(gl_mr 7 merged forked '{"source_project_id":99}')" \
+    "$(gl_mr 8 merged noids '{"source_project_id":null,"target_project_id":null}')" \
+    "$(gl_mr 9 opened 'a#b%c&d' '{"detailed_merge_status":"need_rebase","changes_count":"4"}')" \
+    "$(gl_mr 10 locked locking '{"created_at":"2026-01-01T00:00:00Z"}')" \
+    "$(gl_mr 11 merged locking '{"created_at":"2026-01-02T00:00:00Z"}')" > "$dir/changes.json"
+  gl "$dir" change view --branch claude/12-thing --json number
+  gl_is "newest open" 0 '{"number":2}'
+  gl "$dir" change view --branch locking --json number,state
+  gl_is "locked before a newer merged one" 0 '{"number":10,"state":"OPEN"}'
+  gl "$dir" change view --branch done --json number,state
+  gl_is "newest" 0 '{"number":5,"state":"CLOSED"}'
+  for row in forked noids absent; do
+    gl "$dir" change view --branch "$row" --json number
+    gl_fails "$row" "no merge request"
+  done
+  rm -f "${dir:?}/.glab-calls"
+  gl "$dir" change view --branch 'a#b%c&d' --json number
+  gl_is "special characters" 0 '{"number":9}'
+  gl_log "$dir" '<api><projects/:id/merge_requests?scope=all&state=all&order_by=created_at&sort=desc&per_page=100&source_branch=a%23b%25c%26d><--method><GET><--paginate>'
+  gl "$dir" change view --branch 'a#b%c&d' --json mergeStateStatus
+  gl_is "status from the single read" 0 '{"mergeStateStatus":"BEHIND"}'
+  gl "$dir" change view --branch 'a#b%c&d' --json changedFiles
+  gl_is "count from the single read" 0 '{"changedFiles":4}'
+  gl "$dir" change view --branch 'a#b%c&d' --json statusCheckRollup
+  gl_is "rollup from the single read" 0 '{"statusCheckRollup":[]}'
+  : > "$dir/ignore-filters"
+  gl "$dir" change view --branch 'a#b%c&d' --json number
+  gl_is "a server that ignores the branch" 0 '{"number":9}'
+}
+
+# gl-change-merge-commit — a merged change names its merge commit, else its squash commit, else its
+# head; an open one names none.
+# mutant:721-merge-commit-squash — the squash commit is skipped.
+# mutant:721-merge-commit-head — the head is never the merge commit.
+# mutant:721-merge-commit-open — an open change names a merge commit.
+case_gl_change_merge_commit() {
+  local dir; dir="$(mk_fixture gl-change-merge-commit)"
+  gl_change_fixture "$dir"
+  gl_one "$dir" "{\"state\":\"merged\",\"merge_commit_sha\":\"$gl_merged\",\"squash_commit_sha\":\"$gl_other\"}"
+  gl "$dir" change view 5 --json mergeCommit
+  gl_is "merge commit" 0 "{\"mergeCommit\":{\"oid\":\"$gl_merged\"}}"
+  gl_one "$dir" "{\"state\":\"merged\",\"squash_commit_sha\":\"$gl_other\"}"
+  gl "$dir" change view 5 --json mergeCommit
+  gl_is "squash" 0 "{\"mergeCommit\":{\"oid\":\"$gl_other\"}}"
+  gl_one "$dir" '{"state":"merged"}'
+  gl "$dir" change view 5 --json mergeCommit
+  gl_is "fast-forward" 0 "{\"mergeCommit\":{\"oid\":\"$gl_head\"}}"
+  gl_one "$dir" "{\"merge_commit_sha\":\"$gl_merged\"}"
+  gl "$dir" change view 5 --json mergeCommit,mergedAt
+  gl_is "open" 0 '{"mergedAt":null,"mergeCommit":null}'
+}
+
+# gl-change-files — paths, change types and line counts from the diffs, over more than one page;
+# the counts are null for a diff that is empty, collapsed or too large; a diff of another shape
+# fails the verb.
+# mutant:721-files-added — an added file reads MODIFIED.
+# mutant:721-files-deleted — a deleted file reads MODIFIED.
+# mutant:721-files-renamed — a renamed file reads MODIFIED.
+# mutant:721-files-header — lines before the first hunk are counted.
+# mutant:721-files-no-hunk — a diff with no hunk is counted from its first line.
+# mutant:721-files-empty — an empty diff counts as 0.
+# mutant:721-files-collapsed — a collapsed diff is counted.
+# mutant:721-files-large — a too large diff is counted.
+# mutant:721-files-shape — the entries are not checked.
+case_gl_change_files() {
+  local dir edit; dir="$(mk_fixture gl-change-files)"
+  gl_change_fixture "$dir"
+  gl_one "$dir"
+  gl_array \
+    "$(gl_diff added $'@@ -0,0 +1,2 @@\n+a\n+b\n' '{"new_file":true}')" \
+    "$(gl_diff deleted $'@@ -1,3 +0,0 @@\n-a\n-b\n-c\n' '{"deleted_file":true}')" \
+    "$(gl_diff renamed $'@@ -1 +1 @@\n-x\n+y\n' '{"renamed_file":true,"old_path":"before"}')" \
+    "$(gl_diff modified $'--- a/m\n+++ b/m\n@@ -1,2 +1,2 @@\n c\n---dashes\n+++plus\n\\ No newline at end of file\n@@ -9 +9,2 @@\n+x\n')" \
+    "$(gl_diff binary 'Binary files a/b and b/b differ' '{"collapsed":false,"too_large":false}')" \
+    "$(gl_diff nohunk $'+a\n-b\n')" \
+    "$(gl_diff empty '')" \
+    "$(gl_diff collapsed $'@@ -1 +1 @@\n-x\n+y\n' '{"collapsed":true}')" \
+    "$(gl_diff large $'@@ -1 +1 @@\n-x\n+y\n' '{"too_large":true}')" > "$dir/diffs-5.json"
+  printf '2\n' > "$dir/page-size"
+  printf 'concat\n' > "$dir/page-style"
+  gl "$dir" change view 5 --json files
+  expect_rc 0
+  expect_jq '.files | map([.path, .changeType, .additions, .deletions])' '[["added","ADDED",2,0],["deleted","DELETED",0,3],["renamed","RENAMED",1,1],["modified","MODIFIED",2,1],["binary","MODIFIED",0,0],["nohunk","MODIFIED",0,0],["empty","MODIFIED",null,null],["collapsed","MODIFIED",null,null],["large","MODIFIED",null,null]]'
+  rm -f "${dir:?}/page-size" "${dir:?}/page-style"
+  for edit in 'del(.[0].diff)' '.[0].new_path = null' '.[0].new_file = "no"' 'del(.[0].deleted_file)' '.[0].renamed_file = 1'; do
+    gl_array "$(gl_diff a $'@@ -1 +1 @@\n+y\n')" > "$dir/diffs-5.json"
+    gl_set "$dir/diffs-5.json" "$edit"
+    gl "$dir" change view 5 --json files
+    gl_fails "$edit" "diffs of merge request 5"
+  done
+  printf '503\n' > "$dir/reject-diffs"
+  gl "$dir" change view 5 --json files
+  gl_fails "rejected diffs" "fake-glab: HTTP 503"
+  gl "$dir" change list --state open --json files
+  gl_fails "rejected diffs in a list" "fake-glab: HTTP 503"
+}
+
+# gl-change-count — changedFiles is changes_count as a number, else null, and the merge floor's own
+# file-list program reads a list shorter than the count, or a null count, as incomplete.
+# mutant:721-count-shape — any string is turned into a number.
+case_gl_change_count() {
+  local dir row program got; dir="$(mk_fixture gl-change-count)"
+  gl_change_fixture "$dir"
+  for row in '"7"|7' '"1000+"|null' '""|null' 'null|null'; do
+    gl_one "$dir" "{\"changes_count\":${row%|*}}"
+    gl "$dir" change view 5 --json changedFiles
+    gl_is "changes_count ${row%|*}" 0 "{\"changedFiles\":${row#*|}}"
+  done
+  gl_one "$dir"
+  gl_set "$dir/changes.json" 'del(.[0].changes_count)'
+  gl "$dir" change view 5 --json changedFiles
+  gl_is "absent" 0 '{"changedFiles":null}'
+  program="$(sed -n "s/^LESSONS_FILES_JQ='\\(.*\\)'\$/\\1/p" "$root/bin/merge-floor.sh")"
+  [ -n "$program" ] || { __ok=0; __why="${__why}LESSONS_FILES_JQ was not found\n"; }
+  gl_array "$(gl_diff .claude/LESSONS.md $'@@ -1 +1,2 @@\n a\n+b\n')" > "$dir/diffs-5.json"
+  for row in '"1"|lessons-append' '"3"|incomplete' 'null|incomplete'; do
+    gl_one "$dir" "{\"changes_count\":${row%|*}}"
+    gl "$dir" change view 5 --json changedFiles,files
+    got="$(printf '%s' "$planning_out" | jq -r "$program")"
+    [ "$got" = "${row#*|}" ] || { __ok=0; __why="${__why}count ${row%|*}: expected ${row#*|}, got $got\n"; }
+  done
+}
+
+# gl-merge-state — one detailed_merge_status of each kind; an unlisted word holds; no status fails
+# the verb, but only when the field is asked for.
+# mutant:721-state-mergeable — mergeable does not read CLEAN.
+# mutant:721-state-conflict — conflict does not read DIRTY.
+# mutant:721-state-rebase — need_rebase does not read BEHIND.
+# mutant:721-state-unchecked — unchecked does not read UNKNOWN.
+# mutant:721-state-checking — checking does not read UNKNOWN.
+# mutant:721-state-preparing — preparing does not read UNKNOWN.
+# mutant:721-state-approvals — approvals_syncing does not read UNKNOWN.
+# mutant:721-state-unlisted — an unlisted status reads CLEAN.
+# mutant:721-state-absent — a missing status reads BLOCKED.
+# mutant:721-state-always-required — a missing status fails a verb that does not ask for it.
+case_gl_merge_state() {
+  local dir row status; dir="$(mk_fixture gl-merge-state)"
+  gl_change_fixture "$dir"
+  for row in mergeable:CLEAN conflict:DIRTY need_rebase:BEHIND unchecked:UNKNOWN checking:UNKNOWN preparing:UNKNOWN \
+      approvals_syncing:UNKNOWN ci_must_pass:BLOCKED ci_still_running:BLOCKED commits_status:BLOCKED \
+      discussions_not_resolved:BLOCKED draft_status:BLOCKED jira_association_missing:BLOCKED merge_request_blocked:BLOCKED \
+      merge_time:BLOCKED not_approved:BLOCKED not_open:BLOCKED requested_changes:BLOCKED \
+      security_policy_pipeline_check:BLOCKED security_policy_violations:BLOCKED status_checks_must_pass:BLOCKED \
+      locked_paths:BLOCKED locked_lfs_files:BLOCKED title_regex:BLOCKED broken_status:BLOCKED something_new:BLOCKED; do
+    status="${row%%:*}"
+    gl_one "$dir" "{\"detailed_merge_status\":\"$status\"}"
+    gl "$dir" change view 5 --json mergeStateStatus
+    gl_is "$status" 0 "{\"mergeStateStatus\":\"${row#*:}\"}"
+  done
+  for row in 'del(.[0].detailed_merge_status)' '.[0].detailed_merge_status = null'; do
+    gl_one "$dir"
+    gl_set "$dir/changes.json" "$row"
+    gl "$dir" change view 5 --json mergeStateStatus
+    gl_fails "$row" "no detailed_merge_status"
+    gl "$dir" change view 5 --json number
+    gl_is "$row, not asked for" 0 '{"number":5}'
+  done
+}
+
+# gl-check-status — each pipeline and job status in `change checks` and statusCheckRollup, a job
+# that may fail apart; an unknown status is pending; the rows' fields and links.
+# mutant:721-status-success — success is not SUCCESS.
+# mutant:721-status-allowed-failed — a failed job that may fail is a failure.
+# mutant:721-status-allowed-canceled — a canceled job that may fail is canceled.
+# mutant:721-status-failed — failed is pending.
+# mutant:721-status-canceled — canceled is pending.
+# mutant:721-status-skipped — skipped is pending.
+# mutant:721-status-manual — a manual job that may fail is pending.
+# mutant:721-status-manual-required — a manual job that may not fail is skipped.
+# mutant:721-status-running — running reads PENDING.
+# mutant:721-status-canceling — canceling reads PENDING.
+# mutant:721-status-unknown — an unknown status is skipped.
+# mutant:721-bucket-pass — SUCCESS has no pass bucket.
+# mutant:721-bucket-fail — FAILURE has no fail bucket.
+# mutant:721-bucket-cancel — CANCELLED has no cancel bucket.
+# mutant:721-bucket-neutral — NEUTRAL has no skipping bucket.
+# mutant:721-bucket-skipped — SKIPPED has no skipping bucket.
+# mutant:721-rollup-running — a running pipeline reads completed.
+# mutant:721-rollup-pending — a pending pipeline reads completed.
+# mutant:721-allow-failure — every job may fail.
+# mutant:721-jobs-shape-name — a job need not have a name.
+# mutant:721-jobs-shape-status — a job need not have a status.
+# mutant:721-jobs-shape-id — a job need not have an id.
+# mutant:721-jobs-host — a job's host is not compared.
+# mutant:721-checks-fields — --json prints every field.
+case_gl_check_status() {
+  local dir row status edit; dir="$(mk_fixture gl-check-status)"
+  gl_change_fixture "$dir"
+  gl_piped "$dir" success \
+    "$(gl_job 1 success success true)" "$(gl_job 2 failed failed)" "$(gl_job 3 failed-allowed failed true)" \
+    "$(gl_job 4 canceled canceled)" "$(gl_job 5 canceled-allowed canceled true)" "$(gl_job 6 skipped skipped)" \
+    "$(gl_job 7 manual manual)" "$(gl_job 8 manual-allowed manual true)" "$(gl_job 9 running running true)" \
+    "$(gl_job 10 canceling canceling)" "$(gl_job 11 created created)" "$(gl_job 12 waiting waiting_for_resource)" \
+    "$(gl_job 13 preparing preparing)" "$(gl_job 14 callback waiting_for_callback)" "$(gl_job 15 pending pending)" \
+    "$(gl_job 16 scheduled scheduled)" "$(gl_job 17 invented invented true)"
+  printf '3\n' > "$dir/page-size"
+  gl "$dir" change checks 5 --json name,state,bucket
+  expect_rc 0
+  expect_jq 'map([.name, .state, .bucket])' '[["pipeline","SUCCESS","pass"],["success","SUCCESS","pass"],["failed","FAILURE","fail"],["failed-allowed","NEUTRAL","skipping"],["canceled","CANCELLED","cancel"],["canceled-allowed","NEUTRAL","skipping"],["skipped","SKIPPED","skipping"],["manual","PENDING","pending"],["manual-allowed","SKIPPED","skipping"],["running","IN_PROGRESS","pending"],["canceling","IN_PROGRESS","pending"],["created","PENDING","pending"],["waiting","PENDING","pending"],["preparing","PENDING","pending"],["callback","PENDING","pending"],["pending","PENDING","pending"],["scheduled","PENDING","pending"],["invented","PENDING","pending"]]'
+  gl "$dir" change checks 5 --json link,bucket
+  expect_jq '.[0:2]' '[{"bucket":"pass","link":"https://gitlab.com/o/r/-/pipelines/9"},{"bucket":"pass","link":"https://gitlab.com/o/r/-/jobs/1"}]'
+  rm -f "${dir:?}/page-size"
+  for row in success:SUCCESS:pass:COMPLETED:SUCCESS failed:FAILURE:fail:COMPLETED:FAILURE \
+      canceled:CANCELLED:cancel:COMPLETED:CANCELLED skipped:SKIPPED:skipping:COMPLETED:SKIPPED \
+      running:IN_PROGRESS:pending:IN_PROGRESS: canceling:IN_PROGRESS:pending:IN_PROGRESS: \
+      created:PENDING:pending:PENDING: waiting_for_resource:PENDING:pending:PENDING: preparing:PENDING:pending:PENDING: \
+      waiting_for_callback:PENDING:pending:PENDING: pending:PENDING:pending:PENDING: scheduled:PENDING:pending:PENDING: \
+      manual:PENDING:pending:PENDING: invented:PENDING:pending:PENDING:; do
+    local state bucket rstatus conclusion
+    IFS=: read -r status state bucket rstatus conclusion <<<"$row"
+    gl_piped "$dir" "$status"
+    gl "$dir" change checks 5 --json state,bucket
+    gl_is "pipeline $status" 0 "[{\"state\":\"$state\",\"bucket\":\"$bucket\"}]"
+    gl "$dir" change view 5 --json statusCheckRollup
+    gl_is "rollup $status" 0 "{\"statusCheckRollup\":[{\"name\":\"pipeline\",\"status\":\"$rstatus\",\"conclusion\":\"$conclusion\"}]}"
+  done
+  for edit in '.[0].name = null' 'del(.[0].status)' '.[0].id = "1"'; do
+    gl_piped "$dir" success "$(gl_job 1 build success)"
+    gl_set "$dir/jobs-9.json" "$edit"
+    gl "$dir" change checks 5 --json name
+    gl_fails "$edit" "jobs of pipeline 9"
+  done
+  gl_piped "$dir" success "$(gl_job 1 build success)"
+  gl_set "$dir/jobs-9.json" '.[0].web_url = "https://gitlab.example.invalid/o/r/-/jobs/1"'
+  gl "$dir" change checks 5 --json name
+  gl_fails "job host" "GITLAB_HOST"
+  printf '503\n' > "$dir/reject-jobs"
+  gl "$dir" change checks 5 --json name
+  gl_fails "rejected jobs" "fake-glab: HTTP 503"
+}
+
+# gl-head-pipeline — which pipeline a change is judged by: its head pipeline when that is of the head
+# commit or a merged result of it, else one pending row; with no head pipeline, none only when the
+# merge request's pipeline list has none for the head; a missing key fails the verb.
+# mutant:721-head-key — a missing head_pipeline reads as none.
+# mutant:721-head-null-listed — a listed pipeline of the head reads as none.
+# mutant:721-head-null-any — any listed pipeline is taken for the head's.
+# mutant:721-head-null-first — only the first listed pipeline is looked at.
+# mutant:721-head-listed-shape — the listed entries are not checked.
+# mutant:721-head-shape-id — the pipeline need not have an id.
+# mutant:721-head-shape-sha — the pipeline commit may be any string.
+# mutant:721-head-shape-status — the pipeline need not have a status.
+# mutant:721-head-stale — a pipeline of another commit is used.
+# mutant:721-head-merge-ref — any ref is taken for the merged result.
+# mutant:721-head-parent — a merged result of an older head is used.
+# mutant:721-head-parents-string — a parent list that is a string is searched.
+# mutant:721-head-commit-capture — a failed commit read is carried on past.
+# mutant:721-head-jobs-none — the pending row asks for jobs.
+# mutant:721-rollup-none — no checks give a rollup entry.
+case_gl_head_pipeline() {
+  local dir merged pending full row; dir="$(mk_fixture gl-head-pipeline)"
+  gl_change_fixture "$dir"
+  gl_array "$(gl_job 1 build success)" > "$dir/jobs-9.json"
+  full='[["pipeline","SUCCESS"],["build","SUCCESS"]]'
+  pending='[["pipeline","PENDING"]]'
+  for row in claude/12-thing refs/merge-requests/5/head; do
+    gl_one "$dir" "{\"head_pipeline\":$(gl_pipeline 9 success "$gl_head" "$row")}"
+    gl "$dir" change checks 5 --json name,state
+    expect_jq 'map([.name, .state])' "$full"
+  done
+  merged="{\"head_pipeline\":$(gl_pipeline 9 success "$gl_merged" refs/merge-requests/5/merge)}"
+  gl_one "$dir" "$merged"
+  printf '{"id":"%s","parent_ids":["%s","%s"]}\n' "$gl_merged" "$gl_other" "$gl_head" > "$dir/commit-$gl_merged.json"
+  rm -f "${dir:?}/.glab-calls"
+  gl "$dir" change checks 5 --json name,state
+  expect_jq 'map([.name, .state])' "$full"
+  grep -qxF -- "<api><projects/:id/repository/commits/$gl_merged><--method><GET>" "$dir/.glab-calls" \
+    || { __ok=0; __why="${__why}the merged commit was not read\n"; }
+  for row in "[\"$gl_other\",\"$gl_other\"]" "null" "\"$gl_head\""; do
+    printf '{"id":"%s","parent_ids":%s}\n' "$gl_merged" "$row" > "$dir/commit-$gl_merged.json"
+    rm -f "${dir:?}/.glab-calls"
+    gl "$dir" change checks 5 --json name,state
+    expect_jq 'map([.name, .state])' "$pending"
+    if grep -qF -- "/jobs?" "$dir/.glab-calls"; then __ok=0; __why="${__why}parents $row: jobs were read\n"; fi
+  done
+  rm -f "${dir:?}/commit-$gl_merged.json"
+  gl "$dir" change checks 5 --json name,state
+  gl_fails "unreadable merged commit" "fake-glab: HTTP 404"
+  printf '{"id":"%s","parent_ids":["%s"]}\n' "$gl_merged" "$gl_head" > "$dir/commit-$gl_merged.json"
+  for row in claude/12-thing refs/merge-requests/50/merge; do
+    gl_one "$dir" "{\"head_pipeline\":$(gl_pipeline 9 success "$gl_merged" "$row")}"
+    rm -f "${dir:?}/.glab-calls"
+    gl "$dir" change checks 5 --json name,state
+    expect_jq 'map([.name, .state])' "$pending"
+    if grep -qF -- "commits/" "$dir/.glab-calls"; then __ok=0; __why="${__why}ref $row: a commit was read\n"; fi
+  done
+  gl_one "$dir"
+  gl_array "$(gl_pipeline 8 success "$gl_other")" "$(gl_pipeline 9 success)" > "$dir/change-pipelines-5.json"
+  gl "$dir" change checks 5 --json name,state
+  expect_jq 'map([.name, .state])' "$pending"
+  gl "$dir" change view 5 --json statusCheckRollup
+  gl_is "listed rollup" 0 '{"statusCheckRollup":[{"name":"pipeline","status":"PENDING","conclusion":""}]}'
+  for row in "[$(gl_pipeline 8 success "$gl_other")]" "[]"; do
+    printf '%s\n' "$row" > "$dir/change-pipelines-5.json"
+    gl "$dir" change checks 5 --json name
+    gl_is "none" 0 'none'
+    gl "$dir" change view 5 --json statusCheckRollup
+    gl_is "none rollup" 0 '{"statusCheckRollup":[]}'
+  done
+  printf '[{"id":8}]\n' > "$dir/change-pipelines-5.json"
+  gl "$dir" change checks 5 --json name
+  gl_fails "a listed pipeline with no commit" "pipelines of merge request 5"
+  printf '503\n' > "$dir/reject-change-pipelines"
+  gl "$dir" change checks 5 --json name
+  gl_fails "rejected pipeline list" "fake-glab: HTTP 503"
+  rm -f "${dir:?}/reject-change-pipelines"
+  gl_one "$dir"
+  gl_set "$dir/changes.json" 'del(.[0].head_pipeline)'
+  for row in "change checks 5 --json name" "change checks 5 --text" "change view 5 --json statusCheckRollup"; do
+    # shellcheck disable=SC2086
+    gl "$dir" $row
+    gl_fails "$row" "may not view this project's pipelines"
+    expect_no_err "no checks"
+  done
+  for row in '.[0].head_pipeline.id = "9"' ".[0].head_pipeline.sha = \"../x\"" 'del(.[0].head_pipeline.status)'; do
+    gl_piped "$dir" success
+    gl_set "$dir/changes.json" "$row"
+    gl "$dir" change checks 5 --json name
+    gl_fails "$row" "head pipeline of merge request 5"
+  done
+}
+
+# gl-checks-failed-pipeline — a failed pipeline whose listed jobs all passed does not read green: the
+# merge floor's own program reads failing.
+# mutant:721-pipeline-row — the pipeline row is left out.
+case_gl_checks_failed_pipeline() {
+  local dir program got; dir="$(mk_fixture gl-checks-failed-pipeline)"
+  gl_change_fixture "$dir"
+  gl_piped "$dir" failed "$(gl_job 1 build success)" "$(gl_job 2 test success)"
+  program="$(sed -n "s/^CI_JQ='\\(.*\\)'\$/\\1/p" "$root/bin/merge-floor.sh")"
+  [ -n "$program" ] || { __ok=0; __why="${__why}CI_JQ was not found\n"; }
+  gl "$dir" change checks 5 --json name,state,bucket
+  expect_rc 0
+  got="$(printf '%s' "$planning_out" | jq -r "$program")"
+  [ "$got" = "failing" ] || { __ok=0; __why="${__why}the floor reads $got\n"; }
+  gl "$dir" change checks 5 --text
+  expect_rc 1
+}
+
+# gl-checks-text — the text lines and the exit status: 0 on stdout; 8 pending and 1 failed or
+# canceled, the lines then on stderr; `none` for no checks; control characters shown as `?`.
+# mutant:721-text-fail — a failure exits 0.
+# mutant:721-text-cancel — a canceled check exits 0.
+# mutant:721-text-pending — a pending check exits 0.
+# mutant:721-text-order — pending wins over a failure.
+# mutant:721-text-stderr — a failing table goes to stdout.
+# mutant:721-text-printable — control characters are printed.
+# mutant:721-text-printable-del — DEL is printed.
+# mutant:721-text-printable-link — a link is printed as it is.
+# mutant:721-text-none — no checks print nothing.
+case_gl_checks_text() {
+  local dir row status job rc lines; dir="$(mk_fixture gl-checks-text)"
+  gl_change_fixture "$dir"
+  gl_piped "$dir" success "$(gl_job 1 'a\tb\nc\u001bd\u007fe' success)" "$(gl_job 2 lint skipped)"
+  gl_set "$dir/jobs-9.json" '.[1].web_url = "https://gitlab.com/o/r/-/jobs/2\u0007"'
+  gl "$dir" change checks 5 --text
+  gl_is "pass" 0 $'pipeline\tpass\thttps://gitlab.com/o/r/-/pipelines/9\na?b?c?d?e\tpass\thttps://gitlab.com/o/r/-/jobs/1\nlint\tskipping\thttps://gitlab.com/o/r/-/jobs/2?'
+  [ -z "$planning_err" ] || { __ok=0; __why="${__why}pass: stderr: $planning_err\n"; }
+  for row in running:success:8:pending failed:success:1:fail canceled:success:1:cancel success:failed:1:pass \
+      success:canceled:1:pass success:running:8:pass running:failed:1:pending; do
+    IFS=: read -r status job rc lines <<<"$row"
+    gl_piped "$dir" "$status" "$(gl_job 1 build "$job")"
+    gl "$dir" change checks 5 --text
+    gl_no_out "$rc" "$row"
+    grep -qxF -- $'pipeline\t'"$lines"$'\thttps://gitlab.com/o/r/-/pipelines/9' <<<"$planning_err" \
+      || { __ok=0; __why="${__why}$row: the table is not on stderr: $planning_err\n"; }
+  done
+  gl_one "$dir"
+  gl "$dir" change checks 5 --text
+  gl_is "none" 0 'none'
+  printf '503\n' > "$dir/reject-change"
+  gl "$dir" change checks 5 --text
+  gl_fails "unreadable" "fake-glab: HTTP 503"
+}
+
+# gl_watch_sleep DIR — DIR/sleep records its argument; call n replaces changes.json with
+# step-<n>.json when that exists, fails when sleep-fails does, and from the fourth call every read is
+# refused, so a loop that does not end by itself ends.
+gl_watch_sleep() {
+  printf '#!%s\nd=%q\n' "$bash_bin" "$1" > "$1/sleep"
+  cat >> "$1/sleep" <<'EOF'
+echo "$*" >> "$d/.sleep-calls"
+n="$(grep -c '' "$d/.sleep-calls")"
+[ ! -f "$d/step-$n.json" ] || cp "$d/step-$n.json" "$d/changes.json"
+if [ "$n" -ge 4 ]; then
+  for site in changes change jobs change-pipelines; do : > "$d/reject-$site"; done
+fi
+[ ! -f "$d/sleep-fails" ] || exit 1
+exit 0
+EOF
+  chmod +x "$1/sleep"
+}
+# gl_watch DIR NAME RC SLEEPS — `change checks --watch` exits RC after SLEEPS waits of 10 seconds.
+gl_watch() {
+  local got
+  rm -f "${1:?}/.sleep-calls" "$1"/reject-*
+  gl "$1" change checks --branch claude/12-thing --watch
+  [ "$planning_rc" -eq "$3" ] || { __ok=0; __why="${__why}$2: rc expected $3, got $planning_rc ($planning_err)\n"; }
+  got="$(cat "$1/.sleep-calls" 2>/dev/null | tr '\n' ' ')"
+  [ "$got" = "$4" ] || { __ok=0; __why="${__why}$2: sleep calls expected '$4', got '$got'\n"; }
+}
+
+# gl-checks-watch — --watch reads until the pipeline row is not pending, 10 seconds apart, prints the
+# table and exits 0 only when every row passed or was skipped; with no checks or no merge request it
+# exits 1.
+# mutant:721-watch-once — the first read ends the watch.
+# mutant:721-watch-interval — the wait is not 10 seconds.
+# mutant:721-watch-exit — a failed check exits 0.
+# mutant:721-watch-pending-exit — a pending job after the pipeline ends exits 0.
+# mutant:721-watch-skipping — a skipped row exits 1.
+# mutant:721-watch-sleep-status — a failed wait is carried on past.
+# mutant:721-watch-none — no checks end the watch as a pass.
+# mutant:721-watch-rows-capture — a failed read of the rows is carried on past.
+case_gl_checks_watch() {
+  local dir running done_ table; dir="$(mk_fixture gl-checks-watch)"
+  gl_change_fixture "$dir"
+  gl_watch_sleep "$dir"
+  gl_piped "$dir" running
+  running="$(cat "$dir/changes.json")"
+  gl_piped "$dir" success
+  done_="$(cat "$dir/changes.json")"
+  gl_array "$(gl_job 1 build success)" "$(gl_job 2 lint failed true)" > "$dir/jobs-9.json"
+  table=$'pipeline\tpass\thttps://gitlab.com/o/r/-/pipelines/9\nbuild\tpass\thttps://gitlab.com/o/r/-/jobs/1\nlint\tskipping\thttps://gitlab.com/o/r/-/jobs/2'
+  printf '%s\n' "$running" > "$dir/changes.json"
+  printf '%s\n' "$done_" > "$dir/step-2.json"
+  gl_watch "$dir" "running then passed" 0 '10 10 '
+  gl_out "$table"
+  printf '%s\n' "$done_" > "$dir/changes.json"
+  rm -f "${dir:?}"/step-*.json
+  gl_watch "$dir" "already passed" 0 ''
+  gl_one "$dir" "{\"head_pipeline\":$(gl_pipeline 9 success "$gl_other")}"
+  printf '%s\n' "$done_" > "$dir/step-1.json"
+  gl_watch "$dir" "a stale pipeline first" 0 '10 '
+  printf '%s\n' "$running" > "$dir/changes.json"
+  gl_piped "$dir" failed
+  cp "$dir/changes.json" "$dir/step-1.json"
+  printf '%s\n' "$running" > "$dir/changes.json"
+  gl_watch "$dir" "running then failed" 1 '10 '
+  grep -qF -- $'pipeline\tfail\t' <<<"$planning_out" || { __ok=0; __why="${__why}failed: no table on stdout: $planning_out\n"; }
+  rm -f "${dir:?}"/step-*.json
+  printf '%s\n' "$done_" > "$dir/changes.json"
+  gl_array "$(gl_job 1 build manual)" > "$dir/jobs-9.json"
+  gl_watch "$dir" "a job still pending" 1 ''
+  gl_one "$dir"
+  gl_watch "$dir" "no pipeline" 1 ''
+  gl_no_out 1 "no pipeline"
+  expect_err "no checks reported on the 'claude/12-thing' branch"
+  printf '%s\n' "$running" > "$dir/changes.json"
+  printf '{}\n' > "$dir/raw-jobs"
+  gl_watch "$dir" "unreadable jobs" 1 ''
+  rm -f "${dir:?}/raw-jobs"
+  printf '[]\n' > "$dir/changes.json"
+  gl_watch "$dir" "no merge request" 1 ''
+  expect_err "no merge request"
+  printf '%s\n' "$running" > "$dir/changes.json"
+  : > "$dir/sleep-fails"
+  gl_watch "$dir" "a failed wait" 1 '10 '
+  gl_no_out 1 "a failed wait"
+  expect_err "could not wait"
+}
+
+# gl-ci-runs — the push pipelines of one commit: each status, the limit, --jq, and the same filters
+# applied again when the server applies none.
+# mutant:721-runs-sha — another commit's pipeline is listed.
+# mutant:721-runs-source — another source's pipeline is listed.
+# mutant:721-runs-cut — the list is not cut.
+# mutant:721-runs-limit-zero — a limit of 0 is passed on.
+# mutant:721-runs-fields — any field is accepted.
+# mutant:721-runs-host — a run's host is not compared.
+# mutant:721-runs-shape-id — a run need not have an id.
+# mutant:721-runs-shape-sha — a run need not name its commit.
+# mutant:721-runs-shape-source — a run need not name its source.
+# mutant:721-runs-shape-status — a run need not have a status.
+# mutant:721-runs-completed-success — success is not completed.
+# mutant:721-runs-completed-failed — failed is not completed.
+# mutant:721-runs-completed-canceled — canceled is not completed.
+# mutant:721-runs-completed-skipped — skipped is not completed.
+# mutant:721-runs-running — running is queued.
+# mutant:721-runs-canceling — canceling is queued.
+# mutant:721-runs-waiting — manual is queued.
+# mutant:721-runs-success — success has no conclusion.
+# mutant:721-runs-failure — failed has no conclusion.
+# mutant:721-runs-cancelled — canceled has no conclusion.
+# mutant:721-runs-skipped — skipped has no conclusion.
+# mutant:721-runs-jq — `ci runs` drops --jq.
+# mutant:721-runs-limit-strip — a limit of 00 is not seen as 0.
+case_gl_ci_runs() {
+  local dir edit n=20 items="" status; dir="$(mk_fixture gl-ci-runs)"
+  gl_change_fixture "$dir"
+  for status in success failed canceled skipped running canceling manual pending created invented; do
+    items="$items${items:+,}$(gl_pipeline "$n" "$status")"
+    n=$((n - 1))
+  done
+  printf '[%s,%s,%s]\n' "$(gl_pipeline 30 success "$gl_other")" "$(gl_pipeline 29 success "$gl_head" main merge_request_event)" "$items" > "$dir/pipelines.json"
+  # shellcheck disable=SC2086
+  gl "$dir" $gl_runs_args 50 --json databaseId,status,conclusion
+  expect_rc 0
+  expect_jq 'map([.databaseId, .status, .conclusion])' '[[20,"completed","success"],[19,"completed","failure"],[18,"completed","cancelled"],[17,"completed","skipped"],[16,"in_progress",""],[15,"in_progress",""],[14,"waiting",""],[13,"queued",""],[12,"queued",""],[11,"queued",""]]'
+  gl_log "$dir" "<api><projects/:id/pipelines?sha=$gl_head&source=push&order_by=id&sort=desc&per_page=100><--method><GET><--paginate>"
+  : > "$dir/ignore-filters"
+  # shellcheck disable=SC2086
+  gl "$dir" $gl_runs_args 3 --json databaseId,url
+  gl_is "cut and filtered" 0 '[{"databaseId":20,"url":"https://gitlab.com/o/r/-/pipelines/20"},{"databaseId":19,"url":"https://gitlab.com/o/r/-/pipelines/19"},{"databaseId":18,"url":"https://gitlab.com/o/r/-/pipelines/18"}]'
+  # shellcheck disable=SC2086
+  gl "$dir" $gl_runs_args 1 --json databaseId --jq '.[0].databaseId'
+  gl_is "--jq" 0 '20'
+  rm -f "${dir:?}/.glab-calls"
+  # shellcheck disable=SC2086
+  gl "$dir" $gl_runs_args 00 --json databaseId
+  gl_no_out 2 "limit 0"
+  expect_err "ci runs: --limit 0 is not supported"
+  # shellcheck disable=SC2086
+  gl "$dir" $gl_runs_args 1 --json databaseId,headSha
+  gl_no_out 2 "unknown field"
+  gl_no_calls "$dir"
+  for edit in '.id = "1"' 'del(.sha)' 'del(.source)' 'del(.status)'; do
+    gl_array "$(gl_pipeline 9 success)" > "$dir/pipelines.json"
+    gl_set "$dir/pipelines.json" ".[0] |= ($edit)"
+    # shellcheck disable=SC2086
+    gl "$dir" $gl_runs_args 1 --json databaseId
+    gl_fails "$edit" "cannot read"
+  done
+  gl_array "$(gl_pipeline 9 success)" > "$dir/pipelines.json"
+  gl_set "$dir/pipelines.json" '.[0].web_url = "https://gitlab.example.invalid/o/r/-/pipelines/9"'
+  # shellcheck disable=SC2086
+  gl "$dir" $gl_runs_args 1 --json databaseId
+  gl_fails "run host" "GITLAB_HOST"
+  printf '503\n' > "$dir/reject-pipelines"
+  # shellcheck disable=SC2086
+  gl "$dir" $gl_runs_args 1 --json databaseId
+  gl_fails "rejected" "fake-glab: HTTP 503"
+}
+
+# gl-ci-run-log — the trace of each failed job under a line naming it, as GitLab sent it; no failed
+# job is one stderr line and exit 0; one unreadable trace prints nothing.
+# mutant:721-log-failed-only — every job's trace is printed.
+# mutant:721-log-none — no failed job is not said.
+# mutant:721-log-newline — a trace with no final newline runs into the next header.
+# mutant:721-log-trailing — trailing newlines of a trace are lost.
+# mutant:721-log-printable — a job name is printed as it is.
+# mutant:721-log-capture — an unreadable trace is carried on past.
+# mutant:721-text-no-method — a trace read carries no --method GET.
+# mutant:721-text-status — the exit status of a trace read is not read.
+# mutant:721-log-jobs-capture — a failed jobs read says there is no failed job.
+# mutant:721-log-empty-trace — an empty trace gets a blank line.
+case_gl_ci_run_log() {
+  local dir; dir="$(mk_fixture gl-ci-run-log)"
+  gl_change_fixture "$dir"
+  gl_array "$(gl_job 1 'unit tests' failed)" "$(gl_job 2 lint success)" "$(gl_job 3 'a\tb' failed true)" \
+    "$(gl_job 4 quiet failed)" > "$dir/jobs-9.json"
+  printf 'line 1\nline 2' > "$dir/trace-1.txt"
+  printf 'boom\n\n' > "$dir/trace-3.txt"
+  : > "$dir/trace-4.txt"
+  gl "$dir" ci run-log 9
+  expect_rc 0
+  printf '==== job unit tests (1) ====\nline 1\nline 2\n==== job a?b (3) ====\nboom\n\n==== job quiet (4) ====\n' > "$dir/expected"
+  cmp -s "$dir/expected" "$dir/.stdout" || { __ok=0; __why="${__why}stdout: $planning_out\n"; }
+  gl_only_gets "$dir"
+  rm -f "${dir:?}/trace-3.txt"
+  gl "$dir" ci run-log 9
+  gl_fails "one unreadable trace" "jobs/3/trace failed"
+  printf 'x\n' > "$dir/trace-3.txt"
+  : > "$dir/partial-trace"
+  gl "$dir" ci run-log 9
+  gl_fails "a partial trace" "fake-glab: a partial answer"
+  rm -f "${dir:?}/partial-trace"
+  printf '503\n' > "$dir/reject-trace"
+  gl "$dir" ci run-log 9
+  gl_fails "rejected traces" "fake-glab: HTTP 503"
+  printf '503\n' > "$dir/reject-jobs"
+  gl "$dir" ci run-log 9
+  gl_fails "rejected jobs" "fake-glab: HTTP 503"
+  rm -f "${dir:?}/reject-jobs"
+  gl_array "$(gl_job 2 lint success)" > "$dir/jobs-9.json"
+  gl "$dir" ci run-log 9
+  gl_is "no failed job" 0 ''
+  [ "$planning_err" = "forge-gitlab.sh: pipeline 9 has no failed job" ] || { __ok=0; __why="${__why}no failed job: stderr: $planning_err\n"; }
+}
+
+# gl-status — harness-status.sh, unchanged, lists the open claude/* merge requests with their CI
+# word; a rejected read is prs_query_unavailable.
+# mutant:721-status-rollup — a completed pipeline is rolled up as a success.
+case_gl_status() {
+  local dir; dir="$(mk_fixture gl-status)"
+  gl_change_fixture "$dir"
+  local n=0 row items=""
+  for row in claude/1-a:success claude/2-b:failed claude/3-c:running claude/4-d: claude/5-e:invented \
+      feature:success claude/7-g:canceled; do
+    n=$((n + 1))
+    items="$items${items:+,}$(gl_mr "$n" opened "${row%:*}")"
+    printf '[%s]\n' "$items" > "$dir/changes.json"
+    [ -z "${row#*:}" ] || gl_set "$dir/changes.json" ".[-1].head_pipeline = $(gl_pipeline "$n" "${row#*:}")"
+    items="$(jq -c '.[]' "$dir/changes.json" | paste -sd, -)"
+  done
+  gl_run "$dir" "$root/bin/harness-status.sh"
+  expect_rc 0
+  expect_jq '.waiting_on_human.prs_to_review | map([.number, .ci])' '[[1,"passing"],[2,"failing"],[3,"pending"],[4,"none"],[5,"pending"],[7,"failing"]]'
+  expect_jq '.degraded' 'false'
+  printf '503\n' > "$dir/reject-changes"
+  gl_run "$dir" "$root/bin/harness-status.sh"
+  expect_rc 0
+  expect_jq '.waiting_on_human.prs_to_review' '[]'
+  expect_jq '.degraded_reasons' '["status.prs_query_unavailable"]'
+  gl_only_gets "$dir"
+}
+
+# gl-impl-discovery — find-implementation-work.sh, unchanged: the excluded labels, the reason of each
+# plan that no approval covers, and an empty ready list from another host read as unavailable.
+# mutant:721-empty-check-impl — an empty ready list from another host reads as empty.
+case_gl_impl_discovery() {
+  local dir n plan='<!-- planner-plan -->\nthe plan' items; dir="$(mk_fixture gl-impl-discovery)"
+  gl_change_fixture "$dir"
+  items="$(gl_issue 1 '["plan-approved","pr-open"]' "$(gl_alice)")"
+  items="$items,$(gl_issue 2 '["plan-approved","impl-blocked"]' "$(gl_alice)")"
+  items="$items,$(gl_issue 3 '["plan-approved","needs-human"]' "$(gl_alice)")"
+  for n in 4 5 6 7 8; do items="$items,$(gl_issue "$n" '["plan-approved"]' "$(gl_alice)")"; done
+  items="$items,$(gl_issue 9 '["plan-proposed"]' "$(gl_alice)")"
+  printf '[%s]\n' "$items" > "$dir/issues.json"
+  for n in 5 6 7 8 9; do
+    gl_array "$(gl_note "${n}01" "$(gl_bob)" "$plan" 2026-01-02T10:00:00Z)" > "$dir/notes-$n.json"
+  done
+  gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-01T00:00:00Z)" > "$dir/label-events-5.json"
+  gl_array "$(gl_label_event 2 add plan-approved bob 2026-01-03T00:00:00Z)" > "$dir/label-events-6.json"
+  gl_array "$(gl_state_event 1 closed bob 2026-01-04T00:00:00Z)" > "$dir/state-events-6.json"
+  gl_array "$(gl_label_event 3 add plan-approved bob yesterday)" > "$dir/label-events-7.json"
+  gl_array "$(gl_label_event 4 add plan-approved bob 2026-01-03T00:00:00Z)" > "$dir/label-events-8.json"
+  gl_run "$dir" "$root/bin/find-implementation-work.sh"
+  expect_rc 0
+  expect_jq '.ready | map(.number)' '[4,5,6,7,8]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["no-plan","plan-after-approval","closed-after-approval","approval-unreadable","plan-edit-unreadable"]'
+  expect_jq '.plan_selection | map(.approval.covers_plan == true)' '[false,false,false,false,false]'
+  gl_run "$dir" "$root/bin/find-implementation-work.sh" --issue 9
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.reason)' '["approval-label-absent"]'
+  printf '[]\n' > "$dir/issues.json"
+  gl_run "$dir" "$root/bin/find-implementation-work.sh"
+  expect_jq '.counts.ready_query_unavailable' 'false'
+  printf '{"path_with_namespace":"o/r","web_url":"https://gitlab.example.invalid/o/r","default_branch":"main"}\n' > "$dir/project.json"
+  gl_run "$dir" "$root/bin/find-implementation-work.sh"
+  expect_jq '.counts.ready_query_unavailable' 'true'
+  gl_only_gets "$dir"
+}
+
+# gl_work_repo DIR — a repository DIR/work on main with a local bare origin, and one commit on each
+# of claude/12-thing and dependabot/x; sets gl_tip12 and gl_tip_dep to their commits. The checkout is
+# left on a branch `work`.
+gl_tip12=""
+gl_tip_dep=""
+gl_work_repo() {
+  local dir="$1" repo
+  repo="$(forge_mk_repo "$dir" work)"
+  forge_git "$dir" init -q --bare "$dir/origin.git" >/dev/null 2>&1
+  gl_commit() {
+    printf '%s\n' "$2" > "$repo/$2"
+    forge_git "$dir" -C "$repo" add "$2"
+    forge_git "$dir" -C "$repo" -c user.name=t -c user.email=t@example.invalid commit -q -m "$2" >/dev/null 2>&1
+  }
+  forge_git "$dir" -C "$repo" checkout -q -b main >/dev/null 2>&1
+  gl_commit main base.txt
+  forge_git "$dir" -C "$repo" remote add origin "$dir/origin.git"
+  forge_git "$dir" -C "$repo" push -q origin main >/dev/null 2>&1
+  forge_git "$dir" -C "$repo" checkout -q -b claude/12-thing >/dev/null 2>&1
+  gl_commit claude/12-thing thing.txt
+  gl_tip12="$(forge_git "$dir" -C "$repo" rev-parse HEAD)"
+  forge_git "$dir" -C "$repo" checkout -q -b dependabot/x main >/dev/null 2>&1
+  gl_commit dependabot/x dep.txt
+  gl_tip_dep="$(forge_git "$dir" -C "$repo" rev-parse HEAD)"
+  forge_git "$dir" -C "$repo" checkout -q -b work main >/dev/null 2>&1
+}
+
+# gl-floor — merge-floor.sh, unchanged, holds an otherwise good GitLab merge request on the plan
+# binding alone, and with --dependabot on the author alone.
+# mutant:721-floor-author — the change carries no author login.
+case_gl_floor() {
+  local dir vline='<!-- harness-status: stage=verifier issue=12 outcome=pass retries=0 harness=3.3.0 -->'
+  dir="$(mk_fixture gl-floor)"
+  gl_change_fixture "$dir"
+  gl_work_repo "$dir"
+  gl_array "$(gl_mr 5 opened claude/12-thing "$(jq -nc --arg sha "$gl_tip12" --arg body "Fixes #12"$'\n\n'"$vline" --argjson p "$(gl_pipeline 9 success "$gl_tip12")" '{sha: $sha, description: $body, head_pipeline: $p}')")" \
+    "$(gl_mr 6 opened dependabot/x "$(jq -nc --arg sha "$gl_tip_dep" --argjson p "$(gl_pipeline 9 success "$gl_tip_dep")" '{sha: $sha, head_pipeline: $p, author: {id: 2, username: "dependabot"}}')")" > "$dir/changes.json"
+  gl_array "$(gl_job 1 build success)" > "$dir/jobs-9.json"
+  gl_array "$(gl_issue 12 '["plan-approved","pr-open"]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_array "$(gl_note 1201 "$(gl_bob)" '<!-- planner-plan -->\nthe plan' 2026-01-02T10:00:00Z)" \
+    "$(gl_note 1202 "$(gl_bob)" "<!-- verifier-verdict -->\\n<!-- verifier-verdict-branch: claude/12-thing -->\\n$vline" 2026-01-04T10:00:00Z)" > "$dir/notes-12.json"
+  gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-03T00:00:00Z)" > "$dir/label-events-12.json"
+  gl_repo="$dir/work"
+  gl_forge="gitlab"
+  gl_host="gitlab.com"
+  gl_run "$dir" "$root/bin/merge-floor.sh" 5
+  expect_rc 1
+  expect_floor_first 'floor=hold'
+  expect_floor_line 'fail=binding plan binding unknown after one retry: plan-edit-unreadable'
+  expect_floor_count 'fail=' 1
+  expect_floor_line 'ci=green'
+  gl_run "$dir" "$root/bin/merge-floor.sh" 6 --dependabot
+  expect_rc 1
+  expect_floor_first 'floor=hold'
+  expect_floor_count 'fail=' 1
+  expect_floor_count 'fail=author ' 1
+  gl_repo=""
+  gl_forge=""
+  gl_host=""
+}
+
+# gl-cleanup — cleanup-after-merge.sh --fix, unchanged, deletes the local branch of a merged change
+# and keeps the others; a refused write leaves the issue as it was, so only reads are made.
+# mutant:721-cleanup-fork — a fork's merged change deletes the local branch.
+case_gl_cleanup() {
+  local dir left; dir="$(mk_fixture gl-cleanup)"
+  gl_change_fixture "$dir"
+  gl_work_repo "$dir"
+  forge_git "$dir" -C "$dir/work" branch claude/13-open main
+  forge_git "$dir" -C "$dir/work" branch claude/14-fork main
+  gl_array "$(gl_mr 5 merged claude/12-thing '{"description":"Fixes #12"}')" \
+    "$(gl_mr 6 opened claude/13-open)" \
+    "$(gl_mr 7 merged claude/14-fork '{"source_project_id":99}')" > "$dir/changes.json"
+  gl_array "$(gl_issue 12 '["pr-open"]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_repo="$dir/work"
+  gl_forge="gitlab"
+  gl_host="gitlab.com"
+  gl_run "$dir" "$root/bin/cleanup-after-merge.sh" --fix
+  expect_rc 0
+  left="$(forge_git "$dir" -C "$dir/work" for-each-ref --format='%(refname:short)' 'refs/heads/claude/' | tr '\n' ' ')"
+  [ "$left" = "claude/13-open claude/14-fork " ] || { __ok=0; __why="${__why}branches left: $left\n"; }
+  grep -qF -- 'posting the cleanup comment failed' <<<"$planning_out" \
+    || { __ok=0; __why="${__why}the refused write is not reported: $planning_out\n"; }
+  gl_only_gets "$dir"
+  gl_repo=""
+  gl_forge=""
+  gl_host=""
+}
+
+# build_contract_change_gh DIR — the GitHub side of the change and CI contract cases: DIR/gh serves
+# pr-view.json, pr-list.json, pr-checks.json and runs.json cut to the --json fields, with --jq applied
+# by the real jq, prints pr-checks.txt and run-log.txt, and exits with the status in checks-rc.
+# DIR/no-checks makes `pr checks` answer as gh does for a change with none.
+build_contract_change_gh() {
+  local dir="$1" tmpl="$dir/gh.tmpl"
+  {
+    printf '#!%s\n' "$bash_bin"
+    cat <<'EOF'
+d="__DIR__"
+kind="$1 $2"
+json=""; jqf=""; prev=""; watch=0
+for a in "$@"; do
+  case "$prev" in
+    --json) json="$a" ;;
+    --jq) jqf="$a" ;;
+  esac
+  [ "$a" != "--watch" ] || watch=1
+  prev="$a"
+done
+rc=0
+[ ! -f "$d/checks-rc" ] || rc="$(cat "$d/checks-rc")"
+case "$kind" in
+  "pr view") file="$d/pr-view.json" ;;
+  "pr list") file="$d/pr-list.json" ;;
+  "run list") file="$d/runs.json" ;;
+  "run view") cat "$d/run-log.txt"; exit 0 ;;
+  "pr checks")
+    if [ -f "$d/no-checks" ]; then echo "no checks reported on the 'x' branch" >&2; exit 1; fi
+    if [ "$watch" -eq 1 ]; then cat "$d/pr-checks.txt"; exit "$rc"; fi
+    if [ -z "$json" ]; then cat "$d/pr-checks.txt"; exit "$rc"; fi
+    file="$d/pr-checks.json" ;;
+  *) exit 1 ;;
+esac
+doc="$(cat "$file")" || exit 1
+doc="$(jq -c --arg f "$json" '($f | split(",")) as $k
+  | def cut: with_entries(select(.key as $x | $k | index($x)));
+  if type == "array" then map(cut) else cut end' <<<"$doc")" || exit 1
+if [ -n "$jqf" ]; then
+  jq -r "$jqf" <<<"$doc"
+else
+  printf '%s\n' "$doc"
+fi
+EOF
+  } > "$tmpl"
+  sed "s#__DIR__#$dir#g" "$tmpl" > "$dir/gh"
+  rm -f "$tmpl"
+  chmod +x "$dir/gh"
+}
+# gl_contract_change_fixture DIR — one merged change with a green pipeline and one job, as each host
+# stores it.
+gl_contract_change_fixture() {
+  local dir="$1" extra
+  build_fake_glab "$dir"
+  build_stub_sleep "$dir"
+  build_contract_change_gh "$dir"
+  gl_team "$dir"
+  extra="{\"merged_at\":\"2026-01-02T10:00:00.250Z\",\"merge_commit_sha\":\"$gl_merged\",\"head_pipeline\":$(gl_pipeline 9 success)}"
+  gl_array "$(gl_mr 5 merged claude/12-thing "$extra")" > "$dir/changes.json"
+  gl_array "$(gl_diff a.txt $'@@ -1 +1 @@\n-x\n+y\n')" > "$dir/diffs-5.json"
+  gl_array "$(gl_job 1 build success)" > "$dir/jobs-9.json"
+  cat > "$dir/pr-view.json" <<EOF
+{"number":5,"title":"Change 5","body":"Body","url":"https://github.com/o/r/pull/5","state":"MERGED","headRefName":"claude/12-thing","headRefOid":"$gl_head","baseRefName":"main","author":{"id":"U_1","is_bot":false,"login":"bob","name":""},"mergeStateStatus":"CLEAN","statusCheckRollup":[{"__typename":"CheckRun","name":"pipeline","status":"COMPLETED","conclusion":"SUCCESS"}],"mergedAt":"2026-01-02T10:00:00Z","mergeCommit":{"oid":"$gl_merged"},"files":[{"path":"a.txt","changeType":"MODIFIED","additions":1,"deletions":1}],"changedFiles":1}
+EOF
+  jq -c '[.]' "$dir/pr-view.json" > "$dir/pr-list.json"
+  cat > "$dir/pr-checks.json" <<'EOF'
+[{"name":"pipeline","state":"SUCCESS","bucket":"pass","link":"https://github.com/o/r/actions/runs/9"},{"name":"build","state":"SUCCESS","bucket":"pass","link":"https://github.com/o/r/actions/runs/9/job/1"}]
+EOF
+  printf 'pipeline\tpass\t1m\thttps://github.com/o/r/actions/runs/9\nbuild\tpass\t1m\thttps://github.com/o/r/actions/runs/9/job/1\n' > "$dir/pr-checks.txt"
+}
+# gl_normal_change JSON — a change without what differs between hosts by design: the url, the other
+# keys of GitHub's author and rollup entries.
+gl_normal_change() {
+  jq -cS 'def trim: del(.url)
+      | (if has("author") then .author |= {login} else . end)
+      | (if has("statusCheckRollup") then .statusCheckRollup |= map({name, status, conclusion}) else . end);
+    if type == "array" then map(trim) else trim end' <<<"$1"
+}
+
+# gl-contract-changes — `change list`, `change view` and `change view --branch` with every field have
+# the same keys and values on both backends, urls apart.
+# mutant:721-contract-merge-commit — mergeCommit's key is not `oid`.
+case_gl_contract_changes() {
+  local dir row; dir="$(mk_fixture gl-contract-changes)"
+  gl_contract_change_fixture "$dir"
+  for row in "change view 5" "change view --branch claude/12-thing" "change list --state merged"; do
+    # shellcheck disable=SC2086
+    gl_contract "$dir" $row --json "$gl_change_all"
+    gl_side="$(gl_normal_change "$gl_side")"
+    planning_out="$(gl_normal_change "$planning_out")"
+    gl_same "$row"
+  done
+  gl_contract "$dir" change view 5 --json mergeCommit --jq .mergeCommit.oid
+  gl_same "--jq"
+}
+
+# gl-contract-checks — `change checks`: the same rows from --json, the same names and buckets from
+# --text, `none` for no checks, and the same exit statuses.
+# mutant:721-contract-checks — no checks print an empty list instead of `none`.
+case_gl_contract_checks() {
+  local dir row; dir="$(mk_fixture gl-contract-checks)"
+  gl_contract_change_fixture "$dir"
+  gl_contract "$dir" change checks 5 --json name,state,bucket
+  gl_same "--json"
+  for row in "change checks 5 --text" "change checks --branch claude/12-thing --watch"; do
+    # shellcheck disable=SC2086
+    gl_contract "$dir" $row
+    gl_side="$(cut -f1,2 <<<"$gl_side")"
+    if [ "$row" = "change checks 5 --text" ]; then
+      planning_out="$(cut -f1,2 <<<"$planning_out")"
+      gl_same "$row"
+    else
+      [ "$gl_side_rc" -eq 0 ] && [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}watch: rc gitlab $gl_side_rc, github $planning_rc\n"; }
+    fi
+  done
+  gl_set "$dir/changes.json" '.[0].head_pipeline.status = "running"'
+  printf '8\n' > "$dir/checks-rc"
+  gl_contract "$dir" change checks 5 --text
+  [ "$gl_side_rc" -eq 8 ] && [ "$planning_rc" -eq 8 ] || { __ok=0; __why="${__why}pending: rc gitlab $gl_side_rc, github $planning_rc\n"; }
+  gl_set "$dir/changes.json" '.[0].head_pipeline = null'
+  : > "$dir/no-checks"
+  for row in "change checks 5 --json name" "change checks 5 --text"; do
+    # shellcheck disable=SC2086
+    gl_contract "$dir" $row
+    gl_same "none: $row"
+  done
+}
+
+# gl-contract-ci — `ci runs` has the same keys and values on both backends, urls apart; `ci run-log`
+# exits 0 with text on both.
+# mutant:721-contract-ci — databaseId is a string.
+case_gl_contract_ci() {
+  local dir; dir="$(mk_fixture gl-contract-ci)"
+  gl_contract_change_fixture "$dir"
+  gl_array "$(gl_pipeline 9 success)" > "$dir/pipelines.json"
+  printf '[{"databaseId":9,"status":"completed","conclusion":"success","url":"https://github.com/o/r/actions/runs/9"}]\n' > "$dir/runs.json"
+  # shellcheck disable=SC2086
+  gl_contract "$dir" $gl_runs_args 5 --json databaseId,status,conclusion,url
+  gl_side="$(jq -cS 'map(del(.url))' <<<"$gl_side")"
+  planning_out="$(jq -cS 'map(del(.url))' <<<"$planning_out")"
+  gl_same "runs"
+  # shellcheck disable=SC2086
+  gl_contract "$dir" $gl_runs_args 5 --json databaseId --jq '.[0].databaseId'
+  gl_same "runs --jq"
+  gl_array "$(gl_job 1 build failed)" > "$dir/jobs-9.json"
+  printf 'it failed\n' > "$dir/trace-1.txt"
+  printf 'build\tstep\tit failed\n' > "$dir/run-log.txt"
+  gl_contract "$dir" ci run-log 9
+  [ "$gl_side_rc" -eq 0 ] && [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}run-log: rc gitlab $gl_side_rc, github $planning_rc\n"; }
+  grep -qF -- 'it failed' <<<"$gl_side" && grep -qF -- 'it failed' <<<"$planning_out" \
+    || { __ok=0; __why="${__why}run-log: gitlab $gl_side github $planning_out\n"; }
+}
+
 # The live suite's refusals and its silence. gl_live DIR ASSIGNMENT... — runs
 # dev/live/gitlab-read.sh with DIR first on PATH, CI and every TBF_LIVE_GITLAB_* variable unset,
 # then exports the assignments. The values below are sentinels that must never be printed.
@@ -21148,6 +22420,7 @@ case_gl_live_not_run() {
 # suite exits 1 and prints none of them, whether the first call fails or every call after the
 # project read does.
 # mutant:720-live-redirect — command output is not redirected away from the terminal.
+# mutant:721-live-nothing-made — the cleanup runs although no branch was made.
 case_gl_live_silent() {
   local dir; dir="$(mk_fixture gl-live-silent)"
   printf '#!%s\nd=%q\n' "$bash_bin" "$dir" > "$dir/glab"
@@ -21182,6 +22455,120 @@ gitlab live suite: 1 check(s) failed'
   gl_live_silent "later calls fail"
   [ -z "$planning_err" ] || { __ok=0; __why="${__why}stderr is not empty\n"; }
   if grep -qF -- SENTINELTOKEN "$dir/.glab-calls"; then __ok=0; __why="${__why}the token was on a command line\n"; fi
+}
+
+# gl_live_server DIR — a DIR/glab that answers the live suite's writes and the reads of its merge
+# request probe: the merge request is DIR/mr.json with __BRANCH__ replaced by the branch the suite
+# made, its pipeline list DIR/list.json, the commit read DIR/commit.json. A CI file already exists
+# when DIR/has-ci does, and DELETE of the merge request or branch fails when DIR/keep-mr or
+# DIR/keep-branch does. Every other read is refused. DIR/sleep returns at once.
+gl_live_server() {
+  printf '#!%s\nd=%q\n' "$bash_bin" "$1" > "$1/glab"
+  cat >> "$1/glab" <<'EOF'
+{ printf '<%s>' "$2" "$4"; printf '\n'; } >> "$d/.glab-calls"
+p="projects/secretgroup%2Fsecretproject"
+case "$4 $2" in
+  "GET $p") echo '{"path_with_namespace":"secretgroup/secretproject","default_branch":"main"}' ;;
+  "POST $p/issues") echo '{"iid":1}' ;;
+  "POST $p/issues/1/notes") echo '{"id":1}' ;;
+  "POST $p/repository/files/.gitlab-ci.yml"|"PUT $p/repository/files/.gitlab-ci.yml")
+    [ "$4" != "POST" ] || [ ! -f "$d/has-ci" ] || exit 1
+    for a in "$@"; do case "$a" in branch=*) printf '%s' "${a#branch=}" > "$d/branch" ;; esac; done
+    echo '{}' ;;
+  "POST $p/merge_requests") echo '{"iid":5}' ;;
+  "GET $p/merge_requests/5") sed "s#__BRANCH__#$(cat "$d/branch")#" "$d/mr.json" ;;
+  "GET $p/merge_requests/5/pipelines") cat "$d/list.json" ;;
+  "GET $p/merge_requests/5/diffs") echo '[{"new_path":".gitlab-ci.yml"}]' ;;
+  "GET $p/pipelines?ref="*) echo '[{"id":9}]' ;;
+  "GET $p/repository/commits/"*) cat "$d/commit.json" ;;
+  "DELETE $p/merge_requests/5") [ ! -f "$d/keep-mr" ] || exit 1; echo '{}' ;;
+  "DELETE $p/repository/branches/"*) [ ! -f "$d/keep-branch" ] || exit 1; echo '{}' ;;
+  "POST "*|"PUT "*|"DELETE "*) echo '{}' ;;
+  *) exit 1 ;;
+esac
+EOF
+  chmod +x "$1/glab"
+  printf '#!%s\nexit 0\n' "$bash_bin" > "$1/sleep"
+  chmod +x "$1/sleep"
+}
+# gl_probe DIR HEAD_PIPELINE_JSON — one run of the live suite against gl_live_server.
+gl_probe() {
+  printf '{"iid":5,"sha":"%s","head_pipeline":%s}\n' "$gl_head" "$2" > "$1/mr.json"
+  rm -f "${1:?}/.glab-calls"
+  gl_live "$1" "$gl_live_host" "$gl_live_project" "$gl_live_token" "$gl_live_confirm"
+}
+# gl_line LINE — a whole line of stdout. gl_no_line NEEDLE — no line of stdout holds it.
+gl_line() {
+  needle_required gl_line "$1" || return 0
+  grep -qxF -- "$1" <<<"$planning_out" || { __ok=0; __why="${__why}missing line: $1\n$planning_out\n"; }
+}
+gl_no_line() {
+  needle_required gl_no_line "$1" || return 0
+  grep -qF -- "$1" <<<"$planning_out" && { __ok=0; __why="${__why}unexpected: $1\n$planning_out\n"; }
+}
+
+# gl-live-probe — the live suite prints the head pipeline's kind as one fixed word, checks what fits
+# that kind, says what a Free instance cannot show, and removes what it made.
+# mutant:721-live-kind-head — a merge request pipeline is not recognised.
+# mutant:721-live-kind-merged — a merged result is not recognised.
+# mutant:721-live-kind-branch — a branch pipeline is not recognised.
+# mutant:721-live-kind-none — no pipeline reads other.
+# mutant:721-live-free-note — the Free instance line is dropped.
+# mutant:721-live-head-sha — the head commit is not compared.
+# mutant:721-live-parent — the merged result's parents are not compared.
+# mutant:721-live-ci-put — an existing CI file ends the probe.
+# mutant:721-live-close — a merge request that cannot be deleted is not closed.
+# mutant:721-live-branch-left — a branch that stays is not reported.
+# mutant:721-live-cancel — no pipeline is cancelled.
+# mutant:721-live-list-head — any listed pipeline counts for the head commit.
+case_gl_live_probe() {
+  local dir branch list; dir="$(mk_fixture gl-live-probe)"
+  local note='  note  probe merge-request-pipeline: the head pipeline kind is'
+  gl_live_server "$dir"
+  printf '[{"sha":"%s","id":9}]\n' "$gl_head" > "$dir/list.json"
+  printf '{"parent_ids":["%s","%s"]}\n' "$gl_other" "$gl_head" > "$dir/commit.json"
+  gl_probe "$dir" "{\"sha\":\"$gl_head\",\"ref\":\"refs/merge-requests/5/head\"}"
+  gl_line "$note merge-request"
+  gl_line '  note  probe merge-request-pipeline: a Free instance can only show branch, merge-request or none, so merged-result stays unmeasured there'
+  gl_line '  PASS  seed-change'
+  gl_line '  PASS  assumption-head-sha'
+  gl_line '  PASS  assumption-pipeline-list'
+  gl_line '  PASS  assumption-diffs'
+  gl_live_silent "merge-request"
+  branch="$(cat "$dir/branch" 2>/dev/null)"
+  for list in "<projects/secretgroup%2Fsecretproject/pipelines/9/cancel><POST>" \
+      "<projects/secretgroup%2Fsecretproject/merge_requests/5><DELETE>" \
+      "<projects/secretgroup%2Fsecretproject/repository/branches/$branch><DELETE>"; do
+    grep -qxF -- "$list" "$dir/.glab-calls" || { __ok=0; __why="${__why}not called: $list\n"; }
+  done
+  gl_no_line 'cleanup'
+  gl_probe "$dir" "{\"sha\":\"$gl_other\",\"ref\":\"__BRANCH__\"}"
+  gl_line "$note branch"
+  gl_line '  FAIL  assumption-head-sha — head_pipeline.sha is not the head commit'
+  : > "$dir/has-ci"
+  : > "$dir/keep-mr"
+  gl_probe "$dir" "{\"sha\":\"$gl_merged\",\"ref\":\"refs/merge-requests/5/merge\"}"
+  gl_line "$note merged-result"
+  gl_line '  PASS  seed-change'
+  gl_line '  PASS  assumption-merged-result-parent'
+  gl_no_line 'assumption-head-sha'
+  grep -qxF -- "<projects/secretgroup%2Fsecretproject/merge_requests/5><PUT>" "$dir/.glab-calls" \
+    || { __ok=0; __why="${__why}the merge request was not closed\n"; }
+  gl_no_line 'could not be removed'
+  printf '{"parent_ids":["%s"]}\n' "$gl_other" > "$dir/commit.json"
+  : > "$dir/keep-branch"
+  gl_probe "$dir" "{\"sha\":\"$gl_merged\",\"ref\":\"refs/merge-requests/5/merge\"}"
+  gl_line '  FAIL  assumption-merged-result-parent — the head commit is not a parent of the pipeline'"'"'s commit'
+  gl_line "  FAIL  cleanup — the probe's merge request or branch could not be removed"
+  printf '[{"sha":"%s","id":9}]\n' "$gl_other" > "$dir/list.json"
+  gl_probe "$dir" "{\"sha\":\"$gl_head\",\"ref\":\"refs/merge-requests/5/head\"}"
+  gl_line '  FAIL  assumption-pipeline-list — the pipeline list has no entry for the head commit'
+  gl_probe "$dir" 'null'
+  gl_line "$note none"
+  gl_line '  note  probe merge-request-pipeline: no head pipeline to compare with the head commit'
+  gl_probe "$dir" '{"ref":"refs/merge-requests/6/head","sha":"x"}'
+  gl_line "$note other"
+  gl_live_silent "other"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -22332,7 +23719,7 @@ cases=(
   "gl-build-path-closed|case_gl_build_path_closed|#720: find-implementation-work.sh never reports a GitLab plan as covered, whoever added plan-approved"
   "gl-list-paths|case_gl_list_paths|#720: the exact request of each issue list shape"
   "gl-list-page-styles|case_gl_list_page_styles|#720: merged and per-page arrays read the same"
-  "gl-list-empty-output|case_gl_list_empty_output|#720: an empty answer fails the verb; an empty array is an empty list"
+  "gl-list-empty-output|case_gl_list_empty_output|#720: an empty answer fails the verb; an empty array from the expected host is an empty list"
   "gl-list-bad-answer|case_gl_list_bad_answer|#720: an answer that is not arrays of objects fails the verb"
   "gl-list-server-ignores-filters|case_gl_list_server_ignores_filters|#720: the backend filters state, labels and milestone again"
   "gl-list-limit|case_gl_list_limit|#720: the list is cut to --limit, 30 by default; 0 is refused"
@@ -22387,6 +23774,31 @@ cases=(
   "gl-cache-write|case_gl_cache_write|#720: a failed write fails no verb"
   "gl-cache-owner|case_gl_cache_owner|#720: harness-status owns the cache directory, on GitLab only"
   "gl-cache-whole-pass|case_gl_cache_whole_pass|#720: a whole status run looks up no id twice"
+  "gl-empty-list-host|case_gl_empty_list_host|#721: an empty list is believed only from the expected host, at the cost of one project read"
+  "gl-stop|case_gl_stop|#721: harness-stop on GitLab: unset, set, and unknown for another host's empty list"
+  "gl-change-fields|case_gl_change_fields|#721: the change fields, their values and --jq; another field exits 2"
+  "gl-change-refusals|case_gl_change_refusals|#721: a merge request answer of another number, host, state or shape fails the verb"
+  "gl-change-limit|case_gl_change_limit|#721: one page up to 100, every page above, cut to --limit; 0 is refused"
+  "gl-change-branch|case_gl_change_branch|#721: change view --branch picks the newest open own merge request, else the newest"
+  "gl-change-merge-commit|case_gl_change_merge_commit|#721: mergeCommit for a merge commit, a squash, a fast-forward and an open change"
+  "gl-change-files|case_gl_change_files|#721: files from the diffs; counts are null for a diff GitLab does not give"
+  "gl-change-count|case_gl_change_count|#721: changedFiles is a number or null; a short file list is incomplete to the merge floor"
+  "gl-merge-state|case_gl_merge_state|#721: the merge-state table; an unlisted status holds and a missing one fails"
+  "gl-check-status|case_gl_check_status|#721: the status table for pipelines and jobs"
+  "gl-head-pipeline|case_gl_head_pipeline|#721: which pipeline a change is judged by"
+  "gl-checks-failed-pipeline|case_gl_checks_failed_pipeline|#721: a failed pipeline with passing jobs is not green"
+  "gl-checks-text|case_gl_checks_text|#721: change checks --text: lines, streams and exit statuses"
+  "gl-checks-watch|case_gl_checks_watch|#721: change checks --watch polls to the pipeline's end"
+  "gl-ci-runs|case_gl_ci_runs|#721: ci runs: push pipelines of one commit"
+  "gl-ci-run-log|case_gl_ci_run_log|#721: ci run-log: the failed jobs' traces, all or nothing"
+  "gl-status|case_gl_status|#721: harness-status lists GitLab merge requests with their CI word"
+  "gl-impl-discovery|case_gl_impl_discovery|#721: find-implementation-work exclusions and approval reasons on GitLab"
+  "gl-floor|case_gl_floor|#721: the merge floor holds a good GitLab merge request on binding, and on author for Dependabot"
+  "gl-cleanup|case_gl_cleanup|#721: cleanup deletes a merged change's local branch and nothing is written"
+  "gl-contract-changes|case_gl_contract_changes|#721: change list and view: the same keys and values on both backends"
+  "gl-contract-checks|case_gl_contract_checks|#721: change checks: the same rows, words and exit statuses on both backends"
+  "gl-contract-ci|case_gl_contract_ci|#721: ci runs and run-log on both backends"
+  "gl-live-probe|case_gl_live_probe|#721: the live suite's pipeline probe prints a fixed word and no variable's value"
 )
 
 # MEASURED MUTANTS (#275/#281) — #281 replaced #275's exclusion-based $planC test
