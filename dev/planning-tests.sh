@@ -19907,6 +19907,9 @@ if [ -n "$write" ]; then
   fi
   read_list() { if [ -f "$1" ]; then cat "$1"; else echo '[]'; fi; }
   save() { printf '%s\n' "$2" > "$1.new" && mv "$1.new" "$1"; }
+  # held NAME JSON: JSON in DIR/.held-NAME, for --slurpfile; Linux caps one argument at 128 KB, so
+  # no title, body or description goes to jq as one.
+  held() { printf '%s\n' "$2" > "$d/.held-$1"; }
   # tick: a new number for ids and times, in this shell.
   tick() {
     seq="$(cat "$d/.seq" 2>/dev/null || echo 0)"
@@ -19995,9 +19998,10 @@ if [ -n "$write" ]; then
       if [ -n "$mid" ] && [ "$drop" -eq 0 ]; then
         milestone="$(jq -c --arg id "$mid" '[ .[] | select((.id | tostring) == $id) | {id, iid, title} ][0]' <<<"$(read_list "$d/milestones.json")")"
       fi
-      save "$d/issues.json" "$(jq -c --argjson iid "$iid" --argjson text "$text" --argjson req "$json" \
-        --arg url "$base/-/$form/$iid" --argjson u "$me" --argjson m "$milestone" \
-        '. + [{iid: $iid, title: $req.title, description: $text.text, web_url: $url, state: "opened", labels: [], author: $u, milestone: $m}]' \
+      held text "$text"; held req "$json"; held milestone "$milestone"
+      save "$d/issues.json" "$(jq -c --argjson iid "$iid" --slurpfile text "$d/.held-text" --slurpfile req "$d/.held-req" \
+        --arg url "$base/-/$form/$iid" --argjson u "$me" --slurpfile m "$d/.held-milestone" \
+        '. + [{iid: $iid, title: $req[0].title, description: $text[0].text, web_url: $url, state: "opened", labels: [], author: $u, milestone: $m[0]}]' \
         <<<"$(read_list "$d/issues.json")")"
       add="$(jq -c --argjson drop "$drop" 'if $drop == 1 then [] else (.labels // "") | split(",") end' <<<"$json")"
       change_issue "$iid" "$(jq -c --argjson a "$add" '$a + .add' <<<"$text")" "$(jq -c '.remove' <<<"$text")" \
@@ -20015,7 +20019,8 @@ if [ -n "$write" ]; then
         tick
         answer="$(jq -c --argjson id "$((9000 + seq))" --argjson u "$me" --arg at "$when" \
           '{id: $id, author: $u, body: .text, created_at: $at, system: false}' <<<"$text")"
-        save "$d/notes-$iid.json" "$(jq -c --argjson n "$answer" '. + [$n]' <<<"$(read_list "$d/notes-$iid.json")")"
+        held answer "$answer"
+        save "$d/notes-$iid.json" "$(jq -c --slurpfile n "$d/.held-answer" '. + $n' <<<"$(read_list "$d/notes-$iid.json")")"
       fi ;;
     "PUT issue")
       old="$(issue_doc "$iid")"
@@ -20028,7 +20033,8 @@ if [ -n "$write" ]; then
       fi
       if jq -e 'has("description")' >/dev/null <<<"$json"; then
         text="$(stored "$(jq -c '.description' <<<"$json")")" || exit 1
-        save "$d/issues.json" "$(jq -c --arg n "$iid" --argjson text "$text" 'map(if (.iid | tostring) == $n then .description = $text.text else . end)' "$d/issues.json")"
+        held text "$text"
+        save "$d/issues.json" "$(jq -c --arg n "$iid" --slurpfile text "$d/.held-text" 'map(if (.iid | tostring) == $n then .description = $text[0].text else . end)' "$d/issues.json")"
         texts="$text"
         if [ -f "$d/gitlab-16" ]; then
           texts="$texts $(stored "$(jq -c '.description // ""' <<<"$old")")"
@@ -20044,18 +20050,21 @@ if [ -n "$write" ]; then
       id="${route##*/}"
       jq -e --arg id "$id" 'any(.[]; (.id | tostring) == $id)' >/dev/null <<<"$(read_list "$d/notes-$iid.json")" || refuse 404
       text="$(stored "$(jq -c '.body // ""' <<<"$json")")" || exit 1
-      save "$d/notes-$iid.json" "$(jq -c --arg id "$id" --argjson text "$text" 'map(if (.id | tostring) == $id then .body = $text.text else . end)' "$d/notes-$iid.json")"
+      held text "$text"
+      save "$d/notes-$iid.json" "$(jq -c --arg id "$id" --slurpfile text "$d/.held-text" 'map(if (.id | tostring) == $id then .body = $text[0].text else . end)' "$d/notes-$iid.json")"
       answer="$(jq -c --arg id "$id" '.[] | select((.id | tostring) == $id)' "$d/notes-$iid.json")" ;;
     "POST labels")
       name="$(jq -r '.name' <<<"$json" | tr -d '\r')"
       ! jq -e --arg l "$name" 'any(.[]; .name == $l)' >/dev/null <<<"$(read_list "$d/labels.json")" || refuse 409
       tick
       answer="$(jq -c --argjson id "$((500 + seq))" '{id: $id, name, color, description, is_project_label: true}' <<<"$json")"
-      save "$d/labels.json" "$(jq -c --argjson n "$answer" '. + [$n]' <<<"$(read_list "$d/labels.json")")" ;;
+      held answer "$answer"
+      save "$d/labels.json" "$(jq -c --slurpfile n "$d/.held-answer" '. + $n' <<<"$(read_list "$d/labels.json")")" ;;
     "PUT label")
       id="${route##*/}"
       jq -e --arg id "$id" 'any(.[]; (.id | tostring) == $id and .is_project_label != false)' >/dev/null <<<"$(read_list "$d/labels.json")" || refuse 404
-      save "$d/labels.json" "$(jq -c --arg id "$id" --argjson req "$json" 'map(if (.id | tostring) == $id then . + ($req | {color, description}) else . end)' "$d/labels.json")"
+      held req "$json"
+      save "$d/labels.json" "$(jq -c --arg id "$id" --slurpfile req "$d/.held-req" 'map(if (.id | tostring) == $id then . + ($req[0] | {color, description}) else . end)' "$d/labels.json")"
       answer="$(jq -c --arg id "$id" '.[] | select((.id | tostring) == $id)' "$d/labels.json")" ;;
     *) refuse 404 ;;
   esac
