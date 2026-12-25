@@ -30,8 +30,9 @@ generic subagents need:
    orchestrator itself, except a granted issue's record-citing answer, see item 8 below — not
    stale, no overlap (a full-auto run narrows that to overlap with a plan outside its scope, on a path other than
    a declared changelog, item 12),
-   schema/security work only if explicitly opted in, and the issue's author is
-   a maintainer), every auto-approval is audited with an issue comment, and the `no-auto-approve`
+   schema/security work only if explicitly opted in, the issue's author is
+   a maintainer, and the code host lets a label stand for a trusted decision: on GitLab,
+   `counts.labels_unproven`, every auto-approval is refused), every auto-approval is audited with an issue comment, and the `no-auto-approve`
    label opts any issue out. **No section means no auto-approval** — this is a trust decision that
    belongs in your file, not the plugin's (or "Autonomy mode", item 9, which reads a missing
    section as present with no conditions beyond the hard floor above, or a full-auto grant for one

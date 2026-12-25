@@ -385,7 +385,7 @@ Run `find-implementation-work.sh` — returns JSON `{ ready: [...],
 plan_selection: [...], counts: {...} }`. `plan_selection` has already done the trusted-provenance
 plan/comment selection (#176) and the plan-binding approval check (#174): one entry per ready
 issue it could fetch, `{number, plan, trusted_post_plan, untrusted_post_plan, approval,
-binding_line}`. This batch run only tells you which issues are ready (**report them to the user**,
+binding_line, untrusted_approval_labels}`. This batch run only tells you which issues are ready (**report them to the user**,
 number + title — if empty, say so and stop (standalone only: journal `reason=nothing-to-do`),
 naming `counts.ready_query_unavailable: true` if set: that means the ready query failed closed this
 run (#284) — a degraded run, not an empty queue); step 2a re-runs the script itself, fresh, per issue,
@@ -439,8 +439,12 @@ someone forged a harness-authored record — call either out too).
 
 - **`false` — the approval demonstrably does not cover this plan** (`reason` one of `no-plan`,
   `plan-url-missing`, `no-approval-event`, `plan-after-approval`, `plan-edited-after-approval`,
-  `decision-edited-after-approval` (#230), `closed-after-approval` (#375), or
-  `approval-label-absent`):
+  `decision-edited-after-approval` (#230), `closed-after-approval` (#375),
+  `approval-label-untrusted` (#722), or `approval-label-absent`):
+  - **`approval-label-untrusted` (#722) — someone below the trust threshold added the label.**
+    Dispatch nothing, change **no** labels and post **no** comment. Report it every run, naming
+    the actor, association and time in the entry's `untrusted_approval_labels[0]`; the label
+    counts once a trusted maintainer removes it and adds it again.
   - **`approval-label-absent` (#229) — the human's own withdrawal, not a stale plan.** The
     `plan-approved` label is not currently on the issue, so there is nothing to remove and no
     revision to trigger: change **no** labels and post **no** revision-triggering comment. Post
@@ -677,25 +681,28 @@ git status --porcelain   # review this list
      - **`true` but `binding_line` is null** (fail-closed insurance; not currently producible,
        since `binding_line` is non-null iff `covers_plan` is `true`) — treat this exactly as the
        **unknown** branch below.
-     - **`false`, every reason except `approval-label-absent`** — a same-run revision landed
-       after dispatch: unchanged — do NOT commit or push: take step 2f's blocked path (reason:
-       "approval no longer covers the implemented plan"), additionally `forge.sh issue
-       label-remove <number> plan-approved`, and report the newly-arrived comments the diff below finds
-       (if any) in the blocker comment and step 3 summary instead of a PR body, since no PR
-       exists.
-     - **`false` — `approval-label-absent` (#229) — the approval was revoked while the
-       implementer worked,** the one `false` reason with a non-destructive remedy: no label to
-       remove (it's already gone), no revision-triggering comment (nothing to revise), and —
-       unlike the reason above — NOT step 2f's blocked path and NOT `impl-blocked`. Keep the WIP
-       checkpoint exactly as the unknown-verdict branch below does: the tree is already staged and
-       HEAD already sits at the merge base (the collapse above already ran), so commit it as-is:
+     - **`false`, every reason except `approval-label-absent` and `approval-label-untrusted`** — a
+       same-run revision landed after dispatch: unchanged — do NOT commit or push: take step 2f's
+       blocked path (reason: "approval no longer covers the implemented plan"), additionally
+       `forge.sh issue label-remove <number> plan-approved`, and report the newly-arrived comments
+       the diff below finds (if any) in the blocker comment and step 3 summary instead of a PR body,
+       since no PR exists.
+     - **`false` — `approval-label-absent` (#229) or `approval-label-untrusted` (#722) — the
+       approval was revoked, or the label re-added below the trust threshold, while the
+       implementer worked,** the `false` reasons with a non-destructive remedy: change no label,
+       post no revision-triggering comment (nothing to revise), and — unlike the reason above —
+       NOT step 2f's blocked path and NOT `impl-blocked`. Keep the WIP checkpoint exactly as the
+       unknown-verdict branch below does: the tree is already staged and HEAD already sits at the
+       merge base (the collapse above already ran), so commit it as-is:
        `git commit -m "wip: checkpoint binding-recheck (#<number>)"` — no `feat:` commit, no push,
        no PR — so step 2b's classification rule **resumes** this branch next run once a human
-       re-adds `plan-approved`. Post one `<!-- harness-audit -->` comment naming the withdrawal,
-       including the newly-arrived comments the diff below finds (if any) — there is no PR to
-       report them in. Skip the rest of step 2e (no follow-up filing, no CI watch), `git checkout
-       <default-branch>`, and go to step 2g. Like step 2a's `approval-label-absent` hold, this one
-       carries **no** de-dup key and is never skipped, for the same reason.
+       re-adds `plan-approved`. Post one `<!-- harness-audit -->` comment naming the withdrawal (or
+       the untrusted actor, association and time), including the newly-arrived comments the diff
+       below finds (if any) — there is no PR to report them in. Skip the rest of step 2e (no
+       follow-up filing, no CI watch), `git checkout <default-branch>`, and go to step 2g. Like
+       step 2a's `approval-label-absent` hold, this one carries **no** de-dup key and is never
+       skipped: it cannot repeat, since a later run stops at step 2a, which posts nothing for an
+       untrusted label.
      - **unknown** (same three triggers as step 2a): apply step 2a's bounded retry first, with
        `stage=2e`; a determinate second verdict takes the corresponding branch above instead of
        this one. Still unknown after the retry: do not commit the `feat:` commit, do not
@@ -869,7 +876,8 @@ a gap to report, never a silent skip (a `plan: null`, a missing `plan_selection`
 `approval.covers_plan` not `true` at step 2a or step 2e — named by `approval.reason`, together
 with which remedy ran: `plan-approved` removed for most `false` reasons, or left untouched behind
 an `<!-- harness-audit -->` hold for the unknown verdict or the `approval-label-absent` `false`
-reason — are all skip reasons here). Report a same-plan re-approval accepted at step 2e (#238)
+reason, or left untouched with no step 2a comment for `approval-label-untrusted`, naming the
+actor, association and time — are all skip reasons here). Report a same-plan re-approval accepted at step 2e (#238)
 too, for every issue where it ran: the fresh `approval.approved_at`/`approved_by`, and that the
 fresh `binding_line` — never step 2a's — is what went into the PR body. Report step 2a's bounded
 retry either way, for every issue it

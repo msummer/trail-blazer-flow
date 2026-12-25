@@ -97,13 +97,15 @@ never treated as feedback. Add `plan-approved` to accept. **Approving a plan who
 defaults** — no extra revision round; the orchestrator passes the defaults to the implementer as
 resolved decisions. Plans with unanswered BLOCKING questions shouldn't be approved. The
 approval binds to the *specific plan comment* the label's newest application postdates (#174,
-see "Approval provenance" below) — approving, then commenting again to trigger a same-run
+see "Approval provenance" in [safety-model.md](safety-model.md)), and only an application by
+someone trusted counts (#722, same section) — approving, then commenting again to trigger a same-run
 revision, returns the issue to review instead of letting the implementer build the revised plan
 under the old approval.
 
 **Plan auto-approval (opt-in).** If the repo's `CLAUDE.md` contains a section titled **"Plan
 auto-approval policy"**, the planner may add `plan-approved` itself for plans that satisfy the
-policy's conditions AND a non-negotiable hard floor (see "The CLAUDE.md contract" item 4). Every
+policy's conditions AND a non-negotiable hard floor (see "The CLAUDE.md contract" item 4). On
+GitLab that floor refuses every auto-approval (#722). Every
 auto-approval leaves an audit comment, opening with `<!-- harness-audit -->` — the marker (matched
 anywhere in the body) is what excludes it from both discovery scripts' binding sets (which
 conditions were met, how to veto). No policy section ⇒ no auto-approval — the default is fully
@@ -140,14 +142,16 @@ The `issue-implementer` skill, for each `plan-approved` issue (sequential by def
    cannot be established is un-covered too (`"decision-edit-unreadable"`) — taken from that fresh, per-issue
    run, not read from the thread by hand) + `LESSONS.md` entries.
    **Plan-binding gate (#174, split by verdict since #219; #229 adds a label pre-filter, checked
-   first, at zero extra API cost):** `plan-approved` must currently be on the issue — its absence
+   first, at zero extra API cost; #722 counts only a trusted addition of the label):** `plan-approved` must currently be on the issue — its absence
    ("approval-label-absent") means the human withdrew (or never applied) it, so the issue is
    **not dispatched**, but the remedy is non-destructive: no label change (nothing to remove), no
    revision-triggering comment (nothing to revise); a `<!-- harness-audit -->`-marked comment
    records the withdrawal, and the issue resumes automatically once a human re-adds the label. If
-   the label IS present, the approval must also cover the specific plan comment selected — the
-   newest `plan-approved` labeling event must not be earlier than that comment; if it demonstrably
-   doesn't (e.g. the plan was revised after approval), the issue is **not dispatched**:
+   the label IS present, its newest addition must be by someone trusted (#722) — otherwise the
+   issue is **not dispatched** (`approval-label-untrusted`), no label is changed, no comment is
+   posted, and every run reports who added it — and the approval must also cover the specific plan
+   comment selected: the newest counted `plan-approved` labeling event must not be earlier than that
+   comment; if it demonstrably doesn't (e.g. the plan was revised after approval), the issue is **not dispatched**:
    `plan-approved` is removed and a revision-triggering comment posted, naming why. If the verdict
    is merely **unknown** instead — a GitHub API call failed — the issue is re-checked once (a
    `sleep 30` wait, then one more lookup, #223) before the verdict is concluded; still unknown
@@ -208,8 +212,9 @@ The `issue-implementer` skill, for each `plan-approved` issue (sequential by def
    withdrawal), no commit, no push, no PR, and no `impl-blocked` either — instead the
    already-staged tree is committed as a `wip: checkpoint binding-recheck` commit exactly as the
    unknown-verdict branch below does, so the branch resumes next run once a human re-adds the
-   label, and a `<!-- harness-audit -->`-marked comment records the withdrawal; if the label IS
-   present but demonstrably doesn't cover the plan (`covers_plan: false` for any other reason, **or
+   label, and a `<!-- harness-audit -->`-marked comment records the withdrawal; a label re-added by
+   someone below the trust threshold (`approval-label-untrusted`, #722) takes that same path; if the
+   label IS present but demonstrably doesn't cover the plan (`covers_plan: false` for any other reason, **or
    `covers_plan: true` naming a *different* plan comment (#238)** — a change of plan, not a
    re-approval), no
    commit, no push, the blocked path instead, and `plan-approved` removed; if the verdict is
@@ -560,8 +565,9 @@ set the GitHub route from a phone with `gh issue edit <n> --add-label harness-st
 label onto any issue in the mobile app) and clear it the same way, with `--remove-label
 harness-stop`; set the local route at the keyboard with `mkdir -p
 "<git-common-dir>/trail-blazer" && touch "<that dir>/stop"` (`<git-common-dir>` from `git
-rev-parse --git-common-dir`) and clear it with `rm`. A local stop plus an unreadable GitHub route
-still halts the run (a determinate set route beats an unconfirmable one); neither route set and
+rev-parse --git-common-dir`) and clear it with `rm`. On GitLab a Reporter can remove or rename the
+label and so lift that route's stop; the local stop file is the route a Reporter cannot lift. A
+local stop plus an unreadable GitHub route still halts the run (a determinate set route beats an unconfirmable one); neither route set and
 GitHub unreadable after one retry halts it too (an unconfirmable veto is not an absent one).
 Honest limits: the query is capped at `--limit 20` open `harness-stop` issues; a label edit can
 trail the query that checks it by several seconds (measured on this repo, 2026-09-19 — see

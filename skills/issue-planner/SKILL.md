@@ -179,7 +179,8 @@ an `issue-cycle` full-auto grant, which counts as `mode: autonomous` here and in
 (`issue-cycle`'s `references/full-auto.md` "Authority") — run
 `find-planning-work.sh --carry-over` instead (#312): it adds an `awaiting_approval` array (rule in the script's header),
 whose items also carry `plan_url` and `plan_created_at` and are consumed only by step 6b. Report a
-non-zero `counts.approval_events_unreadable` prominently.
+non-zero `counts.approval_events_unreadable` prominently, and each entry of its
+`untrusted_approval_labels` array (#722: `plan-approved` added below the trust threshold).
 
 This returns JSON with `needs_initial_plan` and `needs_revision` arrays (each item has `number`,
 `title`, `url`, `author`, `association`, `trusted_author`, `prior_stalls`, `escalate_on_stall` —
@@ -414,6 +415,9 @@ floor; it can only add conditions.
 
 **Hard floor (non-negotiable, regardless of what the policy says):**
 - the issue does NOT carry the `no-auto-approve` label;
+- `counts.labels_unproven` is not `true` (#722) — where it is, **every** auto-approval is refused,
+  because a veto label can be renamed away without a trace; say in step 7 that the plan waits
+  for a person;
 - the issue does NOT carry the `test-ratchet` label — machine-authored, so it is never
   auto-approved, in any mode; the harness never removes this label, so only a human removing
   it by hand takes the issue out of this clause (manual approval is unaffected);

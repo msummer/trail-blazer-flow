@@ -664,6 +664,7 @@ mk_fixture() {
 # the plan-comment route; and `impl-decision-comment-id-non-digits`'s comment url (fragment
 # `#issuecomment-70x0`, likewise not a number) must keep ITS non-digit id to pin the identical
 # digits-only guard on the decision-comment route (#230).
+# #722's cases that carry a comment url take 7160-7167.
 # #229's five new fixtures continue straight on from the highest fixture id already in this file
 # (7038) rather than opening a new named block — 7039 through 7042 — since the scheme's own rule
 # is "next free id strictly above the highest existing fixture id", not "one block per PR". #213's
@@ -3089,6 +3090,113 @@ EOF
   expect_jq '.plan_selection[0].approval.reason' '"no-approval-event"'
   expect_jq '.counts.no_approval_event' '1'
   expect_err "no plan-approved labeling event found"
+}
+
+# impl-label-association-* (#722) — the rule for who added plan-approved, run on the GitHub side:
+# the fixture's actor.login is "mallory NONE" (or another role after the space), so the backend's
+# unchanged filter prints a line that the script reads as an actor with an association. A real
+# GitHub login cannot hold a space, so these cases prove the rule, not a live GitHub outcome.
+
+# gh_approval_issue DIR N ID — issue N with plan-approved and an OWNER plan of 2026-01-01, comment
+# ID, never edited. A case writes events-N.json itself.
+gh_approval_issue() {
+  cat > "$1/issue-$2.json" <<EOF
+{"number":$2,"title":"Issue $2","url":"https://example.invalid/$2","comments":[
+  {"body":"<!-- planner-plan -->\nplan v1","createdAt":"2026-01-01T00:00:00Z","author":{"login":"owner"},"authorAssociation":"OWNER","url":"https://example.invalid/$2#issuecomment-$3"}
+],"labels":[{"name":"plan-approved"}]}
+EOF
+  printf '{"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}\n' > "$1/comment-$3.json"
+}
+
+# gh_add ACTOR_JSON CREATED — one labeled plan-approved event.
+gh_add() {
+  printf '{"event":"labeled","label":{"name":"plan-approved"},"created_at":"%s","actor":%s}' "$2" "$1"
+}
+
+# impl-label-association-untrusted — an add whose line carries NONE does not count: nothing is
+# covered, the history is empty, and no plan edit lookup is made.
+# mutant:722-gh-none-counts — any association but MISSING counts.
+case_impl_label_association_untrusted() {
+  local dir; dir="$(mk_fixture impl-label-association-untrusted)"
+  printf '[{"number":1,"title":"Issue 1","url":"https://example.invalid/1"}]\n' > "$dir/ready.json"
+  gh_approval_issue "$dir" 1 7160
+  printf '[%s]\n' "$(gh_add '{"login":"mallory NONE"}' 2026-01-02T00:00:00Z)" > "$dir/events-1.json"
+  build_stub_gh "$dir"
+  run_implementation "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection[0].approval.covers_plan' 'false'
+  expect_jq '.plan_selection[0].approval.reason' '"approval-label-untrusted"'
+  expect_jq '.plan_selection[0].approval.approved_at' 'null'
+  expect_jq '.plan_selection[0].approval.approved_by' 'null'
+  expect_jq '.plan_selection[0].approval.approved_at_history' '[]'
+  expect_jq '.plan_selection[0].binding_line' 'null'
+  expect_jq '.plan_selection[0].untrusted_approval_labels' '[{"author":"mallory","association":"NONE","createdAt":"2026-01-02T00:00:00Z"}]'
+  expect_jq '.counts.approval_label_untrusted' '1'
+  expect_jq '.counts.no_approval_event' '0'
+  expect_err "added by an untrusted author (mallory/NONE, 2026-01-02T00:00:00Z)"
+  expect_api_calls "$dir" 1
+}
+
+# impl-label-association-trusted — an add whose line carries a trusted association releases the
+# issue, in any letter case.
+# mutant:722-role-case — the association is compared as written.
+case_impl_label_association_trusted() {
+  local dir; dir="$(mk_fixture impl-label-association-trusted)"
+  printf '[{"number":1,"title":"Issue 1","url":"https://example.invalid/1"},{"number":2,"title":"Issue 2","url":"https://example.invalid/2"}]\n' > "$dir/ready.json"
+  gh_approval_issue "$dir" 1 7161
+  gh_approval_issue "$dir" 2 7162
+  printf '[%s]\n' "$(gh_add '{"login":"mallory MEMBER"}' 2026-01-02T00:00:00Z)" > "$dir/events-1.json"
+  printf '[%s]\n' "$(gh_add '{"login":"mallory collaborator"}' 2026-01-02T00:00:00Z)" > "$dir/events-2.json"
+  build_stub_gh "$dir"
+  run_implementation "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[true,true]'
+  expect_jq '.plan_selection | map(.approval.approved_by)' '["mallory","mallory"]'
+  expect_jq '.plan_selection | map(.untrusted_approval_labels)' '[[],[]]'
+  expect_jq '.plan_selection[0].binding_line' '"<!-- harness-plan-binding: issue=1 plan=https://example.invalid/1#issuecomment-7161 approved-at=2026-01-02T00:00:00Z -->"'
+  expect_jq '.counts.approval_label_untrusted' '0'
+}
+
+# impl-label-association-readded — a counted add, the label removed, then an uncounted add: the
+# newest addition decides, approved_at stays the counted one and the history holds only that.
+# mutant:722-gh-history-keeps-uncounted — every addition goes on into $events.
+case_impl_label_association_readded() {
+  local dir; dir="$(mk_fixture impl-label-association-readded)"
+  printf '[{"number":1,"title":"Issue 1","url":"https://example.invalid/1"}]\n' > "$dir/ready.json"
+  gh_approval_issue "$dir" 1 7163
+  printf '[%s,{"event":"unlabeled","label":{"name":"plan-approved"},"created_at":"2026-01-03T00:00:00Z","actor":{"login":"msummer"}},%s]\n' \
+    "$(gh_add '{"login":"msummer"}' 2026-01-02T00:00:00Z)" "$(gh_add '{"login":"mallory NONE"}' 2026-01-04T00:00:00Z)" > "$dir/events-1.json"
+  build_stub_gh "$dir"
+  run_implementation "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection[0].approval.covers_plan' 'false'
+  expect_jq '.plan_selection[0].approval.reason' '"approval-label-untrusted"'
+  expect_jq '.plan_selection[0].approval.approved_at' '"2026-01-02T00:00:00Z"'
+  expect_jq '.plan_selection[0].approval.approved_by' '"msummer"'
+  expect_jq '.plan_selection[0].approval.approved_at_history' '[{"approved_at":"2026-01-02T00:00:00Z","approved_by":"msummer","binding_line":null}]'
+  expect_jq '.plan_selection[0].untrusted_approval_labels | map(.createdAt)' '["2026-01-04T00:00:00Z"]'
+}
+
+# impl-label-actor-forms — the lines GitHub really prints carry no association and count: a plain
+# login, an app's login and the backend's `unknown` for an event with no actor.
+# mutant:722-absent-role-nowhere — a line with no association never counts.
+case_impl_label_actor_forms() {
+  local dir n id=7164; dir="$(mk_fixture impl-label-actor-forms)"
+  printf '[{"number":1,"title":"Issue 1","url":"https://example.invalid/1"},{"number":2,"title":"Issue 2","url":"https://example.invalid/2"},{"number":3,"title":"Issue 3","url":"https://example.invalid/3"}]\n' > "$dir/ready.json"
+  for n in 1 2 3; do
+    gh_approval_issue "$dir" "$n" "$id"
+    id=$((id + 1))
+  done
+  printf '[%s]\n' "$(gh_add '{"login":"msummer"}' 2026-01-02T00:00:00Z)" > "$dir/events-1.json"
+  printf '[%s]\n' "$(gh_add '{"login":"x[bot]"}' 2026-01-02T00:00:00Z)" > "$dir/events-2.json"
+  printf '[%s]\n' "$(gh_add 'null' 2026-01-02T00:00:00Z)" > "$dir/events-3.json"
+  build_stub_gh "$dir"
+  run_implementation "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[true,true,true]'
+  expect_jq '.plan_selection | map(.approval.approved_by)' '["msummer","x[bot]","unknown"]'
+  expect_jq '.plan_selection | map(.untrusted_approval_labels)' '[[],[],[]]'
+  expect_jq '.counts.approval_label_untrusted' '0'
 }
 
 # impl-approval-events-unreadable — stub gh api fails for issue #1's events lookup: covers_plan
@@ -10304,6 +10412,21 @@ EOF
   expect_jq '.counts | has("prior_approval_withheld")' 'false'
   expect_jq '.counts | has("approval_events_unreadable")' 'false'
   expect_jq '.needs_revision' '[]'
+  expect_api_calls "$dir" 1
+}
+
+# plan-labels-unproven-github (#722) — on GitHub counts.labels_unproven is false, and the run
+# makes the same gh calls as before: two issue lists and the author lookup.
+# mutant:722-labels-unproven-github — the flag is never cleared for github.
+case_plan_labels_unproven_github() {
+  local dir; dir="$(mk_fixture plan-labels-unproven-github)"
+  printf '[]\n' > "$dir/initial.json"
+  printf '[]\n' > "$dir/candidates.json"
+  build_stub_gh "$dir"
+  run_planning "$dir"
+  expect_rc 0
+  expect_jq '.counts.labels_unproven' 'false'
+  expect_issue_calls "$dir" 'issue ' 2
   expect_api_calls "$dir" 1
 }
 
@@ -19667,6 +19790,7 @@ case_fao_self_authored_plain_user() {
 # drops an entry with is_project_label false, as GitLab drops a parent group's label),
 # milestones.json (state applied) and protected.json (the protected branches).
 #
+# DIR/reject-members-id-<n> fails only a member call that names user id <n>, with HTTP 500.
 # DIR/ignore-filters and DIR/ignore-user-ids make it ignore those filters. A call to <site> (user,
 # project, issues, issue, notes, state-events, label-events, members, changes, change, diffs,
 # change-pipelines, pipelines, jobs, trace, commit, labels, milestones, protected) fails when
@@ -19748,6 +19872,11 @@ fi
 if [ -f "$d/reject-$site" ]; then
   status="$(cat "$d/reject-$site")"
   refuse "${status:-500}"
+fi
+if [ "$site" = "members" ]; then
+  for i in ${ids//,/ }; do
+    [ ! -f "$d/reject-members-id-$i" ] || refuse 500
+  done
 fi
 if [ -f "$d/raw-$site" ]; then cat "$d/raw-$site"; exit 0; fi
 partial=0
@@ -19895,11 +20024,21 @@ gl_note() {
 }
 # gl_member ID LEVEL [STATE]
 gl_member() { printf '{"id":%s,"access_level":%s,"state":"%s"}' "$1" "$2" "${3:-active}"; }
-# gl_label_event ID ACTION LABEL|null USER CREATED
+# gl_label_event ID ACTION LABEL|null USER CREATED [LABEL_ID] [USER_JSON]
+# The event's user carries gl_team's id for alice, bob, carol and dave (1 to 4), else 9. LABEL_ID
+# is the label's id (1 when absent). USER_JSON replaces the whole user value: null, or an object
+# with no usable id.
 gl_label_event() {
-  local label="null"
-  [ "$3" = "null" ] || label="{\"id\":1,\"name\":\"$3\"}"
-  printf '{"id":%s,"action":"%s","label":%s,"user":{"id":9,"username":"%s"},"created_at":"%s"}' "$1" "$2" "$label" "$4" "$5"
+  local label="null" uid=9 user="${7:-}"
+  case "$4" in
+    alice) uid=1 ;;
+    bob) uid=2 ;;
+    carol) uid=3 ;;
+    dave) uid=4 ;;
+  esac
+  [ "$3" = "null" ] || label="{\"id\":${6:-1},\"name\":\"$3\"}"
+  [ -n "$user" ] || user="{\"id\":$uid,\"username\":\"$4\"}"
+  printf '{"id":%s,"action":"%s","label":%s,"user":%s,"created_at":"%s"}' "$1" "$2" "$label" "$user" "$5"
 }
 # gl_state_event ID STATE USER CREATED [MERGE_REQUEST_ID_JSON] [COMMIT_JSON]
 gl_state_event() {
@@ -19958,7 +20097,8 @@ gl_only_gets() {
 # closed. Awaiting review: #9 a Maintainer plan with nothing after it (behind a system note), #10
 # plan then a Developer comment (on the second page of notes), #11 plan then a Reporter comment,
 # #12 a plan marker from a Reporter, #13 and #14 also labelled plan-approved (added by a Maintainer
-# and by a Reporter), #15 plan-approved added after its plan and removed again.
+# and by a Reporter), #15 plan-approved added after its plan and removed again. Each label event's
+# user is the gl_team member of that name, so the label-events verb reads that member's role.
 gl_buckets() {
   local dir="$1" n plan='<!-- planner-plan -->\nthe plan'
   build_gl_fixture "$dir"
@@ -20058,8 +20198,11 @@ case_gl_plan_all_rejected() {
 }
 
 # gl-build-path-closed — find-implementation-work.sh on the same fixture never reports a plan as
-# covered, neither where a Maintainer nor where a Reporter added plan-approved: a GitLab comment
-# carries no includesCreatedEdit and its url no #issuecomment- id.
+# covered. Where a Maintainer added plan-approved the label counts and the reason is
+# plan-edit-unreadable: a GitLab comment carries no includesCreatedEdit and its url no
+# #issuecomment- id. Adding an edit time to the comments would open this path, and a label is not
+# enough proof for that (a renamed label carries its events with it). Where a Reporter added it,
+# the reason is approval-label-untrusted.
 # mutant:720-created-edit-false — every comment carries includesCreatedEdit: false.
 case_gl_build_path_closed() {
   local dir; dir="$(mk_fixture gl-build-path-closed)"
@@ -20067,9 +20210,10 @@ case_gl_build_path_closed() {
   gl_run "$dir" "$root/bin/find-implementation-work.sh"
   expect_rc 0
   expect_jq '.plan_selection | map(.number)' '[13,14]'
-  expect_jq '.plan_selection | map(.approval.covers_plan)' '[null,null]'
-  expect_jq '.plan_selection | map(.approval.reason)' '["plan-edit-unreadable","plan-edit-unreadable"]'
-  expect_jq '.counts.plan_edit_unreadable' '2'
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[null,false]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["plan-edit-unreadable","approval-label-untrusted"]'
+  expect_jq '.counts.plan_edit_unreadable' '1'
+  expect_jq '.counts.approval_label_untrusted' '1'
   gl_only_gets "$dir"
 }
 
@@ -20585,10 +20729,11 @@ case_gl_roles_authors_lines() {
 }
 
 # gl_events_fixture DIR — label events for plan-approved (two adds, one remove, out of order) and
-# another label, and state events holding two closes and a reopen.
+# another label, and state events holding two closes and a reopen. The members are gl_team's.
 gl_events_fixture() {
   local dir="$1"
   build_gl_fixture "$dir"
+  gl_team "$dir"
   gl_array "$(gl_label_event 3 add plan-approved carol 2026-01-05T02:00:00.000+02:00)" \
     "$(gl_label_event 1 add plan-approved bob 2026-01-01T00:00:00.500Z)" \
     "$(gl_label_event 2 remove plan-approved bob 2026-01-03T00:00:00Z)" \
@@ -20598,37 +20743,43 @@ gl_events_fixture() {
     "$(gl_state_event 3 closed 'x y' 2026-01-06T00:00:00Z)" > "$dir/state-events-7.json"
 }
 
-# gl-events-plain — the times of the label's add and remove events, oldest first, and nothing of
-# another label.
+# gl-events-plain — the label's add and remove events, oldest first, each as time, added or
+# removed, actor and role, and nothing of another label. A label with no event makes no member call.
+# mutant:722-plain-form-no-role — a plain line carries no role.
 case_gl_events_plain() {
   local dir; dir="$(mk_fixture gl-events-plain)"
   gl_events_fixture "$dir"
   printf '2\n' > "$dir/page-size"
   gl "$dir" issue label-events 7 plan-approved
   expect_rc 0
-  gl_out '2026-01-01T00:00:00Z
-2026-01-03T00:00:00Z
-2026-01-05T00:00:00Z'
-  gl_log "$dir" '<api><projects/:id/issues/7/resource_label_events?per_page=100><--method><GET><--paginate>'
+  gl_out '2026-01-01T00:00:00Z added bob MEMBER
+2026-01-03T00:00:00Z removed bob MEMBER
+2026-01-05T00:00:00Z added carol COLLABORATOR'
+  gl_log "$dir" '<api><projects/:id/issues/7/resource_label_events?per_page=100><--method><GET><--paginate>
+<api><projects/:id/members/all?per_page=100&user_ids[]=2&user_ids[]=3><--method><GET><--paginate>'
+  rm -f "${dir:?}/.glab-calls"
   gl "$dir" issue label-events 7 absent
   expect_rc 0
   gl_out ''
+  gl_log "$dir" '<api><projects/:id/issues/7/resource_label_events?per_page=100><--method><GET><--paginate>'
 }
 
-# gl-events-closed — --added-and-closed: an add is `labeled`, a remove never is, the closes are
-# merged in by time, and an unsafe actor prints as unknown.
+# gl-events-closed — --added-and-closed: an add is `labeled` with the actor's role, a remove never
+# is, the closes are merged in by time with no role, and an unsafe actor prints as unknown.
 # mutant:720-remove-labeled — a remove prints as labeled.
+# mutant:722-closed-form-no-role — a labeled line carries no role.
 case_gl_events_closed() {
   local dir; dir="$(mk_fixture gl-events-closed)"
   gl_events_fixture "$dir"
   gl "$dir" issue label-events 7 plan-approved --added-and-closed
   expect_rc 0
-  gl_out 'labeled 2026-01-01T00:00:00Z bob
+  gl_out 'labeled 2026-01-01T00:00:00Z bob MEMBER
 closed 2026-01-02T00:00:00Z dave
-labeled 2026-01-05T00:00:00Z carol
+labeled 2026-01-05T00:00:00Z carol COLLABORATOR
 closed 2026-01-06T00:00:00Z unknown'
   gl_log "$dir" '<api><projects/:id/issues/7/resource_label_events?per_page=100><--method><GET><--paginate>
-<api><projects/:id/issues/7/resource_state_events?per_page=100><--method><GET><--paginate>'
+<api><projects/:id/issues/7/resource_state_events?per_page=100><--method><GET><--paginate>
+<api><projects/:id/members/all?per_page=100&user_ids[]=2&user_ids[]=3><--method><GET><--paginate>'
   printf '503\n' > "$dir/reject-state-events"
   gl "$dir" issue label-events 7 plan-approved --added-and-closed
   gl_no_out 1 "state events rejected"
@@ -20647,7 +20798,7 @@ case_gl_events_null_label() {
   gl_no_out 1
   gl "$dir" issue label-events 7 plan-approved --added-and-closed
   expect_rc 0
-  gl_out 'labeled 2026-01-02T00:00:00Z bob'
+  gl_out 'labeled 2026-01-02T00:00:00Z bob NONE'
   printf '[{"id":1,"action":"add","created_at":"2026-01-01T00:00:00Z"}]\n' > "$dir/label-events-7.json"
   gl "$dir" issue label-events 7 plan-approved
   gl_no_out 1 "no label key"
@@ -21103,7 +21254,10 @@ case_gl_contract_authors() {
   gl_same "authors"
 }
 
-# gl-contract-events — both forms of `issue label-events` print the same lines from the same facts.
+# gl-contract-events — both forms of `issue label-events` report the same events from the same
+# facts. GitLab's lines carry more: the plain form adds added or removed, the actor and the role
+# after the time, and an added line of the other form ends in the role.
+# mutant:722-contract-roles — every member reads NONE on a label event.
 case_gl_contract_events() {
   local dir; dir="$(mk_fixture gl-contract-events)"
   gl_events_fixture "$dir"
@@ -21117,8 +21271,15 @@ case_gl_contract_events() {
  {"event":"labeled","label":{"name":"plan-approved"},"created_at":"2026-01-05T00:00:00Z","actor":{"login":"carol"}}]
 EOF
   gl_contract "$dir" issue label-events 7 plan-approved
+  [ "$gl_side" = '2026-01-01T00:00:00Z added bob MEMBER
+2026-01-03T00:00:00Z removed bob MEMBER
+2026-01-05T00:00:00Z added carol COLLABORATOR' ] || { __ok=0; __why="${__why}plain, gitlab: $gl_side\n"; }
+  gl_side="$(cut -d' ' -f1 <<<"$gl_side")"
   gl_same "plain"
   gl_contract "$dir" issue label-events 7 plan-approved --added-and-closed
+  [ "$(grep -cE '^labeled [^ ]+ [^ ]+ (MEMBER|COLLABORATOR)$' <<<"$gl_side")" = "2" ] \
+    || { __ok=0; __why="${__why}added-and-closed, gitlab: $gl_side\n"; }
+  gl_side="$(sed -E 's/^(labeled [^ ]+ [^ ]+) [A-Z]+$/\1/' <<<"$gl_side")"
   gl_same "added-and-closed"
 }
 
@@ -22134,8 +22295,10 @@ gl_work_repo() {
 }
 
 # gl-floor — merge-floor.sh, unchanged, holds an otherwise good GitLab merge request on the plan
-# binding alone, and with --dependabot on the author alone.
+# binding alone, and with --dependabot on the author alone. With a Maintainer's plan-approved label
+# the binding hold is the unreadable plan edit state; with a Reporter's it is the untrusted label.
 # mutant:721-floor-author — the change carries no author login.
+# mutant:722-floor-none-counts — any association but MISSING counts, so the Reporter label is not held on.
 case_gl_floor() {
   local dir vline='<!-- harness-status: stage=verifier issue=12 outcome=pass retries=0 harness=3.3.0 -->'
   dir="$(mk_fixture gl-floor)"
@@ -22162,6 +22325,12 @@ case_gl_floor() {
   expect_floor_first 'floor=hold'
   expect_floor_count 'fail=' 1
   expect_floor_count 'fail=author ' 1
+  gl_array "$(gl_label_event 1 add plan-approved dave 2026-01-03T00:00:00Z)" > "$dir/label-events-12.json"
+  gl_run "$dir" "$root/bin/merge-floor.sh" 5
+  expect_rc 1
+  expect_floor_first 'floor=hold'
+  expect_floor_line 'fail=binding plan binding: approval-label-untrusted'
+  expect_floor_count 'fail=' 1
   gl_repo=""
   gl_forge=""
   gl_host=""
@@ -22492,6 +22661,13 @@ case "$4 $2" in
   "GET $p/merge_requests/5/diffs") echo '[{"new_path":".gitlab-ci.yml"}]' ;;
   "GET $p/pipelines?ref="*) echo '[{"id":9}]' ;;
   "GET $p/repository/commits/"*) cat "$d/commit.json" ;;
+  "GET projects/:id/issues/1/resource_label_events?"*)
+    l="$(cat "$d/run-label")-ev"
+    printf '[{"id":1,"action":"add","label":{"id":1,"name":"%s"},"user":{"id":2,"username":"me"},"created_at":"2026-01-01T00:00:00Z"},{"id":2,"action":"remove","label":{"id":1,"name":"%s"},"user":{"id":2,"username":"me"},"created_at":"2026-01-02T00:00:00Z"}]\n' "$l" "$l" ;;
+  "GET projects/:id/issues/1/resource_state_events?"*)
+    echo '[{"id":1,"state":"closed","user":{"id":2,"username":"me"},"created_at":"2026-01-03T00:00:00Z"}]' ;;
+  "GET projects/:id/members/all?"*)
+    printf '[{"id":2,"access_level":%s,"state":"active"}]\n' "$(cat "$d/level" 2>/dev/null || echo 30)" ;;
   "GET projects/:id")
     s=',"merge_method":"ff","squash_option":"default_on","autoclose_referenced_issues":true,"only_allow_merge_if_pipeline_succeeds":true'
     [ ! -f "$d/no-settings" ] || s=',"merge_method":"ff","only_allow_merge_if_pipeline_succeeds":true'
@@ -23134,6 +23310,9 @@ case_gl_contract_protection() {
 
 # gl-live-reads — the live suite checks the label list, the project settings and the protected
 # branches it can read, and the protection verb when the default branch has a rule of its own name.
+# Its two label-event checks ask for a trusted role on the add line.
+# mutant:722-live-add-role — the plain form's add line is not checked for a role.
+# mutant:722-live-closed-role — any labeled line passes, whatever its role.
 # mutant:721-live-labels — any label list passes.
 # mutant:721-live-settings — missing settings pass.
 # mutant:721-live-protected-list — any answer passes for the protected branches.
@@ -23148,7 +23327,15 @@ case_gl_live_reads() {
   gl_line '  PASS  project-settings'
   gl_line '  PASS  assumption-protected-branches'
   gl_line '  PASS  repo-protection'
+  gl_line '  PASS  issue-label-events'
+  gl_line '  PASS  issue-label-events-closed'
   gl_live_silent "all present"
+  # The same events from a user who is only a Reporter: both checks ask for a trusted role.
+  printf '20' > "$dir/level"
+  gl_probe "$dir" 'null'
+  gl_line "  FAIL  issue-label-events — forge.sh issue label-events did not report the add, with the token user's role, and the remove"
+  gl_line "  FAIL  issue-label-events-closed — the added-and-closed form did not report one of each, with the token user's role on the add"
+  rm -f "${dir:?}/level"
   : > "$dir/other-label"
   : > "$dir/no-settings"
   printf '[{"name":"other","allow_force_push":false,"push_access_levels":[],"merge_access_levels":[]}]\n' > "$dir/protected.json"
@@ -23211,10 +23398,12 @@ gl_asked() {
   grep -o 'user_ids\[\]=[0-9]*' "$1/.glab-calls" 2>/dev/null | sed 's/.*=//' | sort -n
 }
 
-# gl-cache-reuse — with a cache directory a planning pass looks up no user id twice, a stranger's
-# included, and a second pass looks up none; without one the ids repeat.
+# gl-cache-reuse — with a cache directory a planning pass looks up no comment or issue author
+# twice, a stranger's included; without one the ids repeat. The role of a label event's user is
+# never cached: each pass reads bob's (2) once more, for the events of #15.
 # mutant:720-cache-never-read — no entry is ever used.
 # mutant:720-cache-unlisted-not-stored — an id the answer did not list is not stored as NONE.
+# mutant:722-events-cache-reuse — the label events' users are looked up through the cache.
 case_gl_cache_reuse() {
   local dir once got; dir="$(mk_fixture gl-cache-reuse)"
   gl_buckets "$dir"
@@ -23225,7 +23414,7 @@ case_gl_cache_reuse() {
   gl_expect_buckets
   expect_jq '.awaiting_approval | map(.number)' '[9,11]'
   got="$(gl_asked "$dir")"
-  [ "$got" = "$once" ] || { __ok=0; __why="${__why}first pass looked up: $got\n"; }
+  [ "$got" = "$(printf '%s\n2\n' "$once" | sort -n)" ] || { __ok=0; __why="${__why}first pass looked up: $got\n"; }
   got="$(cat "$dir/cache"/gitlab-role-*.json | jq -r '"\(.id) \(.role) \(.scope) \(.read_at | type)"' | sort -n)"
   [ "$got" = "1 OWNER $gl_scope number
 2 MEMBER $gl_scope number
@@ -23238,7 +23427,7 @@ case_gl_cache_reuse() {
   gl_run "$dir" "$root/bin/find-planning-work.sh" --carry-over
   gl_expect_buckets
   got="$(gl_asked "$dir")"
-  [ -z "$got" ] || { __ok=0; __why="${__why}second pass looked up: $got\n"; }
+  [ "$got" = "2" ] || { __ok=0; __why="${__why}second pass looked up: $got\n"; }
   gl_cache=""
   rm -f "${dir:?}/.glab-calls"
   gl_run "$dir" "$root/bin/find-planning-work.sh" --carry-over
@@ -23671,9 +23860,11 @@ EOF
   gl_cache=""
 }
 
-# gl-cache-whole-pass — one real harness-status.sh run on GitLab looks up no user id twice across
-# both discovery scripts, and leaves no cache directory.
+# gl-cache-whole-pass — one real harness-status.sh run on GitLab looks up no comment or issue
+# author twice across both discovery scripts, and leaves no cache directory. The users of the label
+# events of #13 and #14 (bob 2, dave 4) are read again: those roles are never cached.
 # mutant:720-cache-pass-not-shared — the two discovery scripts are given no directory.
+# mutant:722-events-cache-pass — the label events' users are looked up through the run's cache.
 case_gl_cache_whole_pass() {
   local dir got made; dir="$(mk_fixture gl-cache-whole-pass)"
   gl_buckets "$dir"
@@ -23683,9 +23874,380 @@ case_gl_cache_whole_pass() {
   expect_rc 0
   expect_jq '.harness_will_handle.unplanned | map(.number)' '[1,2,3,4,5]'
   got="$(gl_asked "$dir")"
-  [ "$got" = "$(printf '1\n2\n3\n4\n5')" ] || { __ok=0; __why="${__why}looked up: $got\n"; }
+  [ "$got" = "$(printf '1\n2\n2\n3\n4\n4\n5')" ] || { __ok=0; __why="${__why}looked up: $got\n"; }
   made="$(sed -n 's/^-d -> //p' "$dir/.mktemp-calls")"
   [ -n "$made" ] && [ ! -e "$made" ] || { __ok=0; __why="${__why}the run's directory: '$made'\n"; }
+  gl_only_gets "$dir"
+}
+
+# ---------------------------------------------------------------------------------------------
+# Part 20, who added an approval label (#722). The label-events verb prints each user's role, read
+# from the member list at the time of the check, and the implementation script counts an addition
+# only from OWNER, MEMBER or COLLABORATOR.
+
+# gl-events-roles — each role word; a user outside the members and an inactive one read NONE; a
+# missing or unusable user id reads MISSING; an unsafe username prints unknown. Roles are looked up
+# only for the users of the printed events: the plain form's adds and removes, the other form's
+# adds, never another label's.
+# mutant:722-events-removes-looked-up — --added-and-closed looks up the users of removes too.
+# mutant:722-events-removes-not-looked-up — the plain form looks up the users of adds only.
+case_gl_events_roles() {
+  local dir n=0 events="" who; dir="$(mk_fixture gl-events-roles)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_member 1 50)" "$(gl_member 2 40)" "$(gl_member 3 30)" "$(gl_member 4 20)" "$(gl_member 6 50 blocked)" > "$dir/members.json"
+  for who in '{"id":1,"username":"a"}' '{"id":2,"username":"b"}' '{"id":3,"username":"c"}' '{"id":4,"username":"d"}' \
+      '{"id":5,"username":"e"}' '{"id":6,"username":"f"}' '{"username":"noid"}' 'null' '{"id":"2","username":"text"}' \
+      '{"id":2,"username":"a b"}'; do
+    n=$((n + 1))
+    events="$events${events:+,}$(gl_label_event "$n" add plan-approved x "2026-01-01T00:00:$((10 + n))Z" 1 "$who")"
+  done
+  events="$events,$(gl_label_event 11 remove plan-approved x 2026-01-01T00:00:41Z 1 '{"id":7,"username":"g"}')"
+  events="$events,$(gl_label_event 12 add other x 2026-01-01T00:00:42Z 1 '{"id":8,"username":"h"}')"
+  printf '[%s]\n' "$events" > "$dir/label-events-7.json"
+  gl "$dir" issue label-events 7 plan-approved
+  expect_rc 0
+  gl_out '2026-01-01T00:00:11Z added a OWNER
+2026-01-01T00:00:12Z added b MEMBER
+2026-01-01T00:00:13Z added c COLLABORATOR
+2026-01-01T00:00:14Z added d NONE
+2026-01-01T00:00:15Z added e NONE
+2026-01-01T00:00:16Z added f NONE
+2026-01-01T00:00:17Z added noid MISSING
+2026-01-01T00:00:18Z added unknown MISSING
+2026-01-01T00:00:19Z added text MISSING
+2026-01-01T00:00:20Z added unknown MEMBER
+2026-01-01T00:00:41Z removed g NONE'
+  gl_log "$dir" '<api><projects/:id/issues/7/resource_label_events?per_page=100><--method><GET><--paginate>
+<api><projects/:id/members/all?per_page=100&user_ids[]=1&user_ids[]=2&user_ids[]=3&user_ids[]=4&user_ids[]=5&user_ids[]=6&user_ids[]=7><--method><GET><--paginate>'
+  rm -f "${dir:?}/.glab-calls"
+  gl "$dir" issue label-events 7 plan-approved --added-and-closed
+  expect_rc 0
+  gl_out 'labeled 2026-01-01T00:00:11Z a OWNER
+labeled 2026-01-01T00:00:12Z b MEMBER
+labeled 2026-01-01T00:00:13Z c COLLABORATOR
+labeled 2026-01-01T00:00:14Z d NONE
+labeled 2026-01-01T00:00:15Z e NONE
+labeled 2026-01-01T00:00:16Z f NONE
+labeled 2026-01-01T00:00:17Z noid MISSING
+labeled 2026-01-01T00:00:18Z unknown MISSING
+labeled 2026-01-01T00:00:19Z text MISSING
+labeled 2026-01-01T00:00:20Z unknown MEMBER'
+  gl_log "$dir" '<api><projects/:id/issues/7/resource_label_events?per_page=100><--method><GET><--paginate>
+<api><projects/:id/issues/7/resource_state_events?per_page=100><--method><GET><--paginate>
+<api><projects/:id/members/all?per_page=100&user_ids[]=1&user_ids[]=2&user_ids[]=3&user_ids[]=4&user_ids[]=5&user_ids[]=6><--method><GET><--paginate>'
+  gl_only_gets "$dir"
+}
+
+# gl-events-members — a member lookup that is rejected, partial or unreadable fails both forms with
+# nothing on stdout. No member call is made when no printed event has a user with an id.
+# mutant:722-events-lookup-swallowed — a failed lookup is carried on past with no roles.
+case_gl_events_members() {
+  local dir status raw flag; dir="$(mk_fixture gl-events-members)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-01T00:00:00Z)" > "$dir/label-events-7.json"
+  for flag in "" "--added-and-closed"; do
+    for status in 401 403 404 429 500 network; do
+      printf '%s\n' "$status" > "$dir/reject-members"
+      # shellcheck disable=SC2086
+      gl "$dir" issue label-events 7 plan-approved $flag
+      gl_no_out 1 "$status $flag"
+    done
+    rm -f "${dir:?}/reject-members"
+    : > "$dir/partial-members"
+    # shellcheck disable=SC2086
+    gl "$dir" issue label-events 7 plan-approved $flag
+    gl_no_out 1 "partial $flag"
+    rm -f "${dir:?}/partial-members"
+    for raw in '' 'oops' '{"id":2}' '[{"id":2,"state":"active"}]'; do
+      printf '%s' "$raw" > "$dir/raw-members"
+      # shellcheck disable=SC2086
+      gl "$dir" issue label-events 7 plan-approved $flag
+      gl_no_out 1 "raw $raw $flag"
+    done
+    rm -f "${dir:?}/raw-members"
+  done
+  : > "$dir/reject-members"
+  rm -f "${dir:?}/.glab-calls"
+  gl_array "$(gl_label_event 1 add other bob 2026-01-01T00:00:00Z)" \
+    "$(gl_label_event 2 add plan-approved bob 2026-01-02T00:00:00Z 1 null)" > "$dir/label-events-7.json"
+  gl "$dir" issue label-events 7 plan-approved
+  expect_rc 0
+  gl_out '2026-01-02T00:00:00Z added unknown MISSING'
+  gl_array "$(gl_label_event 1 remove plan-approved bob 2026-01-01T00:00:00Z)" > "$dir/label-events-7.json"
+  gl "$dir" issue label-events 7 plan-approved --added-and-closed
+  expect_rc 0
+  gl_out ''
+  if grep -qF -- 'members/all' "$dir/.glab-calls"; then __ok=0; __why="${__why}a member call with no user to look up\n"; fi
+}
+
+# gl_approval_fixture DIR N... — for each issue number N, an open issue of alice's labelled
+# plan-approved with bob's plan of 2026-01-02. A case writes label-events-N.json itself.
+gl_approval_fixture() {
+  local dir="$1" n items=""
+  shift
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  for n in "$@"; do
+    items="$items${items:+,}$(gl_issue "$n" '["plan-approved"]' "$(gl_alice)")"
+    gl_array "$(gl_note "${n}01" "$(gl_bob)" '<!-- planner-plan -->\nthe plan' 2026-01-02T10:00:00Z)" > "$dir/notes-$n.json"
+  done
+  printf '[%s]\n' "$items" > "$dir/issues.json"
+}
+
+# gl_impl DIR [ARGS...] — find-implementation-work.sh on the GitLab fixture DIR.
+gl_impl() {
+  local dir="$1"
+  shift
+  gl_run "$dir" "$root/bin/find-implementation-work.sh" "$@"
+}
+
+# gl-approval-untrusted — plan-approved added by a Reporter, a stranger, an inactive member or an
+# event with no user releases nothing and is listed and warned about. An issue with no plan, or
+# whose label is gone, keeps that reason and lists nothing.
+# mutant:722-missing-user-trusted — an event with no user id reads OWNER.
+# mutant:722-untrusted-not-reset — one issue's list is carried into the next.
+# mutant:722-untrusted-no-warn — the warn line is dropped.
+# mutant:722-untrusted-not-counted — counts.approval_label_untrusted stays 0.
+case_gl_approval_untrusted() {
+  local dir; dir="$(mk_fixture gl-approval-untrusted)"
+  gl_approval_fixture "$dir" 1 2 3 4 5
+  rm -f "${dir:?}/notes-5.json"
+  gl_array "$(gl_member 1 50)" "$(gl_member 2 40)" "$(gl_member 3 30)" "$(gl_member 4 20)" "$(gl_member 6 50 blocked)" > "$dir/members.json"
+  gl_array "$(gl_label_event 1 add plan-approved dave 2026-01-03T00:00:00Z)" > "$dir/label-events-1.json"
+  gl_array "$(gl_label_event 2 add plan-approved eve 2026-01-03T00:00:00Z 1 '{"id":5,"username":"eve"}')" > "$dir/label-events-2.json"
+  gl_array "$(gl_label_event 3 add plan-approved frank 2026-01-03T00:00:00Z 1 '{"id":6,"username":"frank"}')" > "$dir/label-events-3.json"
+  gl_array "$(gl_label_event 4 add plan-approved x 2026-01-03T00:00:00Z 1 null)" > "$dir/label-events-4.json"
+  gl_array "$(gl_label_event 5 add plan-approved dave 2026-01-03T00:00:00Z)" > "$dir/label-events-5.json"
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false,false,false,false]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["approval-label-untrusted","approval-label-untrusted","approval-label-untrusted","approval-label-untrusted","no-plan"]'
+  expect_jq '.plan_selection | map(.binding_line)' '[null,null,null,null,null]'
+  expect_jq '.plan_selection | map(.approval.approved_at)' '[null,null,null,null,null]'
+  expect_jq '.plan_selection | map(.approval.approved_at_history)' '[[],[],[],[],[]]'
+  expect_jq '.plan_selection | map(.untrusted_approval_labels | map(.author + "/" + .association))' '[["dave/NONE"],["eve/NONE"],["frank/NONE"],["unknown/MISSING"],[]]'
+  expect_jq '.plan_selection[0].untrusted_approval_labels' '[{"author":"dave","association":"NONE","createdAt":"2026-01-03T00:00:00Z"}]'
+  expect_jq '.counts.approval_label_untrusted' '4'
+  expect_jq '.counts.no_approval_event' '0'
+  expect_warn_count "added by an untrusted author (" 4
+  expect_err "added by an untrusted author (dave/NONE, 2026-01-03T00:00:00Z)"
+  jq -c '[.[] | if .iid == 1 then .labels = [] else . end]' "$dir/issues.json" > "$dir/issues.tmp" && mv "$dir/issues.tmp" "$dir/issues.json"
+  gl_impl "$dir" --issue 1
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.reason)' '["approval-label-absent"]'
+  expect_jq '.plan_selection[0].untrusted_approval_labels' '[]'
+  gl_only_gets "$dir"
+}
+
+# gl-approval-readded — the newest addition decides. #1: a Maintainer adds, the label is removed, a
+# Reporter adds again. #2: the reverse. #3: both add in the same second. #4: a Reporter, then a
+# Maintainer, then a Reporter. The history holds counted additions only, and approved_at names the
+# newest of them.
+# mutant:722-tie-counts — an uncounted add in the same second as a counted one is passed over.
+# mutant:722-any-trusted-add — any counted addition is enough.
+# mutant:722-history-keeps-uncounted — every addition goes on into $events.
+# mutant:722-oldest-uncounted — the oldest uncounted addition is compared.
+# mutant:722-approved-dropped — approved_at is emptied when the label is untrusted.
+# mutant:722-any-uncounted-add — any uncounted addition blocks, however old.
+case_gl_approval_readded() {
+  local dir; dir="$(mk_fixture gl-approval-readded)"
+  gl_approval_fixture "$dir" 1 2 3 4
+  gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-03T00:00:00Z)" \
+    "$(gl_label_event 2 remove plan-approved bob 2026-01-04T00:00:00Z)" \
+    "$(gl_label_event 3 add plan-approved dave 2026-01-05T00:00:00Z)" > "$dir/label-events-1.json"
+  gl_array "$(gl_label_event 4 add plan-approved dave 2026-01-03T00:00:00Z)" \
+    "$(gl_label_event 5 remove plan-approved bob 2026-01-04T00:00:00Z)" \
+    "$(gl_label_event 6 add plan-approved bob 2026-01-05T00:00:00Z)" > "$dir/label-events-2.json"
+  gl_array "$(gl_label_event 7 add plan-approved bob 2026-01-03T00:00:00Z)" \
+    "$(gl_label_event 8 add plan-approved dave 2026-01-03T00:00:00Z)" > "$dir/label-events-3.json"
+  gl_array "$(gl_label_event 9 add plan-approved dave 2026-01-03T00:00:00Z)" \
+    "$(gl_label_event 10 add plan-approved bob 2026-01-04T00:00:00Z)" \
+    "$(gl_label_event 11 add plan-approved dave 2026-01-05T00:00:00Z)" > "$dir/label-events-4.json"
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.reason)' '["approval-label-untrusted","plan-edit-unreadable","approval-label-untrusted","approval-label-untrusted"]'
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,null,false,false]'
+  expect_jq '.plan_selection | map(.approval.approved_at)' '["2026-01-03T00:00:00Z","2026-01-05T00:00:00Z","2026-01-03T00:00:00Z","2026-01-04T00:00:00Z"]'
+  expect_jq '.plan_selection | map(.approval.approved_by)' '["bob","bob","bob","bob"]'
+  expect_jq '.plan_selection[0].approval.approved_at_history' '[{"approved_at":"2026-01-03T00:00:00Z","approved_by":"bob","binding_line":null}]'
+  expect_jq '.plan_selection | map(.approval.approved_at_history | map(.approved_by))' '[["bob"],["bob"],["bob"],["bob"]]'
+  expect_jq '.plan_selection | map(.untrusted_approval_labels | map(.createdAt[8:10]))' '[["05"],["03"],["03"],["05","03"]]'
+  expect_jq '.counts.approval_label_untrusted' '3'
+  gl_only_gets "$dir"
+}
+
+# gl-approval-roles-unreadable — when the role of the user who added the label cannot be read, the
+# approval is unreadable, never untrusted.
+# mutant:722-roles-unreadable-swallowed — a failed lookup is carried on past with no roles.
+case_gl_approval_roles_unreadable() {
+  local dir; dir="$(mk_fixture gl-approval-roles-unreadable)"
+  gl_approval_fixture "$dir" 1
+  gl_array "$(gl_label_event 1 add plan-approved dave 2026-01-03T00:00:00Z)" > "$dir/label-events-1.json"
+  : > "$dir/reject-members-id-4"
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection[0].approval.covers_plan' 'null'
+  expect_jq '.plan_selection[0].approval.reason' '"approval-unreadable"'
+  expect_jq '.plan_selection[0].binding_line' 'null'
+  expect_jq '.plan_selection[0].untrusted_approval_labels' '[]'
+  expect_jq '[.counts.approval_unreadable, .counts.approval_label_untrusted, .counts.fetch_failures]' '[1,0,0]'
+  expect_no_err "added by an untrusted author"
+  gl_only_gets "$dir"
+}
+
+# gl-approval-role-changed — the role is the one held at the check: the same event counts while its
+# user is a Developer and no longer counts once they are a Reporter.
+# mutant:722-none-counts — any association but MISSING counts.
+case_gl_approval_role_changed() {
+  local dir; dir="$(mk_fixture gl-approval-role-changed)"
+  gl_approval_fixture "$dir" 1
+  gl_array "$(gl_label_event 1 add plan-approved carol 2026-01-03T00:00:00Z)" > "$dir/label-events-1.json"
+  gl_impl "$dir"
+  expect_jq '.plan_selection[0].approval.reason' '"plan-edit-unreadable"'
+  gl_array "$(gl_member 1 50)" "$(gl_member 2 40)" "$(gl_member 3 20)" > "$dir/members.json"
+  gl_impl "$dir"
+  expect_jq '.plan_selection[0].approval.reason' '"approval-label-untrusted"'
+  expect_jq '.plan_selection[0].untrusted_approval_labels | map(.author + "/" + .association)' '["carol/NONE"]'
+}
+
+# gl-approval-fresh — the role of a label event's user never comes from the role cache and is never
+# written to it: a cached OWNER entry for a Reporter is used for his comment and ignored for his
+# label, and no entry appears for a user seen only in label events.
+# mutant:722-events-cache — the label events' users are looked up through the cache.
+case_gl_approval_fresh() {
+  local dir got; dir="$(mk_fixture gl-approval-fresh)"
+  gl_approval_fixture "$dir" 1
+  gl_array "$(gl_note 101 "$(gl_bob)" '<!-- planner-plan -->\nthe plan' 2026-01-02T10:00:00Z)" \
+    "$(gl_note 102 "$(gl_dave)" 'a note' 2026-01-02T11:00:00Z)" > "$dir/notes-1.json"
+  gl_array "$(gl_label_event 1 add plan-approved carol 2026-01-01T00:00:00Z)" \
+    "$(gl_label_event 2 add plan-approved dave 2026-01-03T00:00:00Z)" > "$dir/label-events-1.json"
+  mkdir -m 700 "$dir/cache"
+  gl_entry "$dir/cache/gitlab-role-4.json" "$gl_scope" 4 OWNER 1
+  gl_cache="$dir/cache"
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection[0].trusted_post_plan | map(.association)' '["OWNER"]'
+  expect_jq '.plan_selection[0].approval.reason' '"approval-label-untrusted"'
+  expect_jq '.plan_selection[0].untrusted_approval_labels | map(.author + "/" + .association)' '["dave/NONE"]'
+  got="$(jq -r '.role' "$dir/cache/gitlab-role-4.json")"
+  [ "$got" = "OWNER" ] || { __ok=0; __why="${__why}the cache entry was rewritten: $got\n"; }
+  [ ! -e "$dir/cache/gitlab-role-3.json" ] || { __ok=0; __why="${__why}a label event's role was cached\n"; }
+  gl_cache=""
+}
+
+# gl-approval-renamed — what the rule cannot see. A Maintainer added another label (id 77) that was
+# then renamed to plan-approved: the event shows the present name, so it passes the label rule. The
+# issue is still not released, and no comment carries an edit flag or time that would let it be.
+# mutant:722-created-edit-false-renamed — every comment carries includesCreatedEdit: false.
+# mutant:722-comment-updated-at — every comment carries an edit time.
+case_gl_approval_renamed() {
+  local dir; dir="$(mk_fixture gl-approval-renamed)"
+  gl_approval_fixture "$dir" 1
+  gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-02T10:00:01Z 77)" > "$dir/label-events-1.json"
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection[0].untrusted_approval_labels' '[]'
+  expect_jq '.plan_selection[0].approval.approved_by' '"bob"'
+  expect_jq '.plan_selection[0].approval.covers_plan' 'null'
+  expect_jq '.plan_selection[0].approval.reason' '"plan-edit-unreadable"'
+  expect_jq '.plan_selection[0].binding_line' 'null'
+  gl "$dir" issue view 1 --json comments
+  expect_rc 0
+  expect_jq '.comments | map(has("includesCreatedEdit") or has("updatedAt"))' '[false]'
+}
+
+# gl-approval-no-association — off GitHub an addition with no association does not count. A copy of
+# find-implementation-work.sh runs beside a stub forge.sh whose backend name the case sets and whose
+# label-events line carries no association.
+# mutant:722-absent-role-anywhere — a line with no association counts on every backend.
+case_gl_approval_no_association() {
+  local dir backend; dir="$(mk_fixture gl-approval-no-association)"
+  cp "$root/bin/find-implementation-work.sh" "$dir/find-implementation-work.sh"
+  cat > "$dir/forge.sh" <<EOF
+#!$bash_bin
+case "\$*" in
+  backend) cat "$dir/backend" ;;
+  "issue view 1 "*) cat "$dir/issue-1.json" ;;
+  "issue label-events 1 plan-approved --added-and-closed") echo "labeled 2026-01-03T00:00:00Z mallory" ;;
+  *) exit 1 ;;
+esac
+EOF
+  chmod +x "$dir/forge.sh"
+  cat > "$dir/issue-1.json" <<'EOF'
+{"number":1,"title":"Issue 1","url":"https://example.invalid/1","comments":[
+  {"body":"<!-- planner-plan -->\nplan v1","createdAt":"2026-01-01T00:00:00Z","author":{"login":"owner"},"authorAssociation":"OWNER","url":"https://example.invalid/1#issuecomment-7167","includesCreatedEdit":false}
+],"labels":[{"name":"plan-approved"}]}
+EOF
+  for backend in gitlab other; do
+    printf '%s\n' "$backend" > "$dir/backend"
+    run_script_at "$dir" "$dir/find-implementation-work.sh" --issue 1
+    expect_rc 0
+    expect_jq '.plan_selection[0].approval.reason' '"approval-label-untrusted"'
+    expect_jq '.plan_selection[0].untrusted_approval_labels | map(.author + "/" + .association)' '["mallory/MISSING"]'
+  done
+  printf 'github\n' > "$dir/backend"
+  run_script_at "$dir" "$dir/find-implementation-work.sh" --issue 1
+  expect_rc 0
+  expect_jq '.plan_selection[0].approval.reason' '"covered"'
+}
+
+# gl-carry-over-untrusted — under --carry-over an add by someone below the threshold at or after the
+# plan is listed and warned about. #1 a Reporter adds and removes; #2 a Maintainer does; #3 a
+# Reporter added before the plan and removes after it; #4 both before the plan, so it awaits
+# approval; #5 an add with no user, in the plan's own second. Listing changes no withholding.
+# mutant:722-carry-record-dropped — no addition is recorded.
+# mutant:722-carry-removal-recorded — a removal is recorded as an addition is.
+# mutant:722-carry-trusted-recorded — a trusted addition is recorded too.
+# mutant:722-add-remove-confused — the backend prints every event as added.
+# mutant:722-carry-no-warn — the warn line is dropped.
+# mutant:722-carry-add-not-withholding — an addition no longer withholds.
+case_gl_carry_over_untrusted() {
+  local dir n items=""; dir="$(mk_fixture gl-carry-over-untrusted)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  for n in 1 2 3 4 5; do
+    items="$items${items:+,}$(gl_issue "$n" '["plan-proposed"]' "$(gl_alice)")"
+    gl_array "$(gl_note "${n}01" "$(gl_bob)" '<!-- planner-plan -->\nthe plan' 2026-01-02T10:00:00Z)" > "$dir/notes-$n.json"
+  done
+  printf '[%s]\n' "$items" > "$dir/issues.json"
+  gl_array "$(gl_label_event 1 add plan-approved dave 2026-01-03T00:00:00Z)" \
+    "$(gl_label_event 2 remove plan-approved bob 2026-01-04T00:00:00Z)" > "$dir/label-events-1.json"
+  gl_array "$(gl_label_event 3 add plan-approved bob 2026-01-03T00:00:00Z)" \
+    "$(gl_label_event 4 remove plan-approved bob 2026-01-04T00:00:00Z)" > "$dir/label-events-2.json"
+  gl_array "$(gl_label_event 5 add plan-approved dave 2026-01-01T00:00:00Z)" \
+    "$(gl_label_event 6 remove plan-approved dave 2026-01-03T00:00:00Z)" > "$dir/label-events-3.json"
+  gl_array "$(gl_label_event 7 add plan-approved dave 2026-01-01T00:00:00Z)" \
+    "$(gl_label_event 8 remove plan-approved dave 2026-01-01T12:00:00Z)" > "$dir/label-events-4.json"
+  gl_array "$(gl_label_event 9 add plan-approved x 2026-01-02T10:00:00Z 1 null)" > "$dir/label-events-5.json"
+  gl_run "$dir" "$root/bin/find-planning-work.sh" --carry-over
+  expect_rc 0
+  expect_jq '.awaiting_approval | map(.number)' '[4]'
+  expect_jq '.counts.prior_approval_withheld' '4'
+  expect_jq '.counts.approval_events_unreadable' '0'
+  expect_jq '.untrusted_approval_labels | map(.number)' '[1,5]'
+  expect_jq '.untrusted_approval_labels[0]' '{"number":1,"title":"Issue 1","url":"https://gitlab.com/o/r/-/issues/1","author":"dave","association":"NONE","createdAt":"2026-01-03T00:00:00Z"}'
+  expect_jq '.untrusted_approval_labels[1] | .author + "/" + .association' '"unknown/MISSING"'
+  expect_warn_count "was added by an untrusted author (" 2
+  expect_err "issue #1: plan-approved was added by an untrusted author (dave/NONE, 2026-01-03T00:00:00Z)"
+  gl_run "$dir" "$root/bin/find-planning-work.sh"
+  expect_rc 0
+  expect_jq 'has("untrusted_approval_labels")' 'false'
+  gl_only_gets "$dir"
+}
+
+# gl-labels-unproven — on GitLab counts.labels_unproven is true, with and without --carry-over.
+# mutant:722-labels-unproven-gitlab — the flag starts out false.
+case_gl_labels_unproven() {
+  local dir; dir="$(mk_fixture gl-labels-unproven)"
+  gl_buckets "$dir"
+  gl_run "$dir" "$root/bin/find-planning-work.sh"
+  expect_rc 0
+  expect_jq '.counts.labels_unproven' 'true'
+  gl_run "$dir" "$root/bin/find-planning-work.sh" --carry-over
+  expect_rc 0
+  expect_jq '.counts.labels_unproven' 'true'
   gl_only_gets "$dir"
 }
 
@@ -23726,6 +24288,10 @@ cases=(
   "impl-approval-covers-plan|case_impl_approval_covers_plan|control: plan posted before the plan-approved label: covered, binding_line matches the exact literal"
   "impl-plan-after-approval|case_impl_plan_after_approval|plan posted after the plan-approved label: not covered — the issue's named failure"
   "impl-relabel-newest-wins|case_impl_relabel_newest_wins|two plan-approved labeling events: the NEWEST one, not the first, decides coverage"
+  "impl-label-association-untrusted|case_impl_label_association_untrusted|#722: an addition with an untrusted association does not count"
+  "impl-label-association-trusted|case_impl_label_association_trusted|#722: an addition with a trusted association releases the issue"
+  "impl-label-association-readded|case_impl_label_association_readded|#722: a later untrusted addition undoes a trusted one"
+  "impl-label-actor-forms|case_impl_label_actor_forms|#722: a login with no association counts on GitHub"
   "impl-other-label-event-ignored|case_impl_other_label_event_ignored|labeled events for other labels only (never plan-approved): not covered, reason no-approval-event"
   "impl-approval-events-unreadable|case_impl_approval_events_unreadable|the plan-approved events lookup fails for one issue: covers_plan null, fail-closed, other issues unaffected"
   "impl-approval-events-filter-error|case_impl_approval_events_filter_error|the events endpoint answers with a document the script's own filter cannot process: covers_plan null, fail-closed, the second distinct route into approval-unreadable"
@@ -23871,6 +24437,7 @@ cases=(
   "status-stop-unparseable-first-line|case_status_stop_unparseable_first_line|#353: rc 3 but line 1 is not stop=<state> at all — a different bash case arm from status-stop-rc-token-disagreement, state \"unavailable\""
   "status-stop-degraded-order|case_status_stop_degraded_order|#353: reject-proposed (permanent) + rc 4 stop=unknown — degraded_reasons puts stop_check_unavailable LAST, after every #297/#333/#309 flag"
   "status-stop-unavailable-with-carriers|case_status_stop_unavailable_with_carriers|#353 (verifier kickback round 2, F2): rc 1 stop=true plus a local carrier — the discard-on-unavailable fix empties stop_routes even though a carrier line was printed, human_actions unchanged, one warn naming exit 1"
+  "plan-labels-unproven-github|case_plan_labels_unproven_github|#722: on GitHub labels_unproven is false, at no extra gh call"
   "plan-carry-over-no-flag-unchanged|case_plan_carry_over_no_flag_unchanged|#312: no flag -> no awaiting_approval key, no new counts keys, exactly one gh api call"
   "plan-carry-over-eligible|case_plan_carry_over_eligible|#312: positive control — one OWNER plan, no newer feedback, no prior approval event: admitted into awaiting_approval bound to its plan_url"
   "plan-carry-over-latest-plan-bound|case_plan_carry_over_latest_plan_bound|#312: a same-second tie between two plan revisions binds plan_url to the LAST one in the array"
@@ -24339,6 +24906,17 @@ cases=(
   "gl-events-closed|case_gl_events_closed|#720: --added-and-closed merges adds and closes; a remove is never labeled"
   "gl-events-null-label|case_gl_events_null_label|#720: a null label fails the plain form and is skipped by the other"
   "gl-events-bad|case_gl_events_bad|#720: an unreadable event list fails the verb"
+  "gl-events-roles|case_gl_events_roles|#722: label events carry each user's role, looked up for the printed events only"
+  "gl-events-members|case_gl_events_members|#722: a failed or unreadable member lookup fails both label-events forms"
+  "gl-approval-untrusted|case_gl_approval_untrusted|#722: plan-approved from below the threshold releases nothing and is reported"
+  "gl-approval-readded|case_gl_approval_readded|#722: the newest addition of plan-approved decides; a tie fails closed"
+  "gl-approval-roles-unreadable|case_gl_approval_roles_unreadable|#722: unreadable roles read approval-unreadable"
+  "gl-approval-role-changed|case_gl_approval_role_changed|#722: the role is the one held at the check"
+  "gl-approval-fresh|case_gl_approval_fresh|#722: a label event's role is never cached"
+  "gl-approval-renamed|case_gl_approval_renamed|#722: a renamed label passes the label rule and releases nothing"
+  "gl-approval-no-association|case_gl_approval_no_association|#722: off GitHub an addition with no association does not count"
+  "gl-carry-over-untrusted|case_gl_carry_over_untrusted|#722: carry-over lists an untrusted addition it withholds on"
+  "gl-labels-unproven|case_gl_labels_unproven|#722: GitLab planning discovery reports labels_unproven true"
   "gl-partial-answer|case_gl_partial_answer|#720: a call that answers and then exits non-zero fails the verb"
   "gl-rejected-call|case_gl_rejected_call|#720: a rejected notes or state-events call fails issue view and issue list"
   "gl-host-mismatch|case_gl_host_mismatch|#720: a web_url on another host fails every verb that carries one"
