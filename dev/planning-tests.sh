@@ -3160,6 +3160,7 @@ case_impl_label_association_trusted() {
 # impl-label-association-readded — a counted add, the label removed, then an uncounted add: the
 # newest addition decides, approved_at stays the counted one and the history holds only that.
 # mutant:722-gh-history-keeps-uncounted — every addition goes on into $events.
+# mutant:722-approved-dropped — approved_at is emptied when the label is untrusted.
 case_impl_label_association_readded() {
   local dir; dir="$(mk_fixture impl-label-association-readded)"
   printf '[{"number":1,"title":"Issue 1","url":"https://example.invalid/1"}]\n' > "$dir/ready.json"
@@ -20533,22 +20534,24 @@ case_gl_plan_all_rejected() {
 }
 
 # gl-build-path-closed — find-implementation-work.sh on the same fixture never reports a plan as
-# covered. Where a Maintainer added plan-approved the label counts and the reason is
-# plan-edit-unreadable: a GitLab comment carries no includesCreatedEdit and its url no
-# #issuecomment- id. Adding an edit time to the comments would open this path, and a label is not
-# enough proof for that (a renamed label carries its events with it). Where a Reporter added it,
-# the reason is approval-label-untrusted.
-# mutant:720-created-edit-false — every comment carries includesCreatedEdit: false.
+# covered. Where a Maintainer added plan-approved the label only queues the issue: with no approval
+# comment the reason is approval-comment-missing, and with one it is build-not-supported. Where a
+# Reporter added it, the reason is approval-label-untrusted.
 case_gl_build_path_closed() {
   local dir; dir="$(mk_fixture gl-build-path-closed)"
   gl_buckets "$dir"
   gl_run "$dir" "$root/bin/find-implementation-work.sh"
   expect_rc 0
   expect_jq '.plan_selection | map(.number)' '[13,14]'
-  expect_jq '.plan_selection | map(.approval.covers_plan)' '[null,false]'
-  expect_jq '.plan_selection | map(.approval.reason)' '["plan-edit-unreadable","approval-label-untrusted"]'
-  expect_jq '.counts.plan_edit_unreadable' '1'
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["approval-comment-missing","approval-label-untrusted"]'
   expect_jq '.counts.approval_label_untrusted' '1'
+  gl_also "$dir" 13 "$(gl_said 1302 "$(gl_bob)" "approve $(gl_link 13)" 2026-01-03T10:00:00Z)"
+  gl_run "$dir" "$root/bin/find-implementation-work.sh"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["build-not-supported","approval-label-untrusted"]'
+  expect_jq '.plan_selection | map(.binding_line)' '[null,null]'
   gl_only_gets "$dir"
 }
 
@@ -22557,8 +22560,10 @@ case_gl_status() {
   gl_only_gets "$dir"
 }
 
-# gl-impl-discovery — find-implementation-work.sh, unchanged: the excluded labels, the reason of each
-# plan that no approval covers, and an empty ready list from another host read as unavailable.
+# gl-impl-discovery — find-implementation-work.sh: the excluded labels, the reason of each plan that
+# is not covered, and an empty ready list from another host read as unavailable. #5 has its label
+# from before the plan and an approval comment, so only the gate is left; #6 was closed after its
+# approval comment; #8 has no approval comment.
 # mutant:721-empty-check-impl — an empty ready list from another host reads as empty.
 case_gl_impl_discovery() {
   local dir n plan='<!-- planner-plan -->\nthe plan' items; dir="$(mk_fixture gl-impl-discovery)"
@@ -22572,6 +22577,8 @@ case_gl_impl_discovery() {
   for n in 5 6 7 8 9; do
     gl_array "$(gl_note "${n}01" "$(gl_bob)" "$plan" 2026-01-02T10:00:00Z)" > "$dir/notes-$n.json"
   done
+  gl_also "$dir" 5 "$(gl_said 502 "$(gl_bob)" "approve $(gl_link 5)" 2026-01-03T00:00:00Z)"
+  gl_also "$dir" 6 "$(gl_said 602 "$(gl_bob)" "approve $(gl_link 6)" 2026-01-03T00:00:00Z)"
   gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-01T00:00:00Z)" > "$dir/label-events-5.json"
   gl_array "$(gl_label_event 2 add plan-approved bob 2026-01-03T00:00:00Z)" > "$dir/label-events-6.json"
   gl_array "$(gl_state_event 1 closed bob 2026-01-04T00:00:00Z)" > "$dir/state-events-6.json"
@@ -22580,7 +22587,7 @@ case_gl_impl_discovery() {
   gl_run "$dir" "$root/bin/find-implementation-work.sh"
   expect_rc 0
   expect_jq '.ready | map(.number)' '[4,5,6,7,8]'
-  expect_jq '.plan_selection | map(.approval.reason)' '["no-plan","plan-after-approval","closed-after-approval","approval-unreadable","plan-edit-unreadable"]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["no-plan","build-not-supported","closed-after-approval","approval-unreadable","approval-comment-missing"]'
   expect_jq '.plan_selection | map(.approval.covers_plan == true)' '[false,false,false,false,false]'
   gl_run "$dir" "$root/bin/find-implementation-work.sh" --issue 9
   expect_rc 0
@@ -22623,7 +22630,8 @@ gl_work_repo() {
 
 # gl-floor — merge-floor.sh, unchanged, holds an otherwise good GitLab merge request on the plan
 # binding alone, and with --dependabot on the author alone. With a Maintainer's plan-approved label
-# the binding hold is the unreadable plan edit state; with a Reporter's it is the untrusted label.
+# and approval comment the binding hold is build-not-supported; without the comment it is
+# approval-comment-missing; with a Reporter's label it is the untrusted label.
 # mutant:721-floor-author — the change carries no author login.
 # mutant:722-floor-none-counts — any association but MISSING counts, so the Reporter label is not held on.
 case_gl_floor() {
@@ -22637,6 +22645,7 @@ case_gl_floor() {
   gl_array "$(gl_issue 12 '["plan-approved","pr-open"]' "$(gl_alice)")" > "$dir/issues.json"
   gl_array "$(gl_note 1201 "$(gl_bob)" '<!-- planner-plan -->\nthe plan' 2026-01-02T10:00:00Z)" \
     "$(gl_note 1202 "$(gl_bob)" "<!-- verifier-verdict -->\\n<!-- verifier-verdict-branch: claude/12-thing -->\\n$vline" 2026-01-04T10:00:00Z)" > "$dir/notes-12.json"
+  gl_also "$dir" 12 "$(gl_said 1203 "$(gl_bob)" "approve $(gl_link 12)" 2026-01-03T00:00:00Z)"
   gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-03T00:00:00Z)" > "$dir/label-events-12.json"
   gl_repo="$dir/work"
   gl_forge="gitlab"
@@ -22644,7 +22653,7 @@ case_gl_floor() {
   gl_run "$dir" "$root/bin/merge-floor.sh" 5
   expect_rc 1
   expect_floor_first 'floor=hold'
-  expect_floor_line 'fail=binding plan binding unknown after one retry: plan-edit-unreadable'
+  expect_floor_line 'fail=binding plan binding: build-not-supported'
   expect_floor_count 'fail=' 1
   expect_floor_line 'ci=green'
   gl_run "$dir" "$root/bin/merge-floor.sh" 6 --dependabot
@@ -22657,6 +22666,12 @@ case_gl_floor() {
   expect_rc 1
   expect_floor_first 'floor=hold'
   expect_floor_line 'fail=binding plan binding: approval-label-untrusted'
+  expect_floor_count 'fail=' 1
+  gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-03T00:00:00Z)" > "$dir/label-events-12.json"
+  jq -c '[ .[] | select(.id != 1203) ]' "$dir/notes-12.json" > "$dir/notes.tmp" && mv "$dir/notes.tmp" "$dir/notes-12.json"
+  gl_run "$dir" "$root/bin/merge-floor.sh" 5
+  expect_rc 1
+  expect_floor_line 'fail=binding plan binding: approval-comment-missing'
   expect_floor_count 'fail=' 1
   gl_repo=""
   gl_forge=""
@@ -22995,6 +23010,13 @@ case "$4 $path" in
   "GET projects/:id/labels?"*) [ -f "$d/other-label" ] || second=1 ;;
 esac
 [ "$second" -eq 0 ] || exec "$d/w/glab" api "$path" "${@:3}"
+# A note of an issue the second fake made is deleted there, unless DIR/w/keep-deleted.
+case "$4 $2" in
+  "DELETE $p/issues/1"[0-9][0-9]"/notes/"*)
+    rest="${2#"$p/issues/"}"
+    file="$d/w/notes-${rest%%/*}.json"
+    [ -f "$d/w/keep-deleted" ] || { jq -c --arg id "${rest##*/}" 'map(select((.id | tostring) != $id))' "$file" >"$file.new" && mv "$file.new" "$file"; } ;;
+esac
 case "$4 $2" in
   "GET $p") echo '{"path_with_namespace":"secretgroup/secretproject","default_branch":"main"}' ;;
   "POST $p/issues")
@@ -23144,7 +23166,8 @@ case_gl_live_writes() {
   for probe in write-label-ensure write-issue-create write-plan-comment probe-q3-edit write-label-add-remove \
       probe-q3-events write-unknown-label probe-q1-raw-command probe-q2-comment probe-q2-create \
       probe-q4-unknown-label-created write-issue-close probe-b1-body-line probe-b4-no-mention seed-change \
-      probe-a1-never-edited probe-a2-reaction probe-a3-edit probe-a4-approval-bytes probe-a5-label-line; do
+      probe-a1-never-edited probe-a2-reaction probe-a3-edit probe-a4-approval-bytes probe-a5-label-line \
+      probe-a6-approval-gate; do
     gl_line "  PASS  $probe"
   done
   gl_line '  note  probe-a1: REST updated_at equals created_at: yes'
@@ -23226,6 +23249,8 @@ gl_marked() {
 # mutant:733-live-a5-label — A5 passes although no label was added.
 # mutant:733-live-a5-body — A5 passes a stored /label line.
 # mutant:733-live-a-no-ref — the probes run although the plan comment gave no link.
+# mutant:733r-live-a6-approved — A6 passes although the approval did not count.
+# mutant:733r-live-a6-deleted — A6 passes although a deleted approval still counts.
 case_gl_live_approval() {
   local dir; dir="$(mk_fixture gl-live-approval)"
   local a1="  FAIL  probe-a1-never-edited — a comment nobody edited has an editor, or comment-updated did not print its creation time"
@@ -23246,6 +23271,9 @@ case_gl_live_approval() {
   gl_marked "$dir" autolink "  FAIL  probe-a4-approval-bytes — approve and the plan's link did not read back byte for byte"
   gl_marked "$dir" inert-commands "$a5"
   gl_marked "$dir" keep-commands "$a5"
+  local a6="  FAIL  probe-a6-approval-gate — an approval did not read build-not-supported, or still counted after its comment was deleted: do not merge"
+  gl_marked "$dir" autolink "$a6"
+  gl_marked "$dir" keep-deleted "$a6"
   # Every issue read fails, so issue comment posts no plan, while a raw note can still be posted.
   printf '403\n' > "$dir/w/reject-issue"
   gl_probe "$dir" 'null'
@@ -24575,9 +24603,9 @@ case_gl_updated_bad() {
 }
 
 # gl-updated-path-closed — comment-updated answers for a GitLab plan comment, and
-# find-implementation-work.sh still reports no plan as covered and sends no query: it reads a comment
-# id from a #issuecomment- url only.
-# mutant:733-updated-note-id — the script reads the comment id of a #note_ url too.
+# find-implementation-work.sh still reports no plan as covered. With no approval comment it sends
+# no query.
+# mutant:733r-missing-continues — with no approval the plan is judged as if it were approved.
 case_gl_updated_path_closed() {
   local dir; dir="$(mk_fixture gl-updated-path-closed)"
   gl_buckets "$dir"
@@ -24587,7 +24615,7 @@ case_gl_updated_path_closed() {
   expect_rc 0
   expect_jq '.plan_selection | map(.number)' '[13,14]'
   expect_jq '.plan_selection | map(.approval.covers_plan == true)' '[false,false]'
-  expect_jq '.plan_selection[0] | [.approval.covers_plan, .approval.reason, .binding_line]' '[null,"plan-edit-unreadable",null]'
+  expect_jq '.plan_selection[0] | [.approval.covers_plan, .approval.reason, .binding_line]' '[false,"approval-comment-missing",null]'
   if grep -qF -- '<api><graphql>' "$dir/.glab-calls"; then __ok=0; __why="${__why}a query was sent\n"; fi
   gl_only_gets "$dir"
 }
@@ -25322,17 +25350,16 @@ case_gl_approval_untrusted() {
 
 # gl-approval-readded — the newest addition decides. #1: a Maintainer adds, the label is removed, a
 # Reporter adds again. #2: the reverse. #3: both add in the same second. #4: a Reporter, then a
-# Maintainer, then a Reporter. The history holds counted additions only, and approved_at names the
-# newest of them.
+# Maintainer, then a Reporter. Each has a Maintainer's approval comment, so where the label rule
+# passes (#2) only the gate is left; elsewhere the comment is not judged, and approved_at is null.
 # mutant:722-tie-counts — an uncounted add in the same second as a counted one is passed over.
 # mutant:722-any-trusted-add — any counted addition is enough.
-# mutant:722-history-keeps-uncounted — every addition goes on into $events.
 # mutant:722-oldest-uncounted — the oldest uncounted addition is compared.
-# mutant:722-approved-dropped — approved_at is emptied when the label is untrusted.
 # mutant:722-any-uncounted-add — any uncounted addition blocks, however old.
 case_gl_approval_readded() {
-  local dir; dir="$(mk_fixture gl-approval-readded)"
+  local dir n; dir="$(mk_fixture gl-approval-readded)"
   gl_approval_fixture "$dir" 1 2 3 4
+  for n in 1 2 3 4; do gl_approve "$dir" "$n"; done
   gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-03T00:00:00Z)" \
     "$(gl_label_event 2 remove plan-approved bob 2026-01-04T00:00:00Z)" \
     "$(gl_label_event 3 add plan-approved dave 2026-01-05T00:00:00Z)" > "$dir/label-events-1.json"
@@ -25346,12 +25373,10 @@ case_gl_approval_readded() {
     "$(gl_label_event 11 add plan-approved dave 2026-01-05T00:00:00Z)" > "$dir/label-events-4.json"
   gl_impl "$dir"
   expect_rc 0
-  expect_jq '.plan_selection | map(.approval.reason)' '["approval-label-untrusted","plan-edit-unreadable","approval-label-untrusted","approval-label-untrusted"]'
-  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,null,false,false]'
-  expect_jq '.plan_selection | map(.approval.approved_at)' '["2026-01-03T00:00:00Z","2026-01-05T00:00:00Z","2026-01-03T00:00:00Z","2026-01-04T00:00:00Z"]'
-  expect_jq '.plan_selection | map(.approval.approved_by)' '["bob","bob","bob","bob"]'
-  expect_jq '.plan_selection[0].approval.approved_at_history' '[{"approved_at":"2026-01-03T00:00:00Z","approved_by":"bob","binding_line":null}]'
-  expect_jq '.plan_selection | map(.approval.approved_at_history | map(.approved_by))' '[["bob"],["bob"],["bob"],["bob"]]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["approval-label-untrusted","build-not-supported","approval-label-untrusted","approval-label-untrusted"]'
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false,false,false]'
+  expect_jq '.plan_selection | map(.approval.approved_at)' '[null,"2026-01-03T10:00:00Z",null,null]'
+  expect_jq '.plan_selection | map(.approval.approved_at_history | length)' '[0,1,0,0]'
   expect_jq '.plan_selection | map(.untrusted_approval_labels | map(.createdAt[8:10]))' '[["05"],["03"],["03"],["05","03"]]'
   expect_jq '.counts.approval_label_untrusted' '3'
   gl_only_gets "$dir"
@@ -25383,8 +25408,9 @@ case_gl_approval_role_changed() {
   local dir; dir="$(mk_fixture gl-approval-role-changed)"
   gl_approval_fixture "$dir" 1
   gl_array "$(gl_label_event 1 add plan-approved carol 2026-01-03T00:00:00Z)" > "$dir/label-events-1.json"
+  gl_approve "$dir" 1
   gl_impl "$dir"
-  expect_jq '.plan_selection[0].approval.reason' '"plan-edit-unreadable"'
+  expect_jq '.plan_selection[0].approval.reason' '"build-not-supported"'
   gl_array "$(gl_member 1 50)" "$(gl_member 2 40)" "$(gl_member 3 20)" > "$dir/members.json"
   gl_impl "$dir"
   expect_jq '.plan_selection[0].approval.reason' '"approval-label-untrusted"'
@@ -25418,7 +25444,8 @@ case_gl_approval_fresh() {
 
 # gl-approval-renamed — what the rule cannot see. A Maintainer added another label (id 77) that was
 # then renamed to plan-approved: the event shows the present name, so it passes the label rule. The
-# issue is still not released, and no comment carries an edit flag or time that would let it be.
+# issue is still not released: it has no approval comment. No comment carries an edit flag or time
+# either.
 # mutant:722-created-edit-false-renamed — every comment carries includesCreatedEdit: false.
 # mutant:722-comment-updated-at — every comment carries an edit time.
 case_gl_approval_renamed() {
@@ -25428,9 +25455,8 @@ case_gl_approval_renamed() {
   gl_impl "$dir"
   expect_rc 0
   expect_jq '.plan_selection[0].untrusted_approval_labels' '[]'
-  expect_jq '.plan_selection[0].approval.approved_by' '"bob"'
-  expect_jq '.plan_selection[0].approval.covers_plan' 'null'
-  expect_jq '.plan_selection[0].approval.reason' '"plan-edit-unreadable"'
+  expect_jq '.plan_selection[0].approval.covers_plan' 'false'
+  expect_jq '.plan_selection[0].approval.reason' '"approval-comment-missing"'
   expect_jq '.plan_selection[0].binding_line' 'null'
   gl "$dir" issue view 1 --json comments
   expect_rc 0
@@ -25528,6 +25554,574 @@ case_gl_labels_unproven() {
   expect_rc 0
   expect_jq '.counts.labels_unproven' 'true'
   gl_only_gets "$dir"
+}
+
+# ---------------------------------------------------------------------------------------------
+# Part 20, the approval comment (#733): the rule of find-implementation-work.sh, find-planning-work.sh
+# and harness-status.sh off GitHub. gl-comment-github runs the same three scripts on the GitHub side.
+
+# gl_link N — the url of issue N's plan comment, note N01.
+gl_link() { printf 'https://gitlab.com/o/r/-/issues/%s#note_%s01' "$1" "$1"; }
+
+# gl_said ID AUTHOR_JSON BODY CREATED [EDITED] — one note; BODY is raw text. With EDITED the note
+# was edited at that time by its author.
+gl_said() {
+  jq -nc --argjson id "$1" --argjson a "$2" --arg b "$3" --arg at "$4" --arg ed "${5:-}" \
+    '{id: $id, author: $a, body: $b, created_at: $at, system: false}
+     + (if $ed == "" then {} else {updated_at: $ed, last_edited_at: $ed, editor: $a.id} end)'
+}
+
+# gl_also DIR N NOTE... — adds the notes to notes-N.json.
+gl_also() {
+  local file="$1/notes-$2.json"
+  shift 2
+  printf '%s\n' "$@" | jq -c -s '.' > "$file.add"
+  jq -c -s '.[0] + .[1]' "$file" "$file.add" > "$file.new" && mv "$file.new" "$file"
+  rm -f "${file:?}.add"
+}
+
+# gl_approve DIR N — a Maintainer's approval of issue N's plan, note N02.
+gl_approve() {
+  gl_also "$1" "$2" "$(gl_said "${2}02" "$(gl_bob)" "approve $(gl_link "$2")" 2026-01-03T10:00:00Z)"
+}
+
+# gl_touch DIR N ID TIME — note ID of issue N was edited at TIME.
+gl_touch() {
+  local file="$1/notes-$2.json"
+  jq -c --argjson id "$3" --arg at "$4" \
+    'map(if .id == $id then . + {updated_at: $at, last_edited_at: $at, editor: 2} else . end)' \
+    "$file" > "$file.new" && mv "$file.new" "$file"
+}
+
+# gl_rule_fixture DIR N... — gl_approval_fixture, each issue's label added by a Maintainer after
+# its plan.
+gl_rule_fixture() {
+  local dir="$1" n
+  gl_approval_fixture "$@"
+  shift
+  for n in "$@"; do
+    gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-02T11:00:00Z)" > "$dir/label-events-$n.json"
+  done
+}
+
+# gl_url_form DIR N — issue N's web_url takes the work_items form.
+gl_url_form() {
+  jq -c --argjson n "$2" 'map(if .iid == $n then .web_url |= sub("/-/issues/"; "/-/work_items/") else . end)' \
+    "$1/issues.json" > "$1/issues.new" && mv "$1/issues.new" "$1/issues.json"
+}
+
+# gl-comment-form — one comment on each issue. #1 to #5 approve: both capitals, the /-/work_items/
+# form of the link, outer whitespace, and a plan whose own url has the work_items form. No other
+# form does; a near miss is listed where the first word is approve or approved.
+# mutant:733r-form-contains — a body that only holds the line approves.
+# mutant:733r-form-untrimmed — outer whitespace is not trimmed.
+# mutant:733r-form-no-trailing-trim — only leading whitespace is trimmed.
+# mutant:733r-form-no-work-items — the work_items form of the link is not accepted.
+# mutant:733r-form-no-issues — the issues form is not accepted for a work_items plan url.
+# mutant:733r-form-no-capital — `Approve` is not accepted.
+# mutant:733r-form-any-case — the line is compared ignoring case.
+# mutant:733r-near-anywhere — approve anywhere in the text is a near miss.
+# mutant:733r-near-dropped — near misses are not listed.
+# mutant:733r-near-exact — an approval is listed as a near miss too.
+# mutant:733r-uncounted-no-warn — no warn line for a comment that did not count.
+# mutant:733r-uncounted-not-counted — counts.uncounted_approvals stays 0.
+# mutant:733r-form-trims-zero-width — a zero-width space is trimmed too.
+case_gl_comment_form() {
+  local dir n at=2026-01-03T10:00:00Z; dir="$(mk_fixture gl-comment-form)"
+  gl_rule_fixture "$dir" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19
+  gl_url_form "$dir" 5
+  gl_also "$dir" 1 "$(gl_said 102 "$(gl_bob)" "approve $(gl_link 1)" "$at")"
+  gl_also "$dir" 2 "$(gl_said 202 "$(gl_bob)" "Approve $(gl_link 2)" "$at")"
+  gl_also "$dir" 3 "$(gl_said 302 "$(gl_bob)" 'approve https://gitlab.com/o/r/-/work_items/3#note_301' "$at")"
+  gl_also "$dir" 4 "$(gl_said 402 "$(gl_bob)" $'\n\n  \tapprove '"$(gl_link 4)"$' \r\n\n' "$at")"
+  gl_also "$dir" 5 "$(gl_said 502 "$(gl_bob)" "approve $(gl_link 5)" "$at")"
+  gl_also "$dir" 6 "$(gl_said 602 "$(gl_bob)" "> approve $(gl_link 6)" "$at")"
+  gl_also "$dir" 7 "$(gl_said 702 "$(gl_bob)" "\`approve $(gl_link 7)\`" "$at")"
+  gl_also "$dir" 8 "$(gl_said 802 "$(gl_bob)" $'```\napprove '"$(gl_link 8)"$'\n```' "$at")"
+  gl_also "$dir" 9 "$(gl_said 902 "$(gl_bob)" "I approve $(gl_link 9)" "$at")"
+  gl_also "$dir" 10 "$(gl_said 1002 "$(gl_bob)" "approve $(gl_link 10)"$'\nthanks' "$at")"
+  gl_also "$dir" 11 "$(gl_said 1102 "$(gl_bob)" "approve https://gitlab.com/o/r/-/issues/11#note_1103" "$at")"
+  gl_also "$dir" 12 "$(gl_said 1202 "$(gl_bob)" "approve $(gl_link 1)" "$at")"
+  gl_also "$dir" 13 "$(gl_said 1302 "$(gl_bob)" 'approve https://gitlab.com/o/r/-/issues/13?x=1#note_1301' "$at")"
+  gl_also "$dir" 14 "$(gl_said 1402 "$(gl_bob)" "approve [plan]($(gl_link 14))" "$at")"
+  gl_also "$dir" 15 "$(gl_said 1502 "$(gl_bob)" $'approve\r'"$(gl_link 15)" "$at")"
+  gl_also "$dir" 16 "$(gl_said 1602 "$(gl_bob)" 'approve' "$at")"
+  gl_also "$dir" 17 "$(gl_said 1702 "$(gl_bob)" "approve  $(gl_link 17)" "$at")"
+  gl_also "$dir" 18 "$(gl_said 1802 "$(gl_bob)" $'\342\200\213approve '"$(gl_link 18)" "$at")"
+  gl_also "$dir" 19 "$(gl_said 1902 "$(gl_bob)" "APPROVE $(gl_link 19)" "$at")"
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '[.plan_selection[] | select(.approval.reason == "build-not-supported") | .number]' '[1,2,3,4,5]'
+  expect_jq '[.plan_selection[] | select(.approval.reason == "approval-comment-missing") | .number]' '[6,7,8,9,10,11,12,13,14,15,16,17,18,19]'
+  expect_jq '[.plan_selection[] | select(.uncounted_approvals != []) | .number]' '[10,11,12,13,14,15,16,17,19]'
+  expect_jq '[.plan_selection[] | .uncounted_approvals[] | .why] | unique' '["not-exact"]'
+  expect_jq '.counts.uncounted_approvals' '9'
+  expect_warn_count 'approval not counted, by bob/MEMBER (' 9
+  # Another comment's link (#11) and another plan's (#12) are attempts, not decisions.
+  expect_jq '[.plan_selection[10, 11].trusted_post_plan]' '[[],[]]'
+  expect_err "issue #6: no approval comment for this plan — to approve, a maintainer posts a comment that holds only: approve $(gl_link 6)"
+  expect_err "issue #1: the plan is approved, but building is not supported on this backend yet"
+  gl_only_gets "$dir"
+}
+
+# gl-comment-who — #1 only a Reporter's exact line; #2 an approval before the plan; #3 one in the
+# plan's own second; #4 a Reporter's line before the plan; #5 a Reporter's and a Maintainer's; #6 a
+# Developer's.
+# mutant:733r-who-anyone — anyone's exact line approves.
+# mutant:733r-who-untrusted-missing — an untrusted line reads as no comment at all.
+# mutant:733r-who-before-plan — a comment before the plan approves.
+# mutant:733r-who-plan-tie — a comment in the plan's own second approves.
+# mutant:733r-who-untrusted-before-plan — an untrusted line before the plan is listed.
+case_gl_comment_who() {
+  local dir at=2026-01-03T10:00:00Z; dir="$(mk_fixture gl-comment-who)"
+  gl_rule_fixture "$dir" 1 2 3 4 5 6
+  gl_also "$dir" 1 "$(gl_said 102 "$(gl_dave)" "approve $(gl_link 1)" "$at")"
+  gl_also "$dir" 2 "$(gl_said 202 "$(gl_bob)" "approve $(gl_link 2)" 2026-01-01T10:00:00Z)"
+  gl_also "$dir" 3 "$(gl_said 302 "$(gl_bob)" "approve $(gl_link 3)" 2026-01-02T10:00:00Z)"
+  gl_also "$dir" 4 "$(gl_said 402 "$(gl_dave)" "approve $(gl_link 4)" 2026-01-01T10:00:00Z)"
+  gl_also "$dir" 5 "$(gl_said 502 "$(gl_bob)" "approve $(gl_link 5)" "$at")" \
+    "$(gl_said 503 "$(gl_dave)" "approve $(gl_link 5)" 2026-01-04T10:00:00Z)"
+  gl_also "$dir" 6 "$(gl_said 602 "$(gl_carol)" "approve $(gl_link 6)" "$at")"
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.reason)' '["approval-comment-untrusted","approval-comment-missing","approval-comment-missing","approval-comment-missing","build-not-supported","build-not-supported"]'
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false,false,false,false,false]'
+  expect_jq '.plan_selection | map(.approval.approved_by)' '[null,null,null,null,"bob","carol"]'
+  expect_jq '.plan_selection[0].uncounted_approvals' '[{"author":"dave","association":"NONE","createdAt":"2026-01-03T10:00:00Z","url":"https://gitlab.com/o/r/-/issues/1#note_102","why":"untrusted"}]'
+  expect_jq '.plan_selection | map(.uncounted_approvals | map(.why))' '[["untrusted"],[],[],[],["untrusted"],[]]'
+  expect_err "issue #1: only an untrusted author posted the approval of this plan"
+  expect_err "issue #1: approval not counted, by dave/NONE (2026-01-03T10:00:00Z, https://gitlab.com/o/r/-/issues/1#note_102): untrusted"
+  gl_only_gets "$dir"
+}
+
+# gl-comment-withdraw — an approval at 2026-01-03 and, on each issue, one comment about taking it
+# back. #1 before the approval; #2 in its second; #3 after it; #4 a Reporter's, after; #5 with
+# capital and prose; #6 quoted; #7 withdrawn and approved again; #8 the word not at the start; #9
+# an edited approval, then withdrawn; #10 a withdrawal before the approval and another after it.
+# mutant:733r-withdraw-oldest — the oldest withdrawal is the one compared.
+# mutant:733r-withdraw-any-age — any withdrawal takes the approval back.
+# mutant:733r-withdraw-tie — a withdrawal in the approval's second does not count.
+# mutant:733r-withdraw-anyone — anyone's withdrawal counts.
+# mutant:733r-withdraw-case — `Withdraw` does not count.
+# mutant:733r-withdraw-anywhere — the word counts anywhere in the text.
+# mutant:733r-withdraw-after-edit — the edit state is judged before the withdrawal.
+# mutant:733r-withdraw-unlisted — a withdrawn approval is not listed.
+case_gl_comment_withdraw() {
+  local dir n later=2026-01-04T10:00:00Z; dir="$(mk_fixture gl-comment-withdraw)"
+  gl_rule_fixture "$dir" 1 2 3 4 5 6 7 8 9 10
+  for n in 1 2 3 4 5 6 7 8 10; do gl_approve "$dir" "$n"; done
+  gl_also "$dir" 1 "$(gl_said 103 "$(gl_bob)" 'withdraw' 2026-01-02T12:00:00Z)"
+  gl_also "$dir" 2 "$(gl_said 203 "$(gl_bob)" 'withdraw' 2026-01-03T10:00:00Z)"
+  gl_also "$dir" 3 "$(gl_said 303 "$(gl_carol)" 'withdraw' "$later")"
+  gl_also "$dir" 4 "$(gl_said 403 "$(gl_dave)" 'withdraw' "$later")"
+  gl_also "$dir" 5 "$(gl_said 503 "$(gl_bob)" $'  Withdraw: the plan misses the tests.\nPlease revise.' "$later")"
+  gl_also "$dir" 6 "$(gl_said 603 "$(gl_bob)" '> withdraw' "$later")"
+  gl_also "$dir" 7 "$(gl_said 703 "$(gl_bob)" 'withdraw' "$later")" \
+    "$(gl_said 704 "$(gl_carol)" "approve $(gl_link 7)" 2026-01-05T10:00:00Z)"
+  gl_also "$dir" 8 "$(gl_said 803 "$(gl_bob)" 'please withdraw' "$later")"
+  gl_also "$dir" 9 "$(gl_said 902 "$(gl_bob)" "approve $(gl_link 9)" 2026-01-03T10:00:00Z 2026-01-03T12:00:00Z)" \
+    "$(gl_said 903 "$(gl_bob)" 'withdraw' "$later")"
+  gl_also "$dir" 10 "$(gl_said 1003 "$(gl_bob)" 'withdraw' 2026-01-02T12:00:00Z)" \
+    "$(gl_said 1004 "$(gl_bob)" 'withdraw' "$later")"
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '[.plan_selection[] | select(.approval.reason == "build-not-supported") | .number]' '[1,4,6,7,8]'
+  expect_jq '[.plan_selection[] | select(.approval.reason == "approval-withdrawn") | .number]' '[2,3,5,9,10]'
+  expect_jq '.plan_selection | map(.approval.covers_plan) | unique' '[false]'
+  expect_jq '.plan_selection[2].uncounted_approvals' '[{"author":"bob","association":"MEMBER","createdAt":"2026-01-03T10:00:00Z","url":"https://gitlab.com/o/r/-/issues/3#note_302","why":"withdrawn"}]'
+  expect_jq '.plan_selection[8].uncounted_approvals | map(.why)' '["withdrawn"]'
+  expect_jq '.plan_selection[6].approval | [.approved_at, .approved_by]' '["2026-01-05T10:00:00Z","carol"]'
+  expect_jq '.plan_selection[6].approval.approved_at_history | map(.approved_at)' '["2026-01-05T10:00:00Z","2026-01-03T10:00:00Z"]'
+  expect_jq '.plan_selection[6].uncounted_approvals' '[]'
+  expect_err "issue #3: the approval was withdrawn"
+  gl_only_gets "$dir"
+}
+
+# gl-comment-edited — #1 an older approval unedited, the newest edited; #2 the only approval
+# edited; #3 an older one edited, the newest unedited; #4 and #5 two approvals in one second, the
+# first or the second of them edited.
+# mutant:733r-edit-ignored — an edited approval reads as unedited.
+# mutant:733r-edit-older-stands-in — the newest unedited approval decides.
+# mutant:733r-edit-tie-first — of two newest approvals the first decides.
+# mutant:733r-edit-tie-last — of two newest approvals the last decides.
+# mutant:733r-edit-history-keeps — an edited approval stays in the history.
+# mutant:733r-left-out-exact-checked — an older approval that was edited is checked as a decision.
+case_gl_comment_edited() {
+  local dir old=2026-01-03T10:00:00Z new=2026-01-04T10:00:00Z ed=2026-01-05T10:00:00Z
+  dir="$(mk_fixture gl-comment-edited)"
+  gl_rule_fixture "$dir" 1 2 3 4 5
+  gl_also "$dir" 1 "$(gl_said 102 "$(gl_bob)" "approve $(gl_link 1)" "$old")" \
+    "$(gl_said 103 "$(gl_carol)" "approve $(gl_link 1)" "$new" "$ed")"
+  gl_also "$dir" 2 "$(gl_said 202 "$(gl_bob)" "approve $(gl_link 2)" "$old" "$ed")"
+  gl_also "$dir" 3 "$(gl_said 302 "$(gl_bob)" "approve $(gl_link 3)" "$old" "$ed")" \
+    "$(gl_said 303 "$(gl_carol)" "approve $(gl_link 3)" "$new")"
+  gl_also "$dir" 4 "$(gl_said 402 "$(gl_bob)" "approve $(gl_link 4)" "$old" "$ed")" \
+    "$(gl_said 403 "$(gl_carol)" "approve $(gl_link 4)" "$old")"
+  gl_also "$dir" 5 "$(gl_said 502 "$(gl_bob)" "approve $(gl_link 5)" "$old")" \
+    "$(gl_said 503 "$(gl_carol)" "approve $(gl_link 5)" "$old" "$ed")"
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.reason)' '["approval-comment-edited","approval-comment-edited","build-not-supported","approval-comment-edited","approval-comment-edited"]'
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false,false,false,false]'
+  expect_jq '.plan_selection | map(.approval.approved_at_history | map(.approved_by))' '[["bob"],[],["carol"],["carol"],["bob"]]'
+  expect_jq '.plan_selection[0].approval | [.approved_at, .approved_by]' "[\"$old\",\"bob\"]"
+  expect_jq '.plan_selection[1].approval | [.approved_at, .approved_by]' '[null,null]'
+  expect_jq '.plan_selection | map(.uncounted_approvals | map(.why))' '[["edited"],["edited"],["edited"],["edited"],["edited"]]'
+  expect_jq '.plan_selection[0].uncounted_approvals[0].author' '"carol"'
+  expect_err "issue #1: the newest approval comment was edited"
+  gl_only_gets "$dir"
+}
+
+# gl-comment-unreadable — the query for the edit time fails.
+# mutant:733r-unreadable-ok — an unreadable edit time reads as unedited.
+# mutant:733r-unreadable-edited — an unreadable edit time reads as edited.
+case_gl_comment_unreadable() {
+  local dir; dir="$(mk_fixture gl-comment-unreadable)"
+  gl_rule_fixture "$dir" 1
+  gl_approve "$dir" 1
+  printf '503\n' > "$dir/reject-graphql"
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection[0].approval | [.covers_plan, .reason, .approved_at, .approved_at_history]' '[null,"approval-comment-unreadable",null,[]]'
+  expect_jq '.plan_selection[0].binding_line' 'null'
+  expect_jq '.plan_selection[0].uncounted_approvals | map(.why)' '["edit-unreadable"]'
+  expect_err "issue #1: could not read the approval comment's edit time"
+  gl_only_gets "$dir"
+}
+
+# gl-comment-ties — an approval at 2026-01-03T10:00:00Z. #1 to #3 the plan edited before it, in its
+# second and after it; #4 a decision comment never edited; #5 to #7 one edited in its second, after
+# it and before it; #8 a decision comment posted in its second; #9 and #10 a close in its second
+# and before it.
+# mutant:733r-tie-plan-edit — a plan edit in the approval's second is covered.
+# mutant:733r-tie-decision-edit — a decision edit in the approval's second is covered.
+# mutant:733r-tie-covered — a comment posted in the approval's second is covered.
+# mutant:733r-close-off-github — a close is looked at on GitHub only.
+# mutant:720-created-edit-false — every comment carries includesCreatedEdit: false.
+case_gl_comment_ties() {
+  local dir n before=2026-01-02T12:00:00Z at=2026-01-03T10:00:00Z after=2026-01-04T10:00:00Z
+  dir="$(mk_fixture gl-comment-ties)"
+  gl_rule_fixture "$dir" 1 2 3 4 5 6 7 8 9 10
+  for n in 1 2 3 4 5 6 7 8 9 10; do gl_approve "$dir" "$n"; done
+  gl_touch "$dir" 1 101 "$before"
+  gl_touch "$dir" 2 201 "$at"
+  gl_touch "$dir" 3 301 "$after"
+  gl_also "$dir" 4 "$(gl_said 403 "$(gl_carol)" 'use the v2 call' "$before")"
+  gl_also "$dir" 5 "$(gl_said 503 "$(gl_carol)" 'use the v2 call' "$before" "$at")"
+  gl_also "$dir" 6 "$(gl_said 603 "$(gl_carol)" 'use the v2 call' "$before" "$after")"
+  gl_also "$dir" 7 "$(gl_said 703 "$(gl_carol)" 'use the v2 call' "$before" 2026-01-02T13:00:00Z)"
+  gl_also "$dir" 8 "$(gl_said 803 "$(gl_carol)" 'use the v2 call' "$at")"
+  gl_array "$(gl_state_event 1 closed bob "$at")" > "$dir/state-events-9.json"
+  gl_array "$(gl_state_event 1 closed bob "$before")" > "$dir/state-events-10.json"
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.reason)' '["build-not-supported","plan-edited-after-approval","plan-edited-after-approval","build-not-supported","decision-edited-after-approval","decision-edited-after-approval","build-not-supported","build-not-supported","closed-after-approval","build-not-supported"]'
+  expect_jq '.plan_selection | map(.trusted_post_plan[].covered_by_approval)' '[true,false,false,true,false]'
+  expect_jq '.counts | [.plan_edited_after_approval, .decision_edited_after_approval, .closed_after_approval, .post_approval_comments]' '[2,2,1,1]'
+  expect_err "issue #2: plan comment was edited ($at) after the approval comment ($at)"
+  expect_err "issue #5: trusted decision comment by carol (https://gitlab.com/o/r/-/issues/5#note_503) was edited ($at) after the approval comment ($at)"
+  expect_err "issue #8: trusted comment by carol ($at) was posted after the approval comment (approved-at=$at)"
+  expect_err "issue #9: issue was closed ($at) at or after its newest approval comment ($at)"
+  gl_only_gets "$dir"
+}
+
+# gl-comment-label — each issue has a valid approval comment. #1 the label is gone; #2 a
+# Maintainer added it and then a Reporter did; #3 no event adds it. The comments are not judged, and
+# nothing of the label's events is published as an approval.
+# mutant:733r-label-time-kept — approved_at and the history keep the label's time.
+case_gl_comment_label() {
+  local dir; dir="$(mk_fixture gl-comment-label)"
+  gl_rule_fixture "$dir" 1 2 3
+  gl_approve "$dir" 1
+  gl_approve "$dir" 2
+  gl_approve "$dir" 3
+  gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-02T11:00:00Z)" \
+    "$(gl_label_event 2 add plan-approved dave 2026-01-04T00:00:00Z)" > "$dir/label-events-2.json"
+  gl_array > "$dir/label-events-3.json"
+  jq -c 'map(if .iid == 1 then .labels = [] else . end)' "$dir/issues.json" > "$dir/issues.new" && mv "$dir/issues.new" "$dir/issues.json"
+  gl_impl "$dir" --issue 1
+  expect_rc 0
+  expect_jq '.plan_selection[0].approval | [.reason, .approved_at, .approved_at_history]' '["approval-label-absent",null,[]]'
+  expect_jq '.plan_selection[0].uncounted_approvals' '[]'
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.number)' '[2,3]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["approval-label-untrusted","no-approval-event"]'
+  expect_jq '.plan_selection | map(.approval.approved_at)' '[null,null]'
+  expect_jq '.plan_selection | map(.approval.approved_at_history)' '[[],[]]'
+  expect_jq '.plan_selection | map(.uncounted_approvals)' '[[],[]]'
+  if grep -qF -- '<api><graphql>' "$dir/.glab-calls"; then __ok=0; __why="${__why}a query was sent\n"; fi
+  gl_only_gets "$dir"
+}
+
+# gl-comment-history — two approvals of one plan: both are in the history, newest first, and no
+# entry carries a binding line while the build gate is shut.
+# mutant:733r-gate-open — GitLab is a backend that can build.
+# mutant:733r-history-newest-only — the history holds the newest approval alone.
+case_gl_comment_history() {
+  local dir; dir="$(mk_fixture gl-comment-history)"
+  gl_rule_fixture "$dir" 1
+  gl_approve "$dir" 1
+  gl_also "$dir" 1 "$(gl_said 103 "$(gl_carol)" "approve $(gl_link 1)" 2026-01-04T10:00:00Z)"
+  gl_impl "$dir" --issue 1
+  expect_rc 0
+  expect_jq '.plan_selection[0].approval' '{"approved_at":"2026-01-04T10:00:00Z","approved_by":"carol","covers_plan":false,"reason":"build-not-supported","approved_at_history":[{"approved_at":"2026-01-04T10:00:00Z","approved_by":"carol","binding_line":null},{"approved_at":"2026-01-03T10:00:00Z","approved_by":"bob","binding_line":null}]}'
+  expect_jq '.plan_selection[0].binding_line' 'null'
+  expect_jq '.plan_selection[0].trusted_post_plan' '[]'
+  expect_jq '.counts.uncounted_approvals' '0'
+  gl_only_gets "$dir"
+}
+
+# gl-comment-excluded — unedited approvals, attempts and withdrawals are not in trusted_post_plan; a
+# longer comment that starts with approve is, and so is one of two lines.
+# mutant:733r-tpp-keeps-attempts — attempts stay in trusted_post_plan.
+# mutant:733r-tpp-keeps-withdrawals — withdrawals stay in trusted_post_plan.
+# mutant:733r-attempt-multiline — a comment of two lines is an attempt.
+# mutant:733r-attempt-long — a comment of any length is an attempt.
+# mutant:733r-attempt-case — an attempt is matched by case.
+# mutant:733r-attempt-approved — `approved` starts no attempt.
+# mutant:733r-near-marker — a comment holding a harness marker is a near miss.
+case_gl_comment_excluded() {
+  local dir; dir="$(mk_fixture gl-comment-excluded)"
+  gl_rule_fixture "$dir" 1
+  gl_approve "$dir" 1
+  gl_also "$dir" 1 "$(gl_said 103 "$(gl_carol)" 'please use the v2 call' 2026-01-02T12:00:00Z)" \
+    "$(gl_said 104 "$(gl_carol)" 'withdraw: not yet' 2026-01-02T13:00:00Z)" \
+    "$(gl_said 105 "$(gl_carol)" 'approve it' 2026-01-02T14:00:00Z)" \
+    "$(gl_said 106 "$(gl_carol)" 'approve, but change step 2' 2026-01-02T15:00:00Z)" \
+    "$(gl_said 107 "$(gl_carol)" 'approved it now' 2026-01-02T16:00:00Z)" \
+    "$(gl_said 108 "$(gl_carol)" $'approve\nthis' 2026-01-02T17:00:00Z)" \
+    "$(gl_said 109 "$(gl_carol)" 'APPROVED yes' 2026-01-02T18:00:00Z)" \
+    "$(gl_said 110 "$(gl_carol)" 'approve the <!-- harness-audit --> text' 2026-01-02T19:00:00Z)"
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection[0].trusted_post_plan | map(.url | split("#note_")[1])' '["103","106","107","108"]'
+  expect_jq '.plan_selection[0].uncounted_approvals | map(.url | split("#note_")[1])' '["109","108","107","105"]'
+  expect_jq '.plan_selection[0].approval.reason' '"build-not-supported"'
+  gl_only_gets "$dir"
+}
+
+# gl-comment-left-out — a withdrawal or an attempt that is left out of trusted_post_plan is still
+# checked for a later edit. Each issue has an approval at 2026-01-03T10:00:00Z and a Developer's
+# comment of 2026-01-02 unless said. #1 a withdrawal and #2 an attempt, edited after the approval;
+# #3 edited in the approval's second; #4 an edit time that cannot be read; #5 one of each, never
+# edited; #6 one of each, edited before the approval; #7 an attempt posted after the approval and
+# edited later.
+# mutant:733r-left-out-withdrawal-unchecked — a withdrawal is not checked for an edit.
+# mutant:733r-left-out-attempt-unchecked — an attempt is not checked for an edit.
+# mutant:733r-left-out-after-approval — one posted after the approval is checked too.
+# mutant:733r-left-out-unreadable — an unreadable edit time reads as unedited.
+# mutant:733r-left-out-not-listed — a marked one is left out of trusted_post_plan too.
+# mutant:733r-left-out-all-listed — a clean one stays in trusted_post_plan.
+case_gl_comment_left_out() {
+  local dir n before=2026-01-02T12:00:00Z at=2026-01-03T10:00:00Z after=2026-01-04T10:00:00Z
+  dir="$(mk_fixture gl-comment-left-out)"
+  gl_rule_fixture "$dir" 1 2 3 4 5 6 7
+  for n in 1 2 3 4 5 6 7; do gl_approve "$dir" "$n"; done
+  gl_also "$dir" 1 "$(gl_said 103 "$(gl_carol)" 'withdraw: v2 is wrong' "$before" "$after")"
+  gl_also "$dir" 2 "$(gl_said 203 "$(gl_carol)" 'approve v3' "$before" "$after")"
+  gl_also "$dir" 3 "$(gl_said 303 "$(gl_carol)" 'withdraw' "$before" "$at")"
+  gl_also "$dir" 4 "$(gl_said 403 "$(gl_carol)" 'withdraw' "$before" not-a-time)"
+  gl_also "$dir" 5 "$(gl_said 503 "$(gl_carol)" 'withdraw: not yet' "$before")" \
+    "$(gl_said 504 "$(gl_carol)" 'approve v3' "$before")"
+  gl_also "$dir" 6 "$(gl_said 603 "$(gl_carol)" 'withdraw: not yet' "$before" 2026-01-02T13:00:00Z)" \
+    "$(gl_said 604 "$(gl_carol)" 'approve v3' "$before" 2026-01-02T13:00:00Z)"
+  gl_also "$dir" 7 "$(gl_said 703 "$(gl_carol)" 'approve v3' "$after" 2026-01-05T10:00:00Z)"
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.reason)' '["decision-edited-after-approval","decision-edited-after-approval","decision-edited-after-approval","decision-edit-unreadable","build-not-supported","build-not-supported","build-not-supported"]'
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false,false,null,false,false,false]'
+  expect_jq '.plan_selection | map(.trusted_post_plan | map([(.url | split("#note_")[1]), .covered_by_approval, .covered_by_approval_reason]))' '[[["103",false,"decision-edited-after-approval"]],[["203",false,"decision-edited-after-approval"]],[["303",false,"decision-edited-after-approval"]],[["403",null,"decision-edit-unreadable"]],[],[],[]]'
+  expect_jq '.plan_selection[0].trusted_post_plan' '[{"author":"carol","association":"COLLABORATOR","createdAt":"2026-01-02T12:00:00Z","url":"https://gitlab.com/o/r/-/issues/1#note_103","covered_by_approval":false,"covered_by_approval_reason":"decision-edited-after-approval"}]'
+  expect_jq '.counts | [.decision_edited_after_approval, .decision_edit_unreadable, .trusted_post_plan, .post_approval_comments]' '[3,1,4,0]'
+  expect_err "issue #1: trusted decision comment by carol (https://gitlab.com/o/r/-/issues/1#note_103) was edited ($after) after the approval comment ($at)"
+  expect_err "issue #4: could not read the decision comment's updated_at (https://gitlab.com/o/r/-/issues/4#note_403)"
+  gl_only_gets "$dir"
+}
+
+# gl-comment-stub — a copy of find-implementation-work.sh beside a stub forge.sh, which can give
+# what the GitLab backend never does. Off GitHub: #1 an approval whose url holds no comment id, #2
+# an empty edit time, #3 an id that is not digits, #4 two approvals in one second, one edited and
+# one unreadable, #5 the control. On GitHub a #note_ url is no comment id.
+# mutant:733r-empty-edit-time — an empty edit time is compared as a time.
+# mutant:733r-note-id-digits — the comment id need not be digits.
+# mutant:733r-unreadable-over-edited — edited beats unreadable in one second.
+# mutant:733r-note-id-unread — a #note_ url is read off no backend.
+# mutant:733r-note-id-github — a #note_ url is read on GitHub too.
+case_gl_comment_stub() {
+  local dir n; dir="$(mk_fixture gl-comment-stub)"
+  cp "$root/bin/find-implementation-work.sh" "$dir/find-implementation-work.sh"
+  cat > "$dir/forge.sh" <<EOF
+#!$bash_bin
+d="$dir"
+echo "\$*" >> "\$d/.forge-calls"
+case "\$1 \$2" in
+  "backend ") cat "\$d/backend" ;;
+  "issue view") cat "\$d/issue-\$3.json" ;;
+  "issue list") cat "\$d/ready.json" ;;
+  "issue label-events") echo "labeled 2026-01-02T11:00:00Z bob MEMBER" ;;
+  "issue comment-updated") [ -f "\$d/updated-\$3" ] || exit 1; cat "\$d/updated-\$3" ;;
+  *) exit 1 ;;
+esac
+EOF
+  chmod +x "$dir/forge.sh"
+  # stub_issue N URL... — issue N with a plan #note_N1 and one approval at each URL.
+  stub_issue() {
+    local n="$1" url comments
+    shift
+    comments="$(jq -nc --arg u "https://gitlab.com/o/r/-/issues/$n#note_${n}1" \
+      '{body: "<!-- planner-plan -->\nplan", createdAt: "2026-01-02T10:00:00Z", author: {login: "bob"}, authorAssociation: "MEMBER", url: $u}')"
+    for url in "$@"; do
+      comments="$comments,$(jq -nc --arg b "approve https://gitlab.com/o/r/-/issues/$n#note_${n}1" --arg u "$url" \
+        '{body: $b, createdAt: "2026-01-03T10:00:00Z", author: {login: "bob"}, authorAssociation: "MEMBER", url: $u}')"
+    done
+    printf '{"number":%s,"title":"Issue %s","url":"https://example.invalid/%s","comments":[%s],"labels":[{"name":"plan-approved"}]}\n' \
+      "$n" "$n" "$n" "$comments" > "$dir/issue-$n.json"
+    printf '2026-01-02T10:00:00Z\n' > "$dir/updated-${n}1"
+  }
+  stub_issue 1 "https://gitlab.com/o/r/-/issues/1"
+  stub_issue 2 "https://gitlab.com/o/r/-/issues/2#note_22"
+  stub_issue 3 "https://gitlab.com/o/r/-/issues/3#note_3x"
+  stub_issue 4 "https://gitlab.com/o/r/-/issues/4#note_42" "https://gitlab.com/o/r/-/issues/4#note_43"
+  stub_issue 5 "https://gitlab.com/o/r/-/issues/5#note_52"
+  : > "$dir/updated-22"
+  printf '2026-01-03T10:00:00Z\n' > "$dir/updated-3x"
+  printf '2026-01-04T10:00:00Z\n' > "$dir/updated-42"
+  printf '2026-01-03T10:00:00Z\n' > "$dir/updated-52"
+  printf '[{"number":1},{"number":2},{"number":3},{"number":4},{"number":5}]\n' > "$dir/ready.json"
+  printf 'gitlab\n' > "$dir/backend"
+  run_script_at "$dir" "$dir/find-implementation-work.sh"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.reason)' '["approval-comment-unreadable","approval-comment-unreadable","approval-comment-unreadable","approval-comment-unreadable","build-not-supported"]'
+  if grep -qF -- 'comment-updated 3x' "$dir/.forge-calls"; then __ok=0; __why="${__why}an id that is not digits was looked up\n"; fi
+  printf 'github\n' > "$dir/backend"
+  rm -f "${dir:?}/.forge-calls"
+  run_script_at "$dir" "$dir/find-implementation-work.sh" --issue 5
+  expect_rc 0
+  expect_jq '.plan_selection[0].approval.reason' '"plan-edit-unreadable"'
+  expect_err "carries no #issuecomment-<id>"
+  if grep -qF -- 'comment-updated' "$dir/.forge-calls"; then __ok=0; __why="${__why}a #note_ id was looked up on GitHub\n"; fi
+}
+
+# gl-comment-fresh — a cached OWNER role for a Reporter: a batch run uses it for his approval, and
+# --issue does not.
+# mutant:733r-issue-cached — --issue keeps the role cache.
+case_gl_comment_fresh() {
+  local dir; dir="$(mk_fixture gl-comment-fresh)"
+  gl_rule_fixture "$dir" 1
+  gl_also "$dir" 1 "$(gl_said 102 "$(gl_dave)" "approve $(gl_link 1)" 2026-01-03T10:00:00Z)"
+  mkdir -m 700 "$dir/cache"
+  gl_entry "$dir/cache/gitlab-role-4.json" "$gl_scope" 4 OWNER 1
+  gl_cache="$dir/cache"
+  gl_impl "$dir"
+  expect_jq '.plan_selection[0].approval.reason' '"build-not-supported"'
+  gl_impl "$dir" --issue 1
+  expect_jq '.plan_selection[0].approval.reason' '"approval-comment-untrusted"'
+  gl_cache=""
+}
+
+# gl-comment-planning — plan-proposed issues with one comment after the plan. An approval (#1, #8 in
+# the work_items form) or an attempt (#2 the word alone, #5 another plan's link) is no feedback; a
+# longer comment (#3), a withdrawal (#4) and an approval followed by other words (#7) are. #6 a
+# Reporter's attempt and #9 one from before the plan say nothing.
+# mutant:733r-plan-attempt-feedback — an attempt is feedback.
+# mutant:733r-plan-no-warn — no warn line for an attempt that approves nothing.
+# mutant:733r-plan-warns-approval — an exact approval is warned about.
+# mutant:733r-plan-warns-before-plan — an attempt before the plan is warned about.
+case_gl_comment_planning() {
+  local dir n items="" at=2026-01-03T10:00:00Z; dir="$(mk_fixture gl-comment-planning)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  for n in 1 2 3 4 5 6 7 8 9; do
+    items="$items${items:+,}$(gl_issue "$n" '["plan-proposed"]' "$(gl_alice)")"
+    gl_array "$(gl_note "${n}01" "$(gl_bob)" '<!-- planner-plan -->\nthe plan' 2026-01-02T10:00:00Z)" > "$dir/notes-$n.json"
+  done
+  printf '[%s]\n' "$items" > "$dir/issues.json"
+  gl_approve "$dir" 1
+  gl_also "$dir" 2 "$(gl_said 202 "$(gl_bob)" 'approve' "$at")"
+  gl_also "$dir" 3 "$(gl_said 302 "$(gl_bob)" 'approve, but change step 2' "$at")"
+  gl_also "$dir" 4 "$(gl_said 402 "$(gl_bob)" 'withdraw because step 2 is wrong' "$at")"
+  gl_also "$dir" 5 "$(gl_said 502 "$(gl_bob)" "approve $(gl_link 1)" "$at")"
+  gl_also "$dir" 6 "$(gl_said 602 "$(gl_dave)" 'approve' "$at")"
+  gl_approve "$dir" 7
+  gl_also "$dir" 7 "$(gl_said 703 "$(gl_bob)" 'also rename the flag' 2026-01-04T10:00:00Z)"
+  gl_also "$dir" 8 "$(gl_said 802 "$(gl_bob)" 'approve https://gitlab.com/o/r/-/work_items/8#note_801' "$at")"
+  gl_also "$dir" 9 "$(gl_said 902 "$(gl_bob)" 'approve' 2026-01-01T10:00:00Z)"
+  gl_run "$dir" "$root/bin/find-planning-work.sh"
+  expect_rc 0
+  expect_jq '.needs_revision | map(.number)' '[3,4,7]'
+  expect_warn_count "does not approve the latest plan" 2
+  expect_err "issue #2: trusted comment by bob ($at, https://gitlab.com/o/r/-/issues/2#note_202) does not approve the latest plan, and is not counted as feedback — to approve, post a comment that holds only: approve $(gl_link 2)"
+  expect_err "issue #5: trusted comment by bob"
+  gl_only_gets "$dir"
+}
+
+# gl-comment-status — #1 approved, #2 with no approval comment, #3 with an unreadable verdict (the
+# role of the label's user cannot be read). The first two wait for a person.
+# mutant:733r-status-not-moved — the issues stay in ready_to_implement.
+# mutant:733r-status-unreadable-moved — an unknown verdict is moved too.
+# mutant:733r-status-reason — the entry carries no reason.
+case_gl_comment_status() {
+  local dir; dir="$(mk_fixture gl-comment-status)"
+  gl_rule_fixture "$dir" 1 2 3
+  gl_approve "$dir" 1
+  gl_array "$(gl_label_event 1 add plan-approved dave 2026-01-02T11:00:00Z)" > "$dir/label-events-3.json"
+  : > "$dir/reject-members-id-4"
+  gl_run "$dir" "$root/bin/harness-status.sh"
+  expect_rc 0
+  expect_jq '.waiting_on_human.approvals_not_counted' '[{"number":1,"title":"Issue 1","url":"https://gitlab.com/o/r/-/issues/1","reason":"build-not-supported"},{"number":2,"title":"Issue 2","url":"https://gitlab.com/o/r/-/issues/2","reason":"approval-comment-missing"}]'
+  expect_jq '.harness_will_handle.ready_to_implement | map(.number)' '[3]'
+  expect_jq '[.counts.ready_to_implement, .counts.approvals_not_counted, .counts.human_actions]' '[1,2,2]'
+}
+
+# gl-comment-github — the same words on GitHub. #1 an OWNER's `approve <plan url>` after the plan is
+# an ordinary post-plan comment, covered by the label. #2 the plan edited, and a comment posted and
+# edited, in the label's own second are all covered. #3 the same comment before approval is revision
+# feedback. No new key appears in any of the three outputs, and the calls are those of the label rule.
+# mutant:733r-github-comment-rule — GitHub reads the approval from comments too.
+# mutant:733r-github-excluded — GitHub leaves attempts out of trusted_post_plan.
+# mutant:733r-github-ties-strict — a GitHub edit in the label's second is after it.
+# mutant:733r-github-covered-strict — a GitHub comment in the label's second is not covered.
+# mutant:733r-github-planning — GitHub planning leaves attempts out of the feedback.
+# mutant:733r-github-keys — GitHub output carries uncounted_approvals.
+# mutant:733r-github-count — GitHub output carries counts.uncounted_approvals.
+# mutant:733r-github-status — GitHub status carries approvals_not_counted.
+case_gl_comment_github() {
+  local dir n at=2026-01-03T00:00:00Z; dir="$(mk_fixture gl-comment-github)"
+  for n in 1 2 3; do
+    cat > "$dir/issue-$n.json" <<EOF
+{"number":$n,"title":"Issue $n","url":"https://example.invalid/$n","comments":[
+  {"body":"<!-- planner-plan -->\nplan v1","createdAt":"2026-01-01T00:00:00Z","author":{"login":"owner"},"authorAssociation":"OWNER","url":"https://example.invalid/$n#issuecomment-91${n}1"},
+  {"body":"approve https://example.invalid/$n#issuecomment-91${n}1","createdAt":"2026-01-02T00:00:00Z","author":{"login":"owner"},"authorAssociation":"OWNER","url":"https://example.invalid/$n#issuecomment-91${n}2","includesCreatedEdit":false}
+],"labels":[{"name":"plan-approved"}]}
+EOF
+    printf '[{"event":"labeled","label":{"name":"plan-approved"},"created_at":"%s","actor":{"login":"owner"}}]\n' "$at" > "$dir/events-$n.json"
+    printf '{"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}\n' > "$dir/comment-91${n}1.json"
+  done
+  jq -c --arg at "$at" '.comments[1] |= (.createdAt = $at | .includesCreatedEdit = true)' "$dir/issue-2.json" > "$dir/issue.tmp" && mv "$dir/issue.tmp" "$dir/issue-2.json"
+  printf '{"created_at":"2026-01-01T00:00:00Z","updated_at":"%s"}\n' "$at" > "$dir/comment-9121.json"
+  printf '{"created_at":"%s","updated_at":"%s"}\n' "$at" "$at" > "$dir/comment-9122.json"
+  printf '[{"number":1,"title":"Issue 1","url":"https://example.invalid/1"},{"number":2,"title":"Issue 2","url":"https://example.invalid/2"}]\n' > "$dir/ready.json"
+  printf '[{"number":3}]\n' > "$dir/candidates.json"
+  printf '[]\n' > "$dir/initial.json"
+  printf '[]\n' > "$dir/rest-issues.json"
+  build_stub_gh "$dir"
+  run_implementation "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.reason)' '["covered","covered"]'
+  expect_jq '.plan_selection | map(.trusted_post_plan | map([.url[-4:], .covered_by_approval]))' '[[["9112",true]],[["9122",true]]]'
+  expect_jq '.plan_selection | map(has("uncounted_approvals"))' '[false,false]'
+  expect_jq '.counts | has("uncounted_approvals")' 'false'
+  # One label-events read and one plan edit time each, and for #2 its comment's edit time.
+  expect_api_calls "$dir" 5
+  run_planning "$dir"
+  expect_rc 0
+  expect_jq '.needs_revision | map(.number)' '[3]'
+  expect_no_err "does not approve the latest plan"
+  run_status "$dir"
+  expect_rc 0
+  expect_jq '.harness_will_handle.ready_to_implement | map(.number)' '[1,2]'
+  expect_jq '[(.waiting_on_human | has("approvals_not_counted")), (.counts | has("approvals_not_counted"))]' '[false,false]'
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -26269,6 +26863,21 @@ cases=(
   "gl-updated-times|case_gl_updated_times|#733: comment-updated: the creation time of a comment never edited, else the last edit time"
   "gl-updated-bad|case_gl_updated_bad|#733: comment-updated fails with nothing on stdout on an answer it cannot trust"
   "gl-updated-path-closed|case_gl_updated_path_closed|#733: comment-updated answers and still no GitLab plan is covered"
+  "gl-comment-form|case_gl_comment_form|#733: only the exact approval line of this plan approves"
+  "gl-comment-who|case_gl_comment_who|#733: who may approve, and only after the plan"
+  "gl-comment-withdraw|case_gl_comment_withdraw|#733: a withdrawal takes back the approvals before it"
+  "gl-comment-edited|case_gl_comment_edited|#733: an edited approval does not count, and no older one stands in"
+  "gl-comment-unreadable|case_gl_comment_unreadable|#733: an unreadable edit time reads as unknown"
+  "gl-comment-ties|case_gl_comment_ties|#733: edits and closes against the approval; a tie fails closed"
+  "gl-comment-label|case_gl_comment_label|#733: the label rule is judged before the comments"
+  "gl-comment-history|case_gl_comment_history|#733: every unedited approval, newest first, and the build gate"
+  "gl-comment-excluded|case_gl_comment_excluded|#733: words about approval are no post-plan decisions"
+  "gl-comment-left-out|case_gl_comment_left_out|#733: a comment left out of the decisions is still checked for an edit"
+  "gl-comment-stub|case_gl_comment_stub|#733: comment ids and edit times the forge cannot give"
+  "gl-comment-fresh|case_gl_comment_fresh|#733: --issue reads no role from the cache"
+  "gl-comment-planning|case_gl_comment_planning|#733: an approval attempt is not feedback"
+  "gl-comment-status|case_gl_comment_status|#733: status lists approvals that do not count as waiting on a person"
+  "gl-comment-github|case_gl_comment_github|#733: on GitHub an approval line is an ordinary comment"
   "gl-refused-approval|case_gl_refused_approval|#733: issue comment posts no text whose first word is approve or approved"
   "gl-label-list|case_gl_label_list|#721: label list: the fields, the colour and a parent group's label; an unknown field and --limit 0 exit 2"
   "gl-label-limit|case_gl_label_limit|#721: label list is paged, then cut to --limit, 30 by default"

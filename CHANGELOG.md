@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #733: on the experimental GitLab backend a plan is approved by a trusted user's unedited comment
+  `approve <plan comment link>` plus the `plan-approved` label; `withdraw` takes it back. Nothing is
+  built there yet (`build-not-supported`). Not yet run against a real GitLab. No consumer step.
 - #733: the experimental GitLab backend reads a comment's edit time (`issue comment-updated`), and
   `issue comment` refuses a text starting with `approve` or `approved`. Nothing is built on GitLab yet.
   Not yet run against a real GitLab. No consumer step.

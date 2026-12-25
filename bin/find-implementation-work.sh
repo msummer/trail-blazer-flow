@@ -21,7 +21,8 @@
 #
 # Output (JSON): ready (as before, unchanged shape: {number,title,url}) plus plan_selection — an
 # array with one entry per ready issue that could be fetched, {number, plan, trusted_post_plan,
-# untrusted_post_plan, approval, binding_line, untrusted_approval_labels}:
+# untrusted_post_plan, approval, binding_line, untrusted_approval_labels}, plus, off GitHub only,
+# uncounted_approvals (see "The approval off GitHub" below):
 #   plan               : the newest comment that OPENS WITH "<!-- planner-plan -->" (startswith,
 #                         anchored to the comment's first line — #281, superseding #275) AND has a
 #                         trusted authorAssociation (OWNER/MEMBER/COLLABORATOR, ascii_upcase
@@ -114,7 +115,9 @@
 # #174 adds two more members to each plan_selection entry, binding plan approval to the specific
 # plan comment a human (or the auto-approval policy) actually saw, not just the issue-level
 # plan-approved label — a later revision must not silently inherit an earlier approval:
-#   approval    : {approved_at, approved_by, covers_plan, reason, approved_at_history} —
+#   approval    : {approved_at, approved_by, covers_plan, reason, approved_at_history} — the rest of
+#                 this paragraph, and approved_at_history's below, is the rule on GitHub ("The
+#                 approval off GitHub" below says what differs elsewhere).
 #                 approved_at/approved_by come from the newest COUNTED `labeled` event for
 #                 plan-approved (null when unknown; see "Which label additions count" below);
 #                 covers_plan is true iff that
@@ -173,11 +176,53 @@
 #     GitHub itself lets only triage and above label an issue, and its backend reports no role.
 # The newest addition decides. When an uncounted one is at or after the newest counted one (a tie
 # fails closed), or there is no counted one, the reason is approval-label-untrusted, covers_plan is
-# false, and approved_at/approved_by still name the newest counted addition, or are null. Every
+# false, and approved_at/approved_by still name the newest counted addition, or are null; off GitHub
+# they are always null here (see "The approval off GitHub"). Every
 # uncounted addition is listed, newest first, in the entry's untrusted_approval_labels as {author,
 # association, createdAt} ([] when the events were not read; association MISSING when the line
 # carries none). Passing the rule is necessary for an approval, not proof of one on GitLab, where a
 # renamed label carries its old events with it (docs/reference/forge.md, "The GitLab mapping").
+#
+# The approval off GitHub (#733). Where `forge.sh backend` does not answer github, plan-approved
+# only queues the issue, and the approval is a comment. These words are used below:
+#   - approval   : a trusted comment later than the plan whose text, outer whitespace trimmed, is
+#                  exactly `approve <plan url>` or `Approve <plan url>`, the url in its /-/issues/
+#                  or /-/work_items/ form. Nothing in Markdown is parsed.
+#   - attempt    : a trusted comment of one line and at most two words, the first `approve` or
+#                  `approved` in any case.
+#   - withdrawal : a trusted comment whose trimmed text starts with `withdraw`, in any case.
+#   - near miss  : a trusted comment later than the plan, holding no harness marker, whose first
+#                  word is `approve` or `approved`, and which is not an approval.
+# Approvals are left out of trusted_post_plan, and so is every other attempt or withdrawal, with one
+# exception. One posted after the plan and strictly before the approval is checked like a decision
+# comment, when the plan would otherwise be covered: edited at or after the approval (reason
+# decision-edited-after-approval), or with an edit time that cannot be read (decision-edit-unreadable),
+# it is listed in trusted_post_plan with that reason. A comment edited into the exact approval line
+# is listed as edited and does not void a newer approval. A withdrawal is dated by its creation: one
+# posted before the approval and edited into a withdrawal after it is no approval-withdrawn, and one
+# posted before the plan is not checked at all. The reasons
+# approval-label-absent, no-plan, plan-url-missing, approval-unreadable, approval-label-untrusted and
+# no-approval-event are decided first, as on GitHub, from the label. Then, the first that applies:
+#   approval-comment-untrusted  false  the exact line is there only from untrusted authors
+#   approval-comment-missing    false  there is no approval
+#   approval-withdrawn          false  a withdrawal is as new as or newer than the newest approval
+#   approval-comment-unreadable null   the newest approval's edit time cannot be read
+#   approval-comment-edited     false  the newest approval was edited; no older one stands in
+#   closed-after-approval and the plan and decision comment edit reasons, measured from the approval
+#                  comment's time. There is no plan-after-approval: an approval is later than its
+#                  plan. A tie in time fails closed, and covered_by_approval needs a comment
+#                  strictly earlier than the approval.
+#   build-not-supported         false  everything else holds, and the backend is not in
+#                  BUILD_BACKENDS
+# An approval is unedited only when `forge.sh issue comment-updated` prints the comment's own
+# createdAt. approved_at_history lists every unedited approval of this plan, newest first and
+# deduplicated, and approved_at/approved_by are its first entry's, or null. Under one of the label
+# reasons above the comments are not judged: approved_at and approved_by are null, the history and
+# uncounted_approvals are empty. uncounted_approvals lists, newest first, what did not count, as
+# {author, association, createdAt, url, why}: the exact line from an untrusted author (why:
+# untrusted), a near miss (not-exact), and each approval that is edited or unreadable (edited,
+# edit-unreadable) or, when the newest is withdrawn, taken back (withdrawn). Each has one warn:
+# line and one place in counts.uncounted_approvals.
 #
 # One warn: line per non-covered issue, one distinct ASCII stem per reason — except reason:
 # no-plan, which reuses the existing "no maintainer-authored plan comment" line rather than
@@ -196,7 +241,8 @@
 # used by the issue-implementer skill for a fresh, per-issue revalidation immediately before
 # dispatch and again before push. Output shape is identical to the no-argument form, with `ready`
 # and `plan_selection` each holding at most one entry; the resulting VERDICT does now depend on
-# the issue's current label set (#229 — see approval.reason: approval-label-absent above). An
+# the issue's current label set (#229 — see approval.reason: approval-label-absent above). In this
+# mode HARNESS_FORGE_CACHE_DIR is unset, so no role comes from a cache (#733). An
 # unknown flag, a non-numeric <n>, or extra arguments print a usage message on stderr and exit 2.
 # No arguments: unchanged behaviour and output shape (bin/harness-status.sh's own
 # `implementation=$(find-implementation-work.sh)` call depends on this). #284 — this single-issue
@@ -266,7 +312,8 @@
 # reason), and (#284) ready_query_retried / ready_query_unavailable
 # (true iff the ready query's first attempt failed / iff BOTH attempts failed, see above) and
 # fetch_retries (how many per-issue fetches inside the loop needed a retry, regardless of whether
-# that retry succeeded). ready and counts.ready/counts.truncated keep their current names and
+# that retry succeeded), and, off GitHub only, uncounted_approvals (#733, the entries of every
+# issue's list of that name). ready and counts.ready/counts.truncated keep their current names and
 # computation — ready_query_unavailable: true still yields counts.truncated: false (a complete,
 # merely empty, document was still printed). #302 adds one more: plan_marker_quoters (how many
 # trusted, post-latest-plan comments carried the plan marker somewhere in their body without
@@ -337,6 +384,25 @@ $ESCALATION_MARKER"
 # outside contributor's suggestion, a maintainer comments themselves.
 TRUSTED_ASSOCIATIONS="OWNER MEMBER COLLABORATOR"
 
+# BUILD_BACKENDS (#733) — the backends a covered plan can be built on. Elsewhere there is no change
+# verb to open a pull request with, so an otherwise covered plan reads build-not-supported.
+BUILD_BACKENDS="github"
+
+# APPROVAL_JQ_DEF (#733) — how a comment reads as a word about approval, off GitHub. trimmed cuts
+# outer whitespace as jq \s knows it, from each end with a leading-anchored match only: a
+# trailing-anchored one takes time that grows with the square of a run of spaces, and an untrusted
+# author may post one. bin/find-planning-work.sh declares trimmed, attempt and approval_lines the
+# same way.
+APPROVAL_JQ_DEF='def flip: explode | reverse | implode;
+def trimmed: (. // "") | sub("\\A\\s+"; "") | flip | sub("\\A\\s+"; "") | flip;
+def attempt: trimmed | (contains("\n") | not) and test("\\Aapproved?(\\s+\\S+)?\\z"; "i");
+def withdrawal: trimmed | test("\\Awithdraw"; "i");
+def near_miss: trimmed | test("\\Aapproved?(\\s|\\z)"; "i");
+def approval_lines($url):
+  [ ($url | sub("/-/work_items/"; "/-/issues/")), ($url | sub("/-/issues/"; "/-/work_items/"))
+    | "approve " + ., "Approve " + . ];
+'
+
 # --issue <n> (#174): a fresh, single-issue run — the EVALUATION always happens regardless of the
 # issue's labels, but since #229 the resulting VERDICT depends on whether plan-approved is
 # currently on the issue. Used by the issue-implementer skill to revalidate approval immediately
@@ -356,6 +422,8 @@ if [ "$#" -gt 0 ]; then
           ;;
       esac
       single_issue="$2"
+      # #733 — a run that gates a dispatch, a push or a merge reads every role afresh.
+      unset HARNESS_FORGE_CACHE_DIR
       ;;
     *)
       echo "usage: find-implementation-work.sh [--issue <n>]" >&2
@@ -374,6 +442,41 @@ if ! FORGE_BACKEND=$("$FORGE" backend); then
   echo "find-implementation-work.sh: no usable forge backend — see the forge.sh message above; nothing was queried" >&2
   exit 2
 fi
+
+# approval_mark and id_form name the approval and the comment url in the warn lines.
+if [ "$FORGE_BACKEND" = "github" ]; then
+  approval_mark="plan-approved label"
+  id_form="#issuecomment-<id>"
+else
+  approval_mark="approval comment"
+  id_form="#note_<id>"
+fi
+
+# comment_id URL — the digits of the comment id in URL, or nothing. They go into an API path, so
+# anything else is refused. A #note_ url is read off GitHub only (#733).
+comment_id() {
+  local id=""
+  case "$1" in
+    *"#issuecomment-"*) id="${1##*#issuecomment-}" ;;
+    *"#note_"*) [ "$FORGE_BACKEND" = "github" ] || id="${1##*#note_}" ;;
+  esac
+  case "$id" in *[!0-9]*) id="" ;; esac
+  printf '%s' "$id"
+}
+
+# after_approval TIME — true when TIME is later than $approved_at. Off GitHub the same second counts
+# as later (#733): every tie in time fails closed there.
+after_approval() {
+  [[ "$1" > "$approved_at" ]] || { [ "$FORGE_BACKEND" != "github" ] && [ "$1" = "$approved_at" ]; }
+}
+
+# history_of — "<created_at> <author>" lines on stdin, to approved_at_history entries without their
+# binding lines, newest first and deduplicated.
+history_of() {
+  jq -R -s '
+    split("\n") | map(select(length > 0)) | unique | reverse
+    | map((. / " ") as $p | {approved_at: $p[0], approved_by: ($p[1:] | join(" "))})'
+}
 
 fetch_failures=0
 ready_query_retried=false
@@ -438,6 +541,7 @@ decision_edit_unreadable=0
 approval_label_absent=0
 approval_label_untrusted=0
 closed_after_approval=0
+uncounted_total=0
 for n in $ready_numbers; do
   # Tolerate per-issue failures: one transient gh/API error must not kill the whole
   # discovery run (matters for unattended/scheduled runs). #284: a first failure is retried once
@@ -465,8 +569,9 @@ for n in $ready_numbers; do
     [ (.labels // [])[] | if type == "object" then (.name // "") else tostring end ]
     | index("plan-approved") != null')
 
-  result=$(printf '%s' "$issue" | jq --arg m "$PLAN_MARKER" --arg v "$VERDICT_MARKER" --arg a "$AUDIT_MARKER" --arg e "$ESCALATION_MARKER" --arg hrm "$HARNESS_RECORD_MARKERS" --arg trusted "$TRUSTED_ASSOCIATIONS" '
+  result=$(printf '%s' "$issue" | jq --arg m "$PLAN_MARKER" --arg v "$VERDICT_MARKER" --arg a "$AUDIT_MARKER" --arg e "$ESCALATION_MARKER" --arg hrm "$HARNESS_RECORD_MARKERS" --arg trusted "$TRUSTED_ASSOCIATIONS" --arg backend "$FORGE_BACKEND" "$APPROVAL_JQ_DEF"'
     ($trusted | split(" ")) as $ok
+    | ($backend != "github") as $byComment
     | ($hrm | split("\n") | map(select(length > 0))) as $hm
     | (.comments // []) as $c
     | ($c | map(select( ((.authorAssociation // "") | ascii_upcase) as $assoc | ($ok | index($assoc)) != null ))) as $trustedC
@@ -507,14 +612,20 @@ for n in $ready_numbers; do
     # AND the two internal edit-flag members can read the same selection without re-running the
     # filter twice or drifting out of index alignment with each other.
     | ([ $planC[] | select(.createdAt == $lastPlan) ] | last) as $planSel
-    | (
+    # #733 — the accepted approval lines of the selected plan; none on GitHub.
+    | (if $byComment and $lastPlan != null then approval_lines($planSel.url // "") else [] end) as $lines
+    | def exact: trimmed as $t | any($lines[]; . == $t);
+      (
         if $lastPlan == null then []
         else [ $trustedC[]
                | select((.body | contains($m)) | not)
                | select((.body | contains($v)) | not)
                | select((.body | contains($a)) | not)
                | select((.body | contains($e)) | not)
-               | select(.createdAt > $lastPlan) ]
+               | select(.createdAt > $lastPlan)
+               # #733 — off GitHub an approval is no decision for the implementer: it would hold
+               # its own merge.
+               | select(($byComment and (.body | exact)) | not) ]
         end
       ) as $tppSel
     | {
@@ -596,8 +707,27 @@ for n in $ready_numbers; do
         # false // 1 prints 1 in jq), delivering zero of the savings this exists for. A bare
         # `.includesCreatedEdit` already yields jq null when the key or $planSel itself is absent,
         # with no operator needed.
+        # #733 — what the comments say about approval of the selected plan; null on GitHub.
+        comment_approval: (
+          if $byComment and $lastPlan != null then
+            def who: {author: (.author.login // "unknown"), association: (.authorAssociation // "MISSING"),
+                      createdAt: .createdAt, url: (.url // null)};
+              { approvals: [ $trustedC[] | select(.createdAt > $lastPlan) | select(.body | exact) | who ],
+                untrusted: [ $c[]
+                  | select( ((.authorAssociation // "") | ascii_upcase) as $assoc | ($ok | index($assoc)) == null )
+                  | select(.createdAt > $lastPlan) | select(.body | exact) | who + {why: "untrusted"} ],
+                near_misses: [ $trustedC[] | select(.createdAt > $lastPlan)
+                  | select((.body | contains($m) or contains($a) or contains($v) or contains($e)) | not)
+                  | select(.body | near_miss) | select((.body | exact) | not) | who + {why: "not-exact"} ],
+                withdrawn_at: ([ $trustedC[] | select(.body | withdrawal) | .createdAt ] | max) }
+          else null
+          end
+        ),
         plan_includes_created_edit: ($planSel | if . == null then null else .includesCreatedEdit end),
-        trusted_post_plan_edit_flags: ($tppSel | map(.includesCreatedEdit))
+        trusted_post_plan_edit_flags: ($tppSel | map(.includesCreatedEdit)),
+        # #733 — internal, index-aligned like the flags: true for a withdrawal or an attempt off
+        # GitHub, which stays in trusted_post_plan only when its edit check voids the approval.
+        trusted_post_plan_quiet: ($tppSel | map($byComment and (.body | attempt or withdrawal)))
       }
   ')
 
@@ -639,6 +769,10 @@ for n in $ready_numbers; do
   approved_at_history="[]"
   closed_latest=""
   label_untrusted="[]"
+  # #733 — comments_read is true once the approval comments have been judged; uncounted_approvals is
+  # what they hold that did not count.
+  comments_read=false
+  uncounted="[]"
   # #229 — the pre-filter: current label state is the authority, checked BEFORE the events lookup
   # and the #192 plan-edit lookup below, so a withdrawn approval costs zero further API calls.
   # Wins over no-plan (the most actionable fact — "the human withdrew approval" — regardless of
@@ -651,19 +785,9 @@ for n in $ready_numbers; do
   elif [ "$plan" != "null" ]; then
     plan_url=$(printf '%s' "$plan" | jq -r '.url // empty')
     plan_created=$(printf '%s' "$plan" | jq -r '.createdAt')
-    # #192 — parse the REST comment id (the `#issuecomment-<id>` suffix of plan_url) up front so
-    # the content-binding check below (inside the branch that would otherwise conclude "covered")
-    # has it ready; digits-only validated here, the same idiom the --issue argument parser above
-    # uses, since this id is interpolated into an API path.
-    plan_comment_id=""
-    case "$plan_url" in
-      *"#issuecomment-"*)
-        plan_comment_id="${plan_url##*#issuecomment-}"
-        case "$plan_comment_id" in
-          ''|*[!0-9]*) plan_comment_id="" ;;
-        esac
-        ;;
-    esac
+    # #192 — parse the comment id of plan_url up front so the content-binding check below (inside
+    # the branch that would otherwise conclude "covered") has it ready (see comment_id above).
+    plan_comment_id=$(comment_id "$plan_url")
     if [ -z "$plan_url" ]; then
       reason="plan-url-missing"
       echo "warn: issue #$n: plan comment has no url — cannot bind approval to it" >&2
@@ -713,9 +837,7 @@ for n in $ready_numbers; do
       # jq's `unique` (codepoint order, the same order for these ASCII lines) agree on their
       # order, so approved_by is the same login either way. The merge floor (which matches on
       # approved_at, never approved_by) is unaffected.
-      history_json=$(printf '%s\n' "$events" | jq -R -s '
-        split("\n") | map(select(length > 0)) | unique | reverse
-        | map((. / " ") as $p | {approved_at: $p[0], approved_by: ($p[1:] | join(" "))})')
+      history_json=$(printf '%s\n' "$events" | history_of)
       approved_at=$(printf '%s' "$latest" | cut -d' ' -f1)
       approved_by=$(printf '%s' "$latest" | cut -d' ' -f2-)
       # #722 — the newest addition decides; $approved_at is empty when none counted.
@@ -730,6 +852,58 @@ for n in $ready_numbers; do
         echo "warn: issue #$n: no plan-approved labeling event found — approval does not cover this plan" >&2
         no_approval_event=$((no_approval_event+1))
       else
+        # #733 — off GitHub the label only queues the issue: the approval is a comment by a trusted
+        # author that names the plan (see the header). approved_at, approved_by and the history are
+        # those of the unedited approval comments, and comment_reason says why none approves.
+        comment_reason=""
+        if [ "$FORGE_BACKEND" != "github" ]; then
+          comments_read=true
+          n_approvals=$(printf '%s' "$result" | jq '.comment_approval.approvals | length')
+          edit_states=""
+          i=0
+          while [ "$i" -lt "$n_approvals" ]; do
+            a_url=$(printf '%s' "$result" | jq -r --argjson i "$i" '.comment_approval.approvals[$i].url // empty')
+            a_created=$(printf '%s' "$result" | jq -r --argjson i "$i" '.comment_approval.approvals[$i].createdAt')
+            a_id=$(comment_id "$a_url")
+            # Unedited only when the edit time the forge gives is the comment's own creation time.
+            if [ -z "$a_id" ] || ! a_updated=$("$FORGE" issue comment-updated "$a_id" 2>/dev/null) || [ -z "$a_updated" ]; then
+              edit_states="$edit_states unreadable"
+            elif [ "$a_updated" != "$a_created" ]; then
+              edit_states="$edit_states edited"
+            else
+              edit_states="$edit_states ok"
+            fi
+            i=$((i+1))
+          done
+          # A withdrawal as new as the newest approval takes it back; then the newest approval's edit
+          # state decides, never an older one's. Comments of the same second are all "the newest".
+          judged=$(printf '%s' "$result" | jq -c --arg states "$edit_states" '
+            .comment_approval as $ca
+            | ($states | split(" ") | map(select(length > 0))) as $s
+            | [ $ca.approvals | to_entries[] | .value + {state: $s[.key]} ] as $a
+            | ([ $a[].createdAt ] | max) as $newest
+            | (($a | length) > 0 and $ca.withdrawn_at != null and $ca.withdrawn_at >= $newest) as $withdrawn
+            | [ $a[] | select(.createdAt == $newest) | .state ] as $top
+            | { reason: (if ($a | length) == 0 then
+                           (if ($ca.untrusted | length) > 0 then "approval-comment-untrusted" else "approval-comment-missing" end)
+                         elif $withdrawn then "approval-withdrawn"
+                         elif any($top[]; . == "unreadable") then "approval-comment-unreadable"
+                         elif any($top[]; . == "edited") then "approval-comment-edited"
+                         else "" end),
+                lines: [ $a[] | select(.state == "ok") | "\(.createdAt) \(.author)" ],
+                uncounted: (($ca.untrusted + $ca.near_misses
+                             + [ $a[] | select($withdrawn or .state != "ok")
+                                 | {author, association, createdAt, url,
+                                    why: (if $withdrawn then "withdrawn" elif .state == "edited" then "edited" else "edit-unreadable" end)} ])
+                            | sort_by(.createdAt) | reverse) }')
+          comment_reason=$(printf '%s' "$judged" | jq -r '.reason')
+          uncounted=$(printf '%s' "$judged" | jq -c '.uncounted')
+          events=$(printf '%s' "$judged" | jq -r '.lines[]')
+          latest=$(printf '%s\n' "$events" | sed '/^$/d' | sort | tail -1)
+          history_json=$(printf '%s\n' "$events" | history_of)
+          approved_at=$(printf '%s' "$latest" | cut -d' ' -f1)
+          approved_by=$(printf '%s' "$latest" | cut -d' ' -f2-)
+        fi
         # #375 — a close at or after the newest plan-approved labeling consumes that approval: a
         # reopened issue needs a fresh one. A tie counts as closed-after (fail-closed; there is no
         # auto-approval reason for a tie here, unlike the plan_created/approved_at tie below, which
@@ -738,9 +912,24 @@ for n in $ready_numbers; do
         # unlabeled pr-open events with no closed event) is unaffected. Re-approving after a reopen
         # (removing and re-adding plan-approved) moves approved_at past the close and restores
         # coverage.
-        if [ -n "$closed_latest" ] && ! [[ "$approved_at" > "$closed_latest" ]]; then
+        if [ -n "$comment_reason" ]; then
+          reason="$comment_reason"
+          case "$reason" in
+            approval-comment-untrusted)
+              echo "warn: issue #$n: only an untrusted author posted the approval of this plan — a maintainer posts a comment that holds only: approve $plan_url" >&2 ;;
+            approval-comment-missing)
+              echo "warn: issue #$n: no approval comment for this plan — to approve, a maintainer posts a comment that holds only: approve $plan_url" >&2 ;;
+            approval-withdrawn)
+              echo "warn: issue #$n: the approval was withdrawn — to approve again, post the approval line again" >&2 ;;
+            approval-comment-unreadable)
+              covers_plan="null"
+              echo "warn: issue #$n: could not read the approval comment's edit time — approval unreadable" >&2 ;;
+            approval-comment-edited)
+              echo "warn: issue #$n: the newest approval comment was edited, so it does not count — post a new one" >&2 ;;
+          esac
+        elif [ -n "$closed_latest" ] && ! [[ "$approved_at" > "$closed_latest" ]]; then
           reason="closed-after-approval"
-          echo "warn: issue #$n: issue was closed ($closed_latest) at or after its newest plan-approved label ($approved_at) — that approval was consumed by the close; a reopened issue needs a fresh approval, so it does not cover this plan" >&2
+          echo "warn: issue #$n: issue was closed ($closed_latest) at or after its newest $approval_mark ($approved_at) — that approval was consumed by the close; a reopened issue needs a fresh approval, so it does not cover this plan" >&2
           closed_after_approval=$((closed_after_approval+1))
         elif [[ "$plan_created" > "$approved_at" ]]; then
           reason="plan-after-approval"
@@ -774,7 +963,7 @@ for n in $ready_numbers; do
           elif [ -z "$plan_comment_id" ]; then
             covers_plan="null"
             reason="plan-edit-unreadable"
-            echo "warn: issue #$n: plan comment url ($plan_url) carries no #issuecomment-<id> — plan edit state unreadable" >&2
+            echo "warn: issue #$n: plan comment url ($plan_url) carries no $id_form — plan edit state unreadable" >&2
             plan_edit_unreadable=$((plan_edit_unreadable+1))
           elif ! plan_updated=$("$FORGE" issue comment-updated "$plan_comment_id" 2>/dev/null); then
             covers_plan="null"
@@ -786,9 +975,9 @@ for n in $ready_numbers; do
             reason="plan-edit-unreadable"
             echo "warn: issue #$n: could not read the plan comment's updated_at — plan edit state unreadable" >&2
             plan_edit_unreadable=$((plan_edit_unreadable+1))
-          elif [[ "$plan_updated" > "$approved_at" ]]; then
+          elif after_approval "$plan_updated"; then
             reason="plan-edited-after-approval"
-            echo "warn: issue #$n: plan comment was edited ($plan_updated) after the plan-approved label ($approved_at) — the approval does not cover the edited text" >&2
+            echo "warn: issue #$n: plan comment was edited ($plan_updated) after the $approval_mark ($approved_at) — the approval does not cover the edited text" >&2
             plan_edited_after_approval=$((plan_edited_after_approval+1))
           else
             covers_plan="true"
@@ -797,6 +986,13 @@ for n in $ready_numbers; do
         fi
       fi
     fi
+  fi
+
+  # #733 — off GitHub approved_at is a comment's time, never a label event's.
+  if [ "$FORGE_BACKEND" != "github" ] && [ "$comments_read" != true ]; then
+    approved_at=""
+    approved_by=""
+    history_json="[]"
   fi
 
   # #194 workstream B — bind each trusted_post_plan comment to the SAME approval this entry's
@@ -809,8 +1005,8 @@ for n in $ready_numbers; do
   # case it names which of the two new reasons applies. Moved here — before the approved_at_history
   # decoration — so that check can read $trusted_post_plan before anything else does; nothing
   # between the old position (after approval_json) and here reads $trusted_post_plan either way.
-  trusted_post_plan=$(printf '%s' "$trusted_post_plan" | jq -c --arg at "$approved_at" \
-    'map(. + {covered_by_approval: (if $at == "" then null else ((.createdAt > $at) | not) end),
+  trusted_post_plan=$(printf '%s' "$trusted_post_plan" | jq -c --arg at "$approved_at" --arg backend "$FORGE_BACKEND" \
+    'map(. + {covered_by_approval: (if $at == "" then null elif $backend == "github" then ((.createdAt > $at) | not) else .createdAt < $at end),
               covered_by_approval_reason: null})')
 
   # #230 — decision-comment content binding: everything above proves the ISSUE-LEVEL approval
@@ -842,17 +1038,7 @@ for n in $ready_numbers; do
         # trusted_post_plan_edit_flags was built via `map(...)` over the same $tppSel this entry's
         # index ranges over.
         d_edit_flag=$(printf '%s' "$result" | jq -r --argjson i "$i" '.trusted_post_plan_edit_flags[$i]')
-        # Same two-clause idiom as plan_comment_id above: outer #issuecomment- presence gate,
-        # inner digits-only guard — this id is interpolated into an API path.
-        d_id=""
-        case "$d_url" in
-          *"#issuecomment-"*)
-            d_id="${d_url##*#issuecomment-}"
-            case "$d_id" in
-              ''|*[!0-9]*) d_id="" ;;
-            esac
-            ;;
-        esac
+        d_id=$(comment_id "$d_url")
         d_verdict=""
         # #240 — pre-filter checked FIRST: gh's own flag already told us this comment was never
         # edited, so the id and the lookup below are moot — no comment lookup, no warn. Same "tripwire,
@@ -861,16 +1047,16 @@ for n in $ready_numbers; do
           : # never edited ⇒ stays covered
         elif [ -z "$d_id" ]; then
           d_verdict="unreadable"
-          echo "warn: issue #$n: trusted decision comment by $d_author (${d_url:-no url}) carries no #issuecomment-<id> — decision edit state unreadable" >&2
+          echo "warn: issue #$n: trusted decision comment by $d_author (${d_url:-no url}) carries no $id_form — decision edit state unreadable" >&2
         elif ! d_updated=$("$FORGE" issue comment-updated "$d_id" 2>/dev/null); then
           d_verdict="unreadable"
           echo "warn: issue #$n: could not read the decision comment's updated_at ($d_url) — decision edit state unreadable" >&2
         elif [ -z "$d_updated" ]; then
           d_verdict="unreadable"
           echo "warn: issue #$n: could not read the decision comment's updated_at ($d_url) — decision edit state unreadable" >&2
-        elif [[ "$d_updated" > "$approved_at" ]]; then
+        elif after_approval "$d_updated"; then
           d_verdict="edited"
-          echo "warn: issue #$n: trusted decision comment by $d_author ($d_url) was edited ($d_updated) after the plan-approved label ($approved_at) — the approval does not cover the edited decision" >&2
+          echo "warn: issue #$n: trusted decision comment by $d_author ($d_url) was edited ($d_updated) after the $approval_mark ($approved_at) — the approval does not cover the edited decision" >&2
         fi
         if [ "$d_verdict" = "edited" ]; then
           decision_verdicts="$decision_verdicts$i edited
@@ -907,6 +1093,24 @@ for n in $ready_numbers; do
     fi
   fi
 
+  # #733 — a withdrawal or an attempt leaves the list unless the check above marked it: the
+  # implementer skill names the offending comment from here.
+  quiet=$(printf '%s' "$result" | jq -c '.trusted_post_plan_quiet')
+  trusted_post_plan=$(printf '%s' "$trusted_post_plan" | jq -c --argjson quiet "$quiet" \
+    '[ to_entries[] | select(($quiet[.key] | not) or .value.covered_by_approval_reason != null) | .value ]')
+
+  # #733 — the last check: everything above holds, but this backend cannot build yet.
+  if [ "$covers_plan" = "true" ]; then
+    case " $BUILD_BACKENDS " in
+      *" $FORGE_BACKEND "*) ;;
+      *)
+        covers_plan="false"
+        reason="build-not-supported"
+        echo "warn: issue #$n: the plan is approved, but building is not supported on this backend yet" >&2
+        ;;
+    esac
+  fi
+
   # #213 — decorate every history entry with the binding_line it would carry if IT were the
   # accepted approval (null when $covers_plan isn't "true": nothing is pasteable for a plan that
   # isn't covered), then derive the top-level binding_line from entry [0] — one template, not two.
@@ -931,8 +1135,10 @@ for n in $ready_numbers; do
 
   entry=$(jq -n --argjson n "$n" --argjson p "$plan" --argjson tpp "$trusted_post_plan" --argjson upp "$untrusted_post_plan" \
     --argjson appr "$approval_json" --argjson bl "$binding_line" --argjson ual "$label_untrusted" \
+    --argjson unc "$uncounted" --arg backend "$FORGE_BACKEND" \
     '{number: $n, plan: $p, trusted_post_plan: $tpp, untrusted_post_plan: $upp, approval: $appr, binding_line: $bl,
-      untrusted_approval_labels: $ual}')
+      untrusted_approval_labels: $ual}
+     + (if $backend == "github" then {} else {uncounted_approvals: $unc} end)')
   plan_selection=$(jq -n --argjson arr "$plan_selection" --argjson e "$entry" '$arr + [$e]')
 
   if [ "$plan" = "null" ]; then
@@ -956,9 +1162,19 @@ for n in $ready_numbers; do
   if [ -n "$uncovered_pairs" ]; then
     while IFS= read -r who; do
       [ -n "$who" ] || continue
-      echo "warn: issue #$n: trusted comment by $who was posted after the plan-approved label (approved-at=$approved_at) — context only, not a binding decision" >&2
+      echo "warn: issue #$n: trusted comment by $who was posted after the $approval_mark (approved-at=$approved_at) — context only, not a binding decision" >&2
       post_approval_comments=$((post_approval_comments+1))
     done <<<"$uncovered_pairs"
+  fi
+
+  # warn (#733): one line per comment about approval that did not count, with its reason.
+  uncounted_lines=$(printf '%s' "$uncounted" | jq -r '.[] | "\(.author)/\(.association) (\(.createdAt), \(.url // "no url")): \(.why)"')
+  if [ -n "$uncounted_lines" ]; then
+    while IFS= read -r desc; do
+      [ -n "$desc" ] || continue
+      echo "warn: issue #$n: approval not counted, by $desc" >&2
+      uncounted_total=$((uncounted_total+1))
+    done <<<"$uncounted_lines"
   fi
 
   # warn (a): an untrusted plan-marker comment is ignored for plan selection — one line per
@@ -1059,6 +1275,8 @@ jq -n \
   --argjson fr "$fetch_retries" \
   --argjson pmq "$plan_marker_quoters" \
   --argjson hmq "$harness_marker_quoters" \
+  --argjson unc "$uncounted_total" \
+  --arg backend "$FORGE_BACKEND" \
   '{ready: $ready,
     plan_selection: $selection,
     counts: {ready: ($ready | length), truncated: (($ready | length) >= $limit),
@@ -1087,4 +1305,5 @@ jq -n \
              ready_query_unavailable: $rqu,
              plan_marker_quoters: $pmq,
              harness_marker_quoters: $hmq,
-             fetch_retries: $fr}}'
+             fetch_retries: $fr}}
+   | if $backend == "github" then . else .counts.uncounted_approvals = $unc end'

@@ -58,7 +58,7 @@ work and hands focused jobs to three subagents:
 can be delegated to the harness through a policy you write into your repo's `CLAUDE.md` (see
 [Autonomous mode](#autonomous-mode)).
 
-**Every step leaves a trace on GitHub.** Plans are issue comments, approval is a label, finished
+**Every step leaves a trace on GitHub.** Plans are issue comments, approval is a label (on GitLab, a comment and a label), finished
 work is a PR, and questions it can't answer become issue comments with a `needs-human` label. You
 can review everything from the GitHub web or mobile app.
 
@@ -86,8 +86,9 @@ Anything specific to your project lives in your repo:
   if you're starting from scratch.
 - **GitLab support is experimental** and not usable for a cycle yet: the plugin can read a GitLab
   project and write to its issues and labels (through `glab api`), but cannot build or merge there.
-  The writes have not been run against a real GitLab. See
-  [forge.md](docs/reference/forge.md#the-gitlab-mapping).
+  Approving a plan there takes a comment as well as the label (see
+  [forge.md](docs/reference/forge.md#the-gitlab-mapping)). The writes have not been run against a
+  real GitLab.
 
 ---
 
@@ -222,6 +223,8 @@ approach, risks, and **open questions** marked **BLOCKING** or **ADVISORY**.
 - **Approve it:** add the `plan-approved` label (`gh issue edit <n> --add-label plan-approved`).
   Approving a plan whose open questions are all ADVISORY accepts the defaults it proposes. Don't
   approve a plan that still has an unanswered BLOCKING question. Answer it in a comment instead.
+  On GitLab the label only queues the issue: also post a comment that holds only `approve <link to
+  the plan comment>`, and take it back with a comment `withdraw`.
 - **Request changes:** comment on the issue saying what to change. You don't need a label. The next
   planning run reads your comment and posts a revised plan.
 - **Take the issue out of planning:** add `no-plan`.
@@ -244,7 +247,8 @@ harness-status.sh
 
 This prints JSON with two halves. `harness_will_handle` lists work the next run will pick up
 without you. `waiting_on_human` lists what needs you: `plans_to_review`, `prs_to_review` (each
-with its CI state), `blocked`, `followups_to_triage`, `escalations`, and `stop_routes`. If
+with its CI state), `blocked`, `followups_to_triage`, `escalations`, and `stop_routes`, plus, on
+GitLab only, `approvals_not_counted`. If
 `degraded` is `true`, a GitHub query failed and one of those lists may be incomplete. The
 `degraded_reasons` field says which one.
 
@@ -314,7 +318,7 @@ primary signal. Close the issue yourself when the last slice lands.
 | You want to… | Do this |
 |---|---|
 | Keep one issue's approval manual, even under an auto-approval policy | Add `no-auto-approve` |
-| Halt one issue mid-flight | Remove `plan-approved`. The harness honours this at its next check and resumes when you re-add it |
+| Halt one issue mid-flight | Remove `plan-approved`. The harness honours this at its next check and resumes when you re-add it. On GitLab this is only a pause; to take the approval back, comment `withdraw` |
 | **Stop a running cycle** from your phone | Add `harness-stop` to any open issue. Remove it to resume |
 | **Stop a running cycle** at the keyboard | `mkdir -p "$(git rev-parse --git-common-dir)/trail-blazer" && touch "$(git rev-parse --git-common-dir)/trail-blazer/stop"`. Delete the file to resume |
 
@@ -581,7 +585,7 @@ passes 300 lines or 20,000 bytes.
 | Label | Applied by | Meaning |
 |---|---|---|
 | `plan-proposed` | harness | A plan is posted and waiting for your review |
-| `plan-approved` | **you** (or an auto-approval policy) | Go ahead and build it. Remove it to halt the issue |
+| `plan-approved` | **you** (or an auto-approval policy) | Go ahead and build it. Remove it to halt the issue. On GitLab it only queues the issue; the approval is a comment |
 | `pr-open` | harness | A PR is open for this issue |
 | `building` | harness | Informational: the implementer is building this issue right now. The harness never reads it; adding or removing it yourself changes nothing |
 | `impl-blocked` | harness | Implementation hit a blocker. Read the comment, then remove the label to retry |

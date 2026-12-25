@@ -20,13 +20,23 @@
 # note on the blocking issue (B4). B2 and B3 need a person: with TBF_LIVE_GITLAB_PAGE_EDIT=1 the
 # suite names the issue by its title and waits for Enter; without it they are reported as not run.
 #
-# Probes A1 to A5 (#733) have NOT been run either: no result of them is recorded anywhere. They try
+# Probes A1 to A6 (#733) have NOT been run either: no result of them is recorded anywhere. They try
 # the comment that approves a plan, `approve <plan comment url>`, on the plan issue, posted with raw
 # calls because `issue comment` does not post such a text. A1: a comment nobody touched, one holding
 # a link included, has no editor in GraphQL and `issue comment-updated` prints its creation time; it
 # also notes whether REST's updated_at equals created_at. A2: a reaction leaves no editor. A3: an
 # edit through the API sets an editor and a later edit time. A4: the approval reads back byte for
-# byte. A5: with a /label line below, only the approval is stored and the label is added.
+# byte. A5: with a /label line below, only the approval is stored and the label is added. A6, on an
+# issue of its own: with plan-approved and an approval comment, find-implementation-work.sh reads
+# build-not-supported, and after the comment is deleted approval-comment-missing. It makes the label
+# plan-approved when the project has none, and then tries to delete it.
+#
+# A7 is not scripted and has NOT been run: it needs a person in the page. On an issue with a plan,
+# copy the plan comment's link with "Copy link", post a comment that holds only `approve ` and the
+# pasted link, once in the plain text editor and once in the rich text editor, and read each back
+# with `bash bin/forge.sh issue view <n> --json comments`: the stored body should be the plain line.
+# Another stored form is reported as a near miss by find-implementation-work.sh, and then belongs in
+# the accepted lines.
 #
 # The merge request pipeline probe has NOT been run: no result of it is recorded anywhere. It prints
 # the head pipeline's kind as one of branch, merge-request, merged-result, none or other. Merged
@@ -96,6 +106,7 @@ exec >"$work/log" 2>&1
 fails=0
 seeded=""
 run_label=""
+made_approved=""
 say() { printf '%s\n' "$1" >&3; }
 passed() { say "  PASS  $1"; }
 failed() {
@@ -125,6 +136,10 @@ remove_seeded() {
   for label in "$run_label" "$run_label-x" "$run_label-y" "$run_label-ev" "$run_label-q" "$run_label-w" "$run_label-u" "$run_label-v" "$run_label-a"; do
     glab api "projects/$enc/labels/$label" --method DELETE </dev/null >"$work/cleanup" 2>&1 || true
   done
+  if [ -n "$made_approved" ]; then
+    glab api "projects/$enc/labels/plan-approved" --method DELETE </dev/null >"$work/cleanup" 2>&1 || true
+    made_approved=""
+  fi
   seeded=""
   if [ "$left" -eq 1 ]; then
     failed cleanup "a seeded issue could be neither deleted nor closed"
@@ -586,6 +601,36 @@ if approve_post; then
 else
   failed probes-a "the approval comment for the probes could not be posted"
 fi
+
+# A6: the approval rule itself, read by find-implementation-work.sh, on an issue of its own.
+# gate_reads NUMBER REASON — the reason it gives for the issue.
+gate_reads() {
+  bash "$repo_root/bin/find-implementation-work.sh" --issue "$1" >"$work/impl" \
+    && holds "$work/impl" --arg r "$2" '.plan_selection[0].approval.reason == $r'
+}
+approval_gate() {
+  local n ref id
+  bash "$forge" label list --json name --limit 1000 >"$work/labels" || return 1
+  if ! holds "$work/labels" 'any(.[]; .name == "plan-approved")'; then
+    bash "$forge" label ensure plan-approved --color 0e8a16 --description "tbf live" || return 1
+    made_approved=1
+  fi
+  printf 'live approval\n' >"$work/body"
+  created a6 "$work/body" || return 1
+  n="$new_issue"
+  printf '<!-- planner-plan -->\nlive plan for the approval rule' >"$work/plan6"
+  bash "$forge" issue comment "$n" --body-file "$work/plan6" >"$work/ref" || return 1
+  ref="$(cat "$work/ref")"
+  bash "$forge" issue label-add "$n" plan-approved || return 1
+  # The approval must be later than the plan, in whole seconds.
+  sleep 2
+  send POST "projects/$enc/issues/$n/notes" "$(jq -n -c --arg b "approve $ref" '{body: $b}')" || return 1
+  id="$(jq -r '.id | floor' "$work/sent" | tr -d '\r')" || return 1
+  gate_reads "$n" build-not-supported || return 1
+  glab api "projects/$enc/issues/$n/notes/$id" --method DELETE </dev/null >"$work/put" || return 1
+  gate_reads "$n" approval-comment-missing
+}
+check probe-a6-approval-gate "an approval did not read build-not-supported, or still counted after its comment was deleted: do not merge" approval_gate
 
 # B1 to B4: the candidate blocked-by line in an issue body.
 blocked=""

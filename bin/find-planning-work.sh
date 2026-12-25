@@ -205,7 +205,14 @@
 #                                                      the label (see ESCALATION_LABEL below)
 #
 # To request a revision: a maintainer (OWNER/MEMBER/COLLABORATOR) comments on the issue. To
-# approve: add the plan-approved label.
+# approve: on GitHub, add the plan-approved label; elsewhere, post a comment that holds only
+# `approve <plan comment url>`, then add the label (bin/find-implementation-work.sh, "The approval
+# off GitHub").
+#
+# #733 — off GitHub an approval attempt, a trusted comment of one line and at most two words whose
+# first is `approve` or `approved` in any case, is not feedback, the exact approval among them. One
+# that is not the exact approval of the latest plan gets a warn: line naming its author, createdAt
+# and url. A longer comment that starts with approve is feedback, and so is a withdrawal.
 #
 # Requires: the forge layer's backend for this repository (bin/forge.sh and its backend, run from
 # this script's own directory; for GitHub, gh authenticated), jq. Run from anywhere inside the repo.
@@ -265,6 +272,17 @@ ESCALATION_MARKER="<!-- harness-escalation -->"
 # stalled this many times in a row without an intervening plan (see stall_fields below).
 STALL_KEY_PREFIX="<!-- harness-stall:"
 STALL_ESCALATE_AFTER=3
+
+# APPROVAL_JQ_DEF (#733) — how an approval comment reads off GitHub. trimmed, attempt and
+# approval_lines are declared as in bin/find-implementation-work.sh, which says why trimmed matches
+# from a leading anchor only.
+APPROVAL_JQ_DEF='def flip: explode | reverse | implode;
+def trimmed: (. // "") | sub("\\A\\s+"; "") | flip | sub("\\A\\s+"; "") | flip;
+def attempt: trimmed | (contains("\n") | not) and test("\\Aapproved?(\\s+\\S+)?\\z"; "i");
+def approval_lines($url):
+  [ ($url | sub("/-/work_items/"; "/-/issues/")), ($url | sub("/-/issues/"; "/-/work_items/"))
+    | "approve " + ., "Approve " + . ];
+'
 
 # HARNESS_RECORD_MARKERS (#321, extended by #309) — the harness-record marker SET, one marker per
 # line. A later marker is a ONE-LINE addition here and nowhere else in the harness_marker_quoters
@@ -426,8 +444,9 @@ for n in $candidates; do
       continue
     fi
   fi
-  result=$(printf '%s' "$issue" | jq --arg m "$PLAN_MARKER" --arg a "$AUDIT_MARKER" --arg v "$VERDICT_MARKER" --arg e "$ESCALATION_MARKER" --arg hrm "$HARNESS_RECORD_MARKERS" --arg trusted "$TRUSTED_ASSOCIATIONS" '
+  result=$(printf '%s' "$issue" | jq --arg m "$PLAN_MARKER" --arg a "$AUDIT_MARKER" --arg v "$VERDICT_MARKER" --arg e "$ESCALATION_MARKER" --arg hrm "$HARNESS_RECORD_MARKERS" --arg trusted "$TRUSTED_ASSOCIATIONS" --arg backend "$forge_backend" "$APPROVAL_JQ_DEF"'
     ($trusted | split(" ")) as $ok
+    | ($backend != "github") as $byComment
     | ($hrm | split("\n") | map(select(length > 0))) as $hm
     | (.comments // []) as $c
     | ($c | map(select( ((.authorAssociation // "") | ascii_upcase) as $assoc | ($ok | index($assoc)) != null ))) as $trustedC
@@ -471,13 +490,24 @@ for n in $candidates; do
                   | select((.body | contains($a)) | not)
                   | select((.body | contains($v)) | not)
                   | select((.body | contains($e)) | not)
-                  | select(.createdAt > $lastPlan) ] | length) > 0
+                  | select(.createdAt > $lastPlan)
+                  | select(($byComment and (.body | attempt)) | not) ] | length) > 0
           end
         ),
         # #312 — published only under --carry-over (see the awaiting_approval block below); null
         # when there is no latest trusted plan at all.
         plan_url: ($planSel | if . == null then null else (.url // null) end),
         plan_created_at: ($planSel | if . == null then null else .createdAt end),
+        # #733 — approval attempts left out of has_feedback that approve nothing.
+        misread_approvals: (
+          if $byComment and $lastPlan != null then
+            approval_lines($planSel.url // "") as $lines
+            | [ $trustedC[] | select(.createdAt > $lastPlan) | select(.body | attempt)
+                | select((.body | trimmed) as $t | any($lines[]; . == $t) | not)
+                | { author: (.author.login // "unknown"), createdAt: .createdAt, url: (.url // null) } ]
+          else []
+          end
+        ),
         untrusted: [ $c[]
           | select( ((.authorAssociation // "") | ascii_upcase) as $assoc | ($ok | index($assoc)) == null )
           | select(.createdAt > ($lastPlan // ""))
@@ -682,6 +712,15 @@ for n in $candidates; do
       echo "warn: issue #$n: trusted comment by $desc carries a harness record marker but does not open with it — not a harness record, and not counted as feedback" >&2
       harness_marker_quoters=$((harness_marker_quoters+1))
     done <<<"$record_quoter_lines"
+  fi
+
+  # warn (#733): an approval attempt that is not the approval of the latest plan.
+  misread_lines=$(printf '%s' "$result" | jq -r '.misread_approvals[] | "\(.author) (\(.createdAt), \(.url // "no url"))"')
+  if [ -n "$misread_lines" ]; then
+    while IFS= read -r desc; do
+      [ -n "$desc" ] || continue
+      echo "warn: issue #$n: trusted comment by $desc does not approve the latest plan, and is not counted as feedback — to approve, post a comment that holds only: approve $plan_url" >&2
+    done <<<"$misread_lines"
   fi
 
   # warn (b): fail-closed — a comment with no authorAssociation field at all is treated as

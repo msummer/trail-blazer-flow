@@ -878,7 +878,8 @@ value inside single quotes and re-checks the branch before pasting. The implemen
 are lowercase alphanumerics and hyphens, so no standard-flow branch is affected.
 
 **Approval provenance** (#174, content binding added by #192, current-label-state pre-filter added
-by #229). The `plan-approved` label attaches
+by #229). This is the rule on GitHub; GitLab's is under "Approval on GitLab" below. The
+`plan-approved` label attaches
 to the *issue*, not to a specific plan comment, so a naive read of the label alone can't tell a
 still-current approval from one a later revision has silently outrun — or one whose text has
 since been edited in place. The single cheapest check runs first, at zero extra API cost, reading
@@ -1026,6 +1027,17 @@ next dispatch instead of being silently released underneath the old one. A diffe
 comment's url, a timestamp matching no real `plan-approved` labeling event, an empty approval
 history, or an unreadable events lookup all still hold the PR exactly as before — re-approval only
 ever pastes a needle this issue's own history actually produced.
+
+**Approval on GitLab** (#733, experimental). A GitLab label proves no approval: whoever may edit
+labels can rename one, and a label event shows the label's present name. There `plan-approved` only
+queues the issue, its newest addition still having to be trusted, and the approval is a trusted
+user's own unedited comment whose whole text is `approve <link to the plan comment>`. A comment
+starting with `withdraw` takes it back, every tie in time fails closed, and the harness's own
+`issue comment` posts no approval text. The label's trust rule, the role rule and the edit checks
+on the plan and decision comments stay. Nothing is built on GitLab yet: an approval that passes
+every check reads `build-not-supported`. The full rule and its limits are in
+[forge.md](forge.md#the-gitlab-mapping), "Approving a plan"; none of the GitLab behaviour it rests
+on has been measured live.
 
 **Full-auto orders** (#702, ADR 0004). A headless run holds the full-auto grant for one scope when
 its invocation names an order and `bin/full-auto-order.sh consume` prints `order=consumed`; the
