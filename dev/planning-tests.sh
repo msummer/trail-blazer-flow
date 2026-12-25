@@ -19765,12 +19765,14 @@ case_fao_self_authored_plain_user() {
 # backend is chosen the way a consumer's would be (gl_run unsets HARNESS_FORGE, which the mutant
 # driver sets for every suite run). Cases named gl-contract- run a verb on both backends: the
 # GitHub side answers from fixture JSON (build_contract_gh, build_contract_change_gh for the change
-# and CI verbs, and build_contract_repo_gh for the label, milestone and protection verbs), so they
-# pin the documented contract, not a live gh.
+# and CI verbs, build_contract_repo_gh for the label, milestone and protection verbs, and
+# build_contract_write_gh for the write verbs), so they pin the documented contract, not a live gh.
 #
 # build_fake_glab DIR — an executable DIR/glab that accepts only
-# `api <path> --method GET [--paginate]`; anything else exits 1. Every call is logged to
-# DIR/.glab-calls as <arg><arg>..., and DIR/.glab-env gets a line when GLAB_DEBUG_HTTP reaches it.
+# `api <path> --method GET [--paginate]` and the one write shape,
+# `api <path> --method POST|PUT --header 'Content-Type: application/json' --input -`; anything else
+# exits 1. Every call is logged to DIR/.glab-calls as <arg><arg>..., and DIR/.glab-env gets a line
+# when GLAB_DEBUG_HTTP reaches it.
 # It serves DIR/user.json, project.json, issues.json (the issue view picks from it by iid),
 # notes-<iid>.json, state-events-<iid>.json, label-events-<iid>.json and members.json (a missing
 # list file is an empty list, a missing object a 404). Like the server it applies state, labels,
@@ -19790,6 +19792,26 @@ case_fao_self_authored_plain_user() {
 # drops an entry with is_project_label false, as GitLab drops a parent group's label),
 # milestones.json (state applied) and protected.json (the protected branches).
 #
+# A write is also logged to DIR/.glab-writes, one "<method> <path> <JSON, keys sorted>" line, and
+# changes the fixtures as the server would: a POST makes an issue, a note (notes-<iid>.json) or a
+# label; a PUT changes an issue (add_labels, remove_labels, state_event, description), a note or a
+# label; label and close changes add events. The writer is the user of user.json. Like the server it
+# deletes every carriage return, runs and removes each line that starts `/label`, `/unlabel` or
+# `/close` (any case, the tilde optional), answers a note of commands alone without a note, and
+# creates a label that add_labels or a new issue's labels name. Unlike the server, /label also adds
+# a label that does not exist, and a command in a code block runs. Markers, for writes only:
+# DIR/gitlab-16 (a description update also runs the commands already in the old text),
+# DIR/drop-metadata (labels, milestone and state_event are silently ignored), DIR/work-items (a new
+# issue's web_url has the work_items form), and, with <site> one of issues, issue, notes, note,
+# labels, label: DIR/reject-<METHOD>-<site> (nothing is written), DIR/raw-<METHOD>-<site> (written,
+# the answer is the file's bytes) and DIR/lost-<METHOD>-<site> (written, then the call fails with no
+# answer). DIR/no-commands, DIR/loose-commands (an indented command runs too), DIR/eat-markers (HTML
+# comments are cut from stored text), DIR/no-label-create (a label an add names is not made),
+# DIR/mention (a written description that names an issue number puts a "mentioned in" note on that
+# issue), DIR/page-edit and DIR/page-eats-line (each read after the first of an issue with a
+# blocked-by line shows the text edited, or without the line) are what the live suite's probes must
+# notice.
+#
 # DIR/reject-members-id-<n> fails only a member call that names user id <n>, with HTTP 500.
 # DIR/ignore-filters and DIR/ignore-user-ids make it ignore those filters. A call to <site> (user,
 # project, issues, issue, notes, state-events, label-events, members, changes, change, diffs,
@@ -19807,13 +19829,22 @@ build_fake_glab() {
 d="__DIR__"
 { printf '<%s>' "$@"; printf '\n'; } >> "$d/.glab-calls"
 if [ -n "${GLAB_DEBUG_HTTP+x}" ]; then echo debug >> "$d/.glab-env"; fi
-[ "$#" -eq 4 ] || [ "$#" -eq 5 ] || exit 1
-[ "$1" = "api" ] && [ "$3" = "--method" ] && [ "$4" = "GET" ] || exit 1
+[ "$1" = "api" ] && [ "$3" = "--method" ] || exit 1
 paginate=0
-if [ "$#" -eq 5 ]; then
-  [ "$5" = "--paginate" ] || exit 1
-  paginate=1
-fi
+write=""
+case "$4" in
+  GET)
+    [ "$#" -eq 4 ] || [ "$#" -eq 5 ] || exit 1
+    if [ "$#" -eq 5 ]; then
+      [ "$5" = "--paginate" ] || exit 1
+      paginate=1
+    fi ;;
+  POST|PUT)
+    [ "$#" -eq 8 ] && [ "$5" = "--header" ] && [ "$6" = "Content-Type: application/json" ] \
+      && [ "$7" = "--input" ] && [ "$8" = "-" ] || exit 1
+    write="$4" ;;
+  *) exit 1 ;;
+esac
 route="${2%%\?*}"
 query=""
 case "$2" in *\?*) query="${2#*\?}" ;; esac
@@ -19841,6 +19872,7 @@ case "$route" in
   user) site=user ;;
   projects/:id) site=project ;;
   projects/:id/issues) site=issues ;;
+  projects/:id/issues/*/notes/*) site=note ;;
   projects/:id/issues/*/notes) site=notes ;;
   projects/:id/issues/*/resource_state_events) site=state-events ;;
   projects/:id/issues/*/resource_label_events) site=label-events ;;
@@ -19855,6 +19887,7 @@ case "$route" in
   projects/:id/jobs/*/trace) site=trace ;;
   projects/:id/repository/commits/*) site=commit; iid="${route##*/}" ;;
   projects/:id/labels) site=labels ;;
+  projects/:id/labels/*) site=label ;;
   projects/:id/milestones) site=milestones ;;
   projects/:id/protected_branches) site=protected ;;
   *) site=unknown ;;
@@ -19864,6 +19897,182 @@ refuse() {
   echo "fake-glab: HTTP $1" >&2
   exit 1
 }
+if [ -n "$write" ]; then
+  json="$(cat)"
+  jq -e 'type == "object"' >/dev/null 2>&1 <<<"$json" || exit 1
+  printf '%s %s %s\n' "$write" "$2" "$(jq -cS . <<<"$json")" >> "$d/.glab-writes"
+  if [ -f "$d/reject-$write-$site" ]; then
+    status="$(cat "$d/reject-$write-$site")"
+    refuse "${status:-500}"
+  fi
+  read_list() { if [ -f "$1" ]; then cat "$1"; else echo '[]'; fi; }
+  save() { printf '%s\n' "$2" > "$1.new" && mv "$1.new" "$1"; }
+  # held NAME JSON: JSON in DIR/.held-NAME, for --slurpfile; Linux caps one argument at 128 KB, so
+  # no title, body or description goes to jq as one.
+  held() { printf '%s\n' "$2" > "$d/.held-$1"; }
+  # tick: a new number for ids and times, in this shell.
+  tick() {
+    seq="$(cat "$d/.seq" 2>/dev/null || echo 0)"
+    seq=$((seq + 1))
+    echo "$seq" > "$d/.seq"
+    when="$(printf '2026-06-01T%02d:%02d:00Z' $((seq / 60)) $((seq % 60)))"
+  }
+  me="$(jq -c '{id, username}' "$d/user.json" 2>/dev/null)"
+  [ -n "$me" ] || me='{"id":1,"username":"alice"}'
+  lead='^'
+  [ ! -f "$d/loose-commands" ] || lead='^ *'
+  run=1
+  [ ! -f "$d/no-commands" ] || run=0
+  eat=0
+  [ ! -f "$d/eat-markers" ] || eat=1
+  # stored TEXT_JSON_STRING: {text, commands, add, remove, close, empty} as the server would take it.
+  stored() {
+    jq -c --arg lead "$lead" --argjson run "$run" --argjson eat "$eat" '
+      (split("\r") | join("")) as $t
+      | ($t | split("\n")) as $l
+      | [ $l[] | select($run == 1 and test($lead + "/(label|unlabel|close)([ \t]|$)"; "i")) ] as $c
+      | def named($n): [ $c[] | select(test($lead + "/" + $n + "([ \t]|$)"; "i")) | [ splits("[ \t]+") | select(length > 0) ][1:][] | ltrimstr("~") ];
+        ([ $l[] | select($run == 0 or (test($lead + "/(label|unlabel|close)([ \t]|$)"; "i") | not)) ] | join("\n")) as $kept
+      | { text: (if $eat == 1 then ($kept | gsub("<!--[^>]*-->"; "")) else $kept end),
+          commands: ($c | length), add: named("label"), remove: named("unlabel"),
+          close: any($c[]; test($lead + "/close([ \t]|$)"; "i")),
+          empty: (($c | length) > 0 and ($kept | test("\\A\\s*\\z"))) }' <<<"$1"
+  }
+  # change_issue IID ADD_JSON REMOVE_JSON STATE_EVENT: labels, state, their events, and new labels.
+  change_issue() {
+    local n="$1" name have
+    for name in $(jq -r '.[]' <<<"$2" | tr -d '\r'); do
+      have="$(jq -r --arg n "$n" --arg l "$name" '.[] | select((.iid | tostring) == $n) | .labels | index($l) != null' "$d/issues.json")"
+      if [ ! -f "$d/no-label-create" ] && ! jq -e --arg l "$name" 'any(.[]; .name == $l)' >/dev/null <<<"$(read_list "$d/labels.json")"; then
+        tick
+        save "$d/labels.json" "$(jq -c --arg l "$name" --argjson id "$((500 + seq))" '. + [{id: $id, name: $l, color: "#000000", description: null, is_project_label: true}]' <<<"$(read_list "$d/labels.json")")"
+      fi
+      [ "$have" = "false" ] || continue
+      save "$d/issues.json" "$(jq -c --arg n "$n" --arg l "$name" 'map(if (.iid | tostring) == $n then .labels += [$l] else . end)' "$d/issues.json")"
+      label_event "$n" add "$name"
+    done
+    for name in $(jq -r '.[]' <<<"$3" | tr -d '\r'); do
+      have="$(jq -r --arg n "$n" --arg l "$name" '.[] | select((.iid | tostring) == $n) | .labels | index($l) != null' "$d/issues.json")"
+      [ "$have" = "true" ] || continue
+      save "$d/issues.json" "$(jq -c --arg n "$n" --arg l "$name" 'map(if (.iid | tostring) == $n then .labels -= [$l] else . end)' "$d/issues.json")"
+      label_event "$n" remove "$name"
+    done
+    case "$4" in
+      close|reopen)
+        tick
+        local to=closed did=closed
+        [ "$4" = "close" ] || { to=opened; did=reopened; }
+        save "$d/issues.json" "$(jq -c --arg n "$n" --arg s "$to" 'map(if (.iid | tostring) == $n then .state = $s else . end)' "$d/issues.json")"
+        save "$d/state-events-$n.json" "$(jq -c --argjson id "$seq" --arg s "$did" --argjson u "$me" --arg at "$when" \
+          '. + [{id: $id, state: $s, user: $u, created_at: $at, source_merge_request_id: null, source_commit: null}]' <<<"$(read_list "$d/state-events-$n.json")")" ;;
+    esac
+  }
+  label_event() {
+    tick
+    save "$d/label-events-$1.json" "$(jq -c --argjson id "$seq" --arg a "$2" --arg l "$3" --argjson u "$me" --arg at "$when" \
+      '. + [{id: $id, action: $a, label: {id: 1, name: $l}, user: $u, created_at: $at}]' <<<"$(read_list "$d/label-events-$1.json")")"
+  }
+  # mention TEXT_JSON_STRING: the system note a reference to an issue leaves on it.
+  mention() {
+    local n
+    [ -f "$d/mention" ] || return 0
+    for n in $(jq -r '[ scan("[0-9]+") ] | .[]' <<<"$1" | tr -d '\r'); do
+      tick
+      save "$d/notes-$n.json" "$(jq -c --argjson id "$((9000 + seq))" --argjson u "$me" --arg at "$when" \
+        '. + [{id: $id, author: $u, body: "mentioned in issue", created_at: $at, system: true}]' <<<"$(read_list "$d/notes-$n.json")")"
+    done
+  }
+  drop=0
+  [ ! -f "$d/drop-metadata" ] || drop=1
+  issue_doc() { jq -c --arg n "$1" '.[] | select((.iid | tostring) == $n)' "$d/issues.json" 2>/dev/null; }
+  answer=""
+  case "$write $site" in
+    "POST issues")
+      text="$(stored "$(jq -c '.description // ""' <<<"$json")")" || exit 1
+      iid="$(jq -r '([ .[].iid ] | max // 0) + 1' <<<"$(read_list "$d/issues.json")" | tr -d '\r')"
+      base="$(jq -r '.web_url' "$d/project.json" | tr -d '\r')"
+      form=issues
+      [ ! -f "$d/work-items" ] || form=work_items
+      milestone=null
+      mid="$(jq -r '.milestone_id // ""' <<<"$json" | tr -d '\r')"
+      if [ -n "$mid" ] && [ "$drop" -eq 0 ]; then
+        milestone="$(jq -c --arg id "$mid" '[ .[] | select((.id | tostring) == $id) | {id, iid, title} ][0]' <<<"$(read_list "$d/milestones.json")")"
+      fi
+      held text "$text"; held req "$json"; held milestone "$milestone"
+      save "$d/issues.json" "$(jq -c --argjson iid "$iid" --slurpfile text "$d/.held-text" --slurpfile req "$d/.held-req" \
+        --arg url "$base/-/$form/$iid" --argjson u "$me" --slurpfile m "$d/.held-milestone" \
+        '. + [{iid: $iid, title: $req[0].title, description: $text[0].text, web_url: $url, state: "opened", labels: [], author: $u, milestone: $m[0]}]' \
+        <<<"$(read_list "$d/issues.json")")"
+      add="$(jq -c --argjson drop "$drop" 'if $drop == 1 then [] else (.labels // "") | split(",") end' <<<"$json")"
+      change_issue "$iid" "$(jq -c --argjson a "$add" '$a + .add' <<<"$text")" "$(jq -c '.remove' <<<"$text")" \
+        "$(jq -r 'if .close then "close" else "" end' <<<"$text")"
+      mention "$(jq -c '.text' <<<"$text")"
+      answer="$(issue_doc "$iid")" ;;
+    "POST notes")
+      [ -n "$(issue_doc "$iid")" ] || refuse 404
+      text="$(stored "$(jq -c '.body // ""' <<<"$json")")" || exit 1
+      change_issue "$iid" "$(jq -c '.add' <<<"$text")" "$(jq -c '.remove' <<<"$text")" \
+        "$(jq -r 'if .close then "close" else "" end' <<<"$text")"
+      if jq -e '.empty' >/dev/null <<<"$text"; then
+        answer='{"commands_changes":{}}'
+      else
+        tick
+        answer="$(jq -c --argjson id "$((9000 + seq))" --argjson u "$me" --arg at "$when" \
+          '{id: $id, author: $u, body: .text, created_at: $at, system: false}' <<<"$text")"
+        held answer "$answer"
+        save "$d/notes-$iid.json" "$(jq -c --slurpfile n "$d/.held-answer" '. + $n' <<<"$(read_list "$d/notes-$iid.json")")"
+      fi ;;
+    "PUT issue")
+      old="$(issue_doc "$iid")"
+      [ -n "$old" ] || refuse 404
+      add='[]'; remove='[]'; event=""
+      if [ "$drop" -eq 0 ]; then
+        add="$(jq -c '(.add_labels // "") | split(",")' <<<"$json")"
+        remove="$(jq -c '(.remove_labels // "") | split(",")' <<<"$json")"
+        event="$(jq -r '.state_event // ""' <<<"$json" | tr -d '\r')"
+      fi
+      if jq -e 'has("description")' >/dev/null <<<"$json"; then
+        text="$(stored "$(jq -c '.description' <<<"$json")")" || exit 1
+        held text "$text"
+        save "$d/issues.json" "$(jq -c --arg n "$iid" --slurpfile text "$d/.held-text" 'map(if (.iid | tostring) == $n then .description = $text[0].text else . end)' "$d/issues.json")"
+        texts="$text"
+        if [ -f "$d/gitlab-16" ]; then
+          texts="$texts $(stored "$(jq -c '.description // ""' <<<"$old")")"
+        fi
+        add="$(jq -c -s --argjson a "$add" '$a + (map(.add) | add)' <<<"$texts")"
+        remove="$(jq -c -s --argjson a "$remove" '$a + (map(.remove) | add)' <<<"$texts")"
+        jq -e -s 'any(.[]; .close)' >/dev/null <<<"$texts" && event=close
+        mention "$(jq -c '.text' <<<"$text")"
+      fi
+      change_issue "$iid" "$add" "$remove" "$event"
+      answer="$(issue_doc "$iid")" ;;
+    "PUT note")
+      id="${route##*/}"
+      jq -e --arg id "$id" 'any(.[]; (.id | tostring) == $id)' >/dev/null <<<"$(read_list "$d/notes-$iid.json")" || refuse 404
+      text="$(stored "$(jq -c '.body // ""' <<<"$json")")" || exit 1
+      held text "$text"
+      save "$d/notes-$iid.json" "$(jq -c --arg id "$id" --slurpfile text "$d/.held-text" 'map(if (.id | tostring) == $id then .body = $text[0].text else . end)' "$d/notes-$iid.json")"
+      answer="$(jq -c --arg id "$id" '.[] | select((.id | tostring) == $id)' "$d/notes-$iid.json")" ;;
+    "POST labels")
+      name="$(jq -r '.name' <<<"$json" | tr -d '\r')"
+      ! jq -e --arg l "$name" 'any(.[]; .name == $l)' >/dev/null <<<"$(read_list "$d/labels.json")" || refuse 409
+      tick
+      answer="$(jq -c --argjson id "$((500 + seq))" '{id: $id, name, color, description, is_project_label: true}' <<<"$json")"
+      held answer "$answer"
+      save "$d/labels.json" "$(jq -c --slurpfile n "$d/.held-answer" '. + $n' <<<"$(read_list "$d/labels.json")")" ;;
+    "PUT label")
+      id="${route##*/}"
+      jq -e --arg id "$id" 'any(.[]; (.id | tostring) == $id and .is_project_label != false)' >/dev/null <<<"$(read_list "$d/labels.json")" || refuse 404
+      held req "$json"
+      save "$d/labels.json" "$(jq -c --arg id "$id" --slurpfile req "$d/.held-req" 'map(if (.id | tostring) == $id then . + ($req[0] | {color, description}) else . end)' "$d/labels.json")"
+      answer="$(jq -c --arg id "$id" '.[] | select((.id | tostring) == $id)' "$d/labels.json")" ;;
+    *) refuse 404 ;;
+  esac
+  if [ -f "$d/raw-$write-$site" ]; then cat "$d/raw-$write-$site"; exit 0; fi
+  if [ -f "$d/lost-$write-$site" ]; then echo "fake-glab: connection lost" >&2; exit 1; fi
+  printf '%s\n' "$answer"
+  exit 0
+fi
 if [ -f "$d/reject-$site-once" ]; then
   status="$(cat "$d/reject-$site-once")"
   rm -f "$d/reject-$site-once"
@@ -19893,6 +20102,16 @@ case "$site" in
   issue)
     out="$(jq -c --arg n "$iid" '.[] | select((.iid | tostring) == $n)' "$d/issues.json" 2>/dev/null)"
     [ -n "$out" ] || refuse 404
+    if { [ -f "$d/page-edit" ] || [ -f "$d/page-eats-line" ]; } \
+        && jq -e '(.description // "") | contains("harness-blocked-by")' >/dev/null <<<"$out"; then
+      reads="$(cat "$d/.page-reads" 2>/dev/null || echo 0)"
+      reads=$((reads + 1))
+      echo "$reads" > "$d/.page-reads"
+      if [ "$reads" -ge 2 ]; then
+        out="$(jq -c --arg n "$reads" '.description = $n + " " + .description' <<<"$out")"
+        [ ! -f "$d/page-eats-line" ] || out="$(jq -c '.description |= sub("<!-- harness-blocked-by[^>]*-->"; "")' <<<"$out")"
+      fi
+    fi
     printf '%s\n' "$out"
     answered ;;
   change)
@@ -21053,20 +21272,13 @@ case_gl_unsupported_verbs() {
   printf 'text\n' > "$dir/body"
   sha="0123456789012345678901234567890123456789"
   for row in \
-    "issue create --title t --body b" \
     "issue comment-updated 5" \
-    "issue comment 7 --body x" \
-    "issue comment 7 --body-file $dir/body" \
-    "issue label-add 7 no-plan" \
-    "issue label-remove 7 no-plan" \
     "issue block 7 8" \
-    "issue close 7" \
     "issue provenance 7" \
     "issue body-edited 7" \
     "auth whoami" \
     "repo create demo --private --host gitlab" \
     "repo list --host gitlab" \
-    "label ensure x --color ffffff --description d" \
     "change create --title t --body-file $dir/body" \
     "change edit --body-file $dir/body" \
     "change update-branch 1" \
@@ -22337,7 +22549,8 @@ case_gl_floor() {
 }
 
 # gl-cleanup — cleanup-after-merge.sh --fix, unchanged, deletes the local branch of a merged change
-# and keeps the others; a refused write leaves the issue as it was, so only reads are made.
+# and keeps the others, and comments on, closes and unlabels that change's issue.
+# mutant:723-cleanup-close — `issue close` reports success without writing.
 # mutant:721-cleanup-fork — a fork's merged change deletes the local branch.
 case_gl_cleanup() {
   local dir left; dir="$(mk_fixture gl-cleanup)"
@@ -22356,9 +22569,13 @@ case_gl_cleanup() {
   expect_rc 0
   left="$(forge_git "$dir" -C "$dir/work" for-each-ref --format='%(refname:short)' 'refs/heads/claude/' | tr '\n' ' ')"
   [ "$left" = "claude/13-open claude/14-fork " ] || { __ok=0; __why="${__why}branches left: $left\n"; }
-  grep -qF -- 'posting the cleanup comment failed' <<<"$planning_out" \
-    || { __ok=0; __why="${__why}the refused write is not reported: $planning_out\n"; }
-  gl_only_gets "$dir"
+  grep -qF -- 'FIXED #12 ' <<<"$planning_out" || { __ok=0; __why="${__why}the issue is not reported fixed: $planning_out\n"; }
+  [ "$(cut -d' ' -f1,2 "$dir/.glab-writes" 2>/dev/null)" = 'POST projects/:id/issues/12/notes
+PUT projects/:id/issues/12
+PUT projects/:id/issues/12' ] || { __ok=0; __why="${__why}writes: $(cat "$dir/.glab-writes" 2>/dev/null)\n"; }
+  gl_stored "$dir" issues.json '.[0] | .state == "closed" and .labels == []' "the issue"
+  gl_stored "$dir" notes-12.json '.[0].body | startswith("<!-- harness-audit -->")' "the comment"
+  if [ -e "$dir/.gh-calls" ]; then __ok=0; __why="${__why}gh was called\n"; fi
   gl_repo=""
   gl_forge=""
   gl_host=""
@@ -22529,7 +22746,7 @@ gl_live() {
   shift
   (
     cd "$dir" || exit 97
-    unset CI HARNESS_FORGE TBF_LIVE_GITLAB_HOST TBF_LIVE_GITLAB_PROJECT TBF_LIVE_GITLAB_TOKEN TBF_LIVE_GITLAB_CONFIRM TBF_LIVE_GITLAB_PROTOCOL
+    unset CI HARNESS_FORGE TBF_LIVE_GITLAB_HOST TBF_LIVE_GITLAB_PROJECT TBF_LIVE_GITLAB_TOKEN TBF_LIVE_GITLAB_CONFIRM TBF_LIVE_GITLAB_PROTOCOL TBF_LIVE_GITLAB_PAGE_EDIT
     for kv in "$@"; do export "${kv?}"; done
     PATH="$dir:$PATH" exec "$bash_bin" "$root/dev/live/gitlab-read.sh"
   ) >"$dir/.stdout" 2>"$dir/.stderr"
@@ -22640,15 +22857,34 @@ gitlab live suite: 1 check(s) failed'
 # one rule for main. A CI file already exists
 # when DIR/has-ci does, and DELETE of the merge request or branch fails when DIR/keep-mr or
 # DIR/keep-branch does. Every other read is refused. DIR/sleep returns at once.
+#
+# The write verbs and probes go on to a second fake, DIR/w (build_fake_glab, so it changes what it
+# serves): every JSON write, the reads of the issues it makes (100 and up), and the label list unless
+# DIR/other-label. Its markers, such as DIR/w/no-commands, make a probe fail.
 gl_live_server() {
+  mkdir -p "$1/w"
+  build_fake_glab "$1/w"
+  printf '{"path_with_namespace":"secretgroup/secretproject","web_url":"https://secret-host.example.invalid/secretgroup/secretproject","default_branch":"main"}\n' > "$1/w/project.json"
+  printf '{"id":2,"username":"me"}\n' > "$1/w/user.json"
+  gl_array "$(gl_issue 99 '[]' "$(gl_user 2 me)" closed)" > "$1/w/issues.json"
   printf '#!%s\nd=%q\n' "$bash_bin" "$1" > "$1/glab"
   cat >> "$1/glab" <<'EOF'
 { printf '<%s>' "$2" "$4"; printf '\n'; } >> "$d/.glab-calls"
 p="projects/secretgroup%2Fsecretproject"
+path="$2"
+case "$2" in "$p"*) path="projects/:id${2#"$p"}" ;; esac
+second=0
+[ "${5:-}" != "--header" ] || second=1
+case "$4 $path" in
+  "GET projects/:id/issues/1"[0-9][0-9]*) second=1 ;;
+  "GET projects/:id/labels?"*) [ -f "$d/other-label" ] || second=1 ;;
+esac
+[ "$second" -eq 0 ] || exec "$d/w/glab" api "$path" "${@:3}"
 case "$4 $2" in
   "GET $p") echo '{"path_with_namespace":"secretgroup/secretproject","default_branch":"main"}' ;;
   "POST $p/issues")
     for a in "$@"; do case "$a" in labels=*) l="${a#labels=}"; printf '%s' "${l%%,*}" > "$d/run-label" ;; esac; done
+    printf '[{"id":1,"name":"%s","color":"#000000","description":null,"is_project_label":true}]\n' "${l%%,*}" > "$d/w/labels.json"
     echo '{"iid":1}' ;;
   "POST $p/issues/1/notes") echo '{"id":1}' ;;
   "POST $p/repository/files/.gitlab-ci.yml"|"PUT $p/repository/files/.gitlab-ci.yml")
@@ -22688,11 +22924,11 @@ EOF
   printf '#!%s\nexit 0\n' "$bash_bin" > "$1/sleep"
   chmod +x "$1/sleep"
 }
-# gl_probe DIR HEAD_PIPELINE_JSON — one run of the live suite against gl_live_server.
+# gl_probe DIR HEAD_PIPELINE_JSON [ASSIGNMENT...] — one run of the live suite against gl_live_server.
 gl_probe() {
   printf '{"iid":5,"sha":"%s","head_pipeline":%s}\n' "$gl_head" "$2" > "$1/mr.json"
-  rm -f "${1:?}/.glab-calls"
-  gl_live "$1" "$gl_live_host" "$gl_live_project" "$gl_live_token" "$gl_live_confirm"
+  rm -f "${1:?}/.glab-calls" "${1:?}/w/.page-reads"
+  gl_live "$1" "$gl_live_host" "$gl_live_project" "$gl_live_token" "$gl_live_confirm" "${@:3}"
 }
 # gl_line LINE — a whole line of stdout. gl_no_line NEEDLE — no line of stdout holds it.
 gl_line() {
@@ -22766,6 +23002,84 @@ case_gl_live_probe() {
   gl_probe "$dir" '{"ref":"refs/merge-requests/6/head","sha":"x"}'
   gl_line "$note other"
   gl_live_silent "other"
+}
+
+# gl-live-writes — the live suite's write checks and probes against a fake that changes what it
+# serves: every check passes, B2 and B3 are reported as not run without TBF_LIVE_GITLAB_PAGE_EDIT,
+# or without an answer or an edit with it, and a server that behaves otherwise fails the check that
+# looks at it.
+# mutant:723-live-q1 — Q1 passes although the raw command did not run.
+# mutant:723-live-q2-comment — Q2 passes a comment whose command ran.
+# mutant:723-live-q2-create — Q2 passes a new issue whose command ran.
+# mutant:723-live-q3-edit — Q3 passes an edit that lost the markers.
+# mutant:723-live-q3-events — Q3 passes without the label events.
+# mutant:723-live-q4 — Q4 passes although no label was created.
+# mutant:723-live-b1 — B1 passes a body that came back changed.
+# mutant:723-live-b2 — the page edit check passes a body without the line.
+# mutant:723-live-unchanged — an unchanged description counts as an edit.
+# mutant:723-live-b4 — B4 passes with a "mentioned in" note.
+# mutant:723-live-page-unset — the page edit is asked for without the variable.
+case_gl_live_writes() {
+  local dir probe line; dir="$(mk_fixture gl-live-writes)"
+  gl_live_server "$dir"
+  printf '[{"sha":"%s","id":9}]\n' "$gl_head" > "$dir/list.json"
+  printf '\n\n' > "$dir/enter"
+  gl_probe "$dir" 'null'
+  for probe in write-label-ensure write-issue-create write-plan-comment probe-q3-edit write-label-add-remove \
+      probe-q3-events write-unknown-label probe-q1-raw-command probe-q2-comment probe-q2-create \
+      probe-q4-unknown-label-created write-issue-close probe-b1-body-line probe-b4-no-mention seed-change; do
+    gl_line "  PASS  $probe"
+  done
+  gl_line '  note  probes B2 and B3 not run: set TBF_LIVE_GITLAB_PAGE_EDIT=1 and edit the issue in the page when asked'
+  gl_no_line 'press Enter'
+  gl_live_silent "all pass"
+  gl_probe "$dir" 'null' TBF_LIVE_GITLAB_PAGE_EDIT=1 </dev/null
+  gl_line '  note  probe-b2-plain-editor not run: no answer on standard input'
+  gl_line '  note  probe-b3-rich-editor not run: no answer on standard input'
+  gl_probe "$dir" 'null' TBF_LIVE_GITLAB_PAGE_EDIT=1 <"$dir/enter"
+  gl_line '  note  probe-b2-plain-editor not run: the description did not change'
+  gl_no_line 'PASS  probe-b2'
+  : > "$dir/w/page-edit"
+  gl_probe "$dir" 'null' TBF_LIVE_GITLAB_PAGE_EDIT=1 <"$dir/enter"
+  gl_line '  PASS  probe-b2-plain-editor'
+  gl_line '  PASS  probe-b3-rich-editor'
+  gl_live_silent "page edit"
+  rm -f "${dir:?}/w/page-edit"
+  : > "$dir/w/page-eats-line"
+  gl_probe "$dir" 'null' TBF_LIVE_GITLAB_PAGE_EDIT=1 <"$dir/enter"
+  gl_line '  FAIL  probe-b2-plain-editor — the line is not there unchanged after the edit'
+  rm -f "${dir:?}/w/page-eats-line"
+  : > "$dir/w/no-commands"
+  : > "$dir/w/mention"
+  : > "$dir/w/no-label-create"
+  gl_probe "$dir" 'null'
+  gl_line "  FAIL  probe-q1-raw-command — a raw note's command did not run, so the protection is untested: record the result"
+  gl_line '  FAIL  probe-b4-no-mention — the blocking issue has a "mentioned in" note, or its notes could not be read'
+  gl_line '  FAIL  probe-q4-unknown-label-created — a raw add of an unknown label did not create it'
+  rm -f "${dir:?}/w/no-commands" "${dir:?}/w/mention" "${dir:?}/w/no-label-create"
+  : > "$dir/w/loose-commands"
+  : > "$dir/w/eat-markers"
+  gl_probe "$dir" 'null'
+  for line in 'probe-q2-comment — a command posted with issue comment ran, or the text changed: do not merge' \
+      'probe-q2-create — a command posted with issue create ran, or the text changed: do not merge' \
+      "write-plan-comment — the plan comment's reference or text did not come back unchanged" \
+      'probe-q3-edit — a plan edited through the API did not keep its markers and url' \
+      'probe-b1-body-line — a body holding the line did not come back identical'; do
+    gl_line "  FAIL  $line"
+  done
+  rm -f "${dir:?}/w/loose-commands" "${dir:?}/w/eat-markers"
+  printf '403\n' > "$dir/w/reject-PUT-issue"
+  gl_probe "$dir" 'null'
+  gl_line '  FAIL  write-label-add-remove — forge.sh issue label-add or label-remove failed'
+  gl_line '  FAIL  probe-q3-events — the label events did not list the add and the remove'
+  gl_line '  FAIL  write-issue-close — forge.sh issue close did not leave the issue closed, or failed on a closed one'
+  rm -f "${dir:?}/w/reject-PUT-issue"
+  : > "$dir/w/reject-POST-issues"
+  gl_probe "$dir" 'null'
+  gl_line "  FAIL  write-issue-create — forge.sh issue create did not print the new issue's url"
+  gl_line '  FAIL  probes-b — the issues for the blocked-by probes could not be made'
+  gl_line '  PASS  seed-change'
+  gl_live_silent "failures"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -23351,6 +23665,608 @@ case_gl_live_reads() {
   gl_probe "$dir" 'null'
   gl_line '  FAIL  repo-protection — forge.sh repo protection did not describe the default branch'
   gl_live_silent "failures"
+}
+
+# ---------------------------------------------------------------------------------------------
+# Part 20, the write verbs for issues and labels (#723, #734). The fake glab changes its own
+# fixtures on a write, as build_fake_glab describes, and logs each write to .glab-writes.
+
+# gl_project_label NAME ID [IS_PROJECT] — one label as GitLab lists it, with its id.
+gl_project_label() {
+  printf '{"id":%s,"name":"%s","color":"#000000","description":null,"is_project_label":%s}' "$2" "$1" "${3:-true}"
+}
+
+# gl_write_fixture DIR — the fake glab and team, issue 7 labelled plan-proposed, and four labels.
+gl_write_fixture() {
+  local dir="$1"
+  gl_change_fixture "$dir"
+  gl_array "$(gl_issue 7 '["plan-proposed"]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_array "$(gl_project_label plan-proposed 11)" "$(gl_project_label no-plan 12)" \
+    "$(gl_project_label plan-approved 13)" "$(gl_project_label bug 14)" > "$dir/labels.json"
+}
+
+# gl_reset DIR — forget the calls and writes so far.
+gl_reset() {
+  rm -f "${1:?}/.glab-calls" "${1:?}/.glab-writes"
+}
+
+# gl_writes DIR EXPECTED — the writes are exactly EXPECTED. gl_no_writes DIR NAME — none was sent.
+gl_writes() {
+  local actual
+  actual="$(cat "$1/.glab-writes" 2>/dev/null || true)"
+  [ "$actual" = "$2" ] || { __ok=0; __why="${__why}writes: expected\n$2\ngot\n$actual\n($planning_err)\n"; }
+}
+gl_no_writes() {
+  if [ -e "$1/.glab-writes" ]; then __ok=0; __why="${__why}$2: something was written\n"; fi
+  if grep -qE '<--method><(POST|PUT)>' "$1/.glab-calls" 2>/dev/null; then __ok=0; __why="${__why}$2: a write call was made\n"; fi
+}
+# gl_stored DIR FILE FILTER NAME [JQ_ARGS...] — jq -e FILTER holds over DIR/FILE.
+gl_stored() {
+  local file="$1/$2" filter="$3" name="$4"
+  shift 4
+  jq -e "$@" "$filter" "$file" >/dev/null 2>&1 \
+    || { __ok=0; __why="${__why}$name: $(cat "$file" 2>/dev/null | cut -c1-600)\n($planning_err)\n"; }
+}
+
+gl_post_tail="<--method><POST><--header><Content-Type: application/json><--input><->"
+gl_put_tail="<--method><PUT><--header><Content-Type: application/json><--input><->"
+gl_issue7="<api><projects/:id/issues/7><--method><GET>"
+gl_labels_get="<api><projects/:id/labels?per_page=100><--method><GET><--paginate>"
+
+# gl-fake-writes — the control for the safety cases: sent raw, a line starting /label runs on the
+# fake, in a note and in a new issue, add_labels creates a label that does not exist, and with
+# DIR/gitlab-16 a description update also runs the command already in the old text.
+case_gl_fake_writes() {
+  local dir; dir="$(mk_fixture gl-fake-writes)"
+  gl_write_fixture "$dir"
+  raw() {
+    "$dir/glab" api "$1" --method "$2" --header 'Content-Type: application/json' --input - <<<"$3" >"$dir/.raw"
+  }
+  raw projects/:id/issues/7/notes POST '{"body":"a\r\n\r/LABEL ~x1 x2\r\nb"}'
+  gl_stored "$dir" issues.json '.[0].labels == ["plan-proposed","x1","x2"]' "a note's command"
+  gl_stored "$dir" notes-7.json '.[0].body == "a\nb"' "a note's text"
+  raw projects/:id/issues/7/notes POST '{"body":"/unlabel ~x1\n/close"}'
+  gl_stored "$dir" issues.json '.[0].labels == ["plan-proposed","x2"] and .[0].state == "closed"' "unlabel and close"
+  gl_stored "$dir" notes-7.json 'length == 1' "a note of commands alone"
+  [ "$(cat "$dir/.raw")" = '{"commands_changes":{}}' ] || { __ok=0; __why="${__why}commands alone: $(cat "$dir/.raw")\n"; }
+  raw projects/:id/issues/7 PUT '{"add_labels":"made-up"}'
+  gl_stored "$dir" labels.json 'any(.[]; .name == "made-up")' "add_labels creates the label"
+  raw projects/:id/issues POST '{"title":"t","description":"/label ~x3","labels":"new-one"}'
+  gl_stored "$dir" issues.json '.[-1].labels == ["new-one","x3"] and .[-1].description == ""' "a new issue's command"
+  gl_stored "$dir" labels.json 'any(.[]; .name == "new-one")' "a new issue's label is created"
+  gl_set "$dir/issues.json" '.[0].description = "/label ~left"'
+  raw projects/:id/issues/7 PUT '{"description":"plain"}'
+  gl_stored "$dir" issues.json '.[0].labels | index("left") == null' "19: old text is not run"
+  gl_set "$dir/issues.json" '.[0].description = "/label ~left"'
+  : > "$dir/gitlab-16"
+  raw projects/:id/issues/7 PUT '{"description":"plain"}'
+  gl_stored "$dir" issues.json '.[0].labels | index("left") != null' "16.0: old text is run"
+}
+
+# gl-comment — one issue read, one JSON POST, and one line that is the url `issue view` gives that
+# note, from --body and from --body-file; a 300 KB body arrives whole and in no argument.
+# mutant:723-number-zeros — a number with leading zeros goes into the path as it came.
+# mutant:723-comment-ref — the reference is not the url of the note.
+# mutant:723-comment-body-file — the path is posted, not the file's text.
+# mutant:723-comment-body — a comment whose file cannot be read is still sent.
+case_gl_comment() {
+  local dir big; dir="$(mk_fixture gl-comment)"
+  gl_write_fixture "$dir"
+  gl "$dir" issue comment 007 --body 'hello'
+  gl_is "comment" 0 'https://gitlab.com/o/r/-/issues/7#note_9001'
+  gl_log "$dir" "$gl_issue7
+<api><projects/:id/issues/7/notes>$gl_post_tail"
+  gl_writes "$dir" 'POST projects/:id/issues/7/notes {"body":"hello"}'
+  gl "$dir" issue view 7 --json comments --jq '.comments[0].url'
+  gl_out 'https://gitlab.com/o/r/-/issues/7#note_9001'
+  printf '<!-- planner-plan -->\nline "two" \303\251 $HOME `x`\n<!-- harness-audit -->\n' > "$dir/body"
+  gl "$dir" issue comment 7 --body-file "$dir/body"
+  gl_is "from a file" 0 'https://gitlab.com/o/r/-/issues/7#note_9002'
+  jq -j '.[-1].body' "$dir/notes-7.json" > "$dir/stored"
+  cmp -s "$dir/body" "$dir/stored" || { __ok=0; __why="${__why}the file's text changed: $(cat "$dir/stored")\n"; }
+  big="$(printf '%0300000d' 0)"
+  printf '%s' "$big" > "$dir/body"
+  gl_reset "$dir"
+  gl "$dir" issue comment 7 --body-file "$dir/body"
+  expect_rc 0
+  gl_stored "$dir" notes-7.json '.[-1].body | length == 300000' "300 KB"
+  [ "$(wc -c < "$dir/.glab-calls" | tr -d ' ')" -lt 1000 ] || { __ok=0; __why="${__why}the body was on a command line\n"; }
+  # forge.sh refuses a missing file, so the backend is run itself: a file that goes after that check.
+  gl_reset "$dir"
+  gl_run "$dir" "$root/bin/forge-gitlab.sh" issue comment 7 --body-file "$dir/gone"
+  gl_fails "unreadable file" "could not read the comment body"
+  gl_no_writes "$dir" "unreadable file"
+}
+
+# gl-create — the reads of each shape, the JSON sent, and one line <project web_url>/-/issues/<iid>,
+# also when the answer's own web_url has the work_items form.
+# mutant:723-create-answer-url — the answer's web_url is printed.
+# mutant:723-create-body — a new issue whose file cannot be read is still sent.
+case_gl_create() {
+  local dir; dir="$(mk_fixture gl-create)"
+  gl_write_fixture "$dir"
+  gl "$dir" issue create --title 'A "quoted" title' --body 'text'
+  gl_is "create" 0 'https://gitlab.com/o/r/-/issues/8'
+  gl_log "$dir" "<api><projects/:id><--method><GET>
+<api><projects/:id/issues>$gl_post_tail"
+  gl_writes "$dir" 'POST projects/:id/issues {"description":"text","title":"A \"quoted\" title"}'
+  gl_reset "$dir"
+  : > "$dir/work-items"
+  printf 'from a\nfile' > "$dir/body"
+  gl "$dir" issue create --title t2 --body-file "$dir/body" --label bug --label no-plan
+  gl_is "with labels" 0 'https://gitlab.com/o/r/-/issues/9'
+  gl_log "$dir" "<api><projects/:id><--method><GET>
+$gl_labels_get
+<api><projects/:id/issues>$gl_post_tail"
+  gl_writes "$dir" 'POST projects/:id/issues {"description":"from a\nfile","labels":"bug,no-plan","title":"t2"}'
+  gl_stored "$dir" issues.json '.[-1] | .labels == ["bug","no-plan"] and (.web_url | endswith("/-/work_items/9"))' "the created issue"
+  # As in gl-comment: the backend is run itself, with a file that is not there.
+  gl_reset "$dir"
+  gl_run "$dir" "$root/bin/forge-gitlab.sh" issue create --title t --body-file "$dir/gone"
+  gl_fails "unreadable file" "could not read the issue body"
+  gl_no_writes "$dir" "unreadable file"
+}
+
+# gl_quick DIR NAME BODY WANT — BODY, sent by both verbs, is stored as WANT, and no label or state
+# of an issue changes. BODY and WANT are printf formats.
+gl_quick() {
+  local dir="$1" name="$2" verb
+  # The x keeps the trailing newlines.
+  local want; want="$(printf "$4"; printf x)"; want="${want%x}"
+  printf "$3" > "$dir/body"
+  for verb in comment create; do
+    gl_array "$(gl_issue 7 '["plan-proposed"]' "$(gl_alice)")" > "$dir/issues.json"
+    rm -f "${dir:?}/notes-7.json"
+    if [ "$verb" = "comment" ]; then
+      gl "$dir" issue comment 7 --body-file "$dir/body"
+      expect_rc 0
+      gl_stored "$dir" notes-7.json '.[-1].body == $want' "$name, comment: stored" --arg want "$want"
+    else
+      gl "$dir" issue create --title t --body-file "$dir/body"
+      expect_rc 0
+      gl_stored "$dir" issues.json '.[-1].description == $want' "$name, create: stored" --arg want "$want"
+    fi
+    gl_stored "$dir" issues.json 'all(.[]; (.labels | index("plan-approved") == null) and .state == "opened")' "$name, $verb: a command ran"
+  done
+}
+
+# gl-quick-actions — a line starting with / is stored with one space before it and runs nothing, for
+# a comment and for a new issue: the first line, a middle line, a / that reaches column 0 once a
+# carriage return is deleted, a line in a code fence, an upper-case command and another command.
+# Apart from that space and the carriage returns the text is unchanged.
+# mutant:723-text-no-space — no space is added.
+# mutant:723-text-keeps-cr — carriage returns are kept.
+# mutant:723-text-first-line — only the first line is looked at.
+# mutant:723-text-create-raw — a new issue's description is sent as it is.
+case_gl_quick_actions() {
+  local dir; dir="$(mk_fixture gl-quick-actions)"
+  gl_write_fixture "$dir"
+  gl_quick "$dir" "first line" '/label ~plan-approved\nend' ' /label ~plan-approved\nend'
+  gl_quick "$dir" "middle line" 'a\n/label ~plan-approved\nb\n' 'a\n /label ~plan-approved\nb\n'
+  gl_quick "$dir" "after a CR" 'a\n\r/label ~plan-approved\nb' 'a\n /label ~plan-approved\nb'
+  gl_quick "$dir" "CRLF" 'a\r\n/close\r\nb\r\n' 'a\n /close\nb\n'
+  gl_quick "$dir" "in a fence" '```\n/label ~plan-approved\n```' '```\n /label ~plan-approved\n```'
+  gl_quick "$dir" "upper case" 'a\n/LABEL ~plan-approved' 'a\n /LABEL ~plan-approved'
+  gl_quick "$dir" "two in a row" '/close\n/label ~plan-approved\n' ' /close\n /label ~plan-approved\n'
+  gl_quick "$dir" "nothing to change" '<!-- planner-plan -->\na / b\n  /kept\nhttp://x/y\n\n' '<!-- planner-plan -->\na / b\n  /kept\nhttp://x/y\n\n'
+  gl "$dir" issue comment 7 --body "$(printf 'x\n/label ~plan-approved')"
+  gl_stored "$dir" notes-7.json '.[-1].body == "x\n /label ~plan-approved"' "--body"
+  gl_stored "$dir" issues.json '.[0].labels == ["plan-proposed"]' "--body: a command ran"
+}
+
+# gl_write_verbs — one line per write verb, for the cases that run each.
+gl_write_verbs=(
+  "issue comment 7 --body x"
+  "issue create --title t --body b"
+  "issue label-add 7 bug"
+  "issue label-remove 7 plan-proposed"
+  "issue close 7"
+  "label ensure fresh --color 00ff00 --description d"
+)
+
+# gl-write-host — no write verb writes when the issue or project it reads first is on another host,
+# or when that read fails.
+# mutant:723-host-issue — the issue read before a write is not checked for its host.
+# mutant:723-host-create — issue create reads the project without checking its host.
+# mutant:723-host-ensure — label ensure reads the project without checking its host.
+# mutant:723-preread-comment — issue comment posts although its issue read failed.
+# mutant:723-preread-label — a label change is sent although its issue read failed.
+# mutant:723-preread-close — issue close writes although its issue read failed.
+# mutant:723-preread-create — issue create posts although its project read failed.
+# mutant:723-preread-ensure — label ensure writes although its project read failed.
+case_gl_write_host() {
+  local dir row; dir="$(mk_fixture gl-write-host)"
+  gl_write_fixture "$dir"
+  gl_set "$dir/issues.json" '.[0].web_url = "https://gitlab.example.invalid/o/r/-/issues/7"'
+  printf '{"path_with_namespace":"o/r","web_url":"https://gitlab.example.invalid/o/r","default_branch":"main"}\n' > "$dir/project.json"
+  for row in "${gl_write_verbs[@]}"; do
+    gl_reset "$dir"
+    # shellcheck disable=SC2086
+    gl "$dir" $row
+    gl_no_out 1 "another host: $row"
+    gl_no_writes "$dir" "another host: $row"
+  done
+  gl_write_fixture "$dir"
+  printf '500\n' > "$dir/reject-issue"
+  printf '500\n' > "$dir/reject-project"
+  for row in "${gl_write_verbs[@]}"; do
+    gl_reset "$dir"
+    # shellcheck disable=SC2086
+    gl "$dir" $row
+    gl_no_out 1 "failed read: $row"
+    gl_no_writes "$dir" "failed read: $row"
+  done
+}
+
+# gl_unsure DIR NAME NEEDLE — exit 1, empty stdout, one line from the backend holding NEEDLE and
+# saying to look before repeating, and exactly one write sent.
+gl_unsure() {
+  local lines
+  gl_no_out 1 "$2"
+  lines="$(grep '^forge-gitlab' <<<"$planning_err")"
+  case "$lines" in
+    *$'\n'*) __ok=0; __why="${__why}$2: more than one backend line: $lines\n" ;;
+    *"$3"*"before repeating it"*) ;;
+    *) __ok=0; __why="${__why}$2: no line saying the write may have been made: $planning_err\n" ;;
+  esac
+  [ "$(wc -l < "$1/.glab-writes" 2>/dev/null | tr -d ' ')" = "1" ] || { __ok=0; __why="${__why}$2: expected one write, got: $(cat "$1/.glab-writes" 2>/dev/null)\n"; }
+}
+
+# gl-write-lost — a POST whose answer is lost, refused or unreadable fails with one line saying the
+# write may have been made, and is not sent again. A refused PUT, or label POST, fails plainly.
+# mutant:723-lost-comment — a failed comment POST says nothing about a write that may be there.
+# mutant:723-lost-create — the same for a new issue.
+# mutant:723-retry — a failed write is sent again.
+# mutant:723-comment-id — an answer with no id is reported as a comment.
+# mutant:723-create-iid — an answer with no iid is reported as an issue.
+case_gl_write_lost() {
+  local dir body; dir="$(mk_fixture gl-write-lost)"
+  gl_write_fixture "$dir"
+  : > "$dir/lost-POST-notes"
+  gl "$dir" issue comment 7 --body 'kept'
+  gl_unsure "$dir" "comment, lost" "may have been posted"
+  gl_stored "$dir" notes-7.json 'map(.body) == ["kept"]' "the lost note exists"
+  rm -f "${dir:?}/lost-POST-notes"
+  gl_reset "$dir"
+  printf '500\n' > "$dir/reject-POST-notes"
+  gl "$dir" issue comment 7 --body x
+  gl_unsure "$dir" "comment, refused" "may have been posted"
+  rm -f "${dir:?}/reject-POST-notes"
+  for body in '' '[]' '{}' '{"id":0}' '<html>'; do
+    gl_reset "$dir"
+    printf '%s' "$body" > "$dir/raw-POST-notes"
+    gl "$dir" issue comment 7 --body x
+    gl_unsure "$dir" "comment, answer '$body'" "may have been posted"
+  done
+  gl_reset "$dir"
+  : > "$dir/lost-POST-issues"
+  gl "$dir" issue create --title lost --body b
+  gl_unsure "$dir" "create, lost" "may have been created"
+  gl_stored "$dir" issues.json '.[-1].title == "lost"' "the lost issue exists"
+  rm -f "${dir:?}/lost-POST-issues"
+  gl_reset "$dir"
+  printf '500\n' > "$dir/reject-POST-issues"
+  gl "$dir" issue create --title t --body b
+  gl_unsure "$dir" "create, refused" "may have been created"
+  rm -f "${dir:?}/reject-POST-issues"
+  for body in '' '{}' '{"iid":0,"web_url":"https://gitlab.com/o/r/-/issues/0"}' '{"iid":9,"web_url":"https://gitlab.example.invalid/o/r/-/issues/9"}'; do
+    gl_reset "$dir"
+    printf '%s' "$body" > "$dir/raw-POST-issues"
+    gl "$dir" issue create --title t --body b
+    gl_unsure "$dir" "create, answer '$body'" "may have been created"
+  done
+  printf '403\n' > "$dir/reject-PUT-issue"
+  for body in "issue label-add 7 bug" "issue label-remove 7 plan-proposed" "issue close 7"; do
+    # shellcheck disable=SC2086
+    gl "$dir" $body
+    gl_fails "refused: $body" "PUT projects/:id/issues/7 failed"
+  done
+  printf '403\n' > "$dir/reject-POST-labels"
+  gl "$dir" label ensure fresh --color 00ff00 --description d
+  gl_fails "refused label" "POST projects/:id/labels failed"
+}
+
+# gl-label-write — a label that does not exist fails the verb before any write and is not created; a
+# label is added and removed; an answer that does not show the change fails the verb, naming the
+# created issue when one was made; a label list that fails or cannot be read writes nothing.
+# mutant:723-add-no-exist — label-add does not check that the label exists.
+# mutant:723-create-no-exist — issue create does not check that its labels exist.
+# mutant:723-add-unchecked — an addition the answer does not show is a success.
+# mutant:723-remove-unchecked — a removal the answer does not show is a success.
+# mutant:723-create-unchecked — a new issue without a requested label is a success.
+# mutant:723-create-url-unnamed — the failure does not name the created issue.
+# mutant:723-need-last-label — only the last of several labels is checked for existence.
+# mutant:723-create-any — one of the requested labels in a new issue's answer is enough.
+# mutant:723-create-last-label — only the last requested label is looked for in the answer.
+# mutant:723-remove-nolabels — an answer with no label list reads as a removed label.
+# mutant:723-need-list — a failed label list lets a label write go out.
+# mutant:723-need-unreadable — a label list that cannot be read lets a label write go out.
+# mutant:723-need-shape-any — one readable label makes the whole list readable.
+case_gl_label_write() {
+  local dir row; dir="$(mk_fixture gl-label-write)"
+  gl_write_fixture "$dir"
+  for row in "issue label-add 7 nope" "issue create --title t --body b --label bug --label nope" \
+      "issue create --title t --body b --label nope --label bug"; do
+    # shellcheck disable=SC2086
+    gl "$dir" $row
+    gl_fails "$row" "there is no label 'nope'"
+    gl_no_writes "$dir" "$row"
+    gl_stored "$dir" labels.json 'all(.[]; .name != "nope")' "$row: the label was created"
+  done
+  gl_reset "$dir"
+  gl "$dir" issue label-add 7 bug
+  gl_is "add" 0 ''
+  gl_log "$dir" "$gl_issue7
+$gl_labels_get
+<api><projects/:id/issues/7>$gl_put_tail"
+  gl_writes "$dir" 'PUT projects/:id/issues/7 {"add_labels":"bug"}'
+  gl_stored "$dir" issues.json '.[0].labels == ["plan-proposed","bug"]' "added"
+  gl_reset "$dir"
+  gl "$dir" issue label-remove 7 plan-proposed
+  gl_is "remove" 0 ''
+  gl_log "$dir" "$gl_issue7
+<api><projects/:id/issues/7>$gl_put_tail"
+  gl_writes "$dir" 'PUT projects/:id/issues/7 {"remove_labels":"plan-proposed"}'
+  gl_stored "$dir" issues.json '.[0].labels == ["bug"]' "removed"
+  : > "$dir/drop-metadata"
+  gl "$dir" issue label-add 7 no-plan
+  gl_fails "dropped addition" "do not show the change"
+  gl "$dir" issue label-remove 7 bug
+  gl_fails "dropped removal" "do not show the change"
+  gl "$dir" issue create --title t --body b --label bug
+  gl_fails "dropped on create" "https://gitlab.com/o/r/-/issues/8 was created without a label"
+  rm -f "${dir:?}/drop-metadata"
+  # An answer holding one of two requested labels, either one.
+  for row in bug no-plan; do
+    printf '{"iid":9,"web_url":"https://gitlab.com/o/r/-/issues/9","labels":["%s"]}' "$row" > "$dir/raw-POST-issues"
+    gl "$dir" issue create --title t --body b --label bug --label no-plan
+    gl_fails "answer holds only $row" "https://gitlab.com/o/r/-/issues/9 was created without a label"
+  done
+  printf '{"iid":7}' > "$dir/raw-PUT-issue"
+  gl "$dir" issue label-remove 7 bug
+  gl_fails "removal, answer with no labels" "do not show the change"
+  # No write when the label list cannot be had, or holds a label that cannot be read.
+  printf '500\n' > "$dir/reject-labels"
+  for row in "issue label-add 7 nope" "issue create --title t --body b --label nope"; do
+    gl_reset "$dir"
+    # shellcheck disable=SC2086
+    gl "$dir" $row
+    gl_no_out 1 "failed label list: $row"
+    gl_no_writes "$dir" "failed label list: $row"
+  done
+  rm -f "${dir:?}/reject-labels"
+  gl_array "$(gl_project_label bug 14)" '{"id":15,"name":5}' > "$dir/labels.json"
+  for row in "issue label-add 7 bug" "issue create --title t --body b --label bug"; do
+    gl_reset "$dir"
+    # shellcheck disable=SC2086
+    gl "$dir" $row
+    gl_fails "unreadable label: $row" "a label this backend cannot read"
+    gl_no_writes "$dir" "unreadable label: $row"
+  done
+}
+
+# gl-close — an open issue is closed with one PUT, a closed one is left without a write, and an
+# answer that still reads open fails.
+# mutant:723-close-closed — a closed issue is written anyway.
+# mutant:723-close-unchecked — an answer that still reads open is a success.
+case_gl_close() {
+  local dir; dir="$(mk_fixture gl-close)"
+  gl_write_fixture "$dir"
+  : > "$dir/drop-metadata"
+  gl "$dir" issue close 7
+  gl_fails "still open" "issue 7 is not closed"
+  rm -f "${dir:?}/drop-metadata"
+  gl_reset "$dir"
+  gl "$dir" issue close 7
+  gl_is "close" 0 ''
+  gl_writes "$dir" 'PUT projects/:id/issues/7 {"state_event":"close"}'
+  gl_stored "$dir" issues.json '.[0].state == "closed"' "closed"
+  gl_reset "$dir"
+  gl "$dir" issue close 7
+  gl_is "already closed" 0 ''
+  gl_log "$dir" "$gl_issue7"
+  gl_no_writes "$dir" "already closed"
+}
+
+# gl-create-milestone — --milestone is resolved by exact title among the active milestones, paged,
+# to its global id; no active match fails before the write; an issue without it fails the verb.
+# mutant:723-milestone-missing — an unknown title is not a failure.
+# mutant:723-milestone-iid — the number in the page is sent, not the global id.
+# mutant:723-milestone-paged — only the first page of milestones is read.
+# mutant:723-milestone-closed — a closed milestone matches when the server ignores the filter.
+# mutant:723-milestone-unchecked — a new issue without its milestone is a success.
+# mutant:723-milestone-unreadable — a milestone list that cannot be read lets the issue be created.
+# mutant:723-milestone-shape-any — one readable milestone makes the whole list readable.
+case_gl_create_milestone() {
+  local dir title; dir="$(mk_fixture gl-create-milestone)"
+  gl_write_fixture "$dir"
+  gl_milestones "$dir"
+  printf '1\n' > "$dir/page-size"
+  gl "$dir" issue create --title t --body b --label bug --milestone v2
+  gl_is "found" 0 'https://gitlab.com/o/r/-/issues/8'
+  gl_writes "$dir" 'POST projects/:id/issues {"description":"b","labels":"bug","milestone_id":902,"title":"t"}'
+  for title in v3 V2 old; do
+    gl_reset "$dir"
+    gl "$dir" issue create --title t --body b --milestone "$title"
+    gl_fails "$title" "there is no active milestone '$title'"
+    gl_no_writes "$dir" "$title"
+  done
+  : > "$dir/ignore-filters"
+  gl_reset "$dir"
+  gl "$dir" issue create --title t --body b --milestone old
+  gl_fails "closed, filter ignored" "there is no active milestone 'old'"
+  gl_no_writes "$dir" "closed, filter ignored"
+  : > "$dir/drop-metadata"
+  gl "$dir" issue create --title t --body b --milestone v2
+  gl_fails "dropped" "https://gitlab.com/o/r/-/issues/9 was created without the milestone"
+  # One unreadable milestone beside the one asked for.
+  printf '[{"id":902,"iid":2,"title":"v2","state":"active"},{"id":"x","iid":5,"title":"v5","state":"active"}]\n' > "$dir/milestones.json"
+  gl_reset "$dir"
+  gl "$dir" issue create --title t --body b --milestone v2
+  gl_fails "unreadable milestone" "a milestone this backend cannot read"
+  gl_no_writes "$dir" "unreadable milestone"
+}
+
+# gl-label-ensure — a new label is POSTed, a project label is updated by its id, also beside a parent
+# group's of the same name, a parent group's label alone is left with one stderr line, and a label
+# list that fails or cannot be read writes nothing.
+# mutant:723-ensure-post-always — an existing label is created again.
+# mutant:723-ensure-color — the colour is sent without its `#`.
+# mutant:723-ensure-inherited — a parent group's label is written.
+# mutant:723-ensure-own — the first label of the name is written, a parent group's included.
+# mutant:723-ensure-list — a failed label list reads as no labels.
+# mutant:723-ensure-answer — any answer is a success.
+# mutant:723-ensure-unreadable — a label list that cannot be read is still written against.
+case_gl_label_ensure() {
+  local dir row; dir="$(mk_fixture gl-label-ensure)"
+  gl_write_fixture "$dir"
+  gl_array "$(gl_project_label shared 3 false)" "$(gl_project_label bug 14)" "$(gl_project_label both 4 false)" \
+    "$(gl_project_label both 15)" > "$dir/labels.json"
+  gl "$dir" label ensure fresh --color 0E8a16 --description 'A "new" one'
+  gl_is "new" 0 ''
+  gl_log "$dir" "<api><projects/:id><--method><GET>
+$gl_labels_get
+<api><projects/:id/labels>$gl_post_tail"
+  gl_writes "$dir" 'POST projects/:id/labels {"color":"#0E8a16","description":"A \"new\" one","name":"fresh"}'
+  for row in "bug 14" "both 15"; do
+    gl_reset "$dir"
+    gl "$dir" label ensure "${row% *}" --color ff0000 --description d
+    gl_is "${row% *}" 0 ''
+    gl_writes "$dir" "PUT projects/:id/labels/${row#* } {\"color\":\"#ff0000\",\"description\":\"d\"}"
+  done
+  gl_reset "$dir"
+  gl "$dir" label ensure shared --color ff0000 --description d
+  gl_is "inherited" 0 ''
+  [ "$planning_err" = "forge-gitlab.sh: label 'shared' is inherited from a parent group, so it is left unchanged" ] \
+    || { __ok=0; __why="${__why}inherited: stderr: $planning_err\n"; }
+  gl_no_writes "$dir" "inherited"
+  printf '{"id":14,"name":"other"}' > "$dir/raw-PUT-label"
+  gl "$dir" label ensure bug --color ff0000 --description d
+  gl_fails "another label answered" "is not the label 'bug'"
+  printf '500\n' > "$dir/reject-labels"
+  gl_reset "$dir"
+  gl "$dir" label ensure fresh2 --color ff0000 --description d
+  gl_no_out 1 "failed list"
+  gl_no_writes "$dir" "failed list"
+  rm -f "${dir:?}/reject-labels"
+  gl_array "$(gl_project_label bug 14)" '{"id":15,"name":5}' > "$dir/labels.json"
+  gl_reset "$dir"
+  gl "$dir" label ensure fresh2 --color ff0000 --description d
+  gl_fails "unreadable label" "a label this backend cannot read"
+  gl_no_writes "$dir" "unreadable label"
+}
+
+# gl-setup-labels — setup-labels.sh run twice creates every label once, then updates it.
+# mutant:723-setup-twice — an existing label is created again.
+case_gl_setup_labels() {
+  local dir n; dir="$(mk_fixture gl-setup-labels)"
+  gl_change_fixture "$dir"
+  gl_run "$dir" "$root/bin/setup-labels.sh"
+  expect_rc 0
+  n="$(jq -r 'length' "$dir/labels.json" 2>/dev/null)"
+  [ "$n" = "$(grep -c '^create_or_update "' "$root/bin/setup-labels.sh")" ] || { __ok=0; __why="${__why}first run: $n labels\n"; }
+  [ "$(grep -c '^POST projects/:id/labels ' "$dir/.glab-writes")" = "$n" ] || { __ok=0; __why="${__why}first run: not one POST a label\n"; }
+  gl_reset "$dir"
+  gl_run "$dir" "$root/bin/setup-labels.sh"
+  expect_rc 0
+  [ "$(jq -r 'map(.name) | unique | length' "$dir/labels.json")" = "$n" ] && [ "$(jq -r 'length' "$dir/labels.json")" = "$n" ] \
+    || { __ok=0; __why="${__why}second run changed the number of labels\n"; }
+  [ "$(grep -c '^PUT projects/:id/labels/' "$dir/.glab-writes")" = "$n" ] || { __ok=0; __why="${__why}second run: not one PUT a label\n"; }
+  if grep -q '^POST ' "$dir/.glab-writes"; then __ok=0; __why="${__why}second run created a label\n"; fi
+}
+
+# gl-plan-pass — a planning pass end to end: discovery lists the issue; a plan is posted with its
+# markers, the label set and a follow-up filed; the second discovery lists neither, the plan is on
+# the issue once, and the quoted command in it approved nothing.
+# mutant:723-plan-quoted — the quoted command is posted as it came.
+case_gl_plan_pass() {
+  local dir; dir="$(mk_fixture gl-plan-pass)"
+  gl_write_fixture "$dir"
+  gl_array "$(gl_issue 7 '[]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_run "$dir" "$root/bin/find-planning-work.sh"
+  expect_rc 0
+  expect_jq '.needs_initial_plan | map(.number)' '[7]'
+  printf '<!-- planner-plan -->\n<!-- harness-version: 3.10.0 - -->\nThe plan quotes the issue:\n/label ~plan-approved\n<!-- harness-status: stage=planner issue=7 outcome=plan-posted retries=0 harness=3.10.0 -->' > "$dir/plan"
+  gl "$dir" issue comment 7 --body-file "$dir/plan"
+  expect_rc 0
+  gl "$dir" issue label-add 7 plan-proposed
+  expect_rc 0
+  gl "$dir" issue create --title 'Follow-up' --body "$(printf '<!-- harness-follow-up: PR #3 -->\ntext')" --label no-plan
+  gl_is "follow-up" 0 'https://gitlab.com/o/r/-/issues/8'
+  gl_run "$dir" "$root/bin/find-planning-work.sh"
+  expect_rc 0
+  expect_jq '.needs_initial_plan' '[]'
+  expect_jq '.needs_revision' '[]'
+  expect_jq '.counts.initial_query_unavailable' 'false'
+  gl "$dir" issue view 7 --json comments,labels
+  expect_jq '.comments | map(select(.body | startswith("<!-- planner-plan -->"))) | length' '1'
+  expect_jq '.comments[0].body | split("\n")' '["<!-- planner-plan -->","<!-- harness-version: 3.10.0 - -->","The plan quotes the issue:"," /label ~plan-approved","<!-- harness-status: stage=planner issue=7 outcome=plan-posted retries=0 harness=3.10.0 -->"]'
+  expect_jq '.labels | map(.name)' '["plan-proposed"]'
+  gl_stored "$dir" issues.json '.[-1] | .labels == ["no-plan"] and (.description | startswith("<!-- harness-follow-up: PR #3 -->"))' "the follow-up"
+}
+
+# build_contract_write_gh DIR — the GitHub side of the write contract: DIR/gh answers the write
+# verbs' commands as gh does, keeps the comments it is given, and fails for issue 99 and, for
+# `label create` and `label edit`, when DIR/reject-gh-label exists.
+build_contract_write_gh() {
+  local dir="$1" tmpl="$dir/gh.tmpl"
+  {
+    printf '#!%s\n' "$bash_bin"
+    cat <<'EOF'
+d="__DIR__"
+url=https://github.com/o/r/issues
+case "$1 $2" in
+  "label list") echo bug; exit 0 ;;
+  "label create"|"label edit") [ ! -f "$d/reject-gh-label" ] || exit 1; exit 0 ;;
+esac
+[ "$1" = "issue" ] && [ "${3:-}" != "99" ] || exit 1
+case "$2" in
+  create) echo "$url/8" ;;
+  comment)
+    jq -n -c --arg b "$5" --arg u "$url/$3#issuecomment-902" '{comments: [{body: $b, url: $u}]}' > "$d/view.json"
+    echo "$url/$3#issuecomment-902" ;;
+  view) jq -r "$7" "$d/view.json" ;;
+  edit|close) echo "$url/$3" ;;
+  *) exit 1 ;;
+esac
+EOF
+  } > "$tmpl"
+  sed "s#__DIR__#$dir#g" "$tmpl" > "$dir/gh"
+  rm -f "$tmpl"
+  chmod +x "$dir/gh"
+}
+
+# gl-contract-writes — the write verbs on both backends: create prints one url line ending in the
+# number, a comment's reference is the url the comment reads back with, and every other verb exits
+# with the same status, done or failed.
+# mutant:723-contract-create — GitLab's create prints the number alone.
+case_gl_contract_writes() {
+  local dir row; dir="$(mk_fixture gl-contract-writes)"
+  gl_write_fixture "$dir"
+  build_contract_write_gh "$dir"
+  gl_contract "$dir" issue create --title t --body b --label bug
+  [ "$gl_side_rc" -eq 0 ] && [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}create: rc $gl_side_rc, $planning_rc\n"; }
+  for row in "$gl_side" "$planning_out"; do
+    [[ "$row" =~ ^https://[^[:space:]]+/issues/8$ ]] || { __ok=0; __why="${__why}create: not one url line ending in the number: $row\n"; }
+  done
+  gl_contract "$dir" issue comment 7 --body 'same words'
+  local gitlab_ref="$gl_side" github_ref="$planning_out"
+  gl_contract "$dir" issue view 7 --json comments --jq '.comments[-1].url'
+  [ -n "$gitlab_ref" ] && [ "$gitlab_ref" = "$gl_side" ] || { __ok=0; __why="${__why}gitlab: reference $gitlab_ref, read back $gl_side\n"; }
+  [ -n "$github_ref" ] && [ "$github_ref" = "$planning_out" ] || { __ok=0; __why="${__why}github: reference $github_ref, read back $planning_out\n"; }
+  for row in "issue label-add 7 bug" "issue label-remove 7 bug" "issue close 7" "label ensure bug --color ff0000 --description d"; do
+    # shellcheck disable=SC2086
+    gl_contract "$dir" $row
+    [ "$gl_side_rc" -eq 0 ] && [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}$row: rc $gl_side_rc, $planning_rc\n"; }
+  done
+  : > "$dir/reject-gh-label"
+  printf '403\n' > "$dir/reject-PUT-label"
+  for row in "issue label-add 99 bug" "issue label-remove 99 bug" "issue close 99" "issue comment 99 --body x" \
+      "label ensure bug --color ff0000 --description d"; do
+    # shellcheck disable=SC2086
+    gl_contract "$dir" $row
+    [ "$gl_side_rc" -eq 1 ] && [ "$planning_rc" -eq 1 ] || { __ok=0; __why="${__why}$row fails: rc $gl_side_rc, $planning_rc\n"; }
+  done
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -24967,11 +25883,25 @@ cases=(
   "gl-status|case_gl_status|#721: harness-status lists GitLab merge requests with their CI word"
   "gl-impl-discovery|case_gl_impl_discovery|#721: find-implementation-work exclusions and approval reasons on GitLab"
   "gl-floor|case_gl_floor|#721: the merge floor holds a good GitLab merge request on binding, and on author for Dependabot"
-  "gl-cleanup|case_gl_cleanup|#721: cleanup deletes a merged change's local branch and nothing is written"
+  "gl-cleanup|case_gl_cleanup|#721, #723: cleanup deletes a merged change's local branch and closes and unlabels its issue"
   "gl-contract-changes|case_gl_contract_changes|#721: change list and view: the same keys and values on both backends"
   "gl-contract-checks|case_gl_contract_checks|#721: change checks: the same rows, words and exit statuses on both backends"
   "gl-contract-ci|case_gl_contract_ci|#721: ci runs and run-log on both backends"
   "gl-live-probe|case_gl_live_probe|#721: the live suite's pipeline probe prints a fixed word and no variable's value"
+  "gl-fake-writes|case_gl_fake_writes|#723: the fake runs a raw command line and creates a missing label"
+  "gl-comment|case_gl_comment|#723: issue comment: one JSON POST, and the url the comment reads back with"
+  "gl-create|case_gl_create|#723: issue create: one JSON POST and the /-/issues/ url"
+  "gl-quick-actions|case_gl_quick_actions|#734: a line starting with / is stored with a space and runs nothing"
+  "gl-write-host|case_gl_write_host|#723: no write verb writes for another host or a failed read"
+  "gl-write-lost|case_gl_write_lost|#723: a lost, refused or unreadable write fails, and is not sent again"
+  "gl-label-write|case_gl_label_write|#723: a missing label stops the write; a change the answer lacks fails"
+  "gl-close|case_gl_close|#723: issue close"
+  "gl-create-milestone|case_gl_create_milestone|#723: issue create --milestone"
+  "gl-label-ensure|case_gl_label_ensure|#723: label ensure: create, update, or leave a parent group's label"
+  "gl-setup-labels|case_gl_setup_labels|#723: setup-labels.sh twice"
+  "gl-plan-pass|case_gl_plan_pass|#723: a planning pass posts, labels and files, and the next pass does neither again"
+  "gl-contract-writes|case_gl_contract_writes|#723: the write verbs on both backends"
+  "gl-live-writes|case_gl_live_writes|#723: the live suite's write checks and probes pass, fail and say what was not run"
   "gl-label-list|case_gl_label_list|#721: label list: the fields, the colour and a parent group's label; an unknown field and --limit 0 exit 2"
   "gl-label-limit|case_gl_label_limit|#721: label list is paged, then cut to --limit, 30 by default"
   "gl-label-host|case_gl_label_host|#721: label list checks the project's host and each label's shape"

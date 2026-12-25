@@ -2,7 +2,7 @@
 
 - **Status:** Accepted, 2026-12-20; amended 2026-12-23 (#694, decisions 2 and 6; #695, decisions 1
   and 2), 2026-12-24 (#720, decisions 3, 4 and 7) and 2026-12-25 (#721, decision 7; #722, decisions
-  4 and 7). Choices marked *pending probe* are settled by a live probe on a GitLab project and
+  4 and 7; #723, decisions 4 and 7). Choices marked *pending probe* are settled by a live probe on a GitLab project and
   recorded by amending this ADR.
 - **Verified against:** `main` at `b3a9599` (v3.8.1); `gh` call sites counted call by call and
   checked by a second pass; GitLab's public documentation (docs.gitlab.com, fetched 2026-12-20,
@@ -513,3 +513,46 @@ without a removal event.
 trusted author that names the plan comment, which needs the note's `updated_at` for the edit check
 and a rule for withdrawal. A label's last-changed time, if GitLab exposes one, could be compared
 first. Neither is decided here.
+
+## Amendment 2026-12-25: the GitLab backend writes issues and labels (#723, #734)
+
+This part adds `issue create`, `issue comment`, `issue label-add`, `issue label-remove`,
+`issue close` and `label ensure` to `bin/forge-gitlab.sh`. `issue block` follows once the format of
+its line has been probed. "The GitLab mapping" in `docs/reference/forge.md` holds the calls and
+rules; this amendment records where they settle or depart from the decisions above.
+
+**Decision 4, the number.** "`issue create` returns the number as a field" is settled so: on both
+backends `issue create` prints one line, the new issue's URL, whose last path part is its number.
+There is no separate field. GitHub's line is `gh`'s own; GitLab's is built from the project's URL as
+`<project web_url>/-/issues/<iid>`, whatever form the answer's `web_url` has.
+
+**Decision 4, comments.** The reference of a new comment is `<issue web_url>#note_<id>`, the `url`
+that `issue view` gives it. There is no verb that edits a comment: nothing in the harness edits one.
+
+**Decision 7, writes.** One JSON request on stdin through `glab api`, after a read that shows the
+issue or project on the expected host. No write is retried. A label that does not exist stops
+`issue label-add` and `issue create` before the write, because GitLab creates a label an add names.
+The answer is checked, since a server can accept a request and leave out part of it. A failed POST of
+a comment or an issue says the write may have been made. A label inherited from a parent group is
+left unchanged by `label ensure`, with a note: a second project label of the same name would make
+later additions ambiguous.
+
+**Quick actions.** GitLab runs a line such as `/label ~plan-approved` in a description or a comment
+with the writer's rights, and the harness quotes text that others wrote. Every description and
+comment is sent with its carriage returns deleted and one space before each line that starts with
+`/`. No list of commands is matched and no Markdown is parsed, so a line in a code block gains the
+space too.
+
+**Probes.** **Q1 to Q4 and B1 to B4 have NOT been run**: no GitLab project, host or token had been
+cleared for use. `dev/live/gitlab-read.sh` has them, B2 and B3 only with
+`TBF_LIVE_GITLAB_PAGE_EDIT=1`. Q1 to Q4 test the quick actions, the plan's markers, its label events
+and the creation of an unknown label. B1 to B4 test the candidate blocked-by line, so decision 7's
+`issue block` stays *pending probe*. What GitLab does here comes from a reading of its documentation
+and source. Unmeasured, each with what follows if the assumption is wrong:
+
+| Assumption | If wrong |
+|---|---|
+| these routes accept JSON bodies | the verbs fail and nothing is posted |
+| one leading space stops a command | a quoted line runs, which is what Q2 is for |
+| the issue POST answers with `iid` and `labels` | without an iid the verb exits 1 although the issue exists, saying it may have been created; without labels, a create that asked for a label exits 1 naming the created issue |
+| `is_project_label` exists in GitLab 16.0 | an inherited label makes `label ensure` fail loudly |
