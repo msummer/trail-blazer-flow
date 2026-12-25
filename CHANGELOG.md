@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #722: a `plan-approved` label counts only when a trusted user added it, on both backends; GitHub
+  outcomes are unchanged. On GitLab the build path stays closed and the planner auto-approves
+  nothing. No consumer step.
 - #721: the experimental GitLab backend also reads labels, milestones and branch protection, and the
   doctor checks a GitLab project's merge settings and CI file. `forge.sh` gains `issue ref`,
   `change ref` and exit code 6 (not supported on this backend). No consumer step.

@@ -692,6 +692,7 @@
         }
       ],
       "expect_fail": [
+        "gl-carry-over-untrusted",
         "plan-carry-over-no-flag-unchanged"
       ]
     },
@@ -752,6 +753,7 @@
         }
       ],
       "expect_fail": [
+        "gl-carry-over-untrusted",
         "plan-carry-over-eligible",
         "plan-carry-over-events-unreadable",
         "plan-carry-over-tie-withheld",
@@ -797,11 +799,12 @@
       "filter": "carry-over",
       "edits": [
         {
-          "from": "if [[ \"$evt\" > \"$plan_created_at\" || \"$evt\" = \"$plan_created_at\" ]]; then",
-          "to": "if [[ \"$evt\" > \"$plan_created_at\" ]]; then"
+          "from": "if [[ \"$evt_at\" > \"$plan_created_at\" || \"$evt_at\" = \"$plan_created_at\" ]]; then",
+          "to": "if [[ \"$evt_at\" > \"$plan_created_at\" ]]; then"
         }
       ],
       "expect_fail": [
+        "gl-carry-over-untrusted",
         "plan-carry-over-tie-withheld"
       ]
     },
@@ -817,6 +820,7 @@
         }
       ],
       "expect_fail": [
+        "gl-carry-over-untrusted",
         "plan-carry-over-eligible",
         "plan-carry-over-events-unreadable",
         "plan-carry-over-latest-plan-bound",
@@ -840,6 +844,7 @@
         }
       ],
       "expect_fail": [
+        "gl-carry-over-untrusted",
         "plan-carry-over-eligible",
         "plan-carry-over-events-unreadable",
         "plan-carry-over-output-shape",
@@ -888,6 +893,7 @@
         }
       ],
       "expect_fail": [
+        "gl-carry-over-untrusted",
         "plan-carry-over-withheld-then-eligible"
       ]
     },
@@ -980,8 +986,8 @@
       "filter": "impl-reopened",
       "edits": [
         {
-          "from": "      if [ -z \"$latest\" ]; then\n        reason=\"no-approval-event\"",
-          "to": "      if [ -z \"$latest\" ] && [ -z \"$closed_latest\" ]; then\n        reason=\"no-approval-event\""
+          "from": "      elif [ -z \"$latest\" ]; then\n        reason=\"no-approval-event\"",
+          "to": "      elif [ -z \"$latest\" ] && [ -z \"$closed_latest\" ]; then\n        reason=\"no-approval-event\""
         }
       ],
       "expect_fail": [
@@ -2138,8 +2144,8 @@
       "filter": "forge-",
       "edits": [
         {
-          "from": "if ! \"$FORGE\" backend >/dev/null; then\n  echo \"find-planning-work.sh: no usable forge backend — see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n",
-          "to": ""
+          "from": "if ! forge_backend=$(\"$FORGE\" backend); then\n  echo \"find-planning-work.sh: no usable forge backend — see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n",
+          "to": "forge_backend=github\n"
         }
       ],
       "expect_fail": [
@@ -3162,8 +3168,8 @@
       "filter": "forge-impl-",
       "edits": [
         {
-          "from": "if ! \"$FORGE\" backend >/dev/null; then\n  echo \"find-implementation-work.sh: no usable forge backend — see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n",
-          "to": ""
+          "from": "if ! FORGE_BACKEND=$(\"$FORGE\" backend); then\n  echo \"find-implementation-work.sh: no usable forge backend — see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n",
+          "to": "FORGE_BACKEND=github\n"
         }
       ],
       "expect_fail": [
@@ -15562,6 +15568,598 @@
       ],
       "expect_fail": [
         "gl-label-list"
+      ]
+    },
+    {
+      "name": "722-gh-none-counts",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "impl-label-",
+      "edits": [
+        {
+          "from": ".counted = (.association as $a | ($ok | index($a)) != null)",
+          "to": ".counted = (.association != \"MISSING\")"
+        }
+      ],
+      "expect_fail": [
+        "impl-label-association-readded",
+        "impl-label-association-untrusted"
+      ]
+    },
+    {
+      "name": "722-none-counts",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-",
+      "edits": [
+        {
+          "from": ".counted = (.association as $a | ($ok | index($a)) != null)",
+          "to": ".counted = (.association != \"MISSING\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-fresh",
+        "gl-approval-readded",
+        "gl-approval-role-changed",
+        "gl-approval-untrusted"
+      ]
+    },
+    {
+      "name": "722-role-case",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "impl-label-",
+      "edits": [
+        {
+          "from": "(.[-1] | ascii_upcase)",
+          "to": ".[-1]"
+        }
+      ],
+      "expect_fail": [
+        "impl-label-association-trusted"
+      ]
+    },
+    {
+      "name": "722-absent-role-anywhere",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-no-association",
+      "edits": [
+        {
+          "from": "counted: ($backend == \"github\")}",
+          "to": "counted: true}"
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-no-association"
+      ]
+    },
+    {
+      "name": "722-absent-role-nowhere",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "impl-label-",
+      "edits": [
+        {
+          "from": "counted: ($backend == \"github\")}",
+          "to": "counted: false}"
+        }
+      ],
+      "expect_fail": [
+        "impl-label-actor-forms",
+        "impl-label-association-readded"
+      ]
+    },
+    {
+      "name": "722-tie-counts",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-readded",
+      "edits": [
+        {
+          "from": "! [[ \"$approved_at\" > \"$untrusted_at\" ]]",
+          "to": "[[ \"$untrusted_at\" > \"$approved_at\" ]]"
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-readded"
+      ]
+    },
+    {
+      "name": "722-any-trusted-add",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-readded",
+      "edits": [
+        {
+          "from": "! [[ \"$approved_at\" > \"$untrusted_at\" ]]",
+          "to": "[ -z \"$approved_at\" ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-readded"
+      ]
+    },
+    {
+      "name": "722-history-keeps-uncounted",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-readded",
+      "edits": [
+        {
+          "from": "      events=$(printf '%s' \"$additions\" | jq -r '.counted[]')\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-readded"
+      ]
+    },
+    {
+      "name": "722-gh-history-keeps-uncounted",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "impl-label-",
+      "edits": [
+        {
+          "from": "      events=$(printf '%s' \"$additions\" | jq -r '.counted[]')\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "impl-label-association-readded",
+        "impl-label-association-trusted",
+        "impl-label-association-untrusted"
+      ]
+    },
+    {
+      "name": "722-oldest-uncounted",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-readded",
+      "edits": [
+        {
+          "from": "| unique | sort_by(.createdAt) | reverse)}",
+          "to": "| unique | sort_by(.createdAt))}"
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-readded"
+      ]
+    },
+    {
+      "name": "722-approved-dropped",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-readded",
+      "edits": [
+        {
+          "from": "reason=\"approval-label-untrusted\"\n",
+          "to": "reason=\"approval-label-untrusted\"; approved_at=\"\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-readded"
+      ]
+    },
+    {
+      "name": "722-untrusted-not-reset",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-untrusted",
+      "edits": [
+        {
+          "from": "  label_untrusted=\"[]\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-untrusted"
+      ]
+    },
+    {
+      "name": "722-untrusted-no-warn",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-untrusted",
+      "edits": [
+        {
+          "from": "        echo \"warn: issue #$n: the plan-approved label was added by an untrusted author ($untrusted_who) — it does not approve this plan; a maintainer must remove the label and add it again\" >&2\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-untrusted"
+      ]
+    },
+    {
+      "name": "722-carry-record-dropped",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-carry-over-untrusted",
+      "edits": [
+        {
+          "from": "if [ \"$evt_what\" = \"added\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-carry-over-untrusted"
+      ]
+    },
+    {
+      "name": "722-carry-removal-recorded",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-carry-over-untrusted",
+      "edits": [
+        {
+          "from": "if [ \"$evt_what\" = \"added\" ]; then",
+          "to": "if [ -n \"$evt_what\" ]; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-carry-over-untrusted"
+      ]
+    },
+    {
+      "name": "722-carry-trusted-recorded",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-carry-over-untrusted",
+      "edits": [
+        {
+          "from": "case \" $TRUSTED_ASSOCIATIONS \" in",
+          "to": "case \"\" in"
+        }
+      ],
+      "expect_fail": [
+        "gl-carry-over-untrusted"
+      ]
+    },
+    {
+      "name": "722-labels-unproven-gitlab",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-labels-unproven",
+      "edits": [
+        {
+          "from": "labels_unproven=true\n",
+          "to": "labels_unproven=false\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-labels-unproven"
+      ]
+    },
+    {
+      "name": "722-labels-unproven-github",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-labels-unproven-github",
+      "edits": [
+        {
+          "from": "[ \"$forge_backend\" != \"github\" ] || labels_unproven=false\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "plan-labels-unproven-github"
+      ]
+    },
+    {
+      "name": "722-missing-user-trusted",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-untrusted",
+      "edits": [
+        {
+          "from": "def association($roles): user_key as $k | if $k == \"\" then \"MISSING\" else ($roles[$k] // \"NONE\") end;",
+          "to": "def association($roles): user_key as $k | if $k == \"\" then \"OWNER\" else ($roles[$k] // \"NONE\") end;"
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-untrusted"
+      ]
+    },
+    {
+      "name": "722-add-remove-confused",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-carry-over-untrusted",
+      "edits": [
+        {
+          "from": "(if .action == \"add\" then \"added\" else \"removed\" end)",
+          "to": "\"added\""
+        }
+      ],
+      "expect_fail": [
+        "gl-carry-over-untrusted"
+      ]
+    },
+    {
+      "name": "722-events-cache",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-fresh",
+      "edits": [
+        {
+          "from": "roles=\"$(read_roles \"$ids\")\" || exit 1",
+          "to": "roles=\"$(lookup_roles \"$ids\" '[{\"web_url\":\"https://gitlab.com/o/r/-/issues/1\"}]')\" || exit 1"
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-fresh"
+      ]
+    },
+    {
+      "name": "722-events-lookup-swallowed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-events-members",
+      "edits": [
+        {
+          "from": "roles=\"$(read_roles \"$ids\")\" || exit 1",
+          "to": "roles=\"$(read_roles \"$ids\")\" || roles='{}'"
+        }
+      ],
+      "expect_fail": [
+        "gl-events-members"
+      ]
+    },
+    {
+      "name": "722-roles-unreadable-swallowed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-roles-unreadable",
+      "edits": [
+        {
+          "from": "roles=\"$(read_roles \"$ids\")\" || exit 1",
+          "to": "roles=\"$(read_roles \"$ids\")\" || roles='{}'"
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-roles-unreadable"
+      ]
+    },
+    {
+      "name": "722-events-removes-looked-up",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-events-roles",
+      "edits": [
+        {
+          "from": "select($both == 0 or .action == \"add\")",
+          "to": "select(true)"
+        }
+      ],
+      "expect_fail": [
+        "gl-events-roles"
+      ]
+    },
+    {
+      "name": "722-events-removes-not-looked-up",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-events-roles",
+      "edits": [
+        {
+          "from": "select($both == 0 or .action == \"add\")",
+          "to": "select(.action == \"add\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-events-roles"
+      ]
+    },
+    {
+      "name": "722-created-edit-false-renamed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-renamed",
+      "edits": [
+        {
+          "from": "url: ($web + \"#note_\" + (.id | tostring))});",
+          "to": "url: ($web + \"#note_\" + (.id | tostring)), includesCreatedEdit: false});"
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-renamed"
+      ]
+    },
+    {
+      "name": "722-live-add-role",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-reads",
+      "edits": [
+        {
+          "from": " \\\n    && grep -Eq \"^[^ ]+ added [^ ]+ $trusted_role\\$\" \"$work/events\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-reads"
+      ]
+    },
+    {
+      "name": "722-live-closed-role",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-reads",
+      "edits": [
+        {
+          "from": "\"^labeled [^ ]+ [^ ]+ $trusted_role\\$\"",
+          "to": "'^labeled '"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-reads"
+      ]
+    },
+    {
+      "name": "722-closed-form-no-role",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-events-closed",
+      "edits": [
+        {
+          "from": "\"\\(.e) \\(.t) \\(.who)\" + (if .role == null then \"\" else \" \" + .role end)",
+          "to": "\"\\(.e) \\(.t) \\(.who)\""
+        }
+      ],
+      "expect_fail": [
+        "gl-events-closed"
+      ]
+    },
+    {
+      "name": "722-plain-form-no-role",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-events-plain",
+      "edits": [
+        {
+          "from": "\"\\(.t) \\(.what) \\(.who) \\(.role)\"",
+          "to": "\"\\(.t) \\(.what) \\(.who)\""
+        }
+      ],
+      "expect_fail": [
+        "gl-events-plain"
+      ]
+    },
+    {
+      "name": "722-comment-updated-at",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-renamed",
+      "edits": [
+        {
+          "from": "url: ($web + \"#note_\" + (.id | tostring))});",
+          "to": "url: ($web + \"#note_\" + (.id | tostring)), updatedAt: .t});"
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-renamed"
+      ]
+    },
+    {
+      "name": "722-untrusted-not-counted",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-untrusted",
+      "edits": [
+        {
+          "from": "approval_label_untrusted=$((approval_label_untrusted+1))",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-untrusted"
+      ]
+    },
+    {
+      "name": "722-any-uncounted-add",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-approval-readded",
+      "edits": [
+        {
+          "from": "! [[ \"$approved_at\" > \"$untrusted_at\" ]]",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "gl-approval-readded"
+      ]
+    },
+    {
+      "name": "722-floor-none-counts",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-floor",
+      "edits": [
+        {
+          "from": ".counted = (.association as $a | ($ok | index($a)) != null)",
+          "to": ".counted = (.association != \"MISSING\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-floor"
+      ]
+    },
+    {
+      "name": "722-carry-no-warn",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-carry-over-untrusted",
+      "edits": [
+        {
+          "from": "                  echo \"warn: issue #$n: plan-approved was added by an untrusted author ($evt_who/${evt_role:-MISSING}, $evt_at) after the plan — not evaluated for carry-over auto-approval\" >&2\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-carry-over-untrusted"
+      ]
+    },
+    {
+      "name": "722-carry-add-not-withholding",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-carry-over-untrusted",
+      "edits": [
+        {
+          "from": "          if [[ \"$evt_at\" > \"$plan_created_at\" || \"$evt_at\" = \"$plan_created_at\" ]]; then\n            withheld=true\n",
+          "to": "          if [[ \"$evt_at\" > \"$plan_created_at\" || \"$evt_at\" = \"$plan_created_at\" ]]; then\n            [ \"$evt_what\" = \"added\" ] || withheld=true\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-carry-over-untrusted"
+      ]
+    },
+    {
+      "name": "722-events-cache-reuse",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-reuse",
+      "edits": [
+        {
+          "from": "roles=\"$(read_roles \"$ids\")\" || exit 1",
+          "to": "roles=\"$(lookup_roles \"$ids\" '[{\"web_url\":\"https://gitlab.com/o/r/-/issues/1\"}]')\" || exit 1"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-reuse"
+      ]
+    },
+    {
+      "name": "722-events-cache-pass",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cache-whole-pass",
+      "edits": [
+        {
+          "from": "roles=\"$(read_roles \"$ids\")\" || exit 1",
+          "to": "roles=\"$(lookup_roles \"$ids\" '[{\"web_url\":\"https://gitlab.com/o/r/-/issues/1\"}]')\" || exit 1"
+        }
+      ],
+      "expect_fail": [
+        "gl-cache-whole-pass"
+      ]
+    },
+    {
+      "name": "722-contract-roles",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-events",
+      "edits": [
+        {
+          "from": "else ($roles[$k] // \"NONE\") end;",
+          "to": "else \"NONE\" end;"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-events"
       ]
     }
   ]

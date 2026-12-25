@@ -261,17 +261,21 @@ authors() {
 }
 check issue-authors "forge.sh issue authors did not list the token user's role" authors
 
+# The token user added the label, so the add line ends in a trusted role.
+trusted_role='(OWNER|MEMBER|COLLABORATOR)'
 label_events() {
   bash "$forge" issue label-events "$issue_a" "$run_label-ev" >"$work/events" \
-    && [ "$(wc -l <"$work/events" | tr -d ' ')" = "2" ]
+    && [ "$(wc -l <"$work/events" | tr -d ' ')" = "2" ] \
+    && grep -Eq "^[^ ]+ added [^ ]+ $trusted_role\$" "$work/events"
 }
-check issue-label-events "forge.sh issue label-events did not report the add and the remove" label_events
+check issue-label-events "forge.sh issue label-events did not report the add, with the token user's role, and the remove" label_events
 
 added_and_closed() {
   bash "$forge" issue label-events "$issue_a" "$run_label-ev" --added-and-closed >"$work/both" \
-    && [ "$(grep -c '^labeled ' "$work/both")" = "1" ] && [ "$(grep -c '^closed ' "$work/both")" = "1" ]
+    && [ "$(grep -Ec "^labeled [^ ]+ [^ ]+ $trusted_role\$" "$work/both")" = "1" ] \
+    && [ "$(grep -c '^closed ' "$work/both")" = "1" ]
 }
-check issue-label-events-closed "the added-and-closed form did not report one of each" added_and_closed
+check issue-label-events-closed "the added-and-closed form did not report one of each, with the token user's role on the add" added_and_closed
 
 reopened() {
   bash "$forge" issue view "$issue_a" --json state,stateReason >"$work/view" \

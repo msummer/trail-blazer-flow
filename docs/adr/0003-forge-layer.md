@@ -1,8 +1,9 @@
 # ADR 0003: Forge layer and GitLab support
 
 - **Status:** Accepted, 2026-12-20; amended 2026-12-23 (#694, decisions 2 and 6; #695, decisions 1
-  and 2) and 2026-12-24 (#720, decisions 3, 4 and 7). Choices marked *pending probe* are settled by a live probe on a GitLab project and recorded
-  by amending this ADR.
+  and 2), 2026-12-24 (#720, decisions 3, 4 and 7) and 2026-12-25 (#721, decision 7; #722, decisions
+  4 and 7). Choices marked *pending probe* are settled by a live probe on a GitLab project and
+  recorded by amending this ADR.
 - **Verified against:** `main` at `b3a9599` (v3.8.1); `gh` call sites counted call by call and
   checked by a second pass; GitLab's public documentation (docs.gitlab.com, fetched 2026-12-20,
   which describes GitLab 19.x); `glab` 1.140.0 as installed.
@@ -467,3 +468,48 @@ run**. Not confirmed, each with what follows if the assumption is wrong:
 
 `dev/live/gitlab-read.sh` now reads the labels, those settings and the protected branches with the
 token.
+
+## Amendment 2026-12-25: who added an approval label (#722)
+
+A GitLab Reporter, whose role maps to `NONE`, can add and remove labels. This part applies the
+comments' trust rule to the `plan-approved` label and records what that rule cannot settle. It
+supersedes the statement in the #720 amendment that the build path stays closed until who may
+approve is settled: the path stays closed after this part too.
+
+**Decision 7, the line format.** The GitLab `label-events` lines gain the role of the event's user:
+`<time> added|removed <actor> <association>` in the plain form and `labeled <time> <actor>
+<association>` in the other. The association is `OWNER`, `MEMBER`, `COLLABORATOR`, `NONE` or
+`MISSING` (no usable user id). It is the role held when the verb runs, as for comments, and it is
+never taken from the role cache. The GitHub backend and its lines are unchanged.
+
+**The rule.** It is written once, in `find-implementation-work.sh`. An addition counts when its
+association is trusted. With no association on the line it counts only when the backend is `github`:
+GitHub itself lets only triage and above label an issue, and its backend reports no role. The newest
+addition decides, a tie fails closed, and an uncounted one reads `approval-label-untrusted`.
+
+**Skipped events.** This supersedes the #720 amendment's reason for skipping a deleted label's event
+in `--added-and-closed`, that the form only grants: an untrusted addition now blocks, so a skipped
+event can also have been a blocking one. The skip stays, because a deleted label is on no issue, so
+its event is not an addition of the label the issue carries now.
+
+**The rename finding.** A trusted association is necessary and not sufficient. GitLab's source shows
+that a label event stores a link to its label and no name, so an event shows the label's present
+name, and its permissions documentation gives label editing to Planner and above (Reporter before
+17.7). Renaming `plan-proposed`, which the planner's trusted account adds after each plan, to
+`plan-approved` therefore yields what reads as a trusted approval. Both facts were read on
+2026-12-25; the behaviour was **not measured live**, and nothing decided here depends on measuring
+it.
+
+**Why a pinned label id fails.** Rename the real `plan-approved` to `plan-proposed`, wait for the
+planner to add "plan-proposed" by name to a new plan, then rename both back. The event has the right
+name, the pinned id, a trusted user and a time after the plan.
+
+**Decision 4, the consequences.** The build path stays closed: a GitLab comment still carries no
+edit time, and adding one would open the path on the strength of a label. Every auto-approval is
+refused on GitLab (`counts.labels_unproven`), because a veto or grant label can be renamed away or in
+without a removal event.
+
+**What could open the path.** A proof of approval that is not a label: an unedited comment from a
+trusted author that names the plan comment, which needs the note's `updated_at` for the edit check
+and a rule for withdrawal. A label's last-changed time, if GitLab exposes one, could be compared
+first. Neither is decided here.

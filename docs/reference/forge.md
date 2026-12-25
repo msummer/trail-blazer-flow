@@ -120,8 +120,8 @@ the PATH (see "Own-directory resolution").
 | `issue view` | `<number>` then `--json <fields>`, then optionally `--jq <filter>` (non-empty) | one JSON object with the requested fields; with `--jq`, whatever the filter prints |
 | `issue create` | `--title <text>` (non-empty), then `--body <text>` (non-empty) or `--body-file <path>`, then any number of `--label <name>`, then at most one `--milestone <title>`, last | the host's own output, passed through unchanged: for GitHub, the new issue's url, one line |
 | `issue authors` | none | one line per open issue, pull requests excluded: `<number> <association> <login>` (association `MISSING`, login `unknown` when the forge omits it) |
-| `issue label-events` | `<number> <label>` | one line per label event (the label added or removed) naming `<label>` on that issue: its timestamp |
-| `issue label-events` | `<number> <label> --added-and-closed` | one line per event that is either an addition of `<label>` (never a removal) or a close of the issue: `<event> <timestamp> <actor>`, event `labeled` or `closed`, actor `unknown` when the event carries none |
+| `issue label-events` | `<number> <label>` | one line per label event (the label added or removed) naming `<label>` on that issue: its timestamp. The GitLab backend adds `added` or `removed`, the actor and the actor's association: `<timestamp> added\|removed <actor> <association>` |
+| `issue label-events` | `<number> <label> --added-and-closed` | one line per event that is either an addition of `<label>` (never a removal) or a close of the issue: `<event> <timestamp> <actor>`, event `labeled` or `closed`, actor `unknown` when the event carries none. The GitLab backend ends each `labeled` line with the actor's association |
 | `issue comment-updated` | `<comment-id>` | the comment's last-edit timestamp, one line, or nothing at all when the host reports none |
 | `issue comment` | `<number>` then `--body <text>` (the text is not empty and is one argument, however many lines it holds) or `--body-file <path>` | one opaque reference to the new comment; a caller may hold it or hand it back but never parses it. The GitHub backend passes the command's stdout through unchanged |
 | `issue label-add` | `<number> <label>` | stdout is not part of the contract |
@@ -453,8 +453,8 @@ never 2; a missing `jq` or `glab` and a failing `--jq` filter exit 1 too.
 | field `comments` | `projects/:id/issues/<number>/notes?order_by=created_at&sort=asc&per_page=100`, per issue | yes |
 | field `stateReason` | `projects/:id/issues/<number>/resource_state_events?per_page=100`, per issue | yes |
 | `issue authors` | the open list without filters, then the role lookup | yes |
-| `issue label-events` | `projects/:id/issues/<number>/resource_label_events?per_page=100` | yes |
-| `… --added-and-closed` | that, plus the state events | yes |
+| `issue label-events` | `projects/:id/issues/<number>/resource_label_events?per_page=100`, then the role lookup, never from the cache | yes |
+| `… --added-and-closed` | the label events, the state events, then the role lookup | yes |
 | role lookup | `projects/:id/members/all?per_page=100&user_ids[]=<id>…`, at most 50 ids a call | yes |
 | `change list` | `projects/:id/merge_requests?scope=all&state=opened\|merged\|all&order_by=created_at&sort=desc&per_page=<n>`; above 100, `per_page=100` | up to 100, one page; above, yes |
 | `change view <number>` | `projects/:id/merge_requests/<number>` | no |
@@ -486,7 +486,9 @@ and `ciConfigPath` (`ci_config_path`), each `null` when GitLab does not return i
 
 A comment carries **no `includesCreatedEdit`** key. `find-implementation-work.sh` reads `false` there
 as "never edited"; with the key absent and a `#note_` url, an approval that would otherwise cover a
-plan ends `plan-edit-unreadable`, so nothing can be built from a GitLab issue yet.
+plan ends `plan-edit-unreadable`, so nothing can be built from a GitLab issue yet. The build path is
+kept closed on purpose: giving the comments an edit time would open it, and a label is not enough
+proof for that (see "Label events").
 
 **Labels.** `label list` accepts `name`, `color` and `description` (`""` when there is none), pages
 to the end and then cuts to `--limit` (30 when absent; `0` is refused). The labels of parent groups
@@ -522,9 +524,10 @@ GitLab gives those words a meaning. `--jq` runs `jq -rc` over the answer, a `nul
 empty line. **Timestamps** are accepted only as `YYYY-MM-DDTHH:MM:SS`, an optional fraction, then
 `Z` or `±HH:MM`, and printed as UTC whole seconds with `Z`; any other shape fails the verb.
 
-**Roles.** A comment's `authorAssociation`, and the association `issue authors` prints, are the
-author's access level on the project, matched on the numeric user id. A verb reads them afresh unless
-its caller gives it a role cache (below).
+**Roles.** A comment's `authorAssociation`, the association `issue authors` prints and the one
+`issue label-events` prints are a user's access level on the project (the comment's or issue's
+author, or the label event's user), matched on the numeric user id. A verb reads them afresh unless
+its caller gives it a role cache (below); `issue label-events` never uses one.
 
 | Situation | Result |
 |---|---|
@@ -533,11 +536,11 @@ its caller gives it a role cache (below).
 | `state` missing or not `active`; `membership_state` present and not `active` | `NONE` |
 | The user is not in the answer (no access, removed, deleted or ghost user) | `NONE` |
 | The same id listed twice | the lower level |
-| Author or author id missing or not a positive integer | `NONE` on a comment, `MISSING` in `issue authors` |
+| Author, event user, or their id missing or not a positive integer | `NONE` on a comment, `MISSING` in `issue authors` and on a label event |
 | The member call fails (401, 403, 404, 429, 5xx, network), or answers with empty output, a non-array, or an element without a numeric `id` and `access_level` | the verb exits 1 |
 
 `issue authors` prints `unknown` for a username that is not wholly `[A-Za-z0-9._-]`, so it cannot
-forge a line; `--added-and-closed` does the same for an actor.
+forge a line; both forms of `issue label-events` do the same for an actor.
 
 **The role cache.** It saves lookups within one run, and is off unless `HARNESS_FORGE_CACHE_DIR` names
 a directory the caller owns. `harness-status.sh` is the one shipped script that sets it: when the
@@ -565,11 +568,38 @@ On macOS `ls` marks a directory that has both extended attributes and an ACL wit
 the directory rule does not catch an ACL there. The directory `harness-status.sh` makes is new and
 private; check the ACL of one you supply yourself.
 
-**Label events.** The plain form prints the time of each `add` or `remove` event for the label,
-oldest first. An event whose label is `null` (a deleted label) **fails** that form: callers use it to
-withhold a carry-over approval, so "cannot tell" must not read as "no event". `--added-and-closed`
-prints `labeled` for an `add` only and `closed` for a closed state event, merged by time, and skips a
-null-label event, which can only remove an approval.
+**Label events.** The plain form prints each `add` or `remove` event for the label, oldest first,
+as `<time> added|removed <actor> <association>`. An event whose label is `null` (a deleted label)
+**fails** that form: callers use it to withhold a carry-over approval, so "cannot tell" must not
+read as "no event". `--added-and-closed` prints `labeled <time> <actor> <association>` for an `add`
+only and `closed <time> <actor>` for a closed state event, merged by time, and skips a null-label
+event: a deleted label is on no issue, so that event is not an addition of the label the issue
+carries now. The skip can drop a trusted addition, which removes an approval, or an untrusted one,
+which leaves an older trusted addition as the newest. The association is the role the event's user
+holds when the verb runs, not when the label was set (GitLab's events carry no past role): `OWNER`,
+`MEMBER`, `COLLABORATOR`, `NONE`, or `MISSING`, by the table above. Only the users of the printed
+events are looked up, none when no printed event has one, and a failed or unreadable lookup fails
+the verb.
+
+**Who may approve with a label.** A GitLab Reporter, whose role reads `NONE`, can add and remove
+labels, so `find-implementation-work.sh` counts an addition of `plan-approved` only when its
+association is trusted; the newest addition decides, and an issue it rejects reads
+`approval-label-untrusted`. A trusted association is **necessary, not sufficient**:
+
+- A label event stores a link to the label and no name, so it shows the label's **present** name.
+  Whoever may edit labels (Planner and above; Reporter before GitLab 17.7) can rename one. Renaming
+  `plan-proposed`, which the planner adds from a trusted account just after each plan, to
+  `plan-approved` makes that event read as a trusted approval. This rests on GitLab's source and
+  permissions documentation; it was not measured live.
+- Pinning the label's numeric id does not help: rename the real `plan-approved` to
+  `plan-proposed`, let the planner add "plan-proposed" by name to a new plan, then rename both
+  back. That event has the right name, the pinned id, a trusted user and a time after the plan.
+
+So the build path stays closed (no approval covers a plan, above), and **every auto-approval is
+refused**: a label that vetoes or grants one can be renamed away or in without a removal event, so
+`find-planning-work.sh` reports `counts.labels_unproven: true` on any backend but GitHub and the
+planner approves nothing itself. Opening the build path needs a proof of approval that is not a
+label, such as a trusted comment that names the plan.
 
 **Change fields.** `change list` and `change view` accept these fifteen and no other (exit 2):
 
@@ -678,11 +708,11 @@ have GitLab-specific code; several callers still name `gh` in what they print.
 
 | Caller | Behaviour |
 |---|---|
-| `find-planning-work.sh` | works |
-| `find-implementation-work.sh` | reads, but no approval covers a plan (an otherwise good one ends `plan-edit-unreadable`); it never calls `issue comment-updated` |
+| `find-planning-work.sh` | works; it reports `counts.labels_unproven: true`, so the planner auto-approves nothing, and under `--carry-over` lists an untrusted addition of `plan-approved` in `untrusted_approval_labels` |
+| `find-implementation-work.sh` | reads, but no approval covers a plan: a label added below the trust threshold ends `approval-label-untrusted`, and an otherwise good approval `plan-edit-unreadable`; it never calls `issue comment-updated` |
 | `harness-status.sh` | works: the issue buckets, with a role cache for the run, and the open `claude/*` merge requests with `ci` `passing`, `failing`, `pending` or `none`. Each open merge request costs one read, plus its pipeline list when it has no head pipeline. A merge request that cannot be read (one whose pipelines the user may not view included) fails the whole list: `prs_query_unavailable` and `degraded: true` |
 | `harness-stop.sh` | works through `issue list --direct`; it still requires `gh` on the PATH and reports `stop=unknown`, which halts, without it; its `clear=` line names `gh` |
-| `merge-floor.sh` | exits 2 without `gh` on the PATH; with it, reads the merge request and its checks and holds: `fail=binding` in the harness's mode, `fail=author` with `--dependabot`. It can never pass |
+| `merge-floor.sh` | exits 2 without `gh` on the PATH; with it, reads the merge request and its checks and holds: `fail=binding` in the harness's mode (it names the implementation script's reason, `approval-label-untrusted` or `plan-edit-unreadable` among them), `fail=author` with `--dependabot`. It can never pass |
 | the doctor | a `PASS` naming the backend and what chose it, sign-in lines that name `glab`, the lifecycle labels and branch protection read as on GitHub, and one verdict for each of the four settings below. Its other lines keep their GitHub wording (`gh not ready`, `run: setup-labels.sh`, which cannot create labels here yet) |
 | `cleanup-after-merge.sh` | syncs the default branch, deletes the local `claude/*` branch of a merged merge request (never of a fork's), and every issue write it then tries is refused, so no issue changes |
 | `tracker-sync.sh` | page mode reads only `repo info`, so it works, except for a nested-group project (`bad-repo-name`); sync mode reads the milestones and ends `query-failed site=issues-open` at its first `snapshot` query |
@@ -703,13 +733,17 @@ when it is relative, holds no `..` and only letters, digits, `.`, `_`, `-` and `
 fails, all four are a `WARN`. The note about a repository with no `.github/workflows` file is left
 out on GitLab.
 
-A GitLab Reporter can add labels, `plan-approved` among them, though its role reads `NONE` here. No
-script on this backend acts on such a label: the build path stays closed, as above.
+A GitLab Reporter can add and remove labels, `plan-approved` among them, though its role reads
+`NONE` here. A `plan-approved` label it adds approves nothing (see "Who may approve with a label").
+Two limits remain: it can hold an approved issue by toggling or renaming the label, which fails
+toward a person, and it can lift a `harness-stop` label stop by removing or renaming it. The local
+stop file is the route it cannot lift (see [workflow.md](workflow.md), "Stopping a cycle").
 
 **The live suite.** `dev/live/gitlab-read.sh` runs the GitLab verbs against a real project you can
 throw away, and checks what the suites' fake `glab` assumes about the server (paging, the
 `user_ids[]` and `not[labels]` filters, the exit status of a missing issue, the merge request diffs,
-and the head pipeline's commit). It also checks that the token can read the labels, the project
+and the head pipeline's commit), and that the label events it makes carry the token user's trusted
+role. It also checks that the token can read the labels, the project
 settings the doctor checks and the protected branches; `repo protection` itself is run only when the
 default branch has a rule of its own name. It is opt-in and never runs in CI. It reads
 `TBF_LIVE_GITLAB_HOST`, `TBF_LIVE_GITLAB_PROJECT`, `TBF_LIVE_GITLAB_TOKEN` and

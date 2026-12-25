@@ -44,14 +44,16 @@
 #                                "<iid> <association> <username>" (association MISSING for an
 #                                author with no usable id; username `unknown` unless it is wholly
 #                                [A-Za-z0-9._-])
-#   issue label-events N LABEL   GET projects/:id/issues/N/resource_label_events: the time of each
-#                                add or remove event for LABEL. An event whose label is null (a
-#                                deleted label) fails the verb: "cannot tell" is not "no event".
+#   issue label-events N LABEL   GET projects/:id/issues/N/resource_label_events: "<time>
+#                                added|removed <actor> <association>" for each add or remove of
+#                                LABEL. An event whose label is null (a deleted label) fails the
+#                                verb: "cannot tell" is not "no event".
 #   issue label-events N LABEL --added-and-closed
-#                                "labeled <time> <actor>" for each add of LABEL, and "closed <time>
-#                                <actor>" for each closed event of projects/:id/issues/N/
-#                                resource_state_events, merged by time. An event whose label is
-#                                null is skipped, which only removes an approval.
+#                                "labeled <time> <actor> <association>" for each add of LABEL, and
+#                                "closed <time> <actor>" for each closed event of projects/:id/
+#                                issues/N/resource_state_events, merged by time. An event whose
+#                                label is null is skipped: a deleted label is on no issue, so it
+#                                is not an addition of the label the issue carries now.
 #   change list --state open|all|merged --json F [--limit N]
 #                                GET projects/:id/merge_requests?scope=all&state=<opened|all|merged>
 #                                &order_by=created_at&sort=desc&per_page=<N>, one page; with N over
@@ -146,6 +148,17 @@
 # NONE. So is a user absent from the answer, one whose state is not `active`, and one whose
 # membership_state is present and not `active`; an id listed twice takes the lower level.
 #
+# Label events: <association> is the role of the event's user, matched as for a comment author but
+# always read from the member list, never from the role cache: OWNER, MEMBER, COLLABORATOR or NONE,
+# or MISSING when the event has no usable user id. It is the role held now, not at the time of the
+# event. No member call is made when no printed event has a user id. A failed or unreadable member
+# call fails the verb.
+# A trusted association is necessary for an approval, never proof of one: a label event names the
+# label's PRESENT name, and whoever may edit labels can rename one, so an event can read as
+# plan-approved although its user added another label. Adding an edit time to the comments below
+# would let an approval cover a plan and open the build path, and a label is not enough proof for
+# that.
+#
 # Role cache: off unless the caller sets HARNESS_FORGE_CACHE_DIR to a directory it owns
 # (bin/harness-status.sh does, for one run). Without it every verb reads the roles afresh. One file
 # per user, gitlab-role-<id>.json, holds {scope, id, role, read_at}: scope is the project url (the
@@ -207,6 +220,8 @@ def posint: type == "number" and . >= 1 and . == floor;
 def plain_name: type == "string" and length > 0 and (explode | all(.[]; (. >= 48 and . <= 57) or (. >= 65 and . <= 90) or (. >= 97 and . <= 122) or . == 45 or . == 46 or . == 95));
 def username: (.username? // null) | if plain_name then . else "unknown" end;
 def author_key: if (.author | type) == "object" and (.author.id | posint) then (.author.id | floor | tostring) else "" end;
+def user_key: if (.user | type) == "object" and (.user.id | posint) then (.user.id | floor | tostring) else "" end;
+def association($roles): user_key as $k | if $k == "" then "MISSING" else ($roles[$k] // "NONE") end;
 def urlhost:
   if type != "string" then ""
   else ascii_downcase
@@ -678,7 +693,7 @@ $roles" | tr -d '\r')" || fail "could not build the author list"
 
 issue_label_events() {
   [ "$#" -ge 2 ] || die "issue label-events: a number and a label are required"
-  local number="$1" label="$2" both=0 events states lines
+  local number="$1" label="$2" both=0 events states ids roles lines
   if [ "$#" -eq 3 ] && [ "$3" = "--added-and-closed" ]; then
     both=1
   elif [ "$#" -ne 2 ]; then
@@ -691,24 +706,39 @@ issue_label_events() {
   events="$(api_list "projects/:id/issues/$number/resource_label_events?per_page=100")" || exit 1
   jq -e 'all(.[]; (.id | type) == "number" and (.created_at | type) == "string" and (.action == "add" or .action == "remove"))' \
     <<<"$events" >/dev/null 2>&1 || fail "the label events of issue $number are not readable"
-  if [ "$both" -eq 0 ]; then
-    lines="$(jq -r --arg label "$label" "$JQ_DEFS"'
-      if any(.[]; (.label | type) != "object" or (.label.name | type) != "string") then error("unnamed label") else . end
-      | [ .[] | select(.label.name == $label) | {t: (.created_at | ghtime), id} ]
-      | sort_by([.t, .id]) | .[].t' <<<"$events" 2>/dev/null | tr -d '\r')" \
-      || fail "an event of issue $number names no label or has an unreadable time, so its label history cannot be told"
-  else
+  if [ "$both" -eq 1 ]; then
     states="$(api_list "projects/:id/issues/$number/resource_state_events?per_page=100")" || exit 1
     jq -e 'all(.[]; (.id | type) == "number" and (.state | type) == "string" and (.created_at | type) == "string")' \
       <<<"$states" >/dev/null 2>&1 || fail "the state events of issue $number are not readable"
+  fi
+  # The users of the events that will be printed. read_roles, not lookup_roles: these roles decide
+  # an approval, so no cache is read or written.
+  ids="$(jq -r --arg label "$label" --argjson both "$both" "$JQ_DEFS"'
+    [ .[] | select((.label | type) == "object" and .label.name == $label)
+      | select($both == 0 or .action == "add") | user_key | select(. != "") ] | unique | .[]' <<<"$events" 2>/dev/null | tr -d '\r')" \
+    || fail "could not read the users of the label events of issue $number"
+  roles="$(read_roles "$ids")" || exit 1
+  if [ "$both" -eq 0 ]; then
     lines="$(jq -r -n --arg label "$label" "$JQ_DEFS"'
-      input as $labels | input as $states
+      input as $labels | input as $roles
+      | $labels
+      | if any(.[]; (.label | type) != "object" or (.label.name | type) != "string") then error("unnamed label") else . end
+      | [ .[] | select(.label.name == $label)
+          | {t: (.created_at | ghtime), id, what: (if .action == "add" then "added" else "removed" end),
+             who: (.user | username), role: association($roles)} ]
+      | sort_by([.t, .id]) | .[] | "\(.t) \(.what) \(.who) \(.role)"' <<<"$events
+$roles" 2>/dev/null | tr -d '\r')" \
+      || fail "an event of issue $number names no label or has an unreadable time, so its label history cannot be told"
+  else
+    lines="$(jq -r -n --arg label "$label" "$JQ_DEFS"'
+      input as $labels | input as $states | input as $roles
       | [ ($labels[] | select(.action == "add" and (.label | type) == "object" and .label.name == $label)
-           | {e: "labeled", t: (.created_at | ghtime), id, who: (.user | username)}),
+           | {e: "labeled", t: (.created_at | ghtime), id, who: (.user | username), role: association($roles)}),
           ($states[] | select(.state == "closed")
-           | {e: "closed", t: (.created_at | ghtime), id, who: (.user | username)}) ]
-      | sort_by([.t, .id]) | .[] | "\(.e) \(.t) \(.who)"' <<<"$events
-$states" 2>/dev/null | tr -d '\r')" || fail "an event of issue $number has an unreadable time"
+           | {e: "closed", t: (.created_at | ghtime), id, who: (.user | username), role: null}) ]
+      | sort_by([.t, .id]) | .[] | "\(.e) \(.t) \(.who)" + (if .role == null then "" else " " + .role end)' <<<"$events
+$states
+$roles" 2>/dev/null | tr -d '\r')" || fail "an event of issue $number has an unreadable time"
   fi
   [ -z "$lines" ] || printf '%s\n' "$lines"
 }

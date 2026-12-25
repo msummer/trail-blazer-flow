@@ -887,9 +887,13 @@ issue's `labels`? Its absence (`reason: "approval-label-absent"`) means the huma
 approval, or never applied it, and short-circuits everything below — no events lookup, no
 plan-edit lookup, `covers_plan: false`, `binding_line: null`. Only once the label is confirmed
 present does `find-implementation-work.sh` compute an
-identity-timing-and-content binding, fresh every time it's asked: it reads the newest
-`labeled` event for `plan-approved` from GitHub's own issue-events API and compares its timestamp
-against the selected plan comment's `createdAt` — the approval **covers** the plan only when the
+identity-timing-and-content binding, fresh every time it's asked. It reads the `labeled` events for
+`plan-approved` and counts only an addition by someone trusted (#722): where the host reports the
+adder's role, `OWNER`, `MEMBER` or `COLLABORATOR`; where it reports none, on GitHub only, which
+itself lets only triage and above label an issue. When an uncounted addition is as new as or newer
+than the newest counted one, or none counts, the approval does not cover the plan
+(`reason: "approval-label-untrusted"`). Otherwise it compares the newest counted addition's
+timestamp against the selected plan comment's `createdAt` — the approval **covers** the plan only when the
 label's newest application is not earlier than the comment (equal timestamps count, so the
 auto-approval path — which labels immediately after posting — always covers its own plan) — AND
 (#192) against that same comment's REST `updated_at`: an in-place edit made *after* the approval
@@ -909,7 +913,8 @@ the plan covers, the script emits a `binding_line` naming the specific plan comm
 timestamp; the `issue-implementer` skill revalidates this **before dispatch and again before
 push**, splitting its remedy by verdict since #219: a same-run revision (or in-place edit)
 landing in between and demonstrably un-covering the plan (`covers_plan: false`) makes the skill
-remove `plan-approved` and return the issue to review rather than build a plan nobody approved;
+remove `plan-approved` and return the issue to review rather than build a plan nobody approved
+(`approval-label-absent` and `approval-label-untrusted` change no label);
 **at the pre-push re-check only, a same-plan re-approval is accepted instead (#238)** —
 `covers_plan: true` still naming the *same* plan comment, only `approved_at` moved because a human
 removed and re-added `plan-approved` while the implementer worked — and the run proceeds, pasting
@@ -932,7 +937,9 @@ one duplicate hold per scheduled cycle; the run-summary flag is never suppressed
 is, and only `OWNER`/`MEMBER`/`COLLABORATOR` comments satisfy the guard, so a forged key cannot
 silence a real hold. The `approval-label-absent` hold above is deliberately unkeyed: batch
 discovery already excludes any issue without `plan-approved`, so it cannot repeat across scheduled
-runs, and keying it would suppress a genuine second withdrawal notice after a re-approval. Either
+runs, and keying it would suppress a genuine second withdrawal notice after a re-approval. An
+`approval-label-untrusted` verdict changes no label either: before dispatch it posts no comment and
+is only reported, every run; before push it takes the withdrawal's path, one unkeyed comment. Either
 way, the issue stays queued for the next run's fresh check rather than being bounced back to the
 human. One accepted consequence of the pre-push hold: a held issue keeps `plan-approved`, gains no
 `impl-blocked`,

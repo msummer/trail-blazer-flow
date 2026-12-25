@@ -96,6 +96,12 @@
 # candidate skipped after BOTH attempts) — a candidate whose first fetch failed but whose retry
 # succeeded is a fetch_retries occurrence, not a fetch_failures one.
 #
+# #722 adds one more: labels_unproven (boolean) — false when `forge.sh backend` answers github,
+# true on any other backend, where a label that vetoes or grants auto-approval can be renamed away
+# or in without a trace; the planner then auto-approves nothing (skills/issue-planner/SKILL.md step
+# 6b). Taken from the up-front backend call, so it costs no extra forge call. Its name must not end
+# in _unavailable: bin/harness-status.sh reports such a count as a degraded run.
+#
 # #302 adds one more: plan_marker_quoters (how many trusted, post-latest-plan comments carried the
 # plan marker somewhere in their body without opening with it — never a plan candidate, and, via
 # the pre-existing contains($m) test, never counted as feedback either) plus one warn: line per
@@ -147,6 +153,12 @@
 # script reports is exactly what that script's own approval-binding check will later accept. No
 # issue is ever in both needs_revision and awaiting_approval (has_feedback is mutually exclusive
 # between the two paths). counts also gains awaiting_approval (the bucket's own length).
+#
+# #722 — under --carry-over the document also has untrusted_approval_labels: one {number, title,
+# url, author, association, createdAt} for each withholding line that is an `added` event by
+# someone outside TRUSTED_ASSOCIATIONS, each with a warn line. Only a backend that reports roles
+# (GitLab) prints such lines, so on GitHub the array is always empty. The record changes nothing
+# about which candidates are withheld: any add or remove at or after the plan still withholds.
 #
 # #395 adds prior_stalls (integer) and escalate_on_stall (boolean) to every needs_initial_plan and
 # needs_revision item, so a planner dispatch that stalled (produced no plan) can be retried instead
@@ -220,11 +232,16 @@ esac
 # the run once, with forge.sh's own message, instead of being mistaken for an outage that the retry
 # blocks below would absorb, sleep on, and report as empty buckets.
 FORGE="$(cd "$(dirname "$0")" && pwd)/forge.sh"
-if ! "$FORGE" backend >/dev/null; then
+if ! forge_backend=$("$FORGE" backend); then
   echo "find-planning-work.sh: no usable forge backend — see the forge.sh message above; nothing was queried" >&2
   exit 2
 fi
+# #722 — only GitHub lets a label stand for a decision by a trusted person. Elsewhere a veto label
+# can be renamed away without a trace, so the planner auto-approves nothing (counts.labels_unproven).
+labels_unproven=true
+[ "$forge_backend" != "github" ] || labels_unproven=false
 awaiting_approval="[]"
+untrusted_approval_labels="[]"
 prior_approval_withheld=0
 approval_events_unreadable=0
 
@@ -567,10 +584,26 @@ for n in $candidates; do
       if [ -n "$event_lines" ]; then
         while IFS= read -r evt; do
           [ -n "$evt" ] || continue
+          # A line is "<time>", or "<time> added|removed <actor> <association>" where the backend
+          # reports roles (#722).
+          read -r evt_at evt_what evt_who evt_role <<<"$evt"
           # #312 — the window is INCLUSIVE (>=): a same-second tie withholds, failing toward the
           # human rather than toward a second auto-approval.
-          if [[ "$evt" > "$plan_created_at" || "$evt" = "$plan_created_at" ]]; then
+          if [[ "$evt_at" > "$plan_created_at" || "$evt_at" = "$plan_created_at" ]]; then
             withheld=true
+            # #722 — record a withholding addition by someone below the threshold. It only
+            # records: every withholding line withholds, whoever made it.
+            if [ "$evt_what" = "added" ]; then
+              case " $TRUSTED_ASSOCIATIONS " in
+                *" $evt_role "*) ;;
+                *)
+                  untrusted_approval_labels=$(printf '%s' "$issue" | jq --argjson arr "$untrusted_approval_labels" \
+                    --arg who "$evt_who" --arg role "${evt_role:-MISSING}" --arg at "$evt_at" \
+                    '$arr + [{number, title, url, author: $who, association: $role, createdAt: $at}]')
+                  echo "warn: issue #$n: plan-approved was added by an untrusted author ($evt_who/${evt_role:-MISSING}, $evt_at) after the plan — not evaluated for carry-over auto-approval" >&2
+                  ;;
+              esac
+            fi
           fi
         done <<<"$event_lines"
       fi
@@ -708,6 +741,7 @@ doc=$(jq -n \
   --argjson fr "$fetch_retries" \
   --argjson pmq "$plan_marker_quoters" \
   --argjson hmq "$harness_marker_quoters" \
+  --argjson lu "$labels_unproven" \
   '{needs_initial_plan: $initial, needs_revision: $revision, untrusted_comments: $untrusted,
     untrusted_issue_authors: $uia,
     counts: {initial: ($initial | length), revision: ($revision | length),
@@ -729,14 +763,14 @@ doc=$(jq -n \
              candidates_query_unavailable: $cqu,
              plan_marker_quoters: $pmq,
              harness_marker_quoters: $hmq,
+             labels_unproven: $lu,
              fetch_retries: $fr}}')
 
-# #312 — only under --carry-over does the document gain awaiting_approval and its three counts
-# keys; without the flag $doc from above is emitted byte-identical to before this change, with no
-# member added or removed.
+# #312 — only under --carry-over does the document gain awaiting_approval, its three counts keys
+# and (#722) untrusted_approval_labels; without the flag $doc from above is emitted unchanged.
 if [ "$carry_over" = true ]; then
-  doc=$(printf '%s' "$doc" | jq --argjson aa "$awaiting_approval" --argjson paw "$prior_approval_withheld" --argjson aeu "$approval_events_unreadable" '
-    . + {awaiting_approval: $aa}
+  doc=$(printf '%s' "$doc" | jq --argjson aa "$awaiting_approval" --argjson paw "$prior_approval_withheld" --argjson aeu "$approval_events_unreadable" --argjson ual "$untrusted_approval_labels" '
+    . + {awaiting_approval: $aa, untrusted_approval_labels: $ual}
     | .counts += {awaiting_approval: ($aa | length), prior_approval_withheld: $paw, approval_events_unreadable: $aeu}
   ')
 fi

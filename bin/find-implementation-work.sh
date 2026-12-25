@@ -21,7 +21,7 @@
 #
 # Output (JSON): ready (as before, unchanged shape: {number,title,url}) plus plan_selection — an
 # array with one entry per ready issue that could be fetched, {number, plan, trusted_post_plan,
-# untrusted_post_plan}:
+# untrusted_post_plan, approval, binding_line, untrusted_approval_labels}:
 #   plan               : the newest comment that OPENS WITH "<!-- planner-plan -->" (startswith,
 #                         anchored to the comment's first line — #281, superseding #275) AND has a
 #                         trusted authorAssociation (OWNER/MEMBER/COLLABORATOR, ascii_upcase
@@ -115,8 +115,9 @@
 # plan comment a human (or the auto-approval policy) actually saw, not just the issue-level
 # plan-approved label — a later revision must not silently inherit an earlier approval:
 #   approval    : {approved_at, approved_by, covers_plan, reason, approved_at_history} —
-#                 approved_at/approved_by come from the newest `labeled` event for plan-approved on
-#                 GitHub's issue-events API (null when unknown); covers_plan is true iff that
+#                 approved_at/approved_by come from the newest COUNTED `labeled` event for
+#                 plan-approved (null when unknown; see "Which label additions count" below);
+#                 covers_plan is true iff that
 #                 label's newest application is not earlier than the selected plan comment's
 #                 createdAt (the plan comment posted after the label fails it), the plan comment's
 #                 own REST updated_at is not later than that same approved_at (#192 — an in-place
@@ -126,7 +127,8 @@
 #                 (#230, see below), AND no `closed` event on the issue is at or after that label's
 #                 newest application (#375 — a close consumes the approval; a reopened issue needs
 #                 a fresh one); reason is one of covered (covers_plan: true),
-#                 approval-label-absent, plan-after-approval, closed-after-approval, no-approval-event,
+#                 approval-label-absent, approval-label-untrusted, plan-after-approval,
+#                 closed-after-approval, no-approval-event,
 #                 no-plan, plan-url-missing, plan-edited-after-approval, decision-edited-after-approval
 #                 (covers_plan: false), or approval-unreadable / plan-edit-unreadable /
 #                 decision-edit-unreadable (covers_plan: null — the events lookup, the plan
@@ -136,7 +138,7 @@
 #                 label is not on the issue's CURRENT label set — this beats every other reason
 #                 including no-plan, since the human's withdrawal is the most actionable fact
 #                 regardless of whether a trusted plan comment also exists.
-#   approved_at_history (#213): every real plan-approved `labeled` event for this issue, newest
+#   approved_at_history (#213): every counted plan-approved `labeled` event for this issue, newest
 #                 first, deduplicated, as {approved_at, approved_by, binding_line} — so a PR body
 #                 written under an EARLIER approval of the same plan still has a binding line the
 #                 merge floor recognises after a later, unrelated re-approval (removing and
@@ -146,10 +148,12 @@
 #                 is null on every entry when covers_plan is not true (nothing pasteable for a plan
 #                 that isn't covered) — entry [0]'s approved_at/approved_by/binding_line are always
 #                 identical to approval's own top-level approved_at/approved_by/binding_line (one
-#                 template, derived once, not two). The events lookup being unreadable, or
-#                 returning no plan-approved event at all, or the approval-label-absent pre-filter
+#                 template, derived once, not two). An addition that does not count is never listed,
+#                 so the floor cannot match one. The events lookup being unreadable, or returning
+#                 no counted plan-approved event at all, or the approval-label-absent pre-filter
 #                 above short-circuiting before the events lookup ever runs, all yield [] — an
-#                 events-readable-but-not-covered issue (plan-after-approval, closed-after-approval,
+#                 events-readable-but-not-covered issue with a counted addition
+#                 (approval-label-untrusted, plan-after-approval, closed-after-approval,
 #                 plan-edited-after-approval, decision-edited-after-approval, or the plan-edit or a
 #                 covered decision comment's edit lookup itself being unreadable) still yields a
 #                 non-empty history, just with every binding_line null.
@@ -160,6 +164,21 @@
 #                 verbatim into the PR body for the merge floor to grep for; the floor itself
 #                 (bin/merge-floor.sh, since #213) walks the whole approved_at_history array
 #                 instead of matching only this one field — see that skill and that script.
+#
+# Which label additions count (#722). On GitLab a Reporter can add a label, so the label alone is
+# not a decision by a trusted person. The rule is written here only, for both backends:
+#   - A line with an association ("<time> <actor> <association>") counts when the association is
+#     in TRUSTED_ASSOCIATIONS.
+#   - A line with none ("<time> <actor>") counts only when `forge.sh backend` answers github:
+#     GitHub itself lets only triage and above label an issue, and its backend reports no role.
+# The newest addition decides. When an uncounted one is at or after the newest counted one (a tie
+# fails closed), or there is no counted one, the reason is approval-label-untrusted, covers_plan is
+# false, and approved_at/approved_by still name the newest counted addition, or are null. Every
+# uncounted addition is listed, newest first, in the entry's untrusted_approval_labels as {author,
+# association, createdAt} ([] when the events were not read; association MISSING when the line
+# carries none). Passing the rule is necessary for an approval, not proof of one on GitLab, where a
+# renamed label carries its old events with it (docs/reference/forge.md, "The GitLab mapping").
+#
 # One warn: line per non-covered issue, one distinct ASCII stem per reason — except reason:
 # no-plan, which reuses the existing "no maintainer-authored plan comment" line rather than
 # doubling up, and the two plan-edit-unreadable routes (an unparseable comment id, and a rejected
@@ -243,7 +262,8 @@
 # decision_edited_after_approval / decision_edit_unreadable (#230, one per AFFECTED
 # trusted_post_plan COMMENT, not per issue — see the plan_selection[].approval doc above),
 # approval_label_absent (#229, one per issue where the plan-approved label is not currently on the
-# issue — see approval.reason above), and (#284) ready_query_retried / ready_query_unavailable
+# issue — see approval.reason above), approval_label_untrusted (#722, one per issue with that
+# reason), and (#284) ready_query_retried / ready_query_unavailable
 # (true iff the ready query's first attempt failed / iff BOTH attempts failed, see above) and
 # fetch_retries (how many per-issue fetches inside the loop needed a retry, regardless of whether
 # that retry succeeded). ready and counts.ready/counts.truncated keep their current names and
@@ -350,7 +370,7 @@ fi
 # the run once, with forge.sh's own message, instead of being mistaken for an outage that the retry
 # blocks below would absorb, sleep on, and report as an empty ready bucket.
 FORGE="$(cd "$(dirname "$0")" && pwd)/forge.sh"
-if ! "$FORGE" backend >/dev/null; then
+if ! FORGE_BACKEND=$("$FORGE" backend); then
   echo "find-implementation-work.sh: no usable forge backend — see the forge.sh message above; nothing was queried" >&2
   exit 2
 fi
@@ -416,6 +436,7 @@ plan_edit_unreadable=0
 decision_edited_after_approval=0
 decision_edit_unreadable=0
 approval_label_absent=0
+approval_label_untrusted=0
 closed_after_approval=0
 for n in $ready_numbers; do
   # Tolerate per-issue failures: one transient gh/API error must not kill the whole
@@ -617,6 +638,7 @@ for n in $ready_numbers; do
   history_json="[]"
   approved_at_history="[]"
   closed_latest=""
+  label_untrusted="[]"
   # #229 — the pre-filter: current label state is the authority, checked BEFORE the events lookup
   # and the #192 plan-edit lookup below, so a withdrawn approval costs zero further API calls.
   # Wins over no-plan (the most actionable fact — "the human withdrew approval" — regardless of
@@ -651,18 +673,34 @@ for n in $ready_numbers; do
       echo "warn: issue #$n: could not read plan-approved label events — approval unreadable" >&2
       approval_unreadable=$((approval_unreadable+1))
     else
-      # #375 — closed_latest first, then narrow $events back down to the pre-#375
-      # "<created_at> <actor>" shape: sed, not grep, for the same pipefail reason as below (a
-      # `grep -v`/`grep` that matches nothing would exit 1 under `set -o pipefail` and abort the
-      # script). Dropping the "closed ..." lines and stripping the "labeled " prefix from what
-      # remains keeps `latest`/`history_json` below byte-identical to before this change.
+      # #375 — closed_latest first, then narrow $events to the additions, "<created_at> <actor>"
+      # plus an association where the backend reports one: sed, not grep, for the same pipefail
+      # reason as below (a `grep -v`/`grep` that matches nothing would exit 1 under
+      # `set -o pipefail` and abort the script). This drops the "closed ..." lines and strips the
+      # "labeled " prefix from what remains.
       closed_latest=$(printf '%s\n' "$events" | sed -n 's/^closed \([^ ]*\).*$/\1/p' | sort | tail -1)
       events=$(printf '%s\n' "$events" | sed -n 's/^labeled //p')
+      # #722 — split the additions by the rule in the header ("Which label additions count"). Only
+      # counted ones go back into $events, so $latest and the history below never see another.
+      additions=$(printf '%s\n' "$events" | jq -R -s -c --arg trusted "$TRUSTED_ASSOCIATIONS" --arg backend "$FORGE_BACKEND" '
+        ($trusted | split(" ")) as $ok
+        | [ split("\n")[] | select(length > 0) | (. / " ")
+            | if length > 2
+              then {createdAt: .[0], author: (.[1:-1] | join(" ")), association: (.[-1] | ascii_upcase)}
+                   | .counted = (.association as $a | ($ok | index($a)) != null)
+              else {createdAt: .[0], author: (.[1:] | join(" ")), association: "MISSING",
+                    counted: ($backend == "github")}
+              end ]
+        | {counted: [ .[] | select(.counted) | "\(.createdAt) \(.author)" ],
+           untrusted: ([ .[] | select(.counted | not) | {author, association, createdAt} ]
+                       | unique | sort_by(.createdAt) | reverse)}')
+      events=$(printf '%s' "$additions" | jq -r '.counted[]')
+      label_untrusted=$(printf '%s' "$additions" | jq -c '.untrusted')
       # sed, not `grep -v`, to drop blank lines: with `set -o pipefail`, a `grep -v` that
       # matches nothing (the common "no events" case) exits 1 and would abort the whole script
       # under `set -e`; `sed` exits 0 regardless of how many lines it deletes.
       latest=$(printf '%s\n' "$events" | sed '/^$/d' | sort | tail -1)
-      # #213 — expose every real plan-approved labeling event, not just the newest, so the merge
+      # #213 — expose every counted plan-approved labeling event, not just the newest, so the merge
       # floor can accept a PR body written under an earlier approval of the same plan: same
       # $events, same blank-line drop as $latest above; `unique` sorts ascending and dedupes
       # byte-identical event lines (two labeled events with the same created_at and actor collapse
@@ -678,13 +716,20 @@ for n in $ready_numbers; do
       history_json=$(printf '%s\n' "$events" | jq -R -s '
         split("\n") | map(select(length > 0)) | unique | reverse
         | map((. / " ") as $p | {approved_at: $p[0], approved_by: ($p[1:] | join(" "))})')
-      if [ -z "$latest" ]; then
+      approved_at=$(printf '%s' "$latest" | cut -d' ' -f1)
+      approved_by=$(printf '%s' "$latest" | cut -d' ' -f2-)
+      # #722 — the newest addition decides; $approved_at is empty when none counted.
+      untrusted_at=$(printf '%s' "$label_untrusted" | jq -r '.[0].createdAt // empty')
+      if [ -n "$untrusted_at" ] && ! [[ "$approved_at" > "$untrusted_at" ]]; then
+        reason="approval-label-untrusted"
+        untrusted_who=$(printf '%s' "$label_untrusted" | jq -r '.[0] | "\(.author)/\(.association), \(.createdAt)"')
+        echo "warn: issue #$n: the plan-approved label was added by an untrusted author ($untrusted_who) — it does not approve this plan; a maintainer must remove the label and add it again" >&2
+        approval_label_untrusted=$((approval_label_untrusted+1))
+      elif [ -z "$latest" ]; then
         reason="no-approval-event"
         echo "warn: issue #$n: no plan-approved labeling event found — approval does not cover this plan" >&2
         no_approval_event=$((no_approval_event+1))
       else
-        approved_at=$(printf '%s' "$latest" | cut -d' ' -f1)
-        approved_by=$(printf '%s' "$latest" | cut -d' ' -f2-)
         # #375 — a close at or after the newest plan-approved labeling consumes that approval: a
         # reopened issue needs a fresh one. A tie counts as closed-after (fail-closed; there is no
         # auto-approval reason for a tie here, unlike the plan_created/approved_at tie below, which
@@ -885,8 +930,9 @@ for n in $ready_numbers; do
       approved_at_history: $history}')
 
   entry=$(jq -n --argjson n "$n" --argjson p "$plan" --argjson tpp "$trusted_post_plan" --argjson upp "$untrusted_post_plan" \
-    --argjson appr "$approval_json" --argjson bl "$binding_line" \
-    '{number: $n, plan: $p, trusted_post_plan: $tpp, untrusted_post_plan: $upp, approval: $appr, binding_line: $bl}')
+    --argjson appr "$approval_json" --argjson bl "$binding_line" --argjson ual "$label_untrusted" \
+    '{number: $n, plan: $p, trusted_post_plan: $tpp, untrusted_post_plan: $upp, approval: $appr, binding_line: $bl,
+      untrusted_approval_labels: $ual}')
   plan_selection=$(jq -n --argjson arr "$plan_selection" --argjson e "$entry" '$arr + [$e]')
 
   if [ "$plan" = "null" ]; then
@@ -1006,6 +1052,7 @@ jq -n \
   --argjson deaa "$decision_edited_after_approval" \
   --argjson deu "$decision_edit_unreadable" \
   --argjson ala "$approval_label_absent" \
+  --argjson alu "$approval_label_untrusted" \
   --argjson caa "$closed_after_approval" \
   --argjson rqr "$ready_query_retried" \
   --argjson rqu "$ready_query_unavailable" \
@@ -1034,6 +1081,7 @@ jq -n \
              decision_edited_after_approval: $deaa,
              decision_edit_unreadable: $deu,
              approval_label_absent: $ala,
+             approval_label_untrusted: $alu,
              closed_after_approval: $caa,
              ready_query_retried: $rqr,
              ready_query_unavailable: $rqu,
