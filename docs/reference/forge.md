@@ -9,8 +9,8 @@ The forge layer is the one place the harness talks to the code host
 instead of calling `gh` itself; `forge.sh` validates the call, chooses the backend, and runs that
 backend, `bin/forge-<name>.sh`, which turns the verb into calls to that host. There are two
 backends: GitHub (`bin/forge-github.sh`), which implements every verb, and GitLab
-(`bin/forge-gitlab.sh`), experimental, which implements some of the read verbs and no write verb (see
-"The GitLab mapping").
+(`bin/forge-gitlab.sh`), experimental, which implements some of the read verbs and the write verbs for
+issues and labels, but `issue block` (see "The GitLab mapping").
 Twelve scripts are on the layer:
 `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`, `bin/harness-status.sh`, the doctor,
 `bin/check-harness.sh`, the merge path, `bin/merge-floor.sh` and `bin/check-decision-record.sh`, the
@@ -118,12 +118,12 @@ the PATH (see "Own-directory resolution").
 | `issue list` | `--state open` (required, once); `--label <name>` and `--without-label <name>` (each repeatable, any order); `--json <fields>` (required, once); `--limit <n>`; `--jq <filter>` (each at most once) | JSON array of issues with the requested fields; with `--jq`, whatever the filter prints, one line per output value |
 | `issue list --direct` | `--direct` (once, no value); `--state open`, `--state closed` or `--state all` (required, once); `--milestone <title>` (at most once); `--label <name>` (repeatable); `--json <fields>` (required, once); `--limit <n>`; `--jq <filter>` (each at most once). `--without-label` is refused | JSON array of issues with the requested fields, filtered by the host's own state, label and milestone filters instead of a built search query |
 | `issue view` | `<number>` then `--json <fields>`, then optionally `--jq <filter>` (non-empty) | one JSON object with the requested fields; with `--jq`, whatever the filter prints |
-| `issue create` | `--title <text>` (non-empty), then `--body <text>` (non-empty) or `--body-file <path>`, then any number of `--label <name>`, then at most one `--milestone <title>`, last | the host's own output, passed through unchanged: for GitHub, the new issue's url, one line |
+| `issue create` | `--title <text>` (non-empty), then `--body <text>` (non-empty) or `--body-file <path>`, then any number of `--label <name>`, then at most one `--milestone <title>`, last | one line, the new issue's URL, whose last path part is its number. For GitHub it is the host's own output, passed through unchanged; GitLab prints `<project web_url>/-/issues/<iid>` |
 | `issue authors` | none | one line per open issue, pull requests excluded: `<number> <association> <login>` (association `MISSING`, login `unknown` when the forge omits it) |
 | `issue label-events` | `<number> <label>` | one line per label event (the label added or removed) naming `<label>` on that issue: its timestamp. The GitLab backend adds `added` or `removed`, the actor and the actor's association: `<timestamp> added\|removed <actor> <association>` |
 | `issue label-events` | `<number> <label> --added-and-closed` | one line per event that is either an addition of `<label>` (never a removal) or a close of the issue: `<event> <timestamp> <actor>`, event `labeled` or `closed`, actor `unknown` when the event carries none. The GitLab backend ends each `labeled` line with the actor's association |
 | `issue comment-updated` | `<comment-id>` | the comment's last-edit timestamp, one line, or nothing at all when the host reports none |
-| `issue comment` | `<number>` then `--body <text>` (the text is not empty and is one argument, however many lines it holds) or `--body-file <path>` | one opaque reference to the new comment; a caller may hold it or hand it back but never parses it. The GitHub backend passes the command's stdout through unchanged |
+| `issue comment` | `<number>` then `--body <text>` (the text is not empty and is one argument, however many lines it holds) or `--body-file <path>` | one opaque reference to the new comment; a caller may hold it or hand it back but never parses it. The GitHub backend passes the command's stdout through unchanged; the GitLab backend prints `<issue web_url>#note_<id>`, the `url` that `issue view --json comments` gives the same comment |
 | `issue label-add` | `<number> <label>` | stdout is not part of the contract |
 | `issue label-remove` | `<number> <label>` | stdout is not part of the contract |
 | `issue block` | `<number> <number>[,<number>]...`: the blocked issue, then the issues that block it | stdout is not part of the contract |
@@ -138,7 +138,7 @@ the PATH (see "Own-directory resolution").
 | `repo create` | `<name> --private\|--public\|--internal --host github\|gitlab`, in that order: creates the repository from the current directory and sets it as the `origin` remote | the host's own output, passed through unchanged |
 | `repo list` | `--host github` or `--host gitlab` | the host's own repository listing, text, passed through unchanged |
 | `label list` | `--json <fields>` (required, once); `--limit <n>`, `--jq <filter>` (each at most once) | the repository's labels as JSON with the requested fields; with `--jq`, whatever the filter prints |
-| `label ensure` | `<name>`, `--color <hex6>` (six hex digits, no `#`), `--description <text>` (one argument, non-empty) | stdout is not part of the contract; the label exists with that colour and description afterwards, created or updated |
+| `label ensure` | `<name>`, `--color <hex6>` (six hex digits, no `#`), `--description <text>` (one argument, non-empty) | stdout is not part of the contract; the label exists with that colour and description afterwards, created or updated. On GitLab a label inherited from a parent group is left as it is, with one stderr line and exit 0 |
 | `milestone list` | `<owner/name>` | the repository's open milestones as one JSON array, first 100 |
 | `snapshot branch` | `<owner/name> <branch>` | the branch's JSON document |
 | `snapshot checks` | `<owner/name> <sha>` | the commit's check runs as one JSON document, first 100 |
@@ -253,7 +253,7 @@ parse rejects rather than a clean list. On failure the combined text goes to std
 | 5 | `change merge` only, from `forge.sh` itself: the settings check refused. One stderr line, nothing on stdout, no backend run |
 | 6 | Not supported on this backend: the host has no counterpart the backend offers. One stderr line containing `is not supported on this backend`, nothing on stdout, no call. Only the GitLab backend exits it, for every `snapshot` verb and for `repo protection --rules` |
 | 127 | `auth check` only: the forge CLI is not installed (the backend says so on stderr). Every other verb leaves 127 to the backend's own status |
-| anything else | The backend's own status — for GitHub, `gh`'s (1, 2, 4 and 8 are all possible; `change checks` exits 8 while checks are pending); for GitLab, 1 for a failed or unreadable call, for a branch with no merge request or no protection rule, for an `<owner/name>` that is not this directory's project, and for a failed or canceled check in `change checks --text` or `--watch`, and 8 for a pending one in `--text`. A caller treats any non-zero status of a verb as a failure, except that 8 from `change checks` means pending, and uses `forge.sh backend` to tell a missing backend from an outage |
+| anything else | The backend's own status — for GitHub, `gh`'s (1, 2, 4 and 8 are all possible; `change checks` exits 8 while checks are pending); for GitLab, 1 for a failed or unreadable call, for a write whose label or milestone does not exist or whose answer does not show the change, for a branch with no merge request or no protection rule, for an `<owner/name>` that is not this directory's project, and for a failed or canceled check in `change checks --text` or `--watch`, and 8 for a pending one in `--text`. A caller treats any non-zero status of a verb as a failure, except that 8 from `change checks` means pending, and uses `forge.sh backend` to tell a missing backend from an outage |
 
 ## Backend choice
 
@@ -422,9 +422,11 @@ number of comments `issue list --json comments` returns per issue are `gh`'s own
 GitLab support is **experimental** (#684). `bin/forge-gitlab.sh` implements `auth check`,
 `repo info`, `repo protection`, `issue list`, `issue view`, `issue authors`, `issue label-events`,
 `label list`, `milestone list`, `change list`, `change view`, `change checks`, `ci runs` and
-`ci run-log`, with the arguments in "Verbs" (`issue ref` and `change ref` never reach it). It reaches
-GitLab only through `glab api <path> --method GET`, adding `--paginate` for a list read to the end,
-so it writes nothing on GitLab and relies on no default of a wrapped `glab` command.
+`ci run-log`, and the writes `issue create`, `issue comment`, `issue label-add`, `issue label-remove`,
+`issue close` and `label ensure`, with the arguments in "Verbs" (`issue ref` and `change ref` never
+reach it). It reaches GitLab only through `glab api`, so it relies on no default of a wrapped `glab`
+command: a read is `--method GET`, adding `--paginate` for a list read to the end, and a write is
+described under "Writes".
 A GitLab change is a merge request, and its number is the merge request's `iid`.
 `:id` in a path is `glab`'s own placeholder for the project of the current directory. Each answer is
 built in full before anything is printed: a call that fails, or returns something the backend cannot
@@ -440,7 +442,7 @@ on GitLab, and there are no rulesets. Any other verb it does not implement exits
 On this backend a failed or unreadable call exits 1,
 never 2; a missing `jq` or `glab` and a failing `--jq` filter exit 1 too.
 
-| Verb | `glab api` path (all `--method GET`) | Paged |
+| Read | `glab api` path (all `--method GET`) | Paged |
 |---|---|---|
 | `auth check` | `user`; requires a numeric `id`, prints `gitlab: signed in` and never the user document. Exit 127 when `glab` is not installed | no |
 | `repo info` | `projects/:id` | no |
@@ -464,6 +466,40 @@ never 2; a missing `jq` or `glab` and a failing `--jq` filter exit 1 too.
 | `change checks` | the head pipeline, then `projects/:id/pipelines/<id>/jobs?per_page=100` | the jobs |
 | `ci runs` | `projects/:id/pipelines?sha=<sha>&source=push&order_by=id&sort=desc&per_page=100` | yes |
 | `ci run-log <run-id>` | `projects/:id/pipelines/<run-id>/jobs?per_page=100`, then `projects/:id/jobs/<id>/trace` per failed job | the jobs |
+
+**Writes.** Each write verb reads the issue or the project first and checks its host, then sends one
+request, `glab api <path> --method POST|PUT --header 'Content-Type: application/json' --input -`, with
+the JSON on stdin, so no title, body or description is an argument of `glab`. It checks the answer
+before it reports success. No write is retried.
+
+| Write verb | `glab api` calls, in order |
+|---|---|
+| `issue comment` | GET the issue; POST `projects/:id/issues/<number>/notes` with `body` |
+| `issue create` | GET `projects/:id`; with `--label`, GET the labels; with `--milestone`, GET `projects/:id/milestones?state=active&per_page=100`, paged; POST `projects/:id/issues` with `title`, `description`, `labels`, `milestone_id` |
+| `issue label-add` | GET the issue and the labels; PUT the issue with `add_labels` |
+| `issue label-remove` | GET the issue; PUT the issue with `remove_labels` |
+| `issue close` | GET the issue; unless it is closed already, PUT the issue with `state_event: close` |
+| `label ensure` | GET `projects/:id` and the labels; POST `projects/:id/labels` for a new name, or PUT `projects/:id/labels/<id>` for the project's own label |
+
+- **A label must exist.** GitLab creates a label that an add names, so `issue label-add` and
+  `issue create` read the labels (parent groups' included) first, and a missing one exits 1 naming it,
+  before any write.
+- **A milestone** is matched by its exact title among the project's own active milestones and sent as
+  its global `id`. No match exits 1 before any write. Group milestones are not matched.
+- **The answer is checked.** A request the server accepts while leaving out a requested label or
+  milestone, keeping a removed label or leaving the issue open exits 1. For `issue create` the message
+  names the issue that was created.
+- **A lost answer.** When the POST of `issue comment` or `issue create` fails, or its answer cannot be
+  read, the verb exits 1 with one line saying the write may have been made: look before repeating it.
+- **Quick actions.** GitLab runs a line such as `/label ~plan-approved` in a description or a comment
+  with the writer's rights, and the harness quotes other people's text. So every description and
+  comment is sent with its carriage returns deleted and one space before each line that starts with
+  `/`, inside code blocks too. Nothing else in the text is changed. Titles and label names are sent
+  as they are.
+
+The write verbs have **not** been run against a live GitLab, and the probes of the live suite, Q1 to
+Q4 and B1 to B4, have **not** been run (ADR 0003 lists the assumptions they would test). That one
+space stops a quick action rests on GitLab's source and documentation, not on a measurement.
 
 **Fields.** `issue list` and `issue view` accept these nine and no other (exit 2): `number`,
 `title`, `body`, `url`, `state`, `stateReason`, `author`, `labels`, `comments`. `repo info` accepts
@@ -694,7 +730,8 @@ would read a same-named project there, with a stranger as its Owner. So every pr
 `web_url` must be an `http(s)` URL on the expected host: the first non-empty of `GITLAB_HOST`,
 `GITLAB_URI` and `GITLAB_URL`, else the host of the `origin` remote, compared without scheme, user,
 port, path or case. A mismatch, or no expected host, exits 1 naming `GITLAB_HOST`. That covers the
-issue, merge request, run and job answers as well. A label carries no URL, so `label list` reads
+issue, merge request, run and job answers as well. No write is sent before an issue or project read
+has passed this check. A label carries no URL, so `label list`, `label ensure` and `issue create` read
 `projects/:id` on every call, as `milestone list` and `repo protection` do to check the path. An empty
 list carries no URL, so `issue list`,
 `issue authors`, `change list`, `change view --branch`, `ci runs` and `ci run-log` then make one more
@@ -713,10 +750,11 @@ have GitLab-specific code; several callers still name `gh` in what they print.
 | `harness-status.sh` | works: the issue buckets, with a role cache for the run, and the open `claude/*` merge requests with `ci` `passing`, `failing`, `pending` or `none`. Each open merge request costs one read, plus its pipeline list when it has no head pipeline. A merge request that cannot be read (one whose pipelines the user may not view included) fails the whole list: `prs_query_unavailable` and `degraded: true` |
 | `harness-stop.sh` | works through `issue list --direct`; it still requires `gh` on the PATH and reports `stop=unknown`, which halts, without it; its `clear=` line names `gh` |
 | `merge-floor.sh` | exits 2 without `gh` on the PATH; with it, reads the merge request and its checks and holds: `fail=binding` in the harness's mode (it names the implementation script's reason, `approval-label-untrusted` or `plan-edit-unreadable` among them), `fail=author` with `--dependabot`. It can never pass |
-| the doctor | a `PASS` naming the backend and what chose it, sign-in lines that name `glab`, the lifecycle labels and branch protection read as on GitHub, and one verdict for each of the four settings below. Its other lines keep their GitHub wording (`gh not ready`, `run: setup-labels.sh`, which cannot create labels here yet) |
-| `cleanup-after-merge.sh` | syncs the default branch, deletes the local `claude/*` branch of a merged merge request (never of a fork's), and every issue write it then tries is refused, so no issue changes |
+| the doctor | a `PASS` naming the backend and what chose it, sign-in lines that name `glab`, the lifecycle labels and branch protection read as on GitHub, and one verdict for each of the four settings below. Its other lines keep their GitHub wording (`gh not ready`, `run: setup-labels.sh`, which creates them here too) |
+| `cleanup-after-merge.sh` | syncs the default branch, deletes the local `claude/*` branch of a merged merge request (never of a fork's), and with `--fix` comments on, closes and relabels issues as on GitHub. Its comments still write the merge request as `#<n>`, which on GitLab links to an issue |
 | `tracker-sync.sh` | page mode reads only `repo info`, so it works, except for a nested-group project (`bad-repo-name`); sync mode reads the milestones and ends `query-failed site=issues-open` at its first `snapshot` query |
-| `setup-labels.sh`, `full-auto-order.sh` | fail or reject at their first unimplemented verb |
+| `setup-labels.sh` | works through `label ensure`: each label is created or updated, and a parent group's label is left as it is. Its closing note still names `gh` |
+| `full-auto-order.sh` | rejects at its first unimplemented verb |
 
 **The doctor's settings checks.** On GitLab only, after the label check, the doctor reads the
 project once (`repo info`) and prints one line for each:
@@ -739,21 +777,36 @@ Two limits remain: it can hold an approved issue by toggling or renaming the lab
 toward a person, and it can lift a `harness-stop` label stop by removing or renaming it. The local
 stop file is the route it cannot lift (see [workflow.md](workflow.md), "Stopping a cycle").
 
-**The live suite.** `dev/live/gitlab-read.sh` runs the GitLab verbs against a real project you can
-throw away, and checks what the suites' fake `glab` assumes about the server (paging, the
-`user_ids[]` and `not[labels]` filters, the exit status of a missing issue, the merge request diffs,
-and the head pipeline's commit), and that the label events it makes carry the token user's trusted
-role. It also checks that the token can read the labels, the project
-settings the doctor checks and the protected branches; `repo protection` itself is run only when the
-default branch has a rule of its own name. It is opt-in and never runs in CI. It reads
+**The live suite.** `dev/live/gitlab-read.sh` runs the GitLab verbs, reads and writes, against a real
+project you can throw away, and checks what the suites' fake `glab` assumes about the server (paging,
+the `user_ids[]` and `not[labels]` filters, the exit status of a missing issue, the merge request
+diffs, and the head pipeline's commit), and that the label events it makes carry the token user's
+trusted role. It also checks that the token can read the labels, the project settings the doctor
+checks and the protected branches; `repo protection` itself is run only when the default branch has a
+rule of its own name. Through the verbs it creates labels and an issue, posts a plan comment, edits it
+with a raw API call, adds and removes a label and closes the issue. It then runs these probes:
+
+| Probe | What it checks |
+|---|---|
+| Q1 | a `/label` line in a note sent raw runs, so the danger is real |
+| Q2 | the same line sent by `issue comment` and `issue create` (first line, middle, after a carriage return, in a code block, upper case) changes no label, and the text differs only by the space and the carriage return |
+| Q3 | the plan's markers survive a raw edit, and the label events list the add and the remove |
+| Q4 | a raw add of an unknown label creates it, so the check before the write is needed |
+| B1 | the candidate blocked-by line `<!-- harness-blocked-by: 12,34 -->` in an issue body reads back unchanged |
+| B2, B3 | the line survives a person's edit in the page's plain text and rich text editors |
+| B4 | the blocking issue gets no "mentioned in" note |
+
+B2 and B3 need a person: with `TBF_LIVE_GITLAB_PAGE_EDIT=1` the suite names the issue by its title and
+waits for Enter; without it, or with nothing on standard input, it says they were not run. **None of Q1
+to Q4 or B1 to B4 has been run.** The suite is opt-in and never runs in CI. It reads
 `TBF_LIVE_GITLAB_HOST`, `TBF_LIVE_GITLAB_PROJECT`, `TBF_LIVE_GITLAB_TOKEN` and
 `TBF_LIVE_GITLAB_CONFIRM` (which must equal the project path), and optionally
-`TBF_LIVE_GITLAB_PROTOCOL` (`https`, the default, or `http`). It creates two issues, a note, label
-events, a branch with a CI file and a merge request; it then deletes the issues (or closes them when
-it may not delete), cancels the pipelines, and removes the merge request (or closes it) and the
-branch. No runner is needed. It exits 0 when every check passed, 1 when one failed, and 2 when it did
-not run, and prints only check names, `PASS` or `FAIL`, notes and fixed reasons, never a variable's
-value.
+`TBF_LIVE_GITLAB_PROTOCOL` (`https`, the default, or `http`). Besides the issues, notes, labels and
+label events, it creates a branch with a CI file and a merge request; it then deletes the issues (or
+closes them when it may not delete), tries to delete its labels, cancels the pipelines, and removes
+the merge request (or closes it) and the branch. No runner is needed. It exits 0 when every check
+passed, 1 when one failed, and 2 when it did not run, and prints only check names, `PASS` or `FAIL`,
+notes, requests to the person and fixed reasons, never a variable's value.
 
 **The merge request pipeline probe has not been run.** The suite prints the head pipeline's kind as
 `branch`, `merge-request`, `merged-result`, `none` or `other`. Merged results pipelines are a Premium

@@ -65,14 +65,16 @@
 # revises on its next run. Approval and the implementation states ARE labels (unambiguous signals;
 # `building` aside: informational only).
 #
-# Requires: gh (authenticated), reached through bin/forge.sh. Run once per repo.
+# Requires: the host's CLI, signed in (gh for GitHub, glab for GitLab), reached through bin/forge.sh.
+# Run once per repo.
 set -euo pipefail
 
 # Every forge call goes through bin/forge.sh, found beside this script and never on PATH. The label
 # verb `label ensure` updates a label whose name is among the existing ones and creates it
-# otherwise (a failed read of the existing names counts as "not among them"); a failed write is its
-# exit status, which `set -e` turns into an abort at that label, so a 422 on a too-long description
-# still stops the run there (#362).
+# otherwise. When the existing names cannot be read, the GitHub backend counts the name as not among
+# them and the GitLab backend fails the verb; a GitLab label inherited from a parent group is left as
+# it is. A failed write is the verb's exit status, which `set -e` turns into an abort at that label,
+# so a 422 on a too-long description still stops the run there (#362).
 FORGE="$(cd "$(dirname "$0")" && pwd)/forge.sh"
 
 create_or_update() {

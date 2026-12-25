@@ -5,11 +5,11 @@
 # validated the verb and its arguments; it is never granted a permission entry of its own and never
 # invoked by name from a skill. `--host` never reaches it: forge.sh consumes it.
 #
-# The implemented verbs are the ones listed below. Each is answered from GitLab's REST API with
-# `glab api <path> --method GET [--paginate]` and `jq`, never with another `glab` command, so no
-# default of a wrapped command matters and nothing on GitLab is ever written (the only files this
-# script writes are the role cache's, below). The whole answer is built before it is printed, and a
-# call that cannot be read fails the whole verb with nothing on stdout.
+# The implemented verbs are the ones listed below. Each goes to GitLab's REST API with `glab api` and
+# `jq`, never with another `glab` command, so no default of a wrapped command matters. A read is
+# `api <path> --method GET [--paginate]`. A write (below, "Writes") is one JSON request on stdin. The
+# only files this script writes are the role cache's. The whole answer is built before it is
+# printed, and a call that cannot be read fails the whole verb with nothing on stdout.
 # `glab`'s own stderr passes through; the body of a failed call is never printed.
 #
 #   auth check                   GET user; requires a numeric id and prints `gitlab: signed in`,
@@ -77,6 +77,34 @@
 #                                &per_page=100, paged. W is not used: GitLab has no named workflows.
 #   ci run-log ID                the jobs of pipeline ID, then projects/:id/jobs/<job>/trace for each
 #                                failed one, under a line naming it
+#   issue create --title T (--body B | --body-file P) [--label L]... [--milestone M]
+#                                GET projects/:id; with a label, the labels; with a milestone,
+#                                projects/:id/milestones?state=active&per_page=100, paged, for the id
+#                                of the one titled M; then POST projects/:id/issues. Prints
+#                                <project web_url>/-/issues/<iid>
+#   issue comment N (--body B | --body-file P)
+#                                GET the issue, then POST projects/:id/issues/N/notes. Prints
+#                                <issue web_url>#note_<id>, the url `issue view` gives that comment
+#   issue label-add N L          GET the issue and the labels, then PUT the issue {add_labels}
+#   issue label-remove N L       GET the issue, then PUT the issue {remove_labels}
+#   issue close N                GET the issue; PUT {state_event: close} unless it is closed already
+#   label ensure NAME --color C --description D
+#                                GET projects/:id and the labels; POST projects/:id/labels when no
+#                                label has that exact name, else PUT projects/:id/labels/<id>. A label
+#                                of a parent group is left as it is, with one stderr line, exit 0
+#
+# Writes: exactly `api <path> --method POST|PUT --header 'Content-Type: application/json'
+# --input -`, the JSON on stdin, so no title, body or description is an argument of glab. Before any
+# write, a read of the issue or the project has shown a web_url on the expected host. No write is
+# retried. A label that does not exist fails `issue label-add` and `issue create` before the write,
+# because GitLab would create it. The answer is checked before success is reported, so a request the
+# server accepts while dropping a label, a milestone or the close still fails the verb. When the
+# POST of `issue comment` or `issue create` fails, or its answer cannot be read, the verb says the
+# write may have been made: look before repeating it.
+#
+# Text for a description or a note goes through safe_text: every carriage return is deleted and one
+# space is put before each line that starts with `/`, so quoted text cannot run as a GitLab quick
+# action with the token's rights. Nothing else in the text is changed.
 #
 # Every `snapshot` verb and `repo protection --rules` are not supported here: exit 6, one stderr
 # line, before any tool check and without a call. Any other verb not listed above exits 2 the same
@@ -179,18 +207,20 @@
 # is printed as UTC whole seconds with a Z, the form callers compare as strings.
 #
 # Host: glab falls back to gitlab.com when it has no signed-in host for the directory, which would
-# read a same-named project there. So every web_url checked must be an http(s) url on the expected
+# reach a same-named project there. So every web_url checked must be an http(s) url on the expected
 # host: the first non-empty of GITLAB_HOST, GITLAB_URI and GITLAB_URL, else the host of the origin
 # remote. The project, issue, merge request, run and job answers are checked. An empty list carries
 # no url, so for `issue list`, `issue authors`, `change list`, `change view --branch`, `ci runs` and
 # `ci run-log` it costs one more read, of projects/:id, whose web_url is checked. `label list`,
-# `milestone list` and `repo protection` read that project on every call. `issue label-events`, and
-# the diffs, pipelines and commit read after a checked merge request, are not checked.
+# `milestone list`, `repo protection`, `issue create` and `label ensure` read that project on every
+# call, and the other writes read their issue. `issue label-events`, and the diffs, pipelines and
+# commit read after a checked merge request, are not checked.
 #
 # --jq J runs `jq -rc` over the answer, a null result printing an empty line.
 #
-# Exit codes: 0 the answer is on stdout; 1 a call failed or returned something unreadable, there is
-# no merge request for a branch, or `change checks --text` or `--watch` saw a failed or canceled
+# Exit codes: 0 the answer is on stdout, or the write was made or was not needed; 1 a call failed
+# or returned something unreadable, a label or milestone to be set does not exist, an answer does
+# not show the change, there is no merge request for a branch, or `change checks --text` or `--watch` saw a failed or canceled
 # check; 2 a usage error, an unsupported field, or a verb not implemented; 6 a verb not supported on
 # this backend; 8 `change checks --text` with a check pending; 127 `auth check` without glab.
 # Requires: glab (signed in to the project's host), jq, and git for the origin remote; sleep for
@@ -240,12 +270,16 @@ def ghtime:
   else error("unreadable timestamp") end;
 '
 
+# one_object TEXT: TEXT as one JSON object, or status 1 when it is anything else.
+one_object() {
+  jq -c -s 'if length == 1 and (.[0] | type) == "object" then .[0] else error("not one object") end' <<<"$1" 2>/dev/null
+}
+
 # api_one PATH: one GET that returns one JSON object. Prints it, or fails the verb.
 api_one() {
   local out
   out="$(glab api "$1" --method GET </dev/null)" || fail "GET $1 failed"
-  jq -c -s 'if length == 1 and (.[0] | type) == "object" then .[0] else error("not one object") end' <<<"$out" 2>/dev/null \
-    || fail "GET $1 did not return one JSON object"
+  one_object "$out" || fail "GET $1 did not return one JSON object"
 }
 
 # api_list PATH: a GET returning a JSON array of objects, paged to the end. One merged array and one
@@ -269,6 +303,40 @@ api_page() {
 api_text() {
   local path="$1"
   glab api "$path" --method GET </dev/null || fail "GET $path failed"
+}
+
+# api_write METHOD PATH JSON: the one write, the JSON on stdin. Prints the answer, one JSON object.
+# Returns 1, saying nothing, when the call fails or the answer is anything else, so the caller can
+# say what a lost answer leaves open. Never retried.
+api_write() {
+  local out
+  out="$(glab api "$2" --method "$1" --header 'Content-Type: application/json' --input - <<<"$3")" || return 1
+  one_object "$out"
+}
+
+# safe_text: reads text on stdin and prints it as one JSON string that runs no GitLab quick action.
+# Carriage returns go first, because GitLab deletes them, which can bring a `/` to the start of a
+# line. Then each line starting with `/` gets one space in front. There is no list of commands and
+# no Markdown parsing, so a line in a code block is changed too.
+safe_text() {
+  jq -R -s -c 'split("\r") | join("") | split("\n") | map(if startswith("/") then " " + . else . end) | join("\n")'
+}
+
+# body_text FLAG VALUE: the text of `--body VALUE` or of the file `--body-file VALUE`, through
+# safe_text.
+body_text() {
+  if [ "$1" = "--body-file" ]; then
+    safe_text <"$2"
+  else
+    printf '%s' "$2" | safe_text
+  fi
+}
+
+# plain_number DIGITS: without leading zeros.
+plain_number() {
+  local n="$1"
+  while [ "${n#0}" != "$n" ]; do n="${n#0}"; done
+  printf '%s' "${n:-0}"
 }
 
 # host_of URL: the host, lower-cased, without scheme, user, port or path. An scp-style
@@ -641,6 +709,17 @@ issue_list() {
   emit "$rendered" "$have_jq" "$jqf"
 }
 
+# read_issue NUMBER: the issue, checked for its shape, its host and its number. Prints it. Every
+# write to an issue starts here.
+read_issue() {
+  local number="$1" issue
+  issue="$(api_one "projects/:id/issues/$number")" || exit 1
+  check_issues "[$issue]"
+  jq -e --arg n "$number" '.iid == ($n | tonumber)' <<<"$issue" >/dev/null 2>&1 \
+    || fail "GitLab answered for a different issue than number $number"
+  printf '%s\n' "$issue"
+}
+
 issue_view() {
   [ "$#" -ge 1 ] || die "issue view: an issue number is required"
   local number="$1" json="" jqf="" have_jq=0 issue rendered doc
@@ -662,10 +741,7 @@ issue_view() {
   check_fields "issue view" "$json" "$ISSUE_FIELDS"
   need_host
 
-  issue="$(api_one "projects/:id/issues/$number")" || exit 1
-  check_issues "[$issue]"
-  jq -e --arg n "$number" '.iid == ($n | tonumber)' <<<"$issue" >/dev/null 2>&1 \
-    || fail "GitLab answered for a different issue than number $number"
+  issue="$(read_issue "$number")" || exit 1
   rendered="$(render_issues "[$issue]" "$json")" || exit 1
   doc="$(jq -c '.[0]' <<<"$rendered")" || fail "could not build issue $number"
   emit "$doc" "$have_jq" "$jqf"
@@ -776,6 +852,11 @@ project_at() {
   printf '%s\n' "$found"
 }
 
+# project_labels: every label of the project and of its parent groups, paged.
+project_labels() {
+  api_list "projects/:id/labels?per_page=100"
+}
+
 label_list() {
   local json="" jqf="" have_jq=0 limit=30 all doc
   # forge.sh has checked the arguments: flag and value pairs.
@@ -794,7 +875,7 @@ label_list() {
 
   # A label carries no url, so the host is checked on the project.
   read_project >/dev/null
-  all="$(api_list "projects/:id/labels?per_page=100")" || exit 1
+  all="$(project_labels)" || exit 1
   jq -e 'all(.[]; (.name | type) == "string" and ((.description | type) == "string" or .description == null))' <<<"$all" >/dev/null 2>&1 \
     || fail "GitLab returned a label this backend cannot read"
   # No caller reads the colour, so an odd one is left out, not a failure.
@@ -1278,6 +1359,150 @@ auth_check() {
   echo "gitlab: signed in"
 }
 
+# need_labels NAMES: every one of the comma-separated NAMES is a label of the project or of a parent
+# group, or the verb fails naming the first that is not. GitLab would create it without a word.
+need_labels() {
+  local all missing
+  all="$(project_labels)" || exit 1
+  missing="$(jq -r --arg want "$1" '
+    if all(.[]; (.name | type) == "string") then . else error("label") end
+    | [ .[].name ] as $have
+    | [ $want | split(",")[] | select(. as $w | $have | index($w) == null) ] | .[0] // ""' <<<"$all" 2>/dev/null | tr -d '\r')" \
+    || fail "GitLab returned a label this backend cannot read"
+  [ -z "$missing" ] || fail "there is no label '$missing' on this project, and nothing was written"
+}
+
+# milestone_id TITLE: the global id of the project's active milestone with exactly that title.
+milestone_id() {
+  local all id
+  all="$(api_list "projects/:id/milestones?state=active&per_page=100")" || exit 1
+  jq -e "$JQ_DEFS"'all(.[]; (.id | posint) and (.title | type) == "string" and (.state | type) == "string")' <<<"$all" >/dev/null 2>&1 \
+    || fail "GitLab returned a milestone this backend cannot read"
+  id="$(jq -r --arg t "$1" '[ .[] | select(.state == "active" and .title == $t) | .id | floor ] | .[0] // ""' <<<"$all" | tr -d '\r')" \
+    || fail "could not look up the milestone"
+  [ -n "$id" ] || fail "there is no active milestone '$1' on this project, and nothing was written"
+  printf '%s' "$id"
+}
+
+issue_create() {
+  # forge.sh has checked the arguments and their order.
+  local title="$2" flag="$3" value="$4" labels="" milestone="" mid="null"
+  local about web text payload answer iid url unsure
+  shift 4
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --label) labels="$labels${labels:+,}$2" ;;
+      --milestone) milestone="$2" ;;
+    esac
+    shift 2
+  done
+  need_host
+
+  about="$(read_project)" || exit 1
+  web="$(jq -r '.web_url' <<<"$about" | tr -d '\r')" || fail "could not read the project's url"
+  [ -z "$labels" ] || need_labels "$labels"
+  if [ -n "$milestone" ]; then mid="$(milestone_id "$milestone")" || exit 1; fi
+  text="$(body_text "$flag" "$value")" || fail "could not read the issue body"
+  payload="$(jq -c --arg title "$title" --arg labels "$labels" --argjson mid "$mid" '
+    {title: $title, description: .}
+    + (if $labels == "" then {} else {labels: $labels} end)
+    + (if $mid == null then {} else {milestone_id: $mid} end)' <<<"$text")" || fail "could not build the issue"
+  unsure="the issue may have been created: the POST failed or its answer is unreadable, so look at the project's issues before repeating it"
+  answer="$(api_write POST "projects/:id/issues" "$payload")" || fail "$unsure"
+  iid="$(jq -r "$JQ_DEFS"'if (.iid | posint) then (.iid | floor) else error("iid") end' <<<"$answer" 2>/dev/null | tr -d '\r')" \
+    || fail "$unsure"
+  jq -e --arg host "$expected_host" "$JQ_DEFS"'(.web_url | urlhost) == $host' <<<"$answer" >/dev/null 2>&1 || fail "$unsure"
+  # Built from the project's url: GitLab may give the new issue a url of another form.
+  url="${web%/}/-/issues/$iid"
+  if [ -n "$labels" ]; then
+    jq -e --arg want "$labels" '(.labels | arrays) as $l | all($want | split(",")[]; . as $w | $l | index($w) != null)' \
+      <<<"$answer" >/dev/null 2>&1 || fail "$url was created without a label that was asked for"
+  fi
+  if [ -n "$milestone" ]; then
+    jq -e --argjson mid "$mid" '.milestone.id? == $mid' <<<"$answer" >/dev/null 2>&1 \
+      || fail "$url was created without the milestone that was asked for"
+  fi
+  printf '%s\n' "$url"
+}
+
+issue_comment() {
+  local number issue web text payload answer id unsure
+  number="$(plain_number "$1")"
+  need_host
+  issue="$(read_issue "$number")" || exit 1
+  web="$(jq -r '.web_url' <<<"$issue" | tr -d '\r')" || fail "could not read the issue's url"
+  text="$(body_text "$2" "$3")" || fail "could not read the comment body"
+  payload="$(jq -c '{body: .}' <<<"$text")" || fail "could not build the comment"
+  unsure="the comment on issue $number may have been posted: the POST failed or its answer is unreadable, so look at the issue before repeating it"
+  answer="$(api_write POST "projects/:id/issues/$number/notes" "$payload")" || fail "$unsure"
+  id="$(jq -r "$JQ_DEFS"'if (.id | posint) then (.id | floor) else error("id") end' <<<"$answer" 2>/dev/null | tr -d '\r')" \
+    || fail "$unsure"
+  printf '%s#note_%s\n' "$web" "$id"
+}
+
+# issue_label add|remove NUMBER LABEL
+issue_label() {
+  local how="$1" label="$3" number payload answer
+  number="$(plain_number "$2")"
+  need_host
+  read_issue "$number" >/dev/null
+  [ "$how" != "add" ] || need_labels "$label"
+  payload="$(jq -n -c --arg key "${how}_labels" --arg l "$label" '{($key): $l}')" || fail "could not build the change"
+  answer="$(api_write PUT "projects/:id/issues/$number" "$payload")" \
+    || fail "PUT projects/:id/issues/$number failed or its answer is unreadable"
+  jq -e --arg how "$how" --arg l "$label" '(.labels | arrays) as $have | ($have | index($l) != null) == ($how == "add")' \
+    <<<"$answer" >/dev/null 2>&1 \
+    || fail "GitLab accepted the request, but the labels of issue $number do not show the change (the token's role may not allow it)"
+}
+
+issue_close() {
+  local number issue answer
+  number="$(plain_number "$1")"
+  need_host
+  issue="$(read_issue "$number")" || exit 1
+  if jq -e '.state == "closed"' <<<"$issue" >/dev/null 2>&1; then return 0; fi
+  answer="$(api_write PUT "projects/:id/issues/$number" '{"state_event":"close"}')" \
+    || fail "PUT projects/:id/issues/$number failed or its answer is unreadable"
+  jq -e '.state == "closed"' <<<"$answer" >/dev/null 2>&1 \
+    || fail "GitLab accepted the request, but issue $number is not closed (the token's role may not allow it)"
+}
+
+label_ensure() {
+  # forge.sh has checked the arguments and their order.
+  local name="$1" color="$3" desc="$5" all found method path payload answer
+  need_host
+  read_project >/dev/null
+  all="$(project_labels)" || exit 1
+  jq -e "$JQ_DEFS"'all(.[]; (.name | type) == "string" and (.id | posint))' <<<"$all" >/dev/null 2>&1 \
+    || fail "GitLab returned a label this backend cannot read"
+  # The id of the project's own label of that name, `inherited` for a parent group's, else nothing.
+  found="$(jq -r --arg n "$name" '
+    [ .[] | select(.name == $n) ]
+    | if length == 0 then ""
+      else ([ .[] | select(.is_project_label != false) ][0]) as $own
+        | if $own == null then "inherited" else ($own.id | floor | tostring) end
+      end' <<<"$all" | tr -d '\r')" || fail "could not look up the label"
+  case "$found" in
+    inherited)
+      echo "forge-gitlab.sh: label '$name' is inherited from a parent group, so it is left unchanged" >&2
+      return 0
+      ;;
+    "")
+      method="POST"
+      path="projects/:id/labels"
+      payload="$(jq -n -c --arg n "$name" --arg c "#$color" --arg d "$desc" '{name: $n, color: $c, description: $d}')" \
+        || fail "could not build the label"
+      ;;
+    *)
+      method="PUT"
+      path="projects/:id/labels/$found"
+      payload="$(jq -n -c --arg c "#$color" --arg d "$desc" '{color: $c, description: $d}')" || fail "could not build the label"
+      ;;
+  esac
+  answer="$(api_write "$method" "$path" "$payload")" || fail "$method $path failed or its answer is unreadable"
+  jq -e --arg n "$name" '.name == $n' <<<"$answer" >/dev/null 2>&1 || fail "the answer to $method $path is not the label '$name'"
+}
+
 # unsupported WHAT: what GitLab has no counterpart here for, with its own exit status.
 unsupported() {
   echo "forge-gitlab.sh: '$1' is not supported on this backend" >&2
@@ -1294,6 +1519,7 @@ case "$group $verb" in
   "auth check"|"repo info"|"issue list"|"issue view"|"issue authors"|"issue label-events") ;;
   "repo protection"|"label list"|"milestone list") ;;
   "change list"|"change view"|"change checks"|"ci runs"|"ci run-log") ;;
+  "issue create"|"issue comment"|"issue label-add"|"issue label-remove"|"issue close"|"label ensure") ;;
   *) die "'$group $verb' is not implemented for GitLab yet (#684)" ;;
 esac
 shift 2
@@ -1319,4 +1545,10 @@ case "$group $verb" in
   "change checks") change_checks "$@" ;;
   "ci runs") ci_runs "$@" ;;
   "ci run-log") ci_run_log "$@" ;;
+  "issue create") issue_create "$@" ;;
+  "issue comment") issue_comment "$@" ;;
+  "issue label-add") issue_label add "$@" ;;
+  "issue label-remove") issue_label remove "$@" ;;
+  "issue close") issue_close "$@" ;;
+  "label ensure") label_ensure "$@" ;;
 esac

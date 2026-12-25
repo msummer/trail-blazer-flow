@@ -207,11 +207,12 @@ global git config isolated) and an argv-recording `gh` that shows argument bound
 choice (`HARNESS_FORGE`, the `## Forge` section's malformed tokens, the `origin` host), the exact
 `gh` argument list each verb maps to, every rejected shape, and that a decoy `forge.sh` or backend
 on `PATH` never runs. Part 20 runs the real `bin/forge.sh` with the GitLab backend,
-`bin/forge-gitlab.sh`, against a fake `glab` that filters and pages like the server: the read
-verbs, who counts as trusted and the failures that fail closed, the discovery scripts, the status
-script, the stop switch, the merge floor and the post-merge cleanup end to end, contract cases that
-run a verb on both backends, and the refusals, silence and merge request probe of the opt-in live
-suite, `dev/live/gitlab-read.sh`. That suite runs against a real GitLab project the maintainer names
+`bin/forge-gitlab.sh`, against a fake `glab` that filters, pages and takes writes like the server:
+the read verbs, the issue and label write verbs with their protection against quick actions, who
+counts as trusted and the failures that fail closed, the discovery scripts, the status script, the
+stop switch, the merge floor, label setup, a planning pass and the post-merge cleanup end to end,
+contract cases that run a verb on both backends, and the refusals, silence, merge request probe and
+write checks of the opt-in live suite, `dev/live/gitlab-read.sh`. That suite runs against a real GitLab project the maintainer names
 in the environment, never in CI; it sits under `dev/live/` because assertion 4.9 requires every
 `dev/*.sh` to be a CI step. The `gh` stub
 validates every `--json` field list a call

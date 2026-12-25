@@ -14856,8 +14856,8 @@
       "filter": "gl-label-limit",
       "edits": [
         {
-          "from": "all=\"$(api_list \"projects/:id/labels?per_page=100\")\"",
-          "to": "all=\"$(api_page \"projects/:id/labels?per_page=100\")\""
+          "from": "api_list \"projects/:id/labels?per_page=100\"",
+          "to": "api_page \"projects/:id/labels?per_page=100\""
         }
       ],
       "expect_fail": [
@@ -14991,8 +14991,8 @@
       "filter": "gl-milestone-list",
       "edits": [
         {
-          "from": "\"projects/:id/milestones?state=active&per_page=100\"",
-          "to": "\"milestones?state=all&per_page=100\""
+          "from": "api_page \"projects/:id/milestones?state=active&per_page=100\"",
+          "to": "api_page \"milestones?state=all&per_page=100\""
         }
       ],
       "expect_fail": [
@@ -16160,6 +16160,1011 @@
       ],
       "expect_fail": [
         "gl-contract-events"
+      ]
+    },
+    {
+      "name": "723-number-zeros",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment",
+      "edits": [
+        {
+          "from": "  printf '%s' \"${n:-0}\"\n",
+          "to": "  printf '%s' \"$1\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment"
+      ]
+    },
+    {
+      "name": "723-comment-ref",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment",
+      "edits": [
+        {
+          "from": "printf '%s#note_%s\\n' \"$web\" \"$id\"",
+          "to": "printf '%s/notes/%s\\n' \"$web\" \"$id\""
+        }
+      ],
+      "expect_fail": [
+        "gl-comment"
+      ]
+    },
+    {
+      "name": "723-comment-body-file",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment",
+      "edits": [
+        {
+          "from": "    safe_text <\"$2\"",
+          "to": "    printf '%s' \"$2\" | safe_text"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment"
+      ]
+    },
+    {
+      "name": "723-create-answer-url",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-create",
+      "edits": [
+        {
+          "from": "  printf '%s\\n' \"$url\"",
+          "to": "  jq -r '.web_url' <<<\"$answer\""
+        }
+      ],
+      "expect_fail": [
+        "gl-create"
+      ]
+    },
+    {
+      "name": "723-text-no-space",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-quick-actions",
+      "edits": [
+        {
+          "from": "map(if startswith(\"/\") then \" \" + . else . end)",
+          "to": "map(.)"
+        }
+      ],
+      "expect_fail": [
+        "gl-quick-actions"
+      ]
+    },
+    {
+      "name": "723-text-keeps-cr",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-quick-actions",
+      "edits": [
+        {
+          "from": "split(\"\\r\") | join(\"\") | ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-quick-actions"
+      ]
+    },
+    {
+      "name": "723-text-first-line",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-quick-actions",
+      "edits": [
+        {
+          "from": "split(\"\\n\") | map(if startswith(\"/\") then \" \" + . else . end) | join(\"\\n\")",
+          "to": "if startswith(\"/\") then \" \" + . else . end"
+        }
+      ],
+      "expect_fail": [
+        "gl-quick-actions"
+      ]
+    },
+    {
+      "name": "723-text-create-raw",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-quick-actions",
+      "edits": [
+        {
+          "from": "text=\"$(body_text \"$flag\" \"$value\")\" || fail \"could not read the issue body\"",
+          "to": "text=\"$(if [ \"$flag\" = \"--body-file\" ]; then jq -R -s -c . <\"$value\"; else printf '%s' \"$value\" | jq -R -s -c .; fi)\" || fail \"could not read the issue body\""
+        }
+      ],
+      "expect_fail": [
+        "gl-quick-actions"
+      ]
+    },
+    {
+      "name": "723-host-issue",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-write-host",
+      "edits": [
+        {
+          "from": "  check_issues \"[$issue]\"\n  jq -e --arg n \"$number\"",
+          "to": "  jq -e --arg n \"$number\""
+        }
+      ],
+      "expect_fail": [
+        "gl-write-host"
+      ]
+    },
+    {
+      "name": "723-host-create",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-write-host",
+      "edits": [
+        {
+          "from": "about=\"$(read_project)\" || exit 1",
+          "to": "about=\"$(api_one \"projects/:id\")\" || exit 1"
+        }
+      ],
+      "expect_fail": [
+        "gl-write-host"
+      ]
+    },
+    {
+      "name": "723-host-ensure",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-write-host",
+      "edits": [
+        {
+          "from": "  read_project >/dev/null\n  all=\"$(project_labels)\" || exit 1\n  jq -e \"$JQ_DEFS\"'all(.[]; (.name | type) == \"string\" and (.id | posint))'",
+          "to": "  api_one \"projects/:id\" >/dev/null\n  all=\"$(project_labels)\" || exit 1\n  jq -e \"$JQ_DEFS\"'all(.[]; (.name | type) == \"string\" and (.id | posint))'"
+        }
+      ],
+      "expect_fail": [
+        "gl-write-host"
+      ]
+    },
+    {
+      "name": "723-preread-comment",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-write-host",
+      "edits": [
+        {
+          "from": "issue=\"$(read_issue \"$number\")\" || exit 1\n  web=",
+          "to": "issue=\"$(read_issue \"$number\")\"\n  web="
+        }
+      ],
+      "expect_fail": [
+        "gl-write-host"
+      ]
+    },
+    {
+      "name": "723-preread-label",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-write-host",
+      "edits": [
+        {
+          "from": "  read_issue \"$number\" >/dev/null\n",
+          "to": "  (read_issue \"$number\") >/dev/null\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-write-host"
+      ]
+    },
+    {
+      "name": "723-preread-close",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-write-host",
+      "edits": [
+        {
+          "from": "issue=\"$(read_issue \"$number\")\" || exit 1\n  if jq",
+          "to": "issue=\"$(read_issue \"$number\")\"\n  if jq"
+        }
+      ],
+      "expect_fail": [
+        "gl-write-host"
+      ]
+    },
+    {
+      "name": "723-preread-create",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-write-host",
+      "edits": [
+        {
+          "from": "about=\"$(read_project)\" || exit 1",
+          "to": "about=\"$(read_project)\""
+        }
+      ],
+      "expect_fail": [
+        "gl-write-host"
+      ]
+    },
+    {
+      "name": "723-preread-ensure",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-write-host",
+      "edits": [
+        {
+          "from": "  read_project >/dev/null\n  all=\"$(project_labels)\" || exit 1\n  jq -e \"$JQ_DEFS\"'all(.[]; (.name | type) == \"string\" and (.id | posint))'",
+          "to": "  (read_project >/dev/null)\n  all=\"$(project_labels)\" || exit 1\n  jq -e \"$JQ_DEFS\"'all(.[]; (.name | type) == \"string\" and (.id | posint))'"
+        }
+      ],
+      "expect_fail": [
+        "gl-write-host"
+      ]
+    },
+    {
+      "name": "723-lost-comment",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-write-lost",
+      "edits": [
+        {
+          "from": "notes\" \"$payload\")\" || fail \"$unsure\"",
+          "to": "notes\" \"$payload\")\" || fail \"the POST failed\""
+        }
+      ],
+      "expect_fail": [
+        "gl-write-lost"
+      ]
+    },
+    {
+      "name": "723-lost-create",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-write-lost",
+      "edits": [
+        {
+          "from": "answer=\"$(api_write POST \"projects/:id/issues\" \"$payload\")\" || fail \"$unsure\"",
+          "to": "answer=\"$(api_write POST \"projects/:id/issues\" \"$payload\")\" || fail \"the POST failed\""
+        }
+      ],
+      "expect_fail": [
+        "gl-write-lost"
+      ]
+    },
+    {
+      "name": "723-retry",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-write-lost",
+      "edits": [
+        {
+          "from": "--input - <<<\"$3\")\" || return 1",
+          "to": "--input - <<<\"$3\")\" || out=\"$(glab api \"$2\" --method \"$1\" --header 'Content-Type: application/json' --input - <<<\"$3\")\" || return 1"
+        }
+      ],
+      "expect_fail": [
+        "gl-write-lost"
+      ]
+    },
+    {
+      "name": "723-comment-id",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-write-lost",
+      "edits": [
+        {
+          "from": "if (.id | posint) then (.id | floor) else error(\"id\") end",
+          "to": "(.id // 0)"
+        }
+      ],
+      "expect_fail": [
+        "gl-write-lost"
+      ]
+    },
+    {
+      "name": "723-create-iid",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-write-lost",
+      "edits": [
+        {
+          "from": "if (.iid | posint) then (.iid | floor) else error(\"iid\") end",
+          "to": "(.iid // 0)"
+        }
+      ],
+      "expect_fail": [
+        "gl-write-lost"
+      ]
+    },
+    {
+      "name": "723-add-no-exist",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-write",
+      "edits": [
+        {
+          "from": "  [ \"$how\" != \"add\" ] || need_labels \"$label\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-label-write"
+      ]
+    },
+    {
+      "name": "723-create-no-exist",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-write",
+      "edits": [
+        {
+          "from": "  [ -z \"$labels\" ] || need_labels \"$labels\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-label-write"
+      ]
+    },
+    {
+      "name": "723-add-unchecked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-write",
+      "edits": [
+        {
+          "from": "== ($how == \"add\")",
+          "to": "== ($how == \"add\") or ($how == \"add\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-write"
+      ]
+    },
+    {
+      "name": "723-remove-unchecked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-write",
+      "edits": [
+        {
+          "from": "== ($how == \"add\")",
+          "to": "== ($how == \"add\") or ($how == \"remove\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-write"
+      ]
+    },
+    {
+      "name": "723-create-unchecked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-write",
+      "edits": [
+        {
+          "from": "|| fail \"$url was created without a label that was asked for\"",
+          "to": "|| true"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-write"
+      ]
+    },
+    {
+      "name": "723-create-url-unnamed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-write",
+      "edits": [
+        {
+          "from": "\"$url was created without a label that was asked for\"",
+          "to": "\"the issue was created without a label that was asked for\""
+        }
+      ],
+      "expect_fail": [
+        "gl-label-write"
+      ]
+    },
+    {
+      "name": "723-close-closed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-close",
+      "edits": [
+        {
+          "from": "  if jq -e '.state == \"closed\"' <<<\"$issue\" >/dev/null 2>&1; then return 0; fi\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-close"
+      ]
+    },
+    {
+      "name": "723-close-unchecked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-close",
+      "edits": [
+        {
+          "from": "jq -e '.state == \"closed\"' <<<\"$answer\"",
+          "to": "true <<<\"$answer\""
+        }
+      ],
+      "expect_fail": [
+        "gl-close"
+      ]
+    },
+    {
+      "name": "723-milestone-missing",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-create-milestone",
+      "edits": [
+        {
+          "from": "[ -n \"$id\" ] || fail \"there is no active milestone",
+          "to": "id=\"${id:-null}\" || fail \"there is no active milestone"
+        }
+      ],
+      "expect_fail": [
+        "gl-create-milestone"
+      ]
+    },
+    {
+      "name": "723-milestone-iid",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-create-milestone",
+      "edits": [
+        {
+          "from": "| .id | floor ] | .[0]",
+          "to": "| .iid | floor ] | .[0]"
+        }
+      ],
+      "expect_fail": [
+        "gl-create-milestone"
+      ]
+    },
+    {
+      "name": "723-milestone-paged",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-create-milestone",
+      "edits": [
+        {
+          "from": "all=\"$(api_list \"projects/:id/milestones",
+          "to": "all=\"$(api_page \"projects/:id/milestones"
+        }
+      ],
+      "expect_fail": [
+        "gl-create-milestone"
+      ]
+    },
+    {
+      "name": "723-milestone-closed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-create-milestone",
+      "edits": [
+        {
+          "from": "select(.state == \"active\" and .title == $t)",
+          "to": "select(.title == $t)"
+        }
+      ],
+      "expect_fail": [
+        "gl-create-milestone"
+      ]
+    },
+    {
+      "name": "723-milestone-unchecked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-create-milestone",
+      "edits": [
+        {
+          "from": "|| fail \"$url was created without the milestone that was asked for\"",
+          "to": "|| true"
+        }
+      ],
+      "expect_fail": [
+        "gl-create-milestone"
+      ]
+    },
+    {
+      "name": "723-ensure-post-always",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-ensure",
+      "edits": [
+        {
+          "from": "[ .[] | select(.name == $n) ]\n",
+          "to": "[ .[] | select(false) ]\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-ensure"
+      ]
+    },
+    {
+      "name": "723-ensure-color",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-ensure",
+      "edits": [
+        {
+          "from": "--arg n \"$name\" --arg c \"#$color\"",
+          "to": "--arg n \"$name\" --arg c \"$color\""
+        }
+      ],
+      "expect_fail": [
+        "gl-label-ensure"
+      ]
+    },
+    {
+      "name": "723-ensure-inherited",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-ensure",
+      "edits": [
+        {
+          "from": "echo \"forge-gitlab.sh: label '$name' is inherited from a parent group, so it is left unchanged\" >&2\n      return 0",
+          "to": "method=\"PUT\"; path=\"projects/:id/labels/3\"; payload=\"{}\""
+        }
+      ],
+      "expect_fail": [
+        "gl-label-ensure"
+      ]
+    },
+    {
+      "name": "723-ensure-own",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-ensure",
+      "edits": [
+        {
+          "from": "select(.is_project_label != false) ][0]) as $own",
+          "to": "select(true) ][0]) as $own"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-ensure"
+      ]
+    },
+    {
+      "name": "723-ensure-list",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-ensure",
+      "edits": [
+        {
+          "from": "  read_project >/dev/null\n  all=\"$(project_labels)\" || exit 1\n  jq -e \"$JQ_DEFS\"'all(.[]; (.name | type) == \"string\" and (.id | posint))'",
+          "to": "  read_project >/dev/null\n  all=\"$(project_labels)\" || all=\"[]\"\n  jq -e \"$JQ_DEFS\"'all(.[]; (.name | type) == \"string\" and (.id | posint))'"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-ensure"
+      ]
+    },
+    {
+      "name": "723-ensure-answer",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-ensure",
+      "edits": [
+        {
+          "from": "jq -e --arg n \"$name\" '.name == $n'",
+          "to": "jq -e --arg n \"$name\" 'true'"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-ensure"
+      ]
+    },
+    {
+      "name": "723-setup-twice",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-setup-labels",
+      "edits": [
+        {
+          "from": "[ .[] | select(.name == $n) ]\n",
+          "to": "[ .[] | select(false) ]\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-setup-labels"
+      ]
+    },
+    {
+      "name": "723-plan-quoted",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-plan-pass",
+      "edits": [
+        {
+          "from": "map(if startswith(\"/\") then \" \" + . else . end)",
+          "to": "map(.)"
+        }
+      ],
+      "expect_fail": [
+        "gl-plan-pass"
+      ]
+    },
+    {
+      "name": "723-contract-create",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-writes",
+      "edits": [
+        {
+          "from": "  printf '%s\\n' \"$url\"",
+          "to": "  printf '%s\\n' \"$iid\""
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-writes"
+      ]
+    },
+    {
+      "name": "723-cleanup-close",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-cleanup",
+      "edits": [
+        {
+          "from": "issue_close() {\n  local number issue answer\n",
+          "to": "issue_close() {\n  return 0\n  local number issue answer\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-cleanup"
+      ]
+    },
+    {
+      "name": "723-live-q1",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "  has_label \"$plan_issue\" \"$label_q\"\n",
+          "to": "  true\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-live-q2-comment",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "reads_back \"$plan_issue\" \"$(cat \"$work/ref\")\" \"$q2_want\" && lacks_label \"$plan_issue\" \"$label_q\"",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-live-q2-create",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "&& holds \"$work/raw\" --arg b \"$q2_want\" --arg l \"$label_q\" '.description == $b and (.labels | index($l) == null)'",
+          "to": "&& true"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-live-q3-edit",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "  reads_back \"$plan_issue\" \"$plan_ref\" \"$edited\"\n",
+          "to": "  true\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-live-q3-events",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "    && grep -q ' added ' \"$work/events\" && grep -q ' removed ' \"$work/events\"\n",
+          "to": "    || true\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-live-q4",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "    && holds \"$work/labels\" --arg u \"$label_u\" 'any(.[]; .name == $u)'\n",
+          "to": "    && true\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-live-b1",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "  raw_issue \"$blocked\" && holds \"$work/raw\" --arg d \"$blocked_body\" '.description == $d'\n",
+          "to": "  true\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-live-b2",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "check \"$1\" \"the line is not there unchanged after the edit\" line_kept",
+          "to": "passed \"$1\""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-live-unchanged",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "if [ \"$(jq -r '.description' \"$work/raw\")\" = \"$before\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-live-b4",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "(add | all(.[]; .body | contains(\"mentioned in\") | not))",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-live-page-unset",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "if [ \"${TBF_LIVE_GITLAB_PAGE_EDIT:-}\" = \"1\" ]; then",
+          "to": "if true; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-comment-body",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment",
+      "edits": [
+        {
+          "from": " || fail \"could not read the comment body\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-comment"
+      ]
+    },
+    {
+      "name": "723-create-body",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-create",
+      "edits": [
+        {
+          "from": " || fail \"could not read the issue body\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-create"
+      ]
+    },
+    {
+      "name": "723-need-last-label",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-write",
+      "edits": [
+        {
+          "from": "[ $want | split(\",\")[] | select",
+          "to": "[ $want | split(\",\")[-1:][] | select"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-write"
+      ]
+    },
+    {
+      "name": "723-create-any",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-write",
+      "edits": [
+        {
+          "from": "all($want | split(\",\")[]; . as $w | $l | index($w) != null)",
+          "to": "any($want | split(\",\")[]; . as $w | $l | index($w) != null)"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-write"
+      ]
+    },
+    {
+      "name": "723-create-last-label",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-write",
+      "edits": [
+        {
+          "from": "all($want | split(\",\")[];",
+          "to": "all($want | split(\",\")[-1:][];"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-write"
+      ]
+    },
+    {
+      "name": "723-remove-nolabels",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-write",
+      "edits": [
+        {
+          "from": "(.labels | arrays) as $have",
+          "to": "(.labels // []) as $have"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-write"
+      ]
+    },
+    {
+      "name": "723-need-list",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-write",
+      "edits": [
+        {
+          "from": "all=\"$(project_labels)\" || exit 1\n  missing=",
+          "to": "all=\"$(project_labels)\"\n  missing="
+        }
+      ],
+      "expect_fail": [
+        "gl-label-write"
+      ]
+    },
+    {
+      "name": "723-need-unreadable",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-write",
+      "edits": [
+        {
+          "from": "|| fail \"GitLab returned a label this backend cannot read\"\n  [ -z \"$missing\" ]",
+          "to": "|| true\n  [ -z \"$missing\" ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-write"
+      ]
+    },
+    {
+      "name": "723-need-shape-any",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-write",
+      "edits": [
+        {
+          "from": "if all(.[]; (.name | type) == \"string\") then",
+          "to": "if any(.[]; (.name | type) == \"string\") then"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-write"
+      ]
+    },
+    {
+      "name": "723-milestone-unreadable",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-create-milestone",
+      "edits": [
+        {
+          "from": "|| fail \"GitLab returned a milestone this backend cannot read\"\n  id=",
+          "to": "|| true\n  id="
+        }
+      ],
+      "expect_fail": [
+        "gl-create-milestone"
+      ]
+    },
+    {
+      "name": "723-milestone-shape-any",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-create-milestone",
+      "edits": [
+        {
+          "from": "all(.[]; (.id | posint) and (.title | type) == \"string\" and (.state",
+          "to": "any(.[]; (.id | posint) and (.title | type) == \"string\" and (.state"
+        }
+      ],
+      "expect_fail": [
+        "gl-create-milestone"
+      ]
+    },
+    {
+      "name": "723-ensure-unreadable",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-label-ensure",
+      "edits": [
+        {
+          "from": "'all(.[]; (.name | type) == \"string\" and (.id | posint))' <<<\"$all\" >/dev/null 2>&1 \\\n    || fail",
+          "to": "'all(.[]; (.name | type) == \"string\" and (.id | posint))' <<<\"$all\" >/dev/null 2>&1 \\\n    || true"
+        }
+      ],
+      "expect_fail": [
+        "gl-label-ensure"
       ]
     }
   ]

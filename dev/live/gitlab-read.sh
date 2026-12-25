@@ -1,15 +1,24 @@
 #!/usr/bin/env bash
 #
-# gitlab-read.sh — the opt-in live suite for the GitLab read verbs (docs/reference/forge.md, "The
-# GitLab mapping"). It runs bin/forge.sh against a real GitLab project that you can throw away: it
-# creates two issues, a note and label events, then a branch holding a CI file with a push job and a
-# merge request job, and a merge request from it. It checks each verb and what the fake glab in
-# dev/planning-tests.sh assumes about the server, then deletes the issues (or closes them when it
-# may not delete), tries to delete the labels it made, cancels the pipelines, and removes the merge
-# request (or closes it) and the branch. It never runs in CI, and no CI step names it. No runner is
-# needed. It also reads the labels, the project settings the doctor checks and the protected
-# branches with the token; `repo protection` itself is checked only when the default branch has a
-# protection rule of its own name.
+# gitlab-read.sh — the opt-in live suite for the GitLab verbs, reads and writes
+# (docs/reference/forge.md, "The GitLab mapping"). It runs bin/forge.sh against a real GitLab project
+# that you can throw away: it creates issues, notes, labels and label events, then a branch holding a
+# CI file with a push job and a merge request job, and a merge request from it. It checks each verb
+# and what the fake glab in dev/planning-tests.sh assumes about the server, then deletes the issues
+# (or closes them when it may not delete), tries to delete the labels it made, cancels the pipelines,
+# and removes the merge request (or closes it) and the branch. It never runs in CI, and no CI step
+# names it. No runner is needed. It also reads the labels, the project settings the doctor checks and
+# the protected branches with the token; `repo protection` itself is checked only when the default
+# branch has a protection rule of its own name.
+#
+# The writes and probes have NOT been run: no result of them is recorded anywhere. Through the verbs
+# it posts a plan, edits it with a raw call, adds and removes a label and closes the issue. Q1 sends
+# a quick action in a raw note; Q2 sends the same line through `issue comment` and `issue create`;
+# Q3 is the plan's edit and label events; Q4 adds an unknown label with a raw call. B1 to B4 try the
+# blocked-by line `<!-- harness-blocked-by: 12,34 -->`: written and read by API (B1), kept through an
+# edit in the page's plain text editor (B2) and rich text editor (B3), and leaving no "mentioned in"
+# note on the blocking issue (B4). B2 and B3 need a person: with TBF_LIVE_GITLAB_PAGE_EDIT=1 the
+# suite names the issue by its title and waits for Enter; without it they are reported as not run.
 #
 # The merge request pipeline probe has NOT been run: no result of it is recorded anywhere. It prints
 # the head pipeline's kind as one of branch, merge-request, merged-result, none or other. Merged
@@ -105,7 +114,7 @@ remove_seeded() {
       fi
     fi
   done
-  for label in "$run_label" "$run_label-x" "$run_label-y" "$run_label-ev"; do
+  for label in "$run_label" "$run_label-x" "$run_label-y" "$run_label-ev" "$run_label-q" "$run_label-w" "$run_label-u" "$run_label-v"; do
     glab api "projects/$enc/labels/$label" --method DELETE </dev/null >"$work/cleanup" 2>&1 || true
   done
   seeded=""
@@ -339,6 +348,201 @@ not_found() {
   ! get "projects/$enc/issues/999999999" "$work/missing"
 }
 check assumption-not-found "glab api exited 0 for an issue that does not exist" not_found
+
+# --- the write verbs, and the probes Q1 to Q4 and B1 to B4 (#723, #734) --------------------------
+
+# send METHOD PATH JSON — one raw write, the JSON on stdin as the backend sends it.
+send() {
+  glab api "$2" --method "$1" --header 'Content-Type: application/json' --input - <<<"$3" >"$work/sent"
+}
+raw_issue() {
+  get "projects/$enc/issues/$1" "$work/raw"
+}
+has_label() {
+  raw_issue "$1" && holds "$work/raw" --arg l "$2" '.labels | index($l) != null'
+}
+lacks_label() {
+  raw_issue "$1" && holds "$work/raw" --arg l "$2" '.labels | index($l) == null'
+}
+# reads_back NUMBER REF BODY — the comment whose url is REF holds exactly BODY.
+reads_back() {
+  bash "$forge" issue view "$1" --json comments >"$work/view" \
+    && holds "$work/view" --arg u "$2" --arg b "$3" 'any(.comments[]; .url == $u and .body == $b)'
+}
+# created TITLE BODYFILE — an issue made with `forge.sh issue create`, labelled $run_label. Sets
+# new_issue to its number and remembers it for the cleanup.
+new_issue=""
+created() {
+  local ref
+  new_issue=""
+  bash "$forge" issue create --title "$run_label $1" --body-file "$2" --label "$run_label" >"$work/ref" || return 1
+  ref="$(cat "$work/ref")"
+  case "$ref" in */-/issues/*) ;; *) return 1 ;; esac
+  new_issue="${ref##*/}"
+  case "$new_issue" in ""|*[!0-9]*) new_issue=""; return 1 ;; esac
+  seeded="$seeded $new_issue"
+}
+
+# label_q is named by the probe commands, label_w is added and removed, label_u is made by a raw
+# add, and label_v is never made.
+label_q="$run_label-q"
+label_w="$run_label-w"
+label_u="$run_label-u"
+label_v="$run_label-v"
+
+labels_ensured() {
+  bash "$forge" label ensure "$label_q" --color 0e8a16 --description "tbf live" \
+    && bash "$forge" label ensure "$label_w" --color 0e8a16 --description "tbf live" \
+    && bash "$forge" label ensure "$label_w" --color 1d76db --description "tbf live again" \
+    && bash "$forge" label list --json name --limit 1000 >"$work/labels" \
+    && holds "$work/labels" --arg q "$label_q" --arg w "$label_w" \
+      '[.[].name] | index($q) != null and ([.[] | select(. == $w)] | length) == 1'
+}
+
+plan_issue=""
+plan_body=""
+plan_ref=""
+plan_comment() {
+  bash "$forge" issue comment "$plan_issue" --body-file "$work/plan" >"$work/ref" || return 1
+  plan_ref="$(cat "$work/ref")"
+  reads_back "$plan_issue" "$plan_ref" "$plan_body"
+}
+plan_edit() {
+  local edited="$plan_body
+edited"
+  send PUT "projects/$enc/issues/$plan_issue/notes/${plan_ref##*note_}" "$(jq -n -c --arg b "$edited" '{body: $b}')" || return 1
+  reads_back "$plan_issue" "$plan_ref" "$edited"
+}
+label_round() {
+  bash "$forge" issue label-add "$plan_issue" "$label_w" \
+    && bash "$forge" issue label-remove "$plan_issue" "$label_w"
+}
+label_both_events() {
+  bash "$forge" issue label-events "$plan_issue" "$label_w" >"$work/events" \
+    && grep -q ' added ' "$work/events" && grep -q ' removed ' "$work/events"
+}
+unknown_label_refused() {
+  ! bash "$forge" issue label-add "$plan_issue" "$label_v" \
+    && bash "$forge" label list --json name --limit 1000 >"$work/labels" \
+    && holds "$work/labels" --arg v "$label_v" 'all(.[]; .name != $v)'
+}
+# Q1: the danger is real. A command in a raw note runs.
+raw_command_runs() {
+  send POST "projects/$enc/issues/$plan_issue/notes" "$(jq -n -c --arg b "/label ~$label_q" '{body: $b}')" || true
+  has_label "$plan_issue" "$label_q"
+}
+q2_want=""
+q2_comment() {
+  bash "$forge" issue comment "$plan_issue" --body-file "$work/q2" >"$work/ref" || return 1
+  reads_back "$plan_issue" "$(cat "$work/ref")" "$q2_want" && lacks_label "$plan_issue" "$label_q"
+}
+q2_create() {
+  created q2 "$work/q2" || return 1
+  raw_issue "$new_issue" \
+    && holds "$work/raw" --arg b "$q2_want" --arg l "$label_q" '.description == $b and (.labels | index($l) == null)'
+}
+# Q4: GitLab creates a label that an add names, so the check before the write is needed.
+unknown_label_created() {
+  send PUT "projects/$enc/issues/$plan_issue" "$(jq -n -c --arg l "$label_u" '{add_labels: $l}')" || return 1
+  bash "$forge" label list --json name --limit 1000 >"$work/labels" \
+    && holds "$work/labels" --arg u "$label_u" 'any(.[]; .name == $u)'
+}
+closed_twice() {
+  bash "$forge" issue close "$plan_issue" && bash "$forge" issue close "$plan_issue" \
+    && bash "$forge" issue view "$plan_issue" --json state >"$work/view" && holds "$work/view" '.state == "CLOSED"'
+}
+
+write_checks() {
+  local cmd upper
+  check write-label-ensure "forge.sh label ensure did not create each label once and update one" labels_ensured
+  printf 'live write\n' >"$work/body"
+  if created write "$work/body"; then
+    passed write-issue-create
+  else
+    failed write-issue-create "forge.sh issue create did not print the new issue's url"
+    return 0
+  fi
+  plan_issue="$new_issue"
+  plan_body="$(printf '<!-- planner-plan -->\n<!-- harness-version: live - -->\nlive plan \303\251\n\n<!-- harness-status: stage=planner issue=%s outcome=plan-posted -->' "$plan_issue")"
+  printf '%s' "$plan_body" >"$work/plan"
+  check write-plan-comment "the plan comment's reference or text did not come back unchanged" plan_comment
+  check probe-q3-edit "a plan edited through the API did not keep its markers and url" plan_edit
+  check write-label-add-remove "forge.sh issue label-add or label-remove failed" label_round
+  check probe-q3-events "the label events did not list the add and the remove" label_both_events
+  check write-unknown-label "forge.sh issue label-add accepted a label that did not exist" unknown_label_refused
+
+  check probe-q1-raw-command "a raw note's command did not run, so the protection is untested: record the result" raw_command_runs
+  send PUT "projects/$enc/issues/$plan_issue" "$(jq -n -c --arg l "$label_q" '{remove_labels: $l}')" || true
+  # Q2: the same command through the verbs: the first line, a middle line, after a carriage return,
+  # in a code fence and upper case.
+  cmd="/label ~$label_q"
+  upper="/LABEL ~$label_q"
+  printf '%s\nmiddle\n%s\nreturn\n\r%s\n```\n%s\n```\n%s\nend' "$cmd" "$cmd" "$cmd" "$cmd" "$upper" >"$work/q2"
+  q2_want="$(printf ' %s\nmiddle\n %s\nreturn\n %s\n```\n %s\n```\n %s\nend' "$cmd" "$cmd" "$cmd" "$cmd" "$upper")"
+  check probe-q2-comment "a command posted with issue comment ran, or the text changed: do not merge" q2_comment
+  check probe-q2-create "a command posted with issue create ran, or the text changed: do not merge" q2_create
+  check probe-q4-unknown-label-created "a raw add of an unknown label did not create it" unknown_label_created
+  check write-issue-close "forge.sh issue close did not leave the issue closed, or failed on a closed one" closed_twice
+}
+write_checks
+
+# B1 to B4: the candidate blocked-by line in an issue body.
+blocked=""
+blocked_line=""
+blocked_body=""
+body_identical() {
+  send POST "projects/$enc/issues" "$(jq -n -c --arg t "$run_label blocked-by" --arg d "$blocked_body" --arg l "$run_label" \
+    '{title: $t, description: $d, labels: $l}')" || return 1
+  blocked="$(jq -r '.iid | floor' "$work/sent" | tr -d '\r')" || return 1
+  case "$blocked" in ""|*[!0-9]*) blocked=""; return 1 ;; esac
+  seeded="$seeded $blocked"
+  raw_issue "$blocked" && holds "$work/raw" --arg d "$blocked_body" '.description == $d'
+}
+line_kept() {
+  raw_issue "$blocked" \
+    && holds "$work/raw" --arg l "$blocked_line" '.description | split("\r") | join("") | split("\n") | any(.[]; . == $l)'
+}
+# page_edit NAME EDITOR — B2 and B3: a person edits the issue in the page, then the line is read.
+page_edit() {
+  local before reply
+  raw_issue "$blocked" || { failed "$1" "the issue could not be read"; return 0; }
+  before="$(jq -r '.description' "$work/raw")"
+  say "  ask   open the issue titled \"$run_label blocked-by\", edit one other word of its description in the $2, save, then press Enter"
+  IFS= read -r reply || { say "  note  $1 not run: no answer on standard input"; return 0; }
+  raw_issue "$blocked" || { failed "$1" "the issue could not be read"; return 0; }
+  if [ "$(jq -r '.description' "$work/raw")" = "$before" ]; then
+    say "  note  $1 not run: the description did not change"
+    return 0
+  fi
+  check "$1" "the line is not there unchanged after the edit" line_kept
+}
+no_mention() {
+  # GitLab writes its system notes after the request.
+  sleep 5
+  get "projects/$enc/issues/$blocker/notes?per_page=100" "$work/notes" --paginate \
+    && jq -e -s 'length > 0 and all(.[]; type == "array") and (add | all(.[]; .body | contains("mentioned in") | not))' "$work/notes" >"$work/jq"
+}
+
+printf 'blocker\n' >"$work/body"
+if [ -n "$plan_issue" ] && created blocker "$work/body"; then
+  blocker="$new_issue"
+  blocked_line="<!-- harness-blocked-by: $plan_issue,$blocker -->"
+  blocked_body="Edit one word of this sentence.
+
+$blocked_line"
+  check probe-b1-body-line "a body holding the line did not come back identical" body_identical
+  if [ -n "$blocked" ]; then
+    if [ "${TBF_LIVE_GITLAB_PAGE_EDIT:-}" = "1" ]; then
+      page_edit probe-b2-plain-editor "plain text editor"
+      page_edit probe-b3-rich-editor "rich text editor"
+    else
+      say "  note  probes B2 and B3 not run: set TBF_LIVE_GITLAB_PAGE_EDIT=1 and edit the issue in the page when asked"
+    fi
+    check probe-b4-no-mention "the blocking issue has a \"mentioned in\" note, or its notes could not be read" no_mention
+  fi
+else
+  failed probes-b "the issues for the blocked-by probes could not be made"
+fi
 
 # --- the merge request and its pipelines ----------------------------------------------------------
 
