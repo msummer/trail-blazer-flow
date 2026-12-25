@@ -5,12 +5,14 @@
 # validated the verb and its arguments; it is never granted a permission entry of its own and never
 # invoked by name from a skill. `--host` never reaches it: forge.sh consumes it.
 #
-# The implemented verbs are the ones listed below. Each goes to GitLab's REST API with `glab api` and
-# `jq`, never with another `glab` command, so no default of a wrapped command matters. A read is
-# `api <path> --method GET [--paginate]`. A write (below, "Writes") is one JSON request on stdin. The
-# only files this script writes are the role cache's. The whole answer is built before it is
-# printed, and a call that cannot be read fails the whole verb with nothing on stdout.
-# `glab`'s own stderr passes through; the body of a failed call is never printed.
+# The implemented verbs are the ones listed below. Each goes to GitLab's REST API (`issue
+# comment-updated` to its GraphQL API) with `glab api` and `jq`, never with another `glab` command,
+# so no default of a wrapped command matters. A read is `api <path> --method GET [--paginate]`,
+# except the GraphQL query of `issue comment-updated`, a POST with the query and its variable as JSON
+# on stdin. A write (below, "Writes") is one JSON request on stdin. The only files this script writes
+# are the role cache's. The whole answer is built before it is printed, and a call that cannot be
+# read fails the whole verb with nothing on stdout. `glab`'s own stderr passes through; the body of a
+# failed call is never printed.
 #
 #   auth check                   GET user; requires a numeric id and prints `gitlab: signed in`,
 #                                never the user document (exit 127 when glab is not installed)
@@ -82,9 +84,26 @@
 #                                projects/:id/milestones?state=active&per_page=100, paged, for the id
 #                                of the one titled M; then POST projects/:id/issues. Prints
 #                                <project web_url>/-/issues/<iid>
+#   issue comment-updated ID     POST graphql: Query.note, with the global id of comment ID as a
+#                                variable. Prints when the comment was created, if it was never
+#                                edited, else when it was last edited, as UTC whole seconds with a Z:
+#                                lastEditedAt when lastEditedBy is set; else createdAt, unless
+#                                lastEditedAt is set and differs from updatedAt, then lastEditedAt.
+#                                (GitLab answers updatedAt as the lastEditedAt of a comment with no
+#                                stored edit time, and a reaction moves updatedAt.) Fails on an
+#                                `errors` entry, no note, an id that is not comment ID's (a reply in
+#                                a thread is a DiscussionNote), a url on another host, an author.id
+#                                that is not a user's global id (a fine-grained token that may not
+#                                read users gets null for the author and the editor, with no
+#                                `errors` entry, so an edit could be hidden), an answer without
+#                                lastEditedBy, an editor without an edit time, and an unreadable
+#                                time. find-implementation-work.sh asks this verb only about a url
+#                                holding #issuecomment-, which no GitLab comment has.
 #   issue comment N (--body B | --body-file P)
 #                                GET the issue, then POST projects/:id/issues/N/notes. Prints
-#                                <issue web_url>#note_<id>, the url `issue view` gives that comment
+#                                <issue web_url>#note_<id>, the url `issue view` gives that comment.
+#                                A text whose first word is `approve` or `approved`, in any case, is
+#                                not posted: exit 2, no call. An approval is to be a person's comment.
 #   issue label-add N L          GET the issue and the labels, then PUT the issue {add_labels}
 #   issue label-remove N L       GET the issue, then PUT the issue {remove_labels}
 #   issue close N                GET the issue; PUT {state_event: close} unless it is closed already
@@ -96,11 +115,12 @@
 # Writes: exactly `api <path> --method POST|PUT --header 'Content-Type: application/json'
 # --input -`, the JSON on stdin, so no title, body or description is an argument of glab. Before any
 # write, a read of the issue or the project has shown a web_url on the expected host. No write is
-# retried. A label that does not exist fails `issue label-add` and `issue create` before the write,
-# because GitLab would create it. The answer is checked before success is reported, so a request the
-# server accepts while dropping a label, a milestone or the close still fails the verb. When the
-# POST of `issue comment` or `issue create` fails, or its answer cannot be read, the verb says the
-# write may have been made: look before repeating it.
+# retried. (The GraphQL query has the same request shape and writes nothing.) A label that does not
+# exist fails `issue label-add` and `issue create` before the write, because GitLab would create it.
+# The answer is checked before success is reported, so a request the server accepts while dropping a
+# label, a milestone or the close still fails the verb. When the POST of `issue comment` or
+# `issue create` fails, or its answer cannot be read, the verb says the write may have been made:
+# look before repeating it.
 #
 # Text for a description or a note goes through safe_text: every carriage return is deleted and one
 # space is put before each line that starts with `/`, so quoted text cannot run as a GitLab quick
@@ -209,20 +229,21 @@
 # Host: glab falls back to gitlab.com when it has no signed-in host for the directory, which would
 # reach a same-named project there. So every web_url checked must be an http(s) url on the expected
 # host: the first non-empty of GITLAB_HOST, GITLAB_URI and GITLAB_URL, else the host of the origin
-# remote. The project, issue, merge request, run and job answers are checked. An empty list carries
-# no url, so for `issue list`, `issue authors`, `change list`, `change view --branch`, `ci runs` and
-# `ci run-log` it costs one more read, of projects/:id, whose web_url is checked. `label list`,
-# `milestone list`, `repo protection`, `issue create` and `label ensure` read that project on every
-# call, and the other writes read their issue. `issue label-events`, and the diffs, pipelines and
-# commit read after a checked merge request, are not checked.
+# remote. The project, issue, comment, merge request, run and job answers are checked. An empty list
+# carries no url, so for `issue list`, `issue authors`, `change list`, `change view --branch`,
+# `ci runs` and `ci run-log` it costs one more read, of projects/:id, whose web_url is checked.
+# `label list`, `milestone list`, `repo protection`, `issue create` and `label ensure` read that
+# project on every call, and the other writes read their issue. `issue label-events`, and the diffs,
+# pipelines and commit read after a checked merge request, are not checked.
 #
 # --jq J runs `jq -rc` over the answer, a null result printing an empty line.
 #
 # Exit codes: 0 the answer is on stdout, or the write was made or was not needed; 1 a call failed
 # or returned something unreadable, a label or milestone to be set does not exist, an answer does
 # not show the change, there is no merge request for a branch, or `change checks --text` or `--watch` saw a failed or canceled
-# check; 2 a usage error, an unsupported field, or a verb not implemented; 6 a verb not supported on
-# this backend; 8 `change checks --text` with a check pending; 127 `auth check` without glab.
+# check; 2 a usage error, an unsupported field, a verb not implemented, or an approval text given to
+# `issue comment`; 6 a verb not supported on this backend; 8 `change checks --text` with a check
+# pending; 127 `auth check` without glab.
 # Requires: glab (signed in to the project's host), jq, and git for the origin remote; sleep for
 # --watch; mktemp, ls, mv and rm when a cache directory is set.
 set -uo pipefail
@@ -230,7 +251,7 @@ export LC_ALL=C
 # With this set, glab prints the HTTP requests and responses, headers included, to stderr.
 unset GLAB_DEBUG_HTTP
 
-# die MESSAGE: a usage error, an unsupported field or verb.
+# die MESSAGE: a usage error, an unsupported field or verb, or a text that is not posted.
 die() {
   echo "forge-gitlab.sh: $1" >&2
   exit 2
@@ -305,7 +326,8 @@ api_text() {
   glab api "$path" --method GET </dev/null || fail "GET $path failed"
 }
 
-# api_write METHOD PATH JSON: the one write, the JSON on stdin. Prints the answer, one JSON object.
+# api_write METHOD PATH JSON: the one request with a body, the JSON on stdin, for every write and for
+# the GraphQL query. Prints the answer, one JSON object.
 # Returns 1, saying nothing, when the call fails or the answer is anything else, so the caller can
 # say what a lost answer leaves open. Never retried.
 api_write() {
@@ -1425,13 +1447,45 @@ issue_create() {
   printf '%s\n' "$url"
 }
 
+# comment_updated ID: the time the header states for `issue comment-updated`.
+comment_updated() {
+  local number query payload answer found
+  number="$(plain_number "$1")"
+  need_host
+  query='query($id: NoteID!) { note(id: $id) { id url createdAt updatedAt lastEditedAt lastEditedBy { id } author { id } } }'
+  payload="$(jq -n -c --arg q "$query" --arg id "gid://gitlab/Note/$number" '{query: $q, variables: {id: $id}}')" \
+    || fail "could not build the query"
+  answer="$(api_write POST graphql "$payload")" || fail "the query for comment $number failed or its answer is unreadable"
+  jq -e 'has("errors") | not' <<<"$answer" >/dev/null 2>&1 || fail "GitLab answered the query for comment $number with an error"
+  jq -e --arg n "$number" '.data.note.id | . == "gid://gitlab/Note/" + $n or . == "gid://gitlab/DiscussionNote/" + $n' \
+    <<<"$answer" >/dev/null 2>&1 || fail "GitLab returned no comment $number, or another one"
+  jq -e --arg host "$expected_host" "$JQ_DEFS"'(.data.note.url | urlhost) == $host' <<<"$answer" >/dev/null 2>&1 || wrong_host
+  # A token that may not read users gets null for the editor too, with no error: ask for the author.
+  jq -e '.data.note.author.id? | strings | startswith("gid://gitlab/User/")' <<<"$answer" >/dev/null 2>&1 \
+    || fail "the token cannot read users, so an edit of comment $number could be hidden"
+  found="$(jq -r "$JQ_DEFS"'.data.note
+    | if has("lastEditedBy") then . else error("no editor key") end
+    | (.createdAt | ghtime) as $created
+    | (.updatedAt | ghtime) as $updated
+    | (if .lastEditedAt == null then null else (.lastEditedAt | ghtime) end) as $edited
+    | if .lastEditedBy != null then ($edited // error("no edit time"))
+      elif .lastEditedAt != null and .lastEditedAt != .updatedAt then $edited
+      else $created end' <<<"$answer" 2>/dev/null | tr -d '\r')" \
+    || fail "the times of comment $number cannot be read"
+  printf '%s\n' "$found"
+}
+
 issue_comment() {
   local number issue web text payload answer id unsure
   number="$(plain_number "$1")"
+  text="$(body_text "$2" "$3")" || fail "could not read the comment body"
+  # The text as it would be posted. This script posts with the harness's token, so quoted words must
+  # not become an approval from its account.
+  jq -e 'test("\\A\\s*approved?(\\s|\\z)"; "i") | not' <<<"$text" >/dev/null 2>&1 \
+    || die "issue comment: not posted: a comment whose first word is approve or approved must be written by a person"
   need_host
   issue="$(read_issue "$number")" || exit 1
   web="$(jq -r '.web_url' <<<"$issue" | tr -d '\r')" || fail "could not read the issue's url"
-  text="$(body_text "$2" "$3")" || fail "could not read the comment body"
   payload="$(jq -c '{body: .}' <<<"$text")" || fail "could not build the comment"
   unsure="the comment on issue $number may have been posted: the POST failed or its answer is unreadable, so look at the issue before repeating it"
   answer="$(api_write POST "projects/:id/issues/$number/notes" "$payload")" || fail "$unsure"
@@ -1519,6 +1573,7 @@ case "$group $verb" in
   "auth check"|"repo info"|"issue list"|"issue view"|"issue authors"|"issue label-events") ;;
   "repo protection"|"label list"|"milestone list") ;;
   "change list"|"change view"|"change checks"|"ci runs"|"ci run-log") ;;
+  "issue comment-updated") ;;
   "issue create"|"issue comment"|"issue label-add"|"issue label-remove"|"issue close"|"label ensure") ;;
   *) die "'$group $verb' is not implemented for GitLab yet (#684)" ;;
 esac
@@ -1540,6 +1595,7 @@ case "$group $verb" in
   "issue view") issue_view "$@" ;;
   "issue authors") issue_authors "$@" ;;
   "issue label-events") issue_label_events "$@" ;;
+  "issue comment-updated") comment_updated "$@" ;;
   "change list") change_list "$@" ;;
   "change view") change_view "$@" ;;
   "change checks") change_checks "$@" ;;

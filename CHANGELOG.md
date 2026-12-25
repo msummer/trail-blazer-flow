@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #733: the experimental GitLab backend reads a comment's edit time (`issue comment-updated`), and
+  `issue comment` refuses a text starting with `approve` or `approved`. Nothing is built on GitLab yet.
+  Not yet run against a real GitLab. No consumer step.
 - #723, #734: the experimental GitLab backend writes issues and labels (every write verb for them but
   `issue block`), and puts a space before a line starting with `/` so quoted text runs no quick
   action. Not yet run against a real GitLab. No consumer step.
