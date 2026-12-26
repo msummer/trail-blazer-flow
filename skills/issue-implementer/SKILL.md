@@ -441,7 +441,8 @@ someone forged a harness-authored record — call either out too).
 - **`false` — the approval demonstrably does not cover this plan** (`reason` one of `no-plan`,
   `plan-url-missing`, `no-approval-event`, `plan-after-approval`, `plan-edited-after-approval`,
   `decision-edited-after-approval` (#230), `closed-after-approval` (#375),
-  `approval-label-untrusted` (#722), `approval-label-absent`, or a #733 reason below):
+  `approval-label-untrusted` (#722), `approval-label-absent`, `issue-edited-untrusted` (#735), or
+  a #733 reason below):
   - **#733, off GitHub only — `approval-comment-untrusted`, `approval-comment-missing`,
     `approval-withdrawn`, `approval-comment-edited`, `build-not-supported`.** Dispatch nothing and
     change **no** labels. Post one hold comment as the unknown branch below describes (its two
@@ -470,7 +471,9 @@ someone forged a harness-authored record — call either out too).
     `trusted_post_plan` entry whose `covered_by_approval_reason` is
     `"decision-edited-after-approval"` — the edited decision the human needs to re-read before
     re-approving. When `reason` is `closed-after-approval` (#375), also note the issue was closed
-    after that approval and later reopened.
+    after that approval and later reopened. When `reason` is `issue-edited-untrusted` (#735, off
+    GitHub only), the comment also names each `untrusted_edits` entry with `after_plan: true` — who
+    changed what, and when — and asks the maintainer to check the title and description.
 - **unknown — the verdict is unknown because a GitHub API call failed**, covering `reason`
   `approval-unreadable`, `plan-edit-unreadable`, `decision-edit-unreadable` (#230), or
   `approval-comment-unreadable` (#733), this issue having **no** `plan_selection` entry
@@ -915,6 +918,8 @@ merely postdates approval (`covered_by_approval_reason: null`) from one uncovere
 itself EDITED after approval or its own edit state could not be read
 (`covered_by_approval_reason: "decision-edited-after-approval"` or `"decision-edit-unreadable"`) —
 name which, since the latter is the more actionable fact for the human re-reading the thread.
+Off GitHub, also report every `untrusted_edits` entry (#735): issue, what, author, association,
+`createdAt` and `after_plan`.
 Report plan-marker quoters (#302) the same way: any comment a `warn:` line named as carrying the
 plan marker without opening with it (`counts.plan_marker_quoters`), quoted verbatim from step 2a's
 run — it was neither the plan nor binding context, so never fold it into `RESOLVED:` or the

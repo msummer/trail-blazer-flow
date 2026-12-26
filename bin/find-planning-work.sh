@@ -133,6 +133,15 @@
 # counted by BOTH escalation_records_skipped and harness_marker_quoters, the same double-counting
 # the pre-existing per-marker counters already have with harness_marker_quoters.
 #
+# #735 — off GitHub the document also has untrusted_edits: [{number, title, url, edits: [{author,
+# association, createdAt, what, after_plan}]}], one entry for each issue of needs_initial_plan and
+# each revision candidate whose title or description someone outside TRUSTED_ASSOCIATIONS changed
+# (the backend's contentEdits), and counts.untrusted_edits, the number of those changes. after_plan
+# is true when the change is not older than the newest trusted plan comment, false when there is
+# none. Each change has one warn: line. A change puts no issue in a bucket and takes none out. An
+# answer without contentEdits ends the run with nothing on stdout. On GitHub neither key exists and
+# no change of an issue's text is detected.
+#
 # --carry-over (#312, ADR 0001 decision 6) is off by default; with no flag this script's output
 # and API-call count are exactly what they were before this flag existed. With the flag, a THIRD
 # bucket, awaiting_approval, is added: every needs_revision-candidate issue that has a latest
@@ -247,6 +256,11 @@ fi
 # can be renamed away without a trace, so the planner auto-approves nothing (counts.labels_unproven).
 labels_unproven=true
 [ "$forge_backend" != "github" ] || labels_unproven=false
+# #735 — off GitHub each issue is read with its title and description changes. Empty on GitHub, so
+# the arguments there are those of a run without it.
+edits_field=",contentEdits"
+[ "$forge_backend" != "github" ] || edits_field=""
+untrusted_edits="[]"
 awaiting_approval="[]"
 untrusted_approval_labels="[]"
 prior_approval_withheld=0
@@ -316,6 +330,23 @@ STALL_FIELDS_JQ_DEF='def stall_fields:
   | {prior_stalls: $sp, escalate_on_stall: (($sp + 1) >= $sn)};
 '
 
+# EDITS_JQ_DEF (#735) — one raw issue's untrusted_edits entry, or nothing when it has none. It reads
+# $trusted and $m and the input's own .comments and .contentEdits. after_plan is measured from the
+# newest trusted comment that opens with the plan marker. No `?` and no default on .contentEdits: an
+# answer without the key must end the run, never read as no change.
+EDITS_JQ_DEF='def edit_entry:
+  ($trusted | split(" ")) as $eok
+  | ([ (.comments // [])[]
+       | select(((.authorAssociation // "") | ascii_upcase) as $x | ($eok | index($x)) != null)
+       | select((.body // "") | startswith($m)) | .createdAt ] | max) as $eplan
+  | [ .contentEdits[]
+      | select(((.authorAssociation // "") | ascii_upcase) as $x | ($eok | index($x)) == null)
+      | {author: (.author.login // "unknown"), association: (.authorAssociation // "MISSING"),
+         createdAt, what, after_plan: ($eplan != null and .createdAt >= $eplan)} ] as $e
+  | select($e != [])
+  | {number, title, url, edits: $e};
+'
+
 # #202: gh has never exposed an issue-level authorAssociation `--json` field, so author
 # provenance is read through the forge layer's `issue authors` verb into a number ->
 # {author, association} map, joined into both buckets below by issue number. read_issue_authors is
@@ -365,13 +396,13 @@ candidates_query_unavailable=false
 fetch_retries=0
 if ! needs_initial_plan=$("$FORGE" issue list \
   --state open --without-label plan-proposed --without-label plan-approved --without-label no-plan --without-label "$ESCALATION_LABEL" \
-  --json number,title,url,author,comments \
+  --json number,title,url,author,comments$edits_field \
   --limit "$LIMIT"); then
   initial_query_retried=true
   sleep "$ASSOCIATION_RETRY_SLEEP" || true
   if needs_initial_plan=$("$FORGE" issue list \
     --state open --without-label plan-proposed --without-label plan-approved --without-label no-plan --without-label "$ESCALATION_LABEL" \
-    --json number,title,url,author,comments \
+    --json number,title,url,author,comments$edits_field \
     --limit "$LIMIT"); then
     echo "warn: needs_initial_plan query failed once — retried after 30s and succeeded (transient API blip absorbed)" >&2
   else
@@ -379,6 +410,12 @@ if ! needs_initial_plan=$("$FORGE" issue list \
     initial_query_unavailable=true
     needs_initial_plan='[]'
   fi
+fi
+
+# #735 — from the raw items, before the annotation below drops their comments and changes.
+if [ "$forge_backend" != "github" ]; then
+  untrusted_edits=$(printf '%s' "$needs_initial_plan" | jq -c --arg trusted "$TRUSTED_ASSOCIATIONS" --arg m "$PLAN_MARKER" \
+    "$EDITS_JQ_DEF"'[ .[] | edit_entry ]')
 fi
 
 # Annotate needs_initial_plan items with author/association/trusted_author from the REST map, plus
@@ -433,10 +470,10 @@ for n in $candidates; do
   # discovery run (matters for unattended/scheduled runs). #272: a first failure is retried once
   # after the same guarded ASSOCIATION_RETRY_SLEEP backoff used above; only if BOTH attempts fail
   # is the issue skipped — simply reconsidered next time.
-  if ! issue=$("$FORGE" issue view "$n" --json number,title,url,author,comments 2>/dev/null); then
+  if ! issue=$("$FORGE" issue view "$n" --json number,title,url,author,comments$edits_field 2>/dev/null); then
     fetch_retries=$((fetch_retries+1))
     sleep "$ASSOCIATION_RETRY_SLEEP" || true
-    if issue=$("$FORGE" issue view "$n" --json number,title,url,author,comments 2>/dev/null); then
+    if issue=$("$FORGE" issue view "$n" --json number,title,url,author,comments$edits_field 2>/dev/null); then
       echo "warn: issue #$n: fetch failed once — retried after 30s and succeeded (transient API blip absorbed)" >&2
     else
       echo "warn: could not fetch issue #$n — skipping it this run" >&2
@@ -567,6 +604,14 @@ for n in $candidates; do
           | { author: (.author.login // "unknown"), createdAt: .createdAt, url: (.url // null) } ]
       }
   ')
+
+  # #735 — the candidate's own untrusted title or description changes.
+  if [ "$forge_backend" != "github" ]; then
+    entry=$(printf '%s' "$issue" | jq -c --arg trusted "$TRUSTED_ASSOCIATIONS" --arg m "$PLAN_MARKER" "$EDITS_JQ_DEF"'edit_entry')
+    if [ -n "$entry" ]; then
+      untrusted_edits=$(jq -n --argjson arr "$untrusted_edits" --argjson e "$entry" '$arr + [$e]')
+    fi
+  fi
 
   has_feedback=$(printf '%s' "$result" | jq -r '.has_feedback')
   if [ "$has_feedback" = "true" ]; then
@@ -804,6 +849,21 @@ doc=$(jq -n \
              harness_marker_quoters: $hmq,
              labels_unproven: $lu,
              fetch_retries: $fr}}')
+
+# #735 — off GitHub only: one warn: line per change, then the two keys.
+if [ "$forge_backend" != "github" ]; then
+  untrusted_edit_total=0
+  edit_lines=$(printf '%s' "$untrusted_edits" | jq -r '.[] | .number as $n | .edits[] | "issue #\($n): the \(.what) was changed by an untrusted author (\(.author)/\(.association), \(.createdAt))" + (if .after_plan then " after the plan — that plan cannot be built; check the text, then ask for a new plan" else "" end)')
+  if [ -n "$edit_lines" ]; then
+    while IFS= read -r desc; do
+      [ -n "$desc" ] || continue
+      echo "warn: $desc" >&2
+      untrusted_edit_total=$((untrusted_edit_total+1))
+    done <<<"$edit_lines"
+  fi
+  doc=$(printf '%s' "$doc" | jq --argjson ue "$untrusted_edits" --argjson total "$untrusted_edit_total" \
+    '. + {untrusted_edits: $ue} | .counts.untrusted_edits = $total')
+fi
 
 # #312 — only under --carry-over does the document gain awaiting_approval, its three counts keys
 # and (#722) untrusted_approval_labels; without the flag $doc from above is emitted unchanged.
