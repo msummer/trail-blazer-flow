@@ -226,7 +226,8 @@ approach, risks, and **open questions** marked **BLOCKING** or **ADVISORY**.
   Approving a plan whose open questions are all ADVISORY accepts the defaults it proposes. Don't
   approve a plan that still has an unanswered BLOCKING question. Answer it in a comment instead.
   On GitLab the label only queues the issue: also post a comment that holds only `approve <link to
-  the plan comment>`, and take it back with a comment `withdraw`.
+  the plan comment>`, and take it back with a comment `withdraw`. On GitLab, a plan is also void
+  once someone below Developer edits the issue's title or description after it, and needs a new plan.
 - **Request changes:** comment on the issue saying what to change. You don't need a label. The next
   planning run reads your comment and posts a revised plan.
 - **Take the issue out of planning:** add `no-plan`.

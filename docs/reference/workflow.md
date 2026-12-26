@@ -105,7 +105,8 @@ under the old approval.
 
 **Approving on GitLab** (experimental; nothing can be built there yet). Copy the plan comment's link,
 post a comment that holds only `approve <link>`, then add `plan-approved`. To take it back, comment
-`withdraw`, with a reason if you like. The exact rule, the reasons an approval does not count and
+`withdraw`, with a reason if you like. A plan is void once someone below Developer changes the
+issue's title or description after it, and needs a new plan (#735). The exact rule, the reasons an approval does not count and
 every way of withdrawing one are in [forge.md](forge.md#the-gitlab-mapping), "Approving a plan".
 
 **Plan auto-approval (opt-in).** If the repo's `CLAUDE.md` contains a section titled **"Plan

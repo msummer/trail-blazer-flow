@@ -15569,6 +15569,7 @@ case_forge_planning_bogus_exits_2() {
 # neither the first attempt's intent flags nor any other can drift unseen.
 # mutant:689-fpw-candidates-label — drops --label plan-proposed from the candidates query's intent.
 # mutant:689-fpw-initial-label — drops --without-label no-plan from the needs_initial_plan query's intent.
+# mutant:735-plan-github-field — GitHub is asked for contentEdits.
 case_forge_planning_intent_argv() {
   local dir; dir="$(mk_fixture forge-planning-intent-argv)"
   build_argv_gh "$dir"
@@ -15683,6 +15684,7 @@ $(impl_view_line 1)
 # forge-impl-single-issue-argv — --issue 1 makes the one issue view first and no issue list, then the
 # same events and comment lookups.
 # mutant:690-impl-single-view — the --issue prefetch asks for a different field list.
+# mutant:735-impl-github-field — GitHub is asked for contentEdits.
 case_forge_impl_single_issue_argv() {
   local dir; dir="$(mk_fixture forge-impl-single-issue-argv)"
   mk_impl_argv_fixture "$dir"
@@ -19817,8 +19819,14 @@ case_fao_self_authored_plain_user() {
 # A write is also logged to DIR/.glab-writes, one "<method> <path> <JSON, keys sorted>" line, and
 # changes the fixtures as the server would: a POST makes an issue, a note (notes-<iid>.json), a merge
 # request (changes.json; 409 while one is open for the source branch) or a label; a PUT changes an
-# issue (add_labels, remove_labels, state_event, description), a note, a merge request's description
-# or a label; label and close changes add events. A merge request's description is stored without
+# issue (add_labels, remove_labels, state_event, title, description), a note, a merge request's
+# description or a label; label and close changes add events. A changed title or description of an
+# issue also adds the system note the server writes: `<p>changed title from … to …</p>`, `changed the
+# description`, or, when the number of `[x]` differs, only `marked the checklist item **…** as
+# completed`, whatever else changed. DIR/silent-edits names the kinds (title, description,
+# checklist), one a line, that leave no note; DIR/label-edits makes a label added by a PUT write one too, and
+# DIR/description-note holds the text of the notes a description change writes, one a line.
+# A merge request's description is stored without
 # trailing whitespace, and the command lines that would run in it are added to DIR/.glab-commands. The writer is the user of user.json. Like the server it
 # deletes every carriage return, runs and removes each line that starts `/label`, `/unlabel` or
 # `/close` (any case, the tilde optional), answers a note of commands alone without a note, and
@@ -20047,6 +20055,7 @@ if [ -n "$write" ]; then
       [ "$have" = "false" ] || continue
       save "$d/issues.json" "$(jq -c --arg n "$n" --arg l "$name" 'map(if (.iid | tostring) == $n then .labels += [$l] else . end)' "$d/issues.json")"
       label_event "$n" add "$name"
+      [ "$write" != "PUT" ] || [ ! -f "$d/label-edits" ] || edit_note "$n" label 'changed the description'
     done
     for name in $(jq -r '.[]' <<<"$3" | tr -d '\r'); do
       have="$(jq -r --arg n "$n" --arg l "$name" '.[] | select((.iid | tostring) == $n) | .labels | index($l) != null' "$d/issues.json")"
@@ -20078,6 +20087,13 @@ if [ -n "$write" ]; then
       save "$d/notes-$n.json" "$(jq -c --argjson id "$((9000 + seq))" --argjson u "$me" --arg at "$when" \
         '. + [{id: $id, author: $u, body: "mentioned in issue", created_at: $at, system: true}]' <<<"$(read_list "$d/notes-$n.json")")"
     done
+  }
+  # edit_note IID KIND BODY: the system note a changed title or description leaves on the issue.
+  edit_note() {
+    ! grep -qxF -- "$2" "$d/silent-edits" 2>/dev/null || return 0
+    tick
+    save "$d/notes-$1.json" "$(jq -c --argjson id "$((9000 + seq))" --argjson u "$me" --arg at "$when" --arg b "$3" \
+      '. + [{id: $id, author: $u, body: $b, created_at: $at, system: true}]' <<<"$(read_list "$d/notes-$1.json")")"
   }
   # ran STORED: the command lines of a merge request's description that would have run.
   ran() {
@@ -20192,6 +20208,12 @@ if [ -n "$write" ]; then
         remove="$(jq -c '(.remove_labels // "") | split(",")' <<<"$json")"
         event="$(jq -r '.state_event // ""' <<<"$json" | tr -d '\r')"
       fi
+      if jq -e --slurpfile o "$d/.held-old" 'has("title") and .title != $o[0].title' >/dev/null <<<"$json"; then
+        save "$d/issues.json" "$(jq -c --arg n "$iid" --slurpfile req "$d/.held-req" \
+          'map(if (.iid | tostring) == $n then .title = $req[0].title else . end)' "$d/issues.json")"
+        edit_note "$iid" title "$(jq -r -n --slurpfile o "$d/.held-old" --slurpfile req "$d/.held-req" \
+          '"<p>changed title from <code class=\"idiff\">\($o[0].title)</code> to <code class=\"idiff\">\($req[0].title)</code></p>"')"
+      fi
       if jq -e 'has("description")' >/dev/null <<<"$json"; then
         [ -f "$d/gitlab-16" ] || held known "$(jq -c '(.description // "") | split("\r") | join("") | split("\n")' <<<"$old")"
         text="$(stored "$(jq -c '.description' <<<"$json")")" || exit 1
@@ -20204,6 +20226,18 @@ if [ -n "$write" ]; then
         remove="$(jq -c --argjson a "$remove" '$a + .remove' <<<"$text")"
         ! jq -e '.close' >/dev/null <<<"$text" || event=close
         mention "$(jq -c '.text' <<<"$text")"
+        case "$(jq -r -n --slurpfile o "$d/.held-old" --slurpfile t "$d/.held-text" '
+            def ticks: [ scan("\\[x\\]") ] | length;
+            ($o[0].description // "") as $a | $t[0].text as $b
+            | if ($a | ticks) != ($b | ticks) then "checklist" elif $a != $b then "description" else "none" end' | tr -d '\r')" in
+          checklist) edit_note "$iid" checklist 'marked the checklist item **step** as completed' ;;
+          description)
+            if [ -f "$d/description-note" ]; then
+              while IFS= read -r line; do edit_note "$iid" description "$line"; done <"$d/description-note"
+            else
+              edit_note "$iid" description 'changed the description'
+            fi ;;
+        esac
       fi
       change_issue "$iid" "$add" "$remove" "$event"
       answer="$(issue_doc "$iid")" ;;
@@ -20783,8 +20817,8 @@ case_gl_list_refusals() {
   gl_no_calls "$dir"
 }
 
-# gl-list-fields — every field but blockedBy (gl-blocked-by-field), their names and values, and
-# --jq over them.
+# gl-list-fields — every field but blockedBy (gl-blocked-by-field) and contentEdits
+# (gl-edits-field), their names and values, and --jq over them.
 case_gl_list_fields() {
   local dir; dir="$(mk_fixture gl-list-fields)"
   gl_list_fixture "$dir"
@@ -23190,12 +23224,21 @@ case "$4 $path" in
   "GET projects/:id/labels?"*) [ -f "$d/other-label" ] || second=1 ;;
 esac
 [ "$second" -eq 0 ] || exec "$d/w/glab" api "$path" "${@:3}"
-# A note of an issue the second fake made is deleted there, unless DIR/w/keep-deleted.
+# A note of an issue the second fake made is deleted there, unless DIR/w/keep-deleted. A system note
+# is refused, as by the server, unless DIR/w/delete-system; with DIR/w/lost-delete it is deleted and
+# the call still fails.
 case "$4 $2" in
   "DELETE $p/issues/1"[0-9][0-9]"/notes/"*)
     rest="${2#"$p/issues/"}"
     file="$d/w/notes-${rest%%/*}.json"
-    [ -f "$d/w/keep-deleted" ] || { jq -c --arg id "${rest##*/}" 'map(select((.id | tostring) != $id))' "$file" >"$file.new" && mv "$file.new" "$file"; } ;;
+    refused=0
+    if [ ! -f "$d/w/delete-system" ] && jq -e --arg id "${rest##*/}" 'any(.[]; (.id | tostring) == $id and .system == true)' "$file" >/dev/null 2>&1; then
+      refused=1
+    fi
+    if [ -f "$d/w/lost-delete" ] || { [ "$refused" -eq 0 ] && [ ! -f "$d/w/keep-deleted" ]; }; then
+      jq -c --arg id "${rest##*/}" 'map(select((.id | tostring) != $id))' "$file" >"$file.new" && mv "$file.new" "$file"
+    fi
+    if [ "$refused" -eq 1 ] || [ -f "$d/w/lost-delete" ]; then echo "fake-glab: HTTP 403" >&2; exit 1; fi ;;
 esac
 case "$4 $2" in
   "GET $p") echo '{"path_with_namespace":"secretgroup/secretproject","default_branch":"main"}' ;;
@@ -26587,7 +26630,7 @@ EOF
   cat > "$dir/issue-1.json" <<'EOF'
 {"number":1,"title":"Issue 1","url":"https://example.invalid/1","comments":[
   {"body":"<!-- planner-plan -->\nplan v1","createdAt":"2026-01-01T00:00:00Z","author":{"login":"owner"},"authorAssociation":"OWNER","url":"https://example.invalid/1#issuecomment-7167","includesCreatedEdit":false}
-],"labels":[{"name":"plan-approved"}]}
+],"labels":[{"name":"plan-approved"}],"contentEdits":[]}
 EOF
   for backend in gitlab other; do
     printf '%s\n' "$backend" > "$dir/backend"
@@ -27052,6 +27095,7 @@ case_gl_comment_left_out() {
 # mutant:733r-unreadable-over-edited — edited beats unreadable in one second.
 # mutant:733r-note-id-unread — a #note_ url is read off no backend.
 # mutant:733r-note-id-github — a #note_ url is read on GitHub too.
+# mutant:735-impl-optional — an answer without contentEdits reads as no change.
 case_gl_comment_stub() {
   local dir n; dir="$(mk_fixture gl-comment-stub)"
   cp "$root/bin/find-implementation-work.sh" "$dir/find-implementation-work.sh"
@@ -27079,7 +27123,7 @@ EOF
       comments="$comments,$(jq -nc --arg b "approve https://gitlab.com/o/r/-/issues/$n#note_${n}1" --arg u "$url" \
         '{body: $b, createdAt: "2026-01-03T10:00:00Z", author: {login: "bob"}, authorAssociation: "MEMBER", url: $u}')"
     done
-    printf '{"number":%s,"title":"Issue %s","url":"https://example.invalid/%s","comments":[%s],"labels":[{"name":"plan-approved"}]}\n' \
+    printf '{"number":%s,"title":"Issue %s","url":"https://example.invalid/%s","comments":[%s],"labels":[{"name":"plan-approved"}],"contentEdits":[]}\n' \
       "$n" "$n" "$n" "$comments" > "$dir/issue-$n.json"
     printf '2026-01-02T10:00:00Z\n' > "$dir/updated-${n}1"
   }
@@ -27105,6 +27149,12 @@ EOF
   expect_jq '.plan_selection[0].approval.reason' '"plan-edit-unreadable"'
   expect_err "carries no #issuecomment-<id>"
   if grep -qF -- 'comment-updated' "$dir/.forge-calls"; then __ok=0; __why="${__why}a #note_ id was looked up on GitHub\n"; fi
+  # An answer without contentEdits is never read as "no change".
+  jq -c 'del(.contentEdits)' "$dir/issue-5.json" > "$dir/issue.tmp" && mv "$dir/issue.tmp" "$dir/issue-5.json"
+  printf 'gitlab\n' > "$dir/backend"
+  run_script_at "$dir" "$dir/find-implementation-work.sh" --issue 5
+  [ "$planning_rc" -ne 0 ] || { __ok=0; __why="${__why}an answer without contentEdits exited 0\n"; }
+  [ -z "$planning_out" ] || { __ok=0; __why="${__why}an answer without contentEdits printed a document: $planning_out\n"; }
 }
 
 # gl-comment-fresh — a cached OWNER role for a Reporter: a batch run uses it for his approval, and
@@ -27161,21 +27211,25 @@ case_gl_comment_planning() {
 }
 
 # gl-comment-status — #1 approved, #2 with no approval comment, #3 with an unreadable verdict (the
-# role of the label's user cannot be read). The first two wait for a person.
+# role of the label's user cannot be read), #4 approved and then changed by a Reporter. All but #3
+# wait for a person.
 # mutant:733r-status-not-moved — the issues stay in ready_to_implement.
 # mutant:733r-status-unreadable-moved — an unknown verdict is moved too.
 # mutant:733r-status-reason — the entry carries no reason.
 case_gl_comment_status() {
   local dir; dir="$(mk_fixture gl-comment-status)"
-  gl_rule_fixture "$dir" 1 2 3
+  gl_rule_fixture "$dir" 1 2 3 4
   gl_approve "$dir" 1
   gl_array "$(gl_label_event 1 add plan-approved dave 2026-01-02T11:00:00Z)" > "$dir/label-events-3.json"
   : > "$dir/reject-members-id-4"
+  gl_approve "$dir" 4
+  # #4's editor is no member, so the role the case rejects for #3 is not looked up for it.
+  gl_also "$dir" 4 "$(gl_note 404 "$(gl_user 5 eve)" 'changed the description' 2026-01-04T10:00:00Z true)"
   gl_run "$dir" "$root/bin/harness-status.sh"
   expect_rc 0
-  expect_jq '.waiting_on_human.approvals_not_counted' '[{"number":1,"title":"Issue 1","url":"https://gitlab.com/o/r/-/issues/1","reason":"build-not-supported"},{"number":2,"title":"Issue 2","url":"https://gitlab.com/o/r/-/issues/2","reason":"approval-comment-missing"}]'
+  expect_jq '.waiting_on_human.approvals_not_counted' '[{"number":1,"title":"Issue 1","url":"https://gitlab.com/o/r/-/issues/1","reason":"build-not-supported"},{"number":2,"title":"Issue 2","url":"https://gitlab.com/o/r/-/issues/2","reason":"approval-comment-missing"},{"number":4,"title":"Issue 4","url":"https://gitlab.com/o/r/-/issues/4","reason":"issue-edited-untrusted"}]'
   expect_jq '.harness_will_handle.ready_to_implement | map(.number)' '[3]'
-  expect_jq '[.counts.ready_to_implement, .counts.approvals_not_counted, .counts.human_actions]' '[1,2,2]'
+  expect_jq '[.counts.ready_to_implement, .counts.approvals_not_counted, .counts.human_actions]' '[1,3,3]'
 }
 
 # gl-comment-github — the same words on GitHub. #1 an OWNER's `approve <plan url>` after the plan is
@@ -27190,6 +27244,9 @@ case_gl_comment_status() {
 # mutant:733r-github-keys — GitHub output carries uncounted_approvals.
 # mutant:733r-github-count — GitHub output carries counts.uncounted_approvals.
 # mutant:733r-github-status — GitHub status carries approvals_not_counted.
+# mutant:735-impl-github-keys — the implementation entry carries untrusted_edits on GitHub.
+# mutant:735-impl-github-count — the implementation counts carry untrusted_edits on GitHub.
+# mutant:735-plan-github-keys — the planning document carries the two keys on GitHub.
 case_gl_comment_github() {
   local dir n at=2026-01-03T00:00:00Z; dir="$(mk_fixture gl-comment-github)"
   for n in 1 2 3; do
@@ -27216,16 +27273,435 @@ EOF
   expect_jq '.plan_selection | map(.trusted_post_plan | map([.url[-4:], .covered_by_approval]))' '[[["9112",true]],[["9122",true]]]'
   expect_jq '.plan_selection | map(has("uncounted_approvals"))' '[false,false]'
   expect_jq '.counts | has("uncounted_approvals")' 'false'
+  expect_jq '.plan_selection | map(has("untrusted_edits"))' '[false,false]'
+  expect_jq '.counts | has("untrusted_edits")' 'false'
   # One label-events read and one plan edit time each, and for #2 its comment's edit time.
   expect_api_calls "$dir" 5
   run_planning "$dir"
   expect_rc 0
   expect_jq '.needs_revision | map(.number)' '[3]'
+  expect_jq '[has("untrusted_edits"), (.counts | has("untrusted_edits"))]' '[false,false]'
   expect_no_err "does not approve the latest plan"
   run_status "$dir"
   expect_rc 0
   expect_jq '.harness_will_handle.ready_to_implement | map(.number)' '[1,2]'
   expect_jq '[(.waiting_on_human | has("approvals_not_counted")), (.counts | has("approvals_not_counted"))]' '[false,false]'
+}
+
+# ---------------------------------------------------------------------------------------------
+# Part 20, edits of an issue's title and description (#735): the contentEdits field of the GitLab
+# backend, what the two discovery scripts do with it, the planner skill's notice command and the
+# live suite's probes E1 to E4.
+
+# gl_edit ID AUTHOR_JSON BODY CREATED — one system note; BODY is raw text.
+gl_edit() {
+  jq -nc --argjson id "$1" --argjson a "$2" --arg b "$3" --arg at "$4" \
+    '{id: $id, author: $a, body: $b, created_at: $at, system: true}'
+}
+
+# gl-edits-field — issue 1 holds every accepted note text and several that are not: label, mention
+# and relation notes, a note that only mentions an accepted text further on, and a person's comment
+# reading like one. Its authors are a member of each level, a stranger, one with no id and one with
+# an unsafe name. Issue 2 has a label note only; issue 3 one edit and one comment by two users.
+# mutant:735-prefix-title — a title note is not recognised.
+# mutant:735-prefix-description — `changed the description` is not recognised.
+# mutant:735-prefix-checklist — a checklist item note is not recognised.
+# mutant:735-prefix-task — a task note is not recognised.
+# mutant:735-p-form — a leading <p> hides the text.
+# mutant:735-leading-space — leading whitespace hides the text.
+# mutant:735-case — the text is compared by case.
+# mutant:735-anywhere — a text further into the note counts.
+# mutant:735-person-comment — a person's comment counts as a system note.
+# mutant:735-notes-comments-only — the notes are read for comments only.
+# mutant:735-ids-edits-dropped — no role is looked up for an editor.
+# mutant:735-ids-comment-authors — comment authors are looked up when only edits are asked for.
+# mutant:735-edit-login — an unsafe username is printed as it is.
+# mutant:735-edit-order — edits of one second keep the server's order.
+# mutant:735-edit-time — createdAt is the server's own text.
+# mutant:735-edit-field — contentEdits is refused as an unknown field.
+case_gl_edits_field() {
+  local dir want one; dir="$(mk_fixture gl-edits-field)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_issue 1 '[]' "$(gl_alice)")" "$(gl_issue 2 '[]' "$(gl_alice)")" \
+    "$(gl_issue 3 '[]' "$(gl_alice)")" > "$dir/issues.json"
+  printf '[]' > "$dir/notes-1.json"
+  gl_also "$dir" 1 \
+    "$(gl_edit 101 "$(gl_user 5 eve)" 'changed the description' 2026-01-02T10:00:00Z)" \
+    "$(gl_edit 102 "$(gl_dave)" '<p>changed title from <code class="idiff">a</code> to <code class="idiff">b</code></p>' 2026-01-02T11:00:00Z)" \
+    "$(gl_edit 103 "$(gl_bob)" 'changed title from **a** to **b**' 2026-01-02T12:00:00Z)" \
+    "$(gl_edit 104 "$(gl_carol)" 'marked the checklist item **x** as completed' 2026-01-02T13:00:00Z)" \
+    "$(gl_edit 105 "$(gl_alice)" 'marked the task **x** as incomplete' 2026-01-02T14:00:00Z)" \
+    "$(gl_edit 106 "$(gl_dave)" 'Changed The Description' 2026-01-02T15:00:00Z)" \
+    "$(gl_edit 107 "$(gl_dave)" $'  \nmarked the checklist item **y** as incomplete' 2026-01-02T16:00:00Z)" \
+    "$(gl_edit 108 "$(gl_dave)" 'added ~bug label' 2026-01-02T16:10:00Z)" \
+    "$(gl_edit 109 "$(gl_dave)" 'mentioned in issue #2' 2026-01-02T16:20:00Z)" \
+    "$(gl_edit 110 "$(gl_dave)" 'marked this issue as related to #2' 2026-01-02T16:30:00Z)" \
+    "$(gl_edit 111 "$(gl_dave)" 'mentioned in a commit that changed the description' 2026-01-02T16:40:00Z)" \
+    "$(gl_said 112 "$(gl_dave)" 'changed the description' 2026-01-02T16:50:00Z)" \
+    "$(gl_edit 113 '{"username":"ghost"}' 'changed the description' 2026-01-02T17:00:00Z)" \
+    "$(gl_edit 114 '{"id":5,"username":"bad name<x>"}' 'changed the description' 2026-01-02T18:00:00Z)" \
+    "$(gl_edit 116 "$(gl_carol)" 'changed the description' 2026-01-02T19:00:00Z)" \
+    "$(gl_edit 115 "$(gl_dave)" 'changed the description' 2026-01-02T19:00:00Z)" \
+    "$(gl_edit 117 "$(gl_bob)" 'changed the description' 2026-01-01T12:00:00.500+02:00)"
+  want='["bob","MEMBER","description","2026-01-01T10:00:00Z"],["eve","NONE","description","2026-01-02T10:00:00Z"],["dave","NONE","title","2026-01-02T11:00:00Z"],["bob","MEMBER","title","2026-01-02T12:00:00Z"],["carol","COLLABORATOR","description","2026-01-02T13:00:00Z"],["alice","OWNER","description","2026-01-02T14:00:00Z"],["dave","NONE","description","2026-01-02T15:00:00Z"],["dave","NONE","description","2026-01-02T16:00:00Z"],["ghost","NONE","description","2026-01-02T17:00:00Z"],["unknown","NONE","description","2026-01-02T18:00:00Z"],["dave","NONE","description","2026-01-02T19:00:00Z"],["carol","COLLABORATOR","description","2026-01-02T19:00:00Z"]'
+  gl "$dir" issue view 1 --json contentEdits
+  expect_rc 0
+  expect_jq '.contentEdits | map([.author.login, .authorAssociation, .what, .createdAt])' "[$want]"
+  expect_jq '.contentEdits[0] | [keys_unsorted, (.author | keys_unsorted)]' '[["author","authorAssociation","createdAt","what"],["login"]]'
+  one="$planning_out"
+  gl "$dir" issue list --state open --json number,contentEdits
+  expect_rc 0
+  expect_jq '.[] | select(.number == 1) | .contentEdits | map([.author.login, .authorAssociation, .what, .createdAt])' "[$want]"
+  expect_jq 'map(.contentEdits | length)' '[12,0,0]'
+  # The comments are unchanged, and both fields come from one notes read.
+  rm -f "${dir:?}/.glab-calls"
+  gl "$dir" issue view 1 --json comments,contentEdits
+  expect_rc 0
+  expect_jq '.comments | map([.author.login, .body])' '[["dave","changed the description"]]'
+  expect_jq '.contentEdits' "$(jq -c '.contentEdits' <<<"$one")"
+  [ "$(grep -c '/notes?' "$dir/.glab-calls")" = "1" ] || { __ok=0; __why="${__why}not one notes read\n"; }
+  # With no edit and no comment asked for, no member call is made.
+  gl_array "$(gl_edit 201 "$(gl_dave)" 'added ~bug label' 2026-01-02T10:00:00Z)" \
+    "$(gl_said 202 "$(gl_carol)" 'hello' 2026-01-02T11:00:00Z)" > "$dir/notes-2.json"
+  rm -f "${dir:?}/.glab-calls"
+  gl "$dir" issue view 2 --json contentEdits
+  expect_rc 0
+  gl_out '{"contentEdits":[]}'
+  gl_log "$dir" '<api><projects/:id/issues/2><--method><GET>
+<api><projects/:id/issues/2/notes?order_by=created_at&sort=asc&per_page=100><--method><GET><--paginate>'
+  # Each field looks up the roles of its own authors only.
+  gl_array "$(gl_edit 301 "$(gl_dave)" 'changed the description' 2026-01-02T10:00:00Z)" \
+    "$(gl_said 302 "$(gl_carol)" 'hello' 2026-01-02T11:00:00Z)" > "$dir/notes-3.json"
+  rm -f "${dir:?}/.glab-calls"
+  gl "$dir" issue view 3 --json contentEdits
+  expect_jq '.contentEdits | map(.authorAssociation)' '["NONE"]'
+  grep -qF -- 'members/all?per_page=100&user_ids[]=4>' "$dir/.glab-calls" || { __ok=0; __why="${__why}the editor alone was not looked up\n"; }
+  rm -f "${dir:?}/.glab-calls"
+  gl "$dir" issue view 3 --json comments
+  expect_jq '.comments | map(.authorAssociation)' '["COLLABORATOR"]'
+  grep -qF -- 'members/all?per_page=100&user_ids[]=3>' "$dir/.glab-calls" || { __ok=0; __why="${__why}the commenter alone was not looked up\n"; }
+  gl_only_gets "$dir"
+}
+
+# gl-edits-unreadable — an edit note with a time that cannot be read, a failed notes read and a
+# failed member read fail the verb; each field ignores what only the other would judge. The planning
+# script then counts the candidate in fetch_failures; the implementation script skips the issue in a
+# batch, and --issue gives no entry.
+# mutant:735-time-swallowed — an unreadable edit time is printed as it is.
+# mutant:735-edits-always-judged — a comments-only request judges the edits.
+# mutant:735-comments-always-judged — an edits-only request judges the comments.
+case_gl_edits_unreadable() {
+  local dir n items=""; dir="$(mk_fixture gl-edits-unreadable)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  for n in 1 2; do items="$items${items:+,}$(gl_issue "$n" '["plan-approved"]' "$(gl_alice)")"; done
+  items="$items,$(gl_issue 3 '["plan-proposed"]' "$(gl_alice)")"
+  printf '[%s]\n' "$items" > "$dir/issues.json"
+  gl_array "$(gl_edit 101 "$(gl_dave)" 'changed the description' not-a-time)" > "$dir/notes-1.json"
+  gl_array "$(gl_said 201 "$(gl_carol)" 'hello' not-a-time)" > "$dir/notes-2.json"
+  gl_array "$(gl_edit 301 "$(gl_dave)" 'changed the description' not-a-time)" > "$dir/notes-3.json"
+  gl "$dir" issue view 1 --json contentEdits
+  gl_no_out 1 "unreadable edit time"
+  gl "$dir" issue view 1 --json comments
+  expect_rc 0
+  expect_jq '.comments' '[]'
+  gl "$dir" issue view 2 --json contentEdits
+  expect_rc 0
+  expect_jq '.contentEdits' '[]'
+  : > "$dir/reject-notes"
+  gl "$dir" issue view 2 --json contentEdits
+  gl_no_out 1 "failed notes read"
+  rm -f "${dir:?}/reject-notes"
+  : > "$dir/reject-members"
+  gl_array "$(gl_edit 401 "$(gl_dave)" 'changed the description' 2026-01-02T10:00:00Z)" > "$dir/notes-2.json"
+  gl "$dir" issue view 2 --json contentEdits
+  gl_no_out 1 "failed member read"
+  rm -f "${dir:?}/reject-members"
+  gl_run "$dir" "$root/bin/find-planning-work.sh"
+  expect_rc 0
+  expect_jq '[.counts.fetch_failures, .counts.untrusted_edits, .needs_revision]' '[1,0,[]]'
+  expect_err "warn: could not fetch issue #3 — skipping it this run"
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.number)' '[2]'
+  expect_jq '.counts.fetch_failures' '1'
+  gl_impl "$dir" --issue 1
+  expect_rc 0
+  expect_jq '[.ready, .plan_selection, .counts.fetch_failures]' '[[],[],1]'
+  gl_only_gets "$dir"
+}
+
+# gl-edits-rule — the plan is at 2026-01-02T10:00:00Z, the approval at 2026-01-03T10:00:00Z. #1 an
+# edit before the plan; #2 in its second; #3 between plan and approval; #4 after the approval; #5 a
+# trusted edit after it; #6 a title edit; #7 a checklist note; #8 a stranger's edit; #9 an edit and
+# an edited plan; #10 an edit with no approval; #11 an edit and an unreadable decision edit; #12 two
+# approvals and an edit; #13 an edit and no trusted plan. A copy of the script whose GitLab can build
+# shows that the verdict does not rest on the build gate.
+# mutant:735-impl-role-filter — a trusted edit counts.
+# mutant:735-impl-tie — an edit in the plan's own second is not after it.
+# mutant:735-impl-from-approval — the time is compared with the approval.
+# mutant:735-impl-after-gate — the check runs after the build gate.
+# mutant:735-impl-any-verdict — the check runs whatever the verdict.
+# mutant:735-impl-covers-kept — the reason is set and covers_plan stays true.
+# mutant:735-impl-no-warn — no warn line.
+# mutant:735-impl-no-suffix — the warn line never says the plan cannot be built.
+# mutant:735-impl-not-counted — counts.untrusted_edits stays 0.
+# mutant:735-impl-no-entry-key — the entry carries no untrusted_edits.
+# mutant:735-impl-retry-field — a retried fetch asks for no changes.
+# mutant:735-impl-no-plan-guard — with no plan, an edit counts as after it.
+case_gl_edits_rule() {
+  local dir n before=2026-01-02T12:00:00Z after=2026-01-04T10:00:00Z want_reasons; dir="$(mk_fixture gl-edits-rule)"
+  gl_rule_fixture "$dir" 1 2 3 4 5 6 7 8 9 10 11 12 13
+  for n in 1 2 3 4 5 6 7 8 9 11 12; do gl_approve "$dir" "$n"; done
+  gl_also "$dir" 1 "$(gl_edit 105 "$(gl_dave)" 'changed the description' 2026-01-01T10:00:00Z)"
+  gl_also "$dir" 2 "$(gl_edit 205 "$(gl_dave)" 'changed the description' 2026-01-02T10:00:00Z)"
+  gl_also "$dir" 3 "$(gl_edit 305 "$(gl_dave)" 'changed the description' "$before")"
+  gl_also "$dir" 4 "$(gl_edit 405 "$(gl_dave)" 'changed the description' "$after")"
+  gl_also "$dir" 5 "$(gl_edit 505 "$(gl_carol)" 'changed the description' "$after")"
+  gl_also "$dir" 6 "$(gl_edit 605 "$(gl_dave)" '<p>changed title from <code class="idiff">a</code> to <code class="idiff">b</code></p>' "$after")"
+  gl_also "$dir" 7 "$(gl_edit 705 "$(gl_dave)" 'marked the checklist item **x** as completed' "$after")"
+  gl_also "$dir" 8 "$(gl_edit 805 "$(gl_user 5 eve)" 'changed the description' "$after")"
+  gl_touch "$dir" 9 901 "$after"
+  gl_also "$dir" 9 "$(gl_edit 905 "$(gl_dave)" 'changed the description' "$after")"
+  gl_also "$dir" 10 "$(gl_edit 1005 "$(gl_dave)" 'changed the description' "$after")"
+  gl_also "$dir" 11 "$(gl_said 1103 "$(gl_carol)" 'use the v2 call' "$before" not-a-time)" \
+    "$(gl_edit 1105 "$(gl_dave)" 'changed the description' "$after")"
+  gl_also "$dir" 12 "$(gl_said 1203 "$(gl_carol)" "approve $(gl_link 12)" 2026-01-03T11:00:00Z)" \
+    "$(gl_edit 1204 "$(gl_dave)" 'changed the description' 2026-01-01T10:00:00Z)" \
+    "$(gl_edit 1205 "$(gl_dave)" 'changed the description' "$after")"
+  gl_array "$(gl_edit 1305 "$(gl_dave)" 'changed the description' "$after")" > "$dir/notes-13.json"
+  want_reasons='["build-not-supported","issue-edited-untrusted","issue-edited-untrusted","issue-edited-untrusted","build-not-supported","issue-edited-untrusted","issue-edited-untrusted","issue-edited-untrusted","plan-edited-after-approval","approval-comment-missing","decision-edit-unreadable","issue-edited-untrusted","no-plan"]'
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.reason)' "$want_reasons"
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false,false,false,false,false,false,false,false,false,null,false,false]'
+  expect_jq '.plan_selection | map(.untrusted_edits | map(.after_plan))' '[[false],[true],[true],[true],[],[true],[true],[true],[true],[true],[true],[false,true],[false]]'
+  expect_jq '.plan_selection[5].untrusted_edits' '[{"author":"dave","association":"NONE","createdAt":"2026-01-04T10:00:00Z","what":"title","after_plan":true}]'
+  expect_jq '.counts.untrusted_edits' '13'
+  expect_warn_count "was changed by an untrusted author (" 13
+  expect_err "warn: issue #1: the description was changed by an untrusted author (dave/NONE, 2026-01-01T10:00:00Z)"
+  if grep -qF -- '(dave/NONE, 2026-01-01T10:00:00Z) after the plan' <<<"$planning_err"; then __ok=0; __why="${__why}an edit before the plan was called later\n"; fi
+  expect_err "warn: issue #6: the title was changed by an untrusted author (dave/NONE, $after) after the plan — that plan cannot be built; check the text, then ask for a new plan"
+  expect_err "warn: issue #13: the description was changed by an untrusted author (dave/NONE, $after)"
+  if grep -qF -- "warn: issue #13: the description was changed by an untrusted author (dave/NONE, $after) after the plan" <<<"$planning_err"; then __ok=0; __why="${__why}an edit with no plan was called later\n"; fi
+  # A retried fetch asks for the changes too.
+  printf '500\n' > "$dir/reject-issue-once"
+  gl_impl "$dir"
+  expect_rc 0
+  expect_jq '[.counts.fetch_retries, .counts.fetch_failures, .counts.untrusted_edits]' '[1,0,13]'
+  gl_impl "$dir" --issue 2
+  expect_jq '.plan_selection[0].approval.reason' '"issue-edited-untrusted"'
+  gl_impl "$dir" --issue 5
+  expect_jq '.plan_selection[0].approval.reason' '"build-not-supported"'
+  gl_only_gets "$dir"
+  # With GitLab among the backends that can build, a voided plan still has no binding line.
+  mkdir "$dir/open"
+  cp "$root/bin/forge.sh" "$root/bin/forge-gitlab.sh" "$dir/open/"
+  sed 's/^BUILD_BACKENDS="github"$/BUILD_BACKENDS="github gitlab"/' "$root/bin/find-implementation-work.sh" > "$dir/open/find-implementation-work.sh"
+  gl_run "$dir" "$dir/open/find-implementation-work.sh" --issue 12
+  expect_rc 0
+  expect_jq '.plan_selection[0].approval | [.covers_plan, .reason, (.approved_at_history | map(.binding_line))]' '[false,"issue-edited-untrusted",[null,null]]'
+  expect_jq '.plan_selection[0].binding_line' 'null'
+  gl_run "$dir" "$dir/open/find-implementation-work.sh" --issue 5
+  expect_jq '.plan_selection[0].approval | [.covers_plan, .reason]' '[true,"covered"]'
+}
+
+# gl-edits-planning — #1 to #3 and #9 need a first plan: an untrusted edit, a trusted one, none, and
+# one on an issue that kept its trusted plan. #4 to #8 and #10 await review: edits before, in the
+# second of and after the plan; a Reporter's marker comment, which is no plan; a revised plan, the
+# edit between the two; and, on #10, an edit after the plan that is older than the feedback and than
+# a later trusted comment quoting the plan marker mid-body, neither of which is a plan.
+# mutant:735-plan-role-filter — a trusted edit is listed.
+# mutant:735-plan-tie — an edit in the plan's own second is not after it.
+# mutant:735-plan-marker-untrusted — a Reporter's marker comment counts as the plan.
+# mutant:735-plan-marker-dropped — any trusted comment counts as the plan.
+# mutant:735-plan-marker-contains — a trusted comment quoting the marker counts as the plan.
+# mutant:735-plan-oldest-plan — the time is compared with the first plan.
+# mutant:735-plan-initial-dropped — the issues needing a first plan are not looked at.
+# mutant:735-plan-candidate-dropped — the candidates are not looked at.
+# mutant:735-plan-no-warn — no warn line.
+# mutant:735-plan-no-suffix — the warn line never says the plan cannot be built.
+# mutant:735-plan-not-counted — counts.untrusted_edits stays 0.
+# mutant:735-plan-counts-issues — the count is of issues, not of changes.
+# mutant:735-plan-no-keys — the document gains neither key.
+# mutant:735-plan-optional — an answer without contentEdits reads as no change.
+# mutant:735-plan-retry-initial — a retried query asks for no changes.
+# mutant:735-plan-retry-candidate — a retried fetch asks for no changes.
+case_gl_edits_planning() {
+  local dir n items="" plan='<!-- planner-plan -->\nthe plan' after=2026-01-04T10:00:00Z want first
+  dir="$(mk_fixture gl-edits-planning)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  for n in 1 2 3 9; do items="$items${items:+,}$(gl_issue "$n" '[]' "$(gl_alice)")"; done
+  for n in 4 5 6 7 8 10; do items="$items,$(gl_issue "$n" '["plan-proposed"]' "$(gl_alice)")"; done
+  printf '[%s]\n' "$items" > "$dir/issues.json"
+  for n in 4 5 6 8 9 10; do
+    gl_array "$(gl_note "${n}01" "$(gl_bob)" "$plan" 2026-01-02T10:00:00Z)" > "$dir/notes-$n.json"
+  done
+  gl_array "$(gl_edit 105 "$(gl_dave)" 'changed the description' "$after")" > "$dir/notes-1.json"
+  gl_array "$(gl_edit 205 "$(gl_carol)" 'changed the description' "$after")" > "$dir/notes-2.json"
+  gl_also "$dir" 9 "$(gl_edit 905 "$(gl_dave)" 'changed the description' "$after")"
+  gl_also "$dir" 4 "$(gl_edit 405 "$(gl_dave)" 'changed the description' 2026-01-01T10:00:00Z)"
+  gl_also "$dir" 5 "$(gl_edit 505 "$(gl_dave)" 'changed the description' 2026-01-02T10:00:00Z)"
+  gl_also "$dir" 6 "$(gl_edit 605 "$(gl_dave)" 'changed the description' "$after")" \
+    "$(gl_edit 606 "$(gl_user 5 eve)" 'changed title from **a** to **b**' 2026-01-05T10:00:00Z)"
+  gl_array "$(gl_note 701 "$(gl_dave)" "$plan" 2026-01-01T10:00:00Z)" \
+    "$(gl_edit 705 "$(gl_dave)" 'changed the description' 2026-01-02T10:00:00Z)" > "$dir/notes-7.json"
+  gl_also "$dir" 8 "$(gl_note 802 "$(gl_bob)" "$plan" "$after")" \
+    "$(gl_edit 805 "$(gl_dave)" 'changed the description' 2026-01-03T10:00:00Z)"
+  gl_also "$dir" 10 "$(gl_said 1002 "$(gl_carol)" 'please change step 2' 2026-01-03T10:00:00Z)" \
+    "$(gl_said 1003 "$(gl_carol)" 'step 2 of the <!-- planner-plan --> comment' 2026-01-03T11:00:00Z)" \
+    "$(gl_edit 1005 "$(gl_dave)" 'changed the description' 2026-01-02T12:00:00Z)"
+  want='[[1,[false]],[9,[true]],[4,[false]],[5,[true]],[6,[true,true]],[7,[false]],[8,[false]],[10,[true]]]'
+  gl_run "$dir" "$root/bin/find-planning-work.sh"
+  expect_rc 0
+  expect_jq '.untrusted_edits | map([.number, (.edits | map(.after_plan))])' "$want"
+  expect_jq '.untrusted_edits[4]' '{"number":6,"title":"Issue 6","url":"https://gitlab.com/o/r/-/issues/6","edits":[{"author":"dave","association":"NONE","createdAt":"2026-01-04T10:00:00Z","what":"description","after_plan":true},{"author":"eve","association":"NONE","createdAt":"2026-01-05T10:00:00Z","what":"title","after_plan":true}]}'
+  expect_jq '.counts.untrusted_edits' '9'
+  expect_jq '.needs_initial_plan | map(.number)' '[1,2,3,9]'
+  expect_jq '.needs_revision | map(.number)' '[10]'
+  expect_warn_count "was changed by an untrusted author (" 9
+  expect_err "warn: issue #6: the title was changed by an untrusted author (eve/NONE, 2026-01-05T10:00:00Z) after the plan — that plan cannot be built; check the text, then ask for a new plan"
+  expect_err "warn: issue #4: the description was changed by an untrusted author (dave/NONE, 2026-01-01T10:00:00Z)"
+  if grep -qF -- '(dave/NONE, 2026-01-01T10:00:00Z) after the plan' <<<"$planning_err"; then __ok=0; __why="${__why}an edit before the plan was called later\n"; fi
+  first="$(jq -c '.untrusted_edits' <<<"$planning_out")"
+  gl_run "$dir" "$root/bin/find-planning-work.sh" --carry-over
+  expect_rc 0
+  expect_jq '.untrusted_edits' "$first"
+  expect_jq '.counts.untrusted_edits' '9'
+  expect_jq '.awaiting_approval | map(.number)' '[4,5,6,8]'
+  # A retried query and a retried fetch ask for the changes too.
+  printf '500\n' > "$dir/reject-notes-once"
+  printf '500\n' > "$dir/reject-issue-once"
+  gl_run "$dir" "$root/bin/find-planning-work.sh"
+  expect_rc 0
+  expect_jq '[.counts.initial_query_retried, .counts.fetch_retries, .counts.fetch_failures]' '[true,1,0]'
+  expect_jq '.untrusted_edits' "$first"
+  gl_only_gets "$dir"
+  # An answer without contentEdits ends the run, from the first query and from a candidate.
+  cp "$root/bin/find-planning-work.sh" "$dir/find-planning-work.sh"
+  cat > "$dir/forge.sh" <<EOF
+#!$bash_bin
+d="$dir"
+case "\$1 \$2" in
+  "backend ") echo gitlab ;;
+  "issue authors") exit 0 ;;
+  "issue list") case "\$*" in *without-label*plan-proposed*) cat "\$d/initial.json" ;; *) echo 4 ;; esac ;;
+  "issue view") cat "\$d/candidate.json" ;;
+  *) exit 1 ;;
+esac
+EOF
+  chmod +x "$dir/forge.sh"
+  printf '{"number":4,"title":"Issue 4","url":"https://example.invalid/4","author":{"login":"a"},"comments":[]}\n' > "$dir/candidate.json"
+  printf '[%s]\n' "$(cat "$dir/candidate.json")" > "$dir/initial.json"
+  for n in initial candidate; do
+    [ "$n" = initial ] || printf '[]\n' > "$dir/initial.json"
+    run_script_at "$dir" "$dir/find-planning-work.sh"
+    [ "$planning_rc" -ne 0 ] || { __ok=0; __why="${__why}$n without contentEdits exited 0\n"; }
+    [ -z "$planning_out" ] || { __ok=0; __why="${__why}$n without contentEdits printed: $planning_out\n"; }
+  done
+}
+
+# gl-edits-notice — the one command of the planner skill's step 2c, read from the file and run: a
+# line for each untrusted change, none for a trusted one, and no output when there is nothing.
+# mutant:735-notice-role — the command lists trusted changes too.
+# mutant:735-notice-what — the line does not say what changed.
+# mutant:735-notice-who — the line does not name the author and role.
+# mutant:735-notice-when — the line carries no time.
+case_gl_edits_notice() {
+  local dir line doc="$root/skills/issue-planner/SKILL.md"; dir="$(mk_fixture gl-edits-notice)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_issue 1 '[]' "$(gl_alice)")" "$(gl_issue 2 '[]' "$(gl_alice)")" \
+    "$(gl_issue 3 '[]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_array "$(gl_edit 101 "$(gl_dave)" 'changed the description' 2026-01-02T10:00:00Z)" \
+    "$(gl_edit 102 "$(gl_carol)" 'changed the description' 2026-01-02T11:00:00Z)" \
+    "$(gl_edit 103 "$(gl_user 5 eve)" 'changed title from **a** to **b**' 2026-01-02T12:00:00Z)" > "$dir/notes-1.json"
+  gl_array "$(gl_edit 201 "$(gl_bob)" 'changed the description' 2026-01-02T10:00:00Z)" > "$dir/notes-2.json"
+  # One line, everything after --jq inside one pair of single quotes, so eval can run nothing else.
+  line="$(grep -E "^forge\.sh issue view <number> --json contentEdits --jq '[^']*'\$" "$doc")"
+  case "$line" in
+    ""|*$'\n'*)
+      __ok=0; __why="${__why}the planner skill holds no single plain notice command: $line\n"
+      return ;;
+  esac
+  for n in 1 2 3; do
+    eval "set -- ${line/<number>/$n}"
+    shift
+    gl "$dir" "$@"
+    expect_rc 0
+    case "$n" in
+      1) gl_out '- description changed by dave (NONE), 2026-01-02T10:00:00Z
+- title changed by eve (NONE), 2026-01-02T12:00:00Z' ;;
+      *) gl_out '' ;;
+    esac
+  done
+  gl_only_gets "$dir"
+}
+
+# gl_marked_text DIR MARKER TEXT LINE — gl_marked, the marker holding TEXT.
+gl_marked_text() {
+  printf '%s\n' "$3" > "$1/w/$2"
+  gl_probe "$1" 'null'
+  gl_line "$4"
+  gl_live_silent "$2"
+  rm -f "${1:?}/w/$2"
+}
+
+# gl-live-edits — probes E1 to E4 pass against the fake, and each fails against a server that behaves
+# otherwise.
+# mutant:735-live-e1-label — E1 passes a label change that reads as an edit.
+# mutant:735-live-e1-count — E1 passes two entries for one change.
+# mutant:735-live-e1-what — E1 passes a description change listed as a title change.
+# mutant:735-live-e1-role — E1 passes whatever role the editor has.
+# mutant:735-live-e2 — E2 passes a title change that is not listed.
+# mutant:735-live-e3 — E3 passes a ticked box that adds no entry.
+# mutant:735-live-e4-delete — E4 passes a record that could be deleted.
+# mutant:735-live-e4-listed — E4 passes an entry that is gone.
+case_gl_live_edits() {
+  local dir probe; dir="$(mk_fixture gl-live-edits)"
+  local unseen="an edit would go unnoticed, so do not let GitLab build"
+  local e1="  FAIL  probe-e1-description-edit — a label change read as an edit, or a description change was not listed with the token user's role: $unseen"
+  local e2="  FAIL  probe-e2-title-edit — a title change was not listed: $unseen"
+  local e3="  FAIL  probe-e3-checklist-edit — a change that ticks a box and edits other text was not listed: $unseen"
+  local e4="  FAIL  probe-e4-note-kept — the record of an edit could be deleted, or was no longer listed"
+  gl_live_server "$dir"
+  printf '[{"sha":"%s","id":9}]\n' "$gl_head" > "$dir/list.json"
+  gl_probe "$dir" 'null'
+  for probe in probe-e1-description-edit probe-e2-title-edit probe-e3-checklist-edit probe-e4-note-kept; do
+    gl_line "  PASS  $probe"
+  done
+  gl_live_silent "all pass"
+  : > "$dir/w/label-edits"
+  gl_probe "$dir" 'null'
+  gl_line "$e1"
+  # The label change alone writes an edit: one entry afterwards, so only the empty read shows it.
+  gl_marked_text "$dir" silent-edits description "$e1"
+  rm -f "${dir:?}/w/label-edits"
+  gl_marked_text "$dir" description-note $'changed the description\nchanged the description' "$e1"
+  gl_marked_text "$dir" description-note 'changed title from **a** to **b**' "$e1"
+  printf '20\n' > "$dir/level"
+  gl_probe "$dir" 'null'
+  gl_line "$e1"
+  rm -f "${dir:?}/level"
+  gl_marked_text "$dir" silent-edits description "$e1"
+  gl_marked_text "$dir" silent-edits title "$e2"
+  gl_line '  PASS  probe-e1-description-edit'
+  gl_marked_text "$dir" silent-edits checklist "$e3"
+  gl_line '  PASS  probe-e1-description-edit'
+  : > "$dir/w/delete-system"
+  gl_probe "$dir" 'null'
+  gl_line "$e4"
+  : > "$dir/w/keep-deleted"
+  gl_probe "$dir" 'null'
+  gl_line "$e4"
+  rm -f "${dir:?}/w/delete-system" "${dir:?}/w/keep-deleted"
+  gl_marked "$dir" lost-delete "$e4"
+  printf '403\n' > "$dir/w/reject-POST-issues"
+  gl_probe "$dir" 'null'
+  gl_line '  FAIL  probes-e — the issue for the edit probes could not be made'
+  gl_live_silent "no issue"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -28014,6 +28490,12 @@ cases=(
   "gl-contract-milestones|case_gl_contract_milestones|#721: milestone list on both backends"
   "gl-contract-protection|case_gl_contract_protection|#721: repo protection on both backends"
   "gl-live-reads|case_gl_live_reads|#721: the live suite's label, settings and protection checks"
+  "gl-edits-field|case_gl_edits_field|#735: contentEdits: which system notes count, their authors, roles, times and order"
+  "gl-edits-unreadable|case_gl_edits_unreadable|#735: an unreadable edit time, notes or members fail the verb, and the scripts skip the issue"
+  "gl-edits-rule|case_gl_edits_rule|#735: an untrusted title or description change as new as the plan voids it"
+  "gl-edits-planning|case_gl_edits_planning|#735: planning discovery lists untrusted changes and moves no issue"
+  "gl-edits-notice|case_gl_edits_notice|#735: the planner skill's notice command, run as written"
+  "gl-live-edits|case_gl_live_edits|#735: the live suite's edit probes fail on a server that behaves otherwise"
 )
 
 # MEASURED MUTANTS (#275/#281) — #281 replaced #275's exclusion-based $planC test
