@@ -11,6 +11,20 @@
 # the protected branches with the token; `repo protection` itself is checked only when the default
 # branch has a protection rule of its own name.
 #
+# With TBF_LIVE_GITLAB_MERGE=1 it also takes one change from open to merged, and LEAVES ITS COMMITS
+# on the default branch (one file added by a commit of its own, two by the squashed change). The
+# project must use the fast-forward merge method, allow squashing, auto-close referenced issues and
+# have "Pipelines must succeed" off; each is a check, and any of them failing runs nothing of the
+# case. The token's user also needs the right to push and to merge to the default branch, and git
+# signs in with the same token. The case makes an issue and a branch with two commits, opens and edits
+# a merge request (`change create`, `change edit`), commits to the default branch, runs `change
+# update-branch`, checks that `change merge` and a raw merge call both refuse the old head, merges
+# with `change merge`, and checks that the default branch gained one commit on its previous tip and
+# that the issue reads CLOSED and COMPLETED. git gets the token from a credential helper in the
+# suite's own git config. A merge request the token may not delete stays, merged. Without the
+# variable it prints that the case was not run. This case has NOT been run: no result of it is
+# recorded anywhere.
+#
 # Through the verbs it posts a plan, edits it with a raw call, adds and removes a label and closes
 # the issue. Q1 sends a quick action in a raw note; Q2 sends the same line through `issue comment` and
 # `issue create`; Q3 is the plan's edit and label events; Q4 adds an unknown label with a raw call.
@@ -57,7 +71,7 @@
 #     bash dev/live/gitlab-read.sh
 # TBF_LIVE_GITLAB_CONFIRM must equal TBF_LIVE_GITLAB_PROJECT. TBF_LIVE_GITLAB_PROTOCOL is https
 # (the default) or http. The token needs the `api` scope and at least the Developer role on the
-# project.
+# project. TBF_LIVE_GITLAB_MERGE=1 runs the open-to-merged case above.
 #
 # Exit 0: every check passed. 1: a check failed. 2: not run (a variable unset or unusable, CI set,
 # or a tool missing). A run that did nothing never exits 0.
@@ -178,10 +192,27 @@ remove_change() {
   mr_branch=""
   [ "$left" -eq 0 ] || failed cleanup "the probe's merge request or branch could not be removed"
 }
-trap 'remove_change; remove_seeded; rm -rf "$work"' EXIT
+merge_branch=""
+merge_iid=""
+# remove_merge_case — what the open-to-merged case made: its merge request, which may stay once it
+# is merged, and its branch.
+remove_merge_case() {
+  [ -n "$merge_branch" ] || return 0
+  if [ -n "$merge_iid" ] && ! glab api "projects/$enc/merge_requests/$merge_iid" --method DELETE </dev/null >"$work/cleanup" 2>&1; then
+    glab api "projects/$enc/merge_requests/$merge_iid" --method PUT -f state_event=close </dev/null >"$work/cleanup" 2>&1 || true
+  fi
+  # A project may delete the branch itself on a merge, so only a branch that is still there counts.
+  if ! glab api "projects/$enc/repository/branches/$merge_branch" --method DELETE </dev/null >"$work/cleanup" 2>&1 \
+      && get "projects/$enc/repository/branches/$merge_branch" "$work/cleanup"; then
+    failed cleanup "the merged change's branch could not be removed"
+  fi
+  merge_branch=""
+}
+trap 'remove_merge_case; remove_change; remove_seeded; rm -rf "$work"' EXIT
 trap 'exit 1' INT TERM
 
 finish() {
+  remove_merge_case
   remove_change
   remove_seeded
   if [ "$fails" -eq 0 ]; then
@@ -864,5 +895,144 @@ ci_run_log() {
   bash "$forge" ci run-log "$id" >"$work/trace"
 }
 check ci-run-log "forge.sh ci run-log could not be read" ci_run_log
+
+# --- one change from open to merged, only with TBF_LIVE_GITLAB_MERGE=1 ----------------------------
+
+# step NAME REASON CMD... — check, with status 1 when it failed.
+step() {
+  local before="$fails"
+  check "$@"
+  [ "$fails" = "$before" ]
+}
+merge_issue=""
+old_head=""
+new_head=""
+default_before=""
+# The project settings a squash merge that closes its issue depends on, each a check of its own.
+merge_preconditions() {
+  local before="$fails"
+  bash "$forge" repo info --json mergeMethod,squashOption,autocloseIssues,pipelinesMustSucceed >"$work/merge-settings" \
+    || { failed merge-settings "the project's settings could not be read"; return 1; }
+  check merge-method-ff "the merge method is not fast-forward" holds "$work/merge-settings" '.mergeMethod == "ff"'
+  check merge-squash-allowed "the squash setting is \"Do not allow\", or cannot be read" \
+    holds "$work/merge-settings" '(.squashOption | type) == "string" and .squashOption != "never"'
+  check merge-autoclose-on "auto-close of referenced issues is not on" holds "$work/merge-settings" '.autocloseIssues == true'
+  check merge-no-required-pipeline "\"Pipelines must succeed\" is on, or cannot be read" \
+    holds "$work/merge-settings" '.pipelinesMustSucceed == false'
+  [ "$fails" = "$before" ]
+}
+# git gets the token from a helper that reads it from the environment, so it is on no command line.
+merge_git_setup() {
+  git config --global credential.helper '!f() { echo username=oauth2; echo "password=$GITLAB_TOKEN"; }; f' \
+    && git config --global user.name tbf-live && git config --global user.email tbf-live@example.invalid
+}
+# commit_file NAME — one commit that adds the file NAME.
+commit_file() {
+  printf '%s\n' "$1" >"$1" && git add -- "$1" && git commit -q -m "$1"
+}
+# default_tip — the commit the default branch is at on the server.
+default_tip() {
+  git fetch -q --no-tags origin "+refs/heads/$default_branch:refs/remotes/origin/$default_branch" \
+    && git rev-parse --verify --quiet "refs/remotes/origin/$default_branch^{commit}"
+}
+two_commits() {
+  local made="$run_label-merge"
+  merge_git_setup && default_tip >"$work/tip" \
+    && git checkout -q -b "$made" "refs/remotes/origin/$default_branch" \
+    && commit_file "$run_label-first.txt" && commit_file "$run_label-second.txt" || return 1
+  old_head="$(git rev-parse HEAD)" || return 1
+  git push -q origin "refs/heads/$made:refs/heads/$made" || return 1
+  merge_branch="$made"
+}
+merge_create() {
+  local ref
+  printf 'Closes #%s\n' "$merge_issue" >"$work/merge-body"
+  bash "$forge" change create --title "$run_label merge (#$merge_issue)" --body-file "$work/merge-body" \
+    --head "$merge_branch" >"$work/ref" || return 1
+  ref="$(cat "$work/ref")"
+  case "$ref" in */-/merge_requests/*) ;; *) return 1 ;; esac
+  merge_iid="${ref##*/}"
+  case "$merge_iid" in ""|*[!0-9]*) merge_iid=""; return 1 ;; esac
+}
+merge_edit() {
+  printf 'Closes #%s\n\nEdited by the live suite.\n' "$merge_issue" >"$work/merge-body"
+  bash "$forge" change edit --branch "$merge_branch" --body-file "$work/merge-body"
+}
+default_commit() {
+  default_tip >"$work/tip" && git checkout -q --detach "refs/remotes/origin/$default_branch" \
+    && commit_file "$run_label-default.txt" && git push -q origin "HEAD:refs/heads/$default_branch"
+}
+merge_update() {
+  bash "$forge" change update-branch "$merge_iid" || return 1
+  bash "$forge" change view "$merge_iid" --json headRefOid --jq .headRefOid >"$work/head" || return 1
+  new_head="$(cat "$work/head")"
+  [ "$new_head" != "$old_head" ]
+}
+merge_read() {
+  get "projects/$enc/merge_requests/$merge_iid" "$work/merge-mr"
+}
+merge_open() {
+  merge_read && holds "$work/merge-mr" '.state == "opened"'
+}
+# forge.sh refuses the old head itself, from the merge request it reads.
+stale_refused() {
+  local rc=0
+  bash "$forge" change merge "$merge_iid" --squash --match-head-commit "$old_head" >"$work/out" 2>"$work/err" || rc=$?
+  [ "$rc" -eq 1 ] && grep -qF -- "the head of merge request $merge_iid moved" "$work/err" && merge_open
+}
+# The server's own refusal of the old head (probe P2: 409). It is asked only once the merge request
+# reads mergeable, so that another reason does not refuse it first.
+raw_stale() {
+  local tries=0 named=no
+  until merge_read && holds "$work/merge-mr" '.detailed_merge_status == "mergeable"'; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 20 ] || return 1
+    sleep 3
+  done
+  ! send PUT "projects/$enc/merge_requests/$merge_iid/merge" \
+    "$(jq -n -c --arg s "$old_head" '{sha: $s, squash: true}')" 2>"$work/err" || return 1
+  if grep -qF -- 409 "$work/sent" "$work/err"; then named=yes; fi
+  say "  note  raw merge with the old head: the answer names 409: $named"
+  merge_open
+}
+merge_it() {
+  default_before="$(default_tip)" || return 1
+  bash "$forge" change merge "$merge_iid" --squash --match-head-commit "$new_head"
+}
+one_commit() {
+  local after
+  after="$(default_tip)" && [ "$(git log -1 --format=%P "$after")" = "$default_before" ]
+}
+# GitLab closes the issue after the merge, so read until it shows.
+merge_closed() {
+  local tries=0
+  until bash "$forge" issue view "$merge_issue" --json state,stateReason >"$work/view" \
+      && holds "$work/view" '.state == "CLOSED" and .stateReason == "COMPLETED"'; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 20 ] || return 1
+    sleep 3
+  done
+}
+merge_case() {
+  merge_preconditions || return 0
+  printf 'the issue of the merged change\n' >"$work/body"
+  step merge-issue "forge.sh issue create failed" created merge "$work/body" || return 0
+  merge_issue="$new_issue"
+  step merge-branch "the branch with two commits could not be pushed" two_commits || return 0
+  step merge-change-create "forge.sh change create did not make the merge request" merge_create || return 0
+  step merge-change-edit "forge.sh change edit failed" merge_edit || return 0
+  step merge-default-commit "a commit could not be pushed to the default branch" default_commit || return 0
+  step merge-update-branch "forge.sh change update-branch did not move the head" merge_update || return 0
+  step merge-stale-head-refused "change merge at the old head was not refused as a moved head" stale_refused || return 0
+  step merge-raw-stale-sha "a merge with the old sha was not refused with the change still open" raw_stale || return 0
+  step merge-change-merge "forge.sh change merge did not merge the new head" merge_it || return 0
+  step merge-one-commit "the default branch did not gain one commit on its previous tip" one_commit || return 0
+  step merge-issue-closed "the issue did not read CLOSED and COMPLETED" merge_closed || return 0
+}
+if [ "${TBF_LIVE_GITLAB_MERGE:-}" = "1" ]; then
+  merge_case
+else
+  say "  note  open-to-merged case not run: set TBF_LIVE_GITLAB_MERGE=1; it leaves commits on the default branch"
+fi
 
 finish

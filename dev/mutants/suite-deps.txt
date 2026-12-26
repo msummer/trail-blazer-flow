@@ -38,7 +38,10 @@ dev/doctor-tests.sh         .claude-plugin/plugin.json
 # its backends (bin/forge-*.sh) are inputs too. Part 19 copies and runs bin/full-auto-order.sh
 # beside copies of bin/forge.sh and its GitHub backend. Its Part 20 runs the GitLab backend (claimed
 # by bin/forge-*.sh below) and the opt-in live suite under dev/live/. Its Part 20 also reads the
-# full-auto milestone scope query from skills/issue-cycle/references/full-auto.md and runs it.
+# full-auto milestone scope query from skills/issue-cycle/references/full-auto.md and runs it, and
+# runs bin/check-decision-record.sh and bin/cleanup-after-merge.sh against the fake GitLab.
+dev/planning-tests.sh       bin/check-decision-record.sh
+dev/planning-tests.sh       bin/cleanup-after-merge.sh
 dev/planning-tests.sh       bin/find-planning-work.sh
 dev/planning-tests.sh       bin/full-auto-order.sh
 dev/planning-tests.sh       bin/forge.sh

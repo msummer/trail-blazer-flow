@@ -20331,8 +20331,8 @@
       "filter": "gl-change-update-branch-refused",
       "edits": [
         {
-          "from": "remote_git push origin \"$new:refs/heads/$source\"",
-          "to": "remote_git push origin \"+$new:refs/heads/$source\""
+          "from": "remote_git push --no-follow-tags origin \"$new:refs/heads/$source\"",
+          "to": "remote_git push --no-follow-tags origin \"+$new:refs/heads/$source\""
         }
       ],
       "expect_fail": [
@@ -20458,6 +20458,337 @@
       "expect_fail": [
         "gl-change-update-branch-merge"
       ]
+    },
+    {
+      "name": "724-update-follow-tags",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-merge",
+      "edits": [{"from": "remote_git push --no-follow-tags origin", "to": "remote_git push origin"}],
+      "expect_fail": ["gl-change-update-branch-merge"]
+    },
+    {
+      "name": "724-update-default",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-refused",
+      "edits": [{"from": "[ \"$source\" != \"$default\" ]", "to": "true"}],
+      "expect_fail": ["gl-change-update-branch-refused"]
+    },
+    {
+      "name": "724-update-no-default",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-refused",
+      "edits": [{"from": "[ -n \"$default\" ]", "to": "true"}],
+      "expect_fail": ["gl-change-update-branch-refused"]
+    },
+    {
+      "name": "724-merge-no-sha",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge",
+      "edits": [{"from": "'{sha: $sha, squash: true}'", "to": "'{squash: true}'"}],
+      "expect_fail": ["gl-change-merge", "gl-change-merge-failed"]
+    },
+    {
+      "name": "724-merge-no-squash",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge",
+      "edits": [{"from": "'{sha: $sha, squash: true}'", "to": "'{sha: $sha}'"}],
+      "expect_fail": ["gl-change-merge", "gl-change-merge-failed"]
+    },
+    {
+      "name": "724-merge-auto",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge",
+      "edits": [{"from": "'{sha: $sha, squash: true}'", "to": "'{sha: $sha, squash: true, merge_when_pipeline_succeeds: true}'"}],
+      "expect_fail": ["gl-change-merge", "gl-change-merge-failed"]
+    },
+    {
+      "name": "724-merge-pin-late",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge",
+      "edits": [{"from": "| if .sha != $sha then \"the head of", "to": "| if false then \"the head of"}],
+      "expect_fail": ["gl-change-merge", "gl-change-merge-failed"]
+    },
+    {
+      "name": "724-merge-open",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge",
+      "edits": [{"from": "elif .state != \"opened\" then \"merge request", "to": "elif false then \"merge request"}],
+      "expect_fail": ["gl-change-merge"]
+    },
+    {
+      "name": "724-merge-status",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge",
+      "edits": [{"from": "elif .detailed_merge_status != \"mergeable\" then", "to": "elif false then"}],
+      "expect_fail": ["gl-change-merge", "gl-change-merge-failed"]
+    },
+    {
+      "name": "724-merge-no-wait",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge",
+      "edits": [{"from": "[ \"$waits\" -lt 12 ] || fail", "to": "false || fail"}],
+      "expect_fail": ["gl-change-merge"]
+    },
+    {
+      "name": "724-merge-wait-open",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge",
+      "edits": [{"from": ".sha == $sha and .state == \"opened\" and (.detailed_merge_status", "to": ".sha == $sha and (.detailed_merge_status"}],
+      "expect_fail": ["gl-change-merge"]
+    },
+    {
+      "name": "724-merge-wait-head",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge",
+      "edits": [{"from": ".sha == $sha and .state == \"opened\" and (.detailed_merge_status", "to": ".state == \"opened\" and (.detailed_merge_status"}],
+      "expect_fail": ["gl-change-merge"]
+    },
+    {
+      "name": "724-merge-wait-long",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge",
+      "edits": [{"from": "[ \"$waits\" -lt 12 ]", "to": "[ \"$waits\" -lt 13 ]"}],
+      "expect_fail": ["gl-change-merge"]
+    },
+    {
+      "name": "724-merge-wait-short",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge",
+      "edits": [{"from": "[ \"$waits\" -lt 12 ]", "to": "[ \"$waits\" -lt 11 ]"}],
+      "expect_fail": ["gl-change-merge"]
+    },
+    {
+      "name": "724-merge-wait-unbounded",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge",
+      "edits": [{"from": "[ \"$waits\" -lt 12 ] || fail", "to": "true || fail"}],
+      "expect_fail": ["gl-change-merge"]
+    },
+    {
+      "name": "724-merge-wait-seconds",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge",
+      "edits": [{"from": "sleep 5 || fail", "to": "sleep 1 || fail"}],
+      "expect_fail": ["gl-change-merge"]
+    },
+    {
+      "name": "724-merge-sleep-failed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge",
+      "edits": [{"from": "sleep 5 || fail \"$why, and the wait failed, so nothing was merged\"", "to": "sleep 5 || true"}],
+      "expect_fail": ["gl-change-merge"]
+    },
+    {
+      "name": "724-merge-printable",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge",
+      "edits": [{"from": "// \"absent\" | tostring | printable) as $status", "to": "// \"absent\" | tostring) as $status"}],
+      "expect_fail": ["gl-change-merge"]
+    },
+    {
+      "name": "724-merge-repeat",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge-failed",
+      "edits": [{"from": "  change=\"$(read_change \"$number\")\" \\\n    || fail \"the merge of merge request", "to": "  api_write PUT \"projects/:id/merge_requests/$number/merge\" \"$payload\" >/dev/null || true\n  change=\"$(read_change \"$number\")\" \\\n    || fail \"the merge of merge request"}],
+      "expect_fail": ["gl-change-merge-failed"]
+    },
+    {
+      "name": "724-merge-lost-refused",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge-failed",
+      "edits": [{"from": "if merged_at \"$change\" \"$number\" \"$sha\"; then", "to": "if false; then"}],
+      "expect_fail": ["gl-change-merge-failed"]
+    },
+    {
+      "name": "724-merge-answer-trusted",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge-failed",
+      "edits": [{"from": " \\\n      && merged_at \"$answer\" \"$number\" \"$sha\"; then", "to": "; then"}],
+      "expect_fail": ["gl-change-merge-failed"]
+    },
+    {
+      "name": "724-merge-state-check",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge-failed",
+      "edits": [{"from": "and .state == \"merged\" and .sha == $sha'", "to": "and .sha == $sha'"}],
+      "expect_fail": ["gl-change-merge-failed"]
+    },
+    {
+      "name": "724-merge-head-check",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge-failed",
+      "edits": [{"from": "and .state == \"merged\" and .sha == $sha'", "to": "and .state == \"merged\"'"}],
+      "expect_fail": ["gl-change-merge-failed"]
+    },
+    {
+      "name": "724-merge-iid-check",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge-failed",
+      "edits": [{"from": "'.iid == ($n | tonumber) and .state == \"merged\"", "to": "'.state == \"merged\""}],
+      "expect_fail": ["gl-change-merge-failed"]
+    },
+    {
+      "name": "724-merge-blind",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge-failed",
+      "edits": [{"from": "|| fail \"the merge of merge request $number may have been made: the PUT failed or its answer is unreadable, and so is the merge request, so look at it before repeating\"", "to": "|| exit 1"}],
+      "expect_fail": ["gl-change-merge-failed"]
+    },
+    {
+      "name": "724-merge-method",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge-method",
+      "edits": [{"from": "if [ \"$group $verb\" = \"change merge\" ] && [ \"${4:-}\" != \"--squash\" ]; then", "to": "if false; then"}],
+      "expect_fail": ["gl-change-merge-method"]
+    },
+    {
+      "name": "724-merge-denied",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-merge-denied",
+      "edits": [{"from": "if [ \"$group\" = \"change\" ] && [ \"$2\" = \"merge\" ]; then\n  refuse_denied_merge", "to": "if false; then\n  refuse_denied_merge"}],
+      "expect_fail": ["gl-change-merge-denied"]
+    },
+    {
+      "name": "724-lands-squash",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-lands",
+      "edits": [{"from": "'{sha: $sha, squash: true}'", "to": "'{sha: $sha, squash: false}'"}],
+      "expect_fail": ["gl-change-lands"]
+    },
+    {
+      "name": "724-live-merge-gate",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-merge",
+      "edits": [{"from": "if [ \"${TBF_LIVE_GITLAB_MERGE:-}\" = \"1\" ]; then", "to": "if true; then"}],
+      "expect_fail": ["gl-live-merge"]
+    },
+    {
+      "name": "724-live-merge-helper",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-merge",
+      "edits": [{"from": "echo \"password=$GITLAB_TOKEN\"; }; f'", "to": "}; f'"}],
+      "expect_fail": ["gl-live-merge"]
+    },
+    {
+      "name": "724-live-merge-branch-left",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-merge",
+      "edits": [{"from": "if ! glab api \"projects/$enc/repository/branches/$merge_branch\" --method DELETE", "to": "if false && ! glab api \"projects/$enc/repository/branches/$merge_branch\" --method DELETE"}],
+      "expect_fail": ["gl-live-merge"]
+    },
+    {
+      "name": "724-live-merge-method",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-merge-fails",
+      "edits": [{"from": "'.mergeMethod == \"ff\"'", "to": "'true'"}],
+      "expect_fail": ["gl-live-merge-fails"]
+    },
+    {
+      "name": "724-live-merge-squash",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-merge-fails",
+      "edits": [{"from": "'(.squashOption | type) == \"string\" and .squashOption != \"never\"'", "to": "'true'"}],
+      "expect_fail": ["gl-live-merge-fails"]
+    },
+    {
+      "name": "724-live-merge-autoclose",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-merge-fails",
+      "edits": [{"from": "'.autocloseIssues == true'", "to": "'true'"}],
+      "expect_fail": ["gl-live-merge-fails"]
+    },
+    {
+      "name": "724-live-merge-pipeline",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-merge-fails",
+      "edits": [{"from": "'.pipelinesMustSucceed == false'", "to": "'true'"}],
+      "expect_fail": ["gl-live-merge-fails"]
+    },
+    {
+      "name": "724-live-merge-preconditions",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-merge-fails",
+      "edits": [{"from": "  [ \"$fails\" = \"$before\" ]\n}\n# git gets", "to": "  true\n}\n# git gets"}],
+      "expect_fail": ["gl-live-merge-fails"]
+    },
+    {
+      "name": "724-live-merge-stale",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-merge-fails",
+      "edits": [{"from": " && grep -qF -- \"the head of merge request $merge_iid moved\" \"$work/err\" && merge_open", "to": " && merge_open"}],
+      "expect_fail": ["gl-live-merge-fails"]
+    },
+    {
+      "name": "724-live-merge-raw",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-merge-fails",
+      "edits": [
+        {"from": "2>\"$work/err\" || return 1\n  if grep", "to": "2>\"$work/err\" || true\n  if grep"},
+        {"from": "  merge_open\n}\nmerge_it()", "to": "  true\n}\nmerge_it()"}
+      ],
+      "expect_fail": ["gl-live-merge-fails"]
+    },
+    {
+      "name": "724-live-merge-one-commit",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-merge-fails",
+      "edits": [{"from": "[ \"$(git log -1 --format=%P \"$after\")\" = \"$default_before\" ]", "to": "[ \"$after\" != \"$default_before\" ]"}],
+      "expect_fail": ["gl-live-merge-fails"]
+    },
+    {
+      "name": "724-live-merge-closed",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-merge-fails",
+      "edits": [{"from": "'.state == \"CLOSED\" and .stateReason == \"COMPLETED\"'", "to": "'true'"}],
+      "expect_fail": ["gl-live-merge-fails"]
+    },
+    {
+      "name": "724-live-merge-step",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-merge-fails",
+      "edits": [{"from": "  check \"$@\"\n  [ \"$fails\" = \"$before\" ]\n}", "to": "  check \"$@\"\n  true\n}"}],
+      "expect_fail": ["gl-live-merge-fails"]
     }
   ]
 }

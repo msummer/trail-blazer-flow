@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #724: the GitLab backend adds `change merge` (`--squash` only); `change update-branch` refuses the
+  default branch and pushes no tags. On every host, `.gitlab-ci.yml` and `.gitlab/` are now
+  governance paths, so a PR touching them waits for a person. Not run on a real GitLab. No consumer step.
 - #724: the experimental GitLab backend adds `change create`, `change edit` and `change update-branch`,
   which merges the target branch in locally (git 2.38 or newer) and pushes it. Nothing can be built or
   merged there yet, and none of the three has been run against a real GitLab. No consumer step.

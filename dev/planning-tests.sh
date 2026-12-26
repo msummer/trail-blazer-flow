@@ -16,9 +16,9 @@
 # with the opt-in live suite dev/live/gitlab-read.sh, via Part 20 (a fake `glab` that behaves like
 # the server — see build_fake_glab below; other gl- cases run the discovery scripts,
 # bin/harness-status.sh (the owner of the role cache directory), bin/harness-stop.sh,
-# bin/merge-floor.sh, bin/cleanup-after-merge.sh and bin/tracker-sync.sh end to end on it; the
-# gl-contract-scope cases run the full-auto milestone scope query of
-# skills/issue-cycle/references/full-auto.md on both backends) — not
+# bin/merge-floor.sh, bin/cleanup-after-merge.sh, bin/tracker-sync.sh and
+# bin/check-decision-record.sh end to end on it; the gl-contract-scope cases run the full-auto
+# milestone scope query of skills/issue-cycle/references/full-auto.md on both backends) — not
 # this repo's own gate (that's dev/selfcheck.sh +
 # dev/selfcheck-tests.sh) and not the consumer doctor's harness (dev/doctor-tests.sh). Builds
 # throwaway fixture directories under mktemp, with a stub `gh` on PATH, and runs the REAL script(s)
@@ -19806,9 +19806,21 @@ case_fao_self_authored_plain_user() {
 # jobs-<pipeline>.json, commit-<sha>.json (a missing one a 404) and trace-<job>.txt (printed as it
 # is; a missing one a 404).
 #
-# With DIR/origin.git, a merge request of this project reads with the tip of its source branch there
-# as sha; DIR/sha-lag holds a number of single reads that still show the sha of changes.json after
-# that tip has left it.
+# With DIR/origin.git, a merge request of this project that is not merged reads with the tip of its
+# source branch there as sha; DIR/sha-lag holds a number of single reads that still show the sha of
+# changes.json after that tip has left it. There one left `checking` reads as need_rebase or
+# mergeable, as the merge method and the branches make it. DIR/statuses changes what each single
+# read shows, one line a read: "STATUS [SHA [STATE]]", `-` keeping the value; `fail` fails that read.
+#
+# `PUT .../merge` answers as probe P2 of ADR 0003 found: 405 with no reason for a merge request that
+# is not open or not mergeable, 409 naming the real head for another sha. squash_option `never`
+# ignores squash, `always` squashes anyway. With DIR/origin.git the merge is made there: under `ff`
+# with a squash, one commit; otherwise a merge commit on top. It closes the open issues the
+# description names with a closing word, with a state event naming the merge request, when the target
+# is the default branch and autoclose_referenced_issues is not false. Markers: DIR/move-at-merge (the
+# merge request's sha becomes the file's text first), DIR/any-sha (no sha comparison),
+# DIR/merge-pends (answered, not merged), DIR/blind-after-merge (every later single read fails),
+# DIR/merge-commit (a merge commit under any method), DIR/no-autoclose (no issue is closed).
 #
 # For the label, milestone and protection verbs it serves labels.json (include_ancestor_groups=false
 # drops an entry with is_project_label false, as GitLab drops a parent group's label),
@@ -19818,7 +19830,7 @@ case_fao_self_authored_plain_user() {
 # changes the fixtures as the server would: a POST makes an issue, a note (notes-<iid>.json), a merge
 # request (changes.json; 409 while one is open for the source branch) or a label; a PUT changes an
 # issue (add_labels, remove_labels, state_event, description), a note, a merge request's description
-# or a label; label and close changes add events. A merge request's description is stored without
+# or a label, or merges a merge request (below); label and close changes add events. A merge request's description is stored without
 # trailing whitespace, and the command lines that would run in it are added to DIR/.glab-commands. The writer is the user of user.json. Like the server it
 # deletes every carriage return, runs and removes each line that starts `/label`, `/unlabel` or
 # `/close` (any case, the tilde optional), answers a note of commands alone without a note, and
@@ -19831,7 +19843,7 @@ case_fao_self_authored_plain_user() {
 # PUT), DIR/eat-line (a blocked-by line is cut from stored text),
 # DIR/drop-metadata (labels, milestone and state_event are silently ignored), DIR/work-items (a new
 # issue's web_url has the work_items form), and, with <site> one of issues, issue, notes, note,
-# changes, change, labels, label: DIR/reject-<METHOD>-<site> (nothing is written), DIR/raw-<METHOD>-<site> (written,
+# changes, change, merge, labels, label: DIR/reject-<METHOD>-<site> (nothing is written), DIR/raw-<METHOD>-<site> (written,
 # the answer is the file's bytes) and DIR/lost-<METHOD>-<site> (written, then the call fails with no
 # answer). DIR/no-commands, DIR/loose-commands (an indented command runs too), DIR/eat-markers (HTML
 # comments are cut from stored text), DIR/no-label-create (a label an add names is not made),
@@ -19922,6 +19934,7 @@ case "$route" in
   projects/:id/merge_requests) site=changes ;;
   projects/:id/merge_requests/*/diffs) site=diffs ;;
   projects/:id/merge_requests/*/pipelines) site=change-pipelines ;;
+  projects/:id/merge_requests/*/merge) site=merge ;;
   projects/:id/merge_requests/*) site=change ;;
   projects/:id/pipelines) site=pipelines ;;
   projects/:id/pipelines/*/jobs) site=jobs ;;
@@ -19945,7 +19958,24 @@ tipped() {
   local tips
   tips="$(git --git-dir="$d/origin.git" for-each-ref --format='%(refname:strip=2) %(objectname)' refs/heads \
     | jq -R -s -c '[ split("\n")[] | select(length > 0) | split(" ") | {key: .[0], value: .[1]} ] | from_entries')"
-  jq -c --argjson tips "$tips" 'map(if .source_project_id == .target_project_id then .sha = ($tips[.source_branch] // .sha) else . end)' <<<"$1"
+  jq -c --argjson tips "$tips" 'map(if .source_project_id == .target_project_id and .state != "merged" then .sha = ($tips[.source_branch] // .sha) else . end)' <<<"$1"
+}
+# judged JSON: with DIR/origin.git, a merge request left `checking` reads as the server settles it:
+# need_rebase under the fast-forward method when the target tip is not in the source branch, else
+# mergeable.
+judged() {
+  if [ ! -d "$d/origin.git" ] || ! jq -e '.detailed_merge_status == "checking"' >/dev/null 2>&1 <<<"$1"; then
+    printf '%s\n' "$1"
+    return 0
+  fi
+  local method from to status=mergeable
+  method="$(jq -r '.merge_method // "merge"' "$d/project.json" | tr -d '\r')"
+  from="$(jq -r '.source_branch' <<<"$1" | tr -d '\r')"
+  to="$(jq -r '.target_branch' <<<"$1" | tr -d '\r')"
+  if [ "$method" = "ff" ] && ! git --git-dir="$d/origin.git" merge-base --is-ancestor "refs/heads/$to" "refs/heads/$from"; then
+    status=need_rebase
+  fi
+  jq -c --arg s "$status" '.detailed_merge_status = $s' <<<"$1"
 }
 if [ "$site" = "graphql" ]; then
   [ "$write" = "POST" ] || exit 1
@@ -19992,6 +20022,8 @@ if [ -n "$write" ]; then
   json="$(cat)"
   jq -e 'type == "object"' >/dev/null 2>&1 <<<"$json" || exit 1
   printf '%s %s %s\n' "$write" "$2" "$(jq -cS . <<<"$json")" >> "$d/.glab-writes"
+  # The reads after a merge fail, whether the server takes the PUT or refuses it.
+  [ "$site" != "merge" ] || [ ! -f "$d/blind-after-merge" ] || : > "$d/reject-change"
   if [ -f "$d/reject-$write-$site" ]; then
     status="$(cat "$d/reject-$write-$site")"
     refuse "${status:-500}"
@@ -20141,6 +20173,65 @@ if [ -n "$write" ]; then
           'map(if (.iid | tostring) == $n then .description = ($text[0].text | sub("\\s+\\z"; "")) else . end)' "$d/changes.json")"
       fi
       answer="$(change_doc "$iid")" ;;
+    "PUT merge")
+      [ ! -f "$d/move-at-merge" ] || save "$d/changes.json" "$(jq -c --arg n "$iid" --arg s "$(cat "$d/move-at-merge")" \
+        'map(if (.iid | tostring) == $n then .sha = $s else . end)' "$d/changes.json")"
+      old="$(change_doc "$iid")"
+      [ -n "$old" ] || refuse 404
+      old="$(judged "$old")"
+      # ADR 0003, probe P2: every refusal but a moved head is 405 with no reason; a moved head is 409
+      # and its message names the real head.
+      jq -e '.state == "opened" and .detailed_merge_status == "mergeable"' >/dev/null <<<"$old" || refuse 405
+      if [ ! -f "$d/any-sha" ] && ! jq -e --argjson r "$json" '$r.sha == null or .sha == $r.sha' >/dev/null <<<"$old"; then
+        printf '{"message":"SHA does not match HEAD of source branch: %s"}\n' "$(jq -r '.sha' <<<"$old")"
+        echo "fake-glab: HTTP 409" >&2
+        exit 1
+      fi
+      if [ -f "$d/merge-pends" ]; then
+        answer="$(change_doc "$iid")"
+      else
+        squashed="$(jq -r --argjson r "$json" '(.squash_option // "default_off") as $o
+          | if $o == "never" then "no" elif $o == "always" or $r.squash == true then "yes" else "no" end' "$d/project.json" | tr -d '\r')"
+        method="$(jq -r '.merge_method // "merge"' "$d/project.json" | tr -d '\r')"
+        [ ! -f "$d/merge-commit" ] || method=merge
+        head="$(jq -r '.sha' <<<"$old" | tr -d '\r')"
+        to="$(jq -r '.target_branch' <<<"$old" | tr -d '\r')"
+        new=""; squash_sha=""
+        if [ -d "$d/origin.git" ]; then
+          export GIT_AUTHOR_NAME=g GIT_AUTHOR_EMAIL=g@example.invalid GIT_COMMITTER_NAME=g GIT_COMMITTER_EMAIL=g@example.invalid
+          tip="$(git --git-dir="$d/origin.git" rev-parse "refs/heads/$to")" || exit 1
+          new="$head"
+          if [ "$squashed" = "yes" ]; then
+            squash_sha="$(git --git-dir="$d/origin.git" commit-tree "$head^{tree}" -p "$tip" -m squash)" || exit 1
+            new="$squash_sha"
+          fi
+          if [ "$method" != "ff" ]; then
+            new="$(git --git-dir="$d/origin.git" commit-tree "$head^{tree}" -p "$tip" -p "$new" -m merge)" || exit 1
+          fi
+          git --git-dir="$d/origin.git" update-ref "refs/heads/$to" "$new" || exit 1
+        fi
+        save "$d/changes.json" "$(jq -c --arg n "$iid" --arg head "$head" --arg new "$new" --arg squash "$squash_sha" --arg method "$method" \
+          'map(if (.iid | tostring) == $n then .state = "merged" | .sha = $head | .detailed_merge_status = "not_open"
+             | .merged_at = "2026-06-01T00:00:00Z"
+             | .squash_commit_sha = (if $squash == "" then null else $squash end)
+             | .merge_commit_sha = (if $method == "ff" or $new == "" then null else $new end)
+           else . end)' "$d/changes.json")"
+        # A merge into the default branch closes the issues its description names with a closing
+        # word, unless the project's auto-close is off.
+        if [ "$(jq -r '.autoclose_referenced_issues != false' "$d/project.json" | tr -d '\r')" = "true" ] \
+            && [ ! -f "$d/no-autoclose" ] && [ "$to" = "$(jq -r '.default_branch' "$d/project.json" | tr -d '\r')" ]; then
+          for n in $(jq -r '[ (.description // "")
+              | scan("(?i)\\b(?:close[sd]?|closing|fix(?:es|ed|ing)?|resolve[sd]?|resolving|implement(?:s|ed|ing)?):? +#([0-9]+)") | .[0] ]
+              | unique | .[]' <<<"$old" | tr -d '\r'); do
+            jq -e --arg n "$n" 'any(.[]; (.iid | tostring) == $n and .state == "opened")' >/dev/null <<<"$(read_list "$d/issues.json")" || continue
+            tick
+            save "$d/issues.json" "$(jq -c --arg n "$n" 'map(if (.iid | tostring) == $n then .state = "closed" else . end)' "$d/issues.json")"
+            save "$d/state-events-$n.json" "$(jq -c --argjson id "$seq" --argjson mr "$((1000 + iid))" --argjson u "$me" --arg at "$when" \
+              '. + [{id: $id, state: "closed", user: $u, created_at: $at, source_merge_request_id: $mr, source_commit: null}]' <<<"$(read_list "$d/state-events-$n.json")")"
+          done
+        fi
+        answer="$(change_doc "$iid")"
+      fi ;;
     "POST notes")
       [ -n "$(issue_doc "$iid")" ] || refuse 404
       text="$(stored "$(jq -c '.body // ""' <<<"$json")")" || exit 1
@@ -20308,6 +20399,15 @@ case "$site" in
       echo "$((lag - 1))" > "$d/sha-lag"
     else
       out="$now"
+    fi
+    out="$(judged "$out")"
+    # DIR/statuses: each single read takes one line, "STATUS [SHA [STATE]]", `-` keeping a value.
+    if [ -s "$d/statuses" ]; then
+      read -r s h st < "$d/statuses"
+      sed '1d' "$d/statuses" > "$d/statuses.new" && mv "$d/statuses.new" "$d/statuses"
+      [ "$s" != "fail" ] || refuse 500
+      out="$(jq -c --arg s "${s:--}" --arg h "${h:--}" --arg st "${st:--}" 'if $s != "-" then .detailed_merge_status = $s else . end
+        | if $h != "-" then .sha = $h else . end | if $st != "-" then .state = $st else . end' <<<"$out")"
     fi
     printf '%s\n' "$out"
     answered ;;
@@ -21471,17 +21571,15 @@ case_gl_info_fields() {
 # stderr line naming it, and no glab or gh call.
 # mutant:720-unsupported-exit — a verb that is not implemented exits 1.
 case_gl_unsupported_verbs() {
-  local dir row sha; dir="$(mk_fixture gl-unsupported-verbs)"
+  local dir row; dir="$(mk_fixture gl-unsupported-verbs)"
   build_gl_fixture "$dir"
   printf 'text\n' > "$dir/body"
-  sha="0123456789012345678901234567890123456789"
   for row in \
     "issue provenance 7" \
     "issue body-edited 7" \
     "auth whoami" \
     "repo create demo --private --host gitlab" \
-    "repo list --host gitlab" \
-    "change merge 1 --squash --match-head-commit $sha"; do
+    "repo list --host gitlab"; do
     # shellcheck disable=SC2086
     gl "$dir" $row
     gl_no_out 2 "$row"
@@ -23056,7 +23154,7 @@ gl_live() {
   shift
   (
     cd "$dir" || exit 97
-    unset CI HARNESS_FORGE TBF_LIVE_GITLAB_HOST TBF_LIVE_GITLAB_PROJECT TBF_LIVE_GITLAB_TOKEN TBF_LIVE_GITLAB_CONFIRM TBF_LIVE_GITLAB_PROTOCOL TBF_LIVE_GITLAB_PAGE_EDIT
+    unset CI HARNESS_FORGE TBF_LIVE_GITLAB_HOST TBF_LIVE_GITLAB_PROJECT TBF_LIVE_GITLAB_TOKEN TBF_LIVE_GITLAB_CONFIRM TBF_LIVE_GITLAB_PROTOCOL TBF_LIVE_GITLAB_PAGE_EDIT TBF_LIVE_GITLAB_MERGE
     for kv in "$@"; do export "${kv?}"; done
     PATH="$dir:$PATH" exec "$bash_bin" "$root/dev/live/gitlab-read.sh"
   ) >"$dir/.stdout" 2>"$dir/.stderr"
@@ -23170,7 +23268,9 @@ gitlab live suite: 1 check(s) failed'
 #
 # The write verbs and probes go on to a second fake, DIR/w (build_fake_glab, so it changes what it
 # serves): every JSON write, the reads of the issues it makes (100 and up), and the label list unless
-# DIR/other-label. Its markers, such as DIR/w/no-commands, make a probe fail.
+# DIR/other-label. Its markers, such as DIR/w/no-commands, make a probe fail. With DIR/w/origin.git
+# (gl_live_merge_server) the second fake also serves the project read and the merge request the
+# open-to-merged case makes, number 1.
 gl_live_server() {
   mkdir -p "$1/w"
   build_fake_glab "$1/w"
@@ -23189,6 +23289,11 @@ case "$4 $path" in
   "GET projects/:id/issues/1"[0-9][0-9]*) second=1 ;;
   "GET projects/:id/labels?"*) [ -f "$d/other-label" ] || second=1 ;;
 esac
+if [ -d "$d/w/origin.git" ]; then
+  case "$4 $path" in
+    "GET projects/:id"|"GET projects/:id/merge_requests?"*|"GET projects/:id/merge_requests/1") second=1 ;;
+  esac
+fi
 [ "$second" -eq 0 ] || exec "$d/w/glab" api "$path" "${@:3}"
 # A note of an issue the second fake made is deleted there, unless DIR/w/keep-deleted.
 case "$4 $2" in
@@ -23319,6 +23424,174 @@ case_gl_live_probe() {
   gl_probe "$dir" '{"ref":"refs/merge-requests/6/head","sha":"x"}'
   gl_line "$note other"
   gl_live_silent "other"
+}
+
+# gl_live_merge_server DIR — gl_live_server with an origin for the open-to-merged case: a bare
+# DIR/w/origin.git with one commit on main, and a project that meets the case's preconditions.
+gl_live_merge_server() {
+  local dir="$1" repo
+  mkdir -p "$dir"
+  gl_live_server "$dir"
+  printf '[{"sha":"%s","id":9}]\n' "$gl_head" > "$dir/list.json"
+  forge_git "$dir" init -q --bare "$dir/w/origin.git" >/dev/null 2>&1
+  repo="$(forge_mk_repo "$dir" seed)"
+  forge_git "$dir" -C "$repo" checkout -q -b main >/dev/null 2>&1
+  printf 'base\n' > "$repo/base.txt"
+  forge_git "$dir" -C "$repo" add base.txt
+  forge_git "$dir" -C "$repo" -c user.name=t -c user.email=t@example.invalid commit -q -m base >/dev/null 2>&1
+  forge_git "$dir" -C "$repo" push -q "$dir/w/origin.git" main >/dev/null 2>&1
+  printf '{"id":7,"path_with_namespace":"secretgroup/secretproject","web_url":"https://secret-host.example.invalid/secretgroup/secretproject","default_branch":"main","merge_method":"ff","squash_option":"default_on","autoclose_referenced_issues":true,"only_allow_merge_if_pipeline_succeeds":false}\n' > "$dir/w/project.json"
+  printf '[]\n' > "$dir/w/changes.json"
+}
+# gl_live_merge DIR [ASSIGNMENT...] — one run of the live suite whose git reaches DIR/w/origin.git
+# for the project's url.
+gl_live_merge() {
+  local dir="$1"
+  shift
+  gl_probe "$dir" 'null' GIT_CONFIG_COUNT=1 "GIT_CONFIG_KEY_0=url.$dir/w/origin.git.insteadOf" \
+    GIT_CONFIG_VALUE_0=https://secret-host.example.invalid/secretgroup/secretproject.git "$@"
+}
+# gl_origin_hook DIR NAME BODY — the hook NAME of DIR/w/origin.git.
+gl_origin_hook() {
+  printf '#!%s\n%s\n' "$bash_bin" "$3" > "$1/w/origin.git/hooks/$2"
+  chmod +x "$1/w/origin.git/hooks/$2"
+}
+# gl_main_commits DIR — how many commits main of DIR/w/origin.git has.
+gl_main_commits() {
+  forge_git "$1" --git-dir="$1/w/origin.git" rev-list --count refs/heads/main | tr -d ' '
+}
+# gl_made_change DIR — the run posted a merge request through the second fake.
+gl_made_change() {
+  grep -qF -- 'POST projects/:id/merge_requests {' "$1/w/.glab-writes" 2>/dev/null
+}
+
+# gl-live-merge — without TBF_LIVE_GITLAB_MERGE=1 the suite says the open-to-merged case was not
+# run and writes nothing for it. With it, every check of the case passes against a fake that merges
+# in a real repository, main gains the direct commit and one squashed commit, the branch is deleted,
+# git gets the token from a helper that reads the environment, and no variable's value is printed.
+# mutant:724-live-merge-gate — the case runs without the variable.
+# mutant:724-live-merge-helper — the credential helper gives no password.
+# mutant:724-live-merge-branch-left — the merged change's branch is not deleted.
+case_gl_live_merge() {
+  local dir root_dir probe value; root_dir="$(mk_fixture gl-live-merge)"
+  local off="  note  open-to-merged case not run: set TBF_LIVE_GITLAB_MERGE=1; it leaves commits on the default branch"
+  for value in "" TBF_LIVE_GITLAB_MERGE=0; do
+    dir="$root_dir/off${value##*=}"
+    gl_live_merge_server "$dir"
+    # shellcheck disable=SC2086
+    gl_live_merge "$dir" $value
+    gl_line "$off"
+    gl_no_line 'PASS  merge-'
+    gl_no_line 'FAIL  merge-'
+    ! gl_made_change "$dir" || { __ok=0; __why="${__why}off ($value): a merge request was made\n"; }
+    [ "$(gl_main_commits "$dir")" = "1" ] || { __ok=0; __why="${__why}off ($value): main moved\n"; }
+  done
+
+  dir="$root_dir/on"
+  gl_live_merge_server "$dir"
+  # The receiving side of a local push has the suite's environment, so it can ask git for the
+  # credential the suite set up.
+  gl_origin_hook "$dir" post-receive "printf 'protocol=https\nhost=h.example.invalid\n\n' | git credential fill > '$dir/.cred' 2>&1
+cat \"\$GIT_CONFIG_GLOBAL\" > '$dir/.cred-config'"
+  gl_live_merge "$dir" TBF_LIVE_GITLAB_MERGE=1
+  for probe in merge-method-ff merge-squash-allowed merge-autoclose-on merge-no-required-pipeline \
+      merge-issue merge-branch merge-change-create merge-change-edit merge-default-commit \
+      merge-update-branch merge-stale-head-refused merge-raw-stale-sha merge-change-merge \
+      merge-one-commit merge-issue-closed; do
+    gl_line "  PASS  $probe"
+  done
+  gl_line '  note  raw merge with the old head: the answer names 409: yes'
+  gl_no_line 'FAIL  merge'
+  gl_no_line "the merged change's branch"
+  gl_no_line 'open-to-merged case not run'
+  [ "$(gl_main_commits "$dir")" = "3" ] || { __ok=0; __why="${__why}main has $(gl_main_commits "$dir") commits\n"; }
+  grep -qE '^<projects/secretgroup%2Fsecretproject/repository/branches/tbf-live-[0-9-]+-merge><DELETE>$' "$dir/.glab-calls" \
+    || { __ok=0; __why="${__why}the branch was not deleted\n"; }
+  grep -qxF -- 'password=glpat-SENTINELTOKEN' "$dir/.cred" 2>/dev/null \
+    || { __ok=0; __why="${__why}git got no token from the helper: $(cat "$dir/.cred" 2>/dev/null)\n"; }
+  [ -s "$dir/.cred-config" ] && ! grep -qF -- SENTINELTOKEN "$dir/.cred-config" \
+    || { __ok=0; __why="${__why}the suite's git config holds the token, or was not read\n"; }
+  if grep -qF -- SENTINELTOKEN "$dir/.glab-calls" "$dir/w/.glab-calls"; then __ok=0; __why="${__why}the token was on a command line\n"; fi
+  gl_live_silent "merge case"
+}
+
+# gl-live-merge-fails — one server per row behaves otherwise in one way: the check that looks at it
+# fails, and the case goes no further. A project that does not meet the preconditions fails each of
+# them by name and gets no merge request.
+# mutant:724-live-merge-method — any merge method passes.
+# mutant:724-live-merge-squash — a squash setting of never passes.
+# mutant:724-live-merge-autoclose — auto-close off passes.
+# mutant:724-live-merge-pipeline — a required pipeline passes.
+# mutant:724-live-merge-preconditions — a failed precondition does not stop the case.
+# mutant:724-live-merge-stale — any refusal of the old head passes.
+# mutant:724-live-merge-raw — the raw merge passes although the server took it.
+# mutant:724-live-merge-one-commit — any new tip counts as one commit.
+# mutant:724-live-merge-closed — any closed or open issue passes.
+# mutant:724-live-merge-step — a failed step does not stop the case.
+case_gl_live_merge_fails() {
+  local root_dir dir row i what next; root_dir="$(mk_fixture gl-live-merge-fails)"
+  # the check that fails | what differs (run in DIR/w, or a named hook of the origin) | the next check
+  local rows=(
+    "merge-issue|printf '403\n' > reject-POST-issues|merge-branch"
+    "merge-branch|hook-branch|merge-change-create"
+    "merge-change-create|printf '403\n' > reject-POST-changes|merge-change-edit"
+    "merge-change-edit|printf '403\n' > reject-PUT-change|merge-default-commit"
+    "merge-default-commit|hook-main|merge-update-branch"
+    "merge-update-branch|hook-merges|merge-stale-head-refused"
+    "merge-stale-head-refused|printf -- '-\n-\n-\nfail\n' > statuses|merge-raw-stale-sha"
+    "merge-raw-stale-sha|: > any-sha|merge-change-merge"
+    "merge-change-merge|printf '405\n' > reject-PUT-merge|merge-one-commit"
+    "merge-one-commit|: > merge-commit|merge-issue-closed"
+    "merge-issue-closed|: > no-autoclose|"
+    "all-settings|jq -c '.merge_method = \"merge\" | .squash_option = \"never\" | .autoclose_referenced_issues = false | .only_allow_merge_if_pipeline_succeeds = true' project.json > p && mv p project.json|merge-issue"
+    "merge-no-required-pipeline|jq -c '.only_allow_merge_if_pipeline_succeeds = true' project.json > p && mv p project.json|merge-issue"
+  )
+  # Four runs at a time: each is a whole run of the suite.
+  i=0
+  for row in "${rows[@]}"; do
+    dir="$root_dir/$i"
+    i=$((i + 1))
+    (
+      gl_live_merge_server "$dir"
+      what="${row#*|}"
+      what="${what%|*}"
+      case "$what" in
+        hook-branch) gl_origin_hook "$dir" pre-receive 'while read -r old new ref; do case "$ref" in *-merge) exit 1 ;; esac; done' ;;
+        hook-main) gl_origin_hook "$dir" pre-receive 'while read -r old new ref; do [ "$ref" != refs/heads/main ] || exit 1; done' ;;
+        hook-merges) gl_origin_hook "$dir" pre-receive 'while read -r old new ref; do ! git rev-parse -q --verify "$new^2" >/dev/null || exit 1; done' ;;
+        *) cd "$dir/w" && eval "$what" ;;
+      esac
+      gl_live_merge "$dir" TBF_LIVE_GITLAB_MERGE=1
+    ) &
+    [ $((i % 4)) -ne 0 ] || wait
+  done
+  wait
+  i=0
+  for row in "${rows[@]}"; do
+    dir="$root_dir/$i"
+    i=$((i + 1))
+    what="${row%%|*}"
+    next="${row##*|}"
+    planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
+    planning_err="$(cat "$dir/.stderr" 2>/dev/null || true)"
+    if [ "$what" = "all-settings" ]; then
+      for what in merge-method-ff merge-squash-allowed merge-autoclose-on merge-no-required-pipeline; do
+        grep -qF -- "  FAIL  $what — " <<<"$planning_out" || { __ok=0; __why="${__why}settings: $what did not fail\n$planning_out\n"; }
+      done
+    else
+      grep -qF -- "  FAIL  $what — " <<<"$planning_out" || { __ok=0; __why="${__why}row $i: $what did not fail\n$planning_out\n"; }
+    fi
+    if [ -n "$next" ]; then
+      gl_no_line "PASS  $next"
+      gl_no_line "FAIL  $next"
+    fi
+    case "$row" in
+      all-settings*|merge-no-required-pipeline*)
+        ! gl_made_change "$dir" || { __ok=0; __why="${__why}row $i: a merge request was made\n"; }
+        [ "$(gl_main_commits "$dir")" = "1" ] || { __ok=0; __why="${__why}row $i: main moved\n"; } ;;
+    esac
+    gl_live_silent "row $i"
+  done
 }
 
 # gl-live-writes — the live suite's write checks and probes against a fake that changes what it
@@ -25281,7 +25554,8 @@ gl_local_state() {
 # gl-change-update-branch-merge — a branch behind its target gets one merge commit, first parent the old
 # head and second the target tip, pushed to origin; a branch that holds the target gets no push.
 # Local refs named like the remote-tracking ones are not used, and nothing local but
-# remote-tracking refs changes.
+# remote-tracking refs changes. The push sends no tag, also with push.followTags set.
+# mutant:724-update-follow-tags — the push follows the user's push.followTags.
 # mutant:724-update-parents — the merge commit's parents are swapped.
 # mutant:724-update-target — main is merged in whatever the merge request's target is.
 # mutant:724-update-target-ref — the target is resolved as origin/<branch>.
@@ -25308,6 +25582,9 @@ case_gl_change_update_branch() {
   forge_git "$dir" -C "$repo" branch origin/main "$gl_tip_dep"
   forge_git "$dir" -C "$repo" branch origin/claude/12-thing "$gl_tip_dep"
   forge_git "$dir" -C "$repo" config --add remote.origin.fetch '+refs/heads/*:refs/heads/mirror/*'
+  # A user who pushes tags along, with an annotated tag on a commit the push reaches.
+  forge_git "$dir" -C "$repo" -c user.name=t -c user.email=t@example.invalid tag -a -m local local-tag "$gl_tip12"
+  forge_git "$dir" -C "$repo" config push.followTags true
   forge_git "$dir" -C "$repo" config user.useConfigOnly true
   before="$(gl_local_state "$dir")"
   gl_update "$dir"
@@ -25323,10 +25600,12 @@ case_gl_change_update_branch() {
   [ "$(gl_origin "$dir" ls-tree --name-only "$new" | tr '\n' ' ')" = "base.txt later.txt thing.txt " ] \
     || { __ok=0; __why="${__why}tree: $(gl_origin "$dir" ls-tree --name-only "$new" | tr '\n' ' ')\n"; }
   [ "$(gl_origin "$dir" rev-parse refs/heads/main)" = "$gl_main2" ] || { __ok=0; __why="${__why}main moved\n"; }
+  [ -z "$(gl_origin "$dir" for-each-ref refs/tags)" ] || { __ok=0; __why="${__why}a tag was pushed: $(gl_origin "$dir" for-each-ref refs/tags)\n"; }
   [ "$(cat "$dir/.git-net" 2>/dev/null)" = 'fetch prompt=0 stdin=
 push prompt=0 stdin=' ] || { __ok=0; __why="${__why}fetch and push: $(cat "$dir/.git-net" 2>/dev/null)\n"; }
   expect_err "PUSH-STDOUT"
   gl_log "$dir" "<api><projects/:id/merge_requests/5><--method><GET>
+<api><projects/:id><--method><GET>
 <api><projects/:id/merge_requests/5><--method><GET>"
   gl_no_writes "$dir" "behind"
   [ -z "$(gl_waits "$dir")" ] || { __ok=0; __why="${__why}waited although the head was shown: $(gl_waits "$dir")\n"; }
@@ -25381,6 +25660,8 @@ gl_ub_refused() {
 # mutant:724-update-conflict — a conflict is reported as a failed merge-tree.
 # mutant:724-update-conflict-names — a control character in a file name is printed as it is.
 # mutant:724-update-force — the push is forced.
+# mutant:724-update-default — the project's default branch is updated.
+# mutant:724-update-no-default — a project with no default branch is pushed to.
 case_gl_change_update_branch_refused() {
   local root_dir dir row what
   root_dir="$(mk_fixture gl-change-update-branch-refused)"
@@ -25417,6 +25698,25 @@ case_gl_change_update_branch_refused() {
   printf '500\n' > "$dir/reject-change"
   gl_ub_refused "$dir" "failed read" "GET projects/:id/merge_requests/5 failed"
   [ ! -e "$dir/.git-net" ] || { __ok=0; __why="${__why}failed read: fetched\n"; }
+
+  # The source branch is the project's default branch, or that cannot be ruled out.
+  for row in '"claude/12-thing"' 'null' '""'; do
+    dir="$root_dir/default-${row//[^a-z]/}"
+    gl_ub "$dir"
+    gl_set "$dir/project.json" ".default_branch = $row"
+    if [ "$row" = '"claude/12-thing"' ]; then
+      what="the source branch of merge request 5 is the project's default branch 'claude/12-thing', so nothing was pushed"
+    else
+      what="the project has no default branch, so 'claude/12-thing' cannot be ruled out as it, and nothing was pushed"
+    fi
+    gl_ub_refused "$dir" "default branch $row" "$what"
+    [ ! -e "$dir/.git-net" ] || { __ok=0; __why="${__why}default branch $row: fetched\n"; }
+  done
+  dir="$root_dir/default-unread"
+  gl_ub "$dir"
+  printf '500\n' > "$dir/reject-project"
+  gl_ub_refused "$dir" "unreadable project" "GET projects/:id failed"
+  [ ! -e "$dir/.git-net" ] || { __ok=0; __why="${__why}unreadable project: fetched\n"; }
 
   dir="$root_dir/gone"
   gl_ub "$dir"
@@ -25514,7 +25814,7 @@ case_gl_change_update_branch_wait() {
 }
 
 # build_contract_change_write_gh DIR — the GitHub side of the change write contract: DIR/gh takes
-# `pr create`, which prints the new pull request's url, `pr edit` and `pr update-branch`.
+# `pr create`, which prints the new pull request's url, `pr edit`, `pr update-branch` and `pr merge`.
 # DIR/reject-gh-pr fails them.
 build_contract_change_write_gh() {
   local dir="$1"
@@ -25523,7 +25823,7 @@ build_contract_change_write_gh() {
 [ ! -f "$d/reject-gh-pr" ] || exit 1
 case "$1 $2" in
   "pr create") echo https://github.com/o/r/pull/1 ;;
-  "pr edit"|"pr update-branch") ;;
+  "pr edit"|"pr update-branch"|"pr merge") ;;
   *) exit 1 ;;
 esac
 EOF
@@ -25540,12 +25840,12 @@ gl_contract_work() {
   gl_host=""
 }
 
-# gl-contract-change-writes — `change create`, `change edit` and `change update-branch` on both
-# backends: create prints one url line ending in the number, and each verb exits with the same
-# status, done or failed.
+# gl-contract-change-writes — `change create`, `change edit`, `change update-branch` and `change
+# merge` on both backends: create prints one url line ending in the number, and each verb exits with
+# the same status, done or failed.
 # mutant:724-contract-create — GitLab's create prints the number alone.
 case_gl_contract_change_writes() {
-  local dir row; dir="$(mk_fixture gl-contract-change-writes)"
+  local dir row head; dir="$(mk_fixture gl-contract-change-writes)"
   gl_ub "$dir"
   rm -f "${dir:?}/git"
   printf '[]\n' > "$dir/changes.json"
@@ -25562,14 +25862,366 @@ case_gl_contract_change_writes() {
   done
   [ "$(gl_origin "$dir" log -1 --format=%P refs/heads/claude/12-thing)" = "$gl_tip12 $gl_main2" ] \
     || { __ok=0; __why="${__why}the branch was not updated\n"; }
+  head="$(gl_origin "$dir" rev-parse refs/heads/claude/12-thing)"
+  gl_contract_work "$dir" change merge 1 --squash --match-head-commit "$head"
+  [ "$gl_side_rc" -eq 0 ] && [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}merge: rc $gl_side_rc, $planning_rc\n"; }
   : > "$dir/reject-gh-pr"
   printf '403\n' > "$dir/reject-POST-changes"
   for row in "change create --title t --body-file $dir/body --head claude/12-thing" \
-      "change edit --branch claude/13-none --body-file $dir/body" "change update-branch 99"; do
+      "change edit --branch claude/13-none --body-file $dir/body" "change update-branch 99" \
+      "change merge 1 --squash --match-head-commit $head"; do
     # shellcheck disable=SC2086
     gl_contract_work "$dir" $row
     [ "$gl_side_rc" -eq 1 ] && [ "$planning_rc" -eq 1 ] || { __ok=0; __why="${__why}$row fails: rc $gl_side_rc, $planning_rc\n"; }
   done
+}
+
+# gl_merge DIR — `change merge 5 --squash` pinned to gl_head.
+gl_merge() {
+  gl "$1" change merge 5 --squash --match-head-commit "$gl_head"
+}
+gl_merge_read="<api><projects/:id/merge_requests/5><--method><GET>"
+gl_merge_write="PUT projects/:id/merge_requests/5/merge {\"sha\":\"$gl_head\",\"squash\":true}"
+# gl_merge_fresh DIR [OVERRIDES_JSON] — merge request 5 anew, with no logs, waits or queued statuses.
+gl_merge_fresh() {
+  gl_reset "$1"
+  rm -f "${1:?}/.sleep-calls" "${1:?}/statuses"
+  gl_one "$1" "${2:-}"
+}
+# gl_waited DIR NAME READS WAITS — the merge request was read READS times, with WAITS sleeps.
+gl_waited() {
+  [ "$(gl_reads "$1")" = "$3" ] && [ "$(gl_waits "$1")" = "$4" ] \
+    || { __ok=0; __why="${__why}$2: $(gl_reads "$1") reads, sleeps '$(gl_waits "$1")', want $3 and '$4'\n($planning_err)\n"; }
+}
+
+# gl-change-merge — a mergeable merge request at the pinned head gets one PUT of exactly {sha,
+# squash}. A merge request that is not open, at another head or not mergeable gets none, its line
+# naming both commits or the status. A merge status that is not settled is read again, at most 12
+# times, 5 seconds apart, and each read checks the state and the head again.
+# mutant:724-merge-no-sha — the PUT carries no sha.
+# mutant:724-merge-no-squash — the PUT carries no squash.
+# mutant:724-merge-auto — the PUT asks for an auto-merge.
+# mutant:724-merge-pin-late — the head is not compared before the PUT.
+# mutant:724-merge-open — a merge request that is not open is merged.
+# mutant:724-merge-status — any merge status is merged.
+# mutant:724-merge-no-wait — an unsettled status is not waited for.
+# mutant:724-merge-wait-open — a closed merge request is waited for.
+# mutant:724-merge-wait-head — a moved head is waited for.
+# mutant:724-merge-wait-long — the limit is 13 more reads.
+# mutant:724-merge-wait-short — the limit is 11 more reads.
+# mutant:724-merge-wait-unbounded — the wait has no limit.
+# mutant:724-merge-wait-seconds — the reads are a second apart.
+# mutant:724-merge-sleep-failed — a failed sleep is not noticed.
+# mutant:724-merge-printable — a control character in a status is printed as it is.
+case_gl_change_merge() {
+  local dir row status twelve i; dir="$(mk_fixture gl-change-merge)"
+  gl_change_fixture "$dir"
+  twelve="$(printf '5 %.0s' 1 2 3 4 5 6 7 8 9 10 11 12)"
+  gl_merge_fresh "$dir"
+  gl_merge "$dir"
+  gl_is "mergeable" 0 ''
+  gl_log "$dir" "$gl_merge_read
+<api><projects/:id/merge_requests/5/merge>$gl_put_tail"
+  gl_writes "$dir" "$gl_merge_write"
+  gl_stored "$dir" changes.json '.[0].state == "merged"' "merged"
+  [ -z "$planning_err" ] || { __ok=0; __why="${__why}stderr: $planning_err\n"; }
+
+  for status in unchecked checking preparing approvals_syncing; do
+    gl_merge_fresh "$dir"
+    printf '%s\n' "$status" > "$dir/statuses"
+    gl_merge "$dir"
+    gl_is "$status, then settled" 0 ''
+    gl_waited "$dir" "$status" 2 "5 "
+    gl_writes "$dir" "$gl_merge_write"
+  done
+  gl_merge_fresh "$dir"
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo unchecked; done > "$dir/statuses"
+  gl_merge "$dir"
+  gl_is "settled at the last read" 0 ''
+  gl_waited "$dir" "settled at the last read" 13 "$twelve"
+  gl_writes "$dir" "$gl_merge_write"
+  # One more unsettled read than that; the queue ends, so a longer wait would merge.
+  gl_merge_fresh "$dir"
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13; do echo checking; done > "$dir/statuses"
+  gl_merge "$dir"
+  gl_fails "never settled" "merge request 5 has detailed_merge_status checking after 12 more reads, so nothing was merged"
+  gl_waited "$dir" "never settled" 13 "$twelve"
+  gl_no_writes "$dir" "never settled"
+  gl_merge_fresh "$dir"
+  echo checking > "$dir/statuses"
+  : > "$dir/sleep-fails"
+  gl_merge "$dir"
+  gl_fails "a failed sleep" "and the wait failed, so nothing was merged"
+  gl_no_writes "$dir" "a failed sleep"
+  rm -f "${dir:?}/sleep-fails"
+
+  local rows=(
+    "{\"sha\":\"$gl_other\"}|the head of merge request 5 moved: it is $gl_other, not $gl_head, so nothing was merged"
+    "{\"sha\":\"$gl_other\",\"detailed_merge_status\":\"checking\"}|the head of merge request 5 moved"
+    '{"state":"closed"}|merge request 5 is not open: it is closed (detailed_merge_status mergeable), so nothing was merged'
+    '{"state":"merged"}|merge request 5 is not open: it is merged'
+    '{"state":"locked"}|merge request 5 is not open: it is locked'
+    '{"state":"closed","detailed_merge_status":"checking"}|merge request 5 is not open'
+    '{"detailed_merge_status":"ci_must_pass"}|merge request 5 has detailed_merge_status ci_must_pass, so nothing was merged'
+    '{"detailed_merge_status":"ci_still_running"}|has detailed_merge_status ci_still_running, so nothing was merged'
+    '{"detailed_merge_status":"draft_status"}|has detailed_merge_status draft_status, so nothing was merged'
+    '{"detailed_merge_status":"need_rebase"}|has detailed_merge_status need_rebase, so nothing was merged'
+    '{"detailed_merge_status":"conflict"}|has detailed_merge_status conflict, so nothing was merged'
+    '{"detailed_merge_status":"not_approved"}|has detailed_merge_status not_approved, so nothing was merged'
+    '{"detailed_merge_status":null}|has detailed_merge_status absent, so nothing was merged'
+    '{"detailed_merge_status":"a\tb"}|has detailed_merge_status a?b, so nothing was merged'
+  )
+  for row in "${rows[@]}"; do
+    gl_merge_fresh "$dir" "${row%%|*}"
+    gl_merge "$dir"
+    gl_fails "$row" "${row#*|}"
+    gl_waited "$dir" "$row" 1 ""
+    gl_no_writes "$dir" "$row"
+  done
+
+  # What a read during the wait shows is judged as the first one is.
+  for row in "mergeable $gl_other|the head of merge request 5 moved: it is $gl_other" "- - closed|merge request 5 is not open: it is closed"; do
+    gl_merge_fresh "$dir"
+    printf 'checking\n%s\n' "${row%%|*}" > "$dir/statuses"
+    gl_merge "$dir"
+    gl_fails "during the wait: $row" "${row#*|}"
+    gl_waited "$dir" "during the wait: $row" 2 "5 "
+    gl_no_writes "$dir" "during the wait: $row"
+  done
+
+  gl_merge_fresh "$dir"
+  printf '500\n' > "$dir/reject-change"
+  gl_merge "$dir"
+  gl_fails "failed read" "GET projects/:id/merge_requests/5 failed"
+  gl_no_writes "$dir" "failed read"
+  rm -f "${dir:?}/reject-change"
+  gl_merge_fresh "$dir" '{"web_url":"https://gitlab.example.invalid/o/r/-/merge_requests/5"}'
+  gl_merge "$dir"
+  gl_fails "another host" "not on the expected GitLab host"
+  gl_no_writes "$dir" "another host"
+}
+
+# gl-change-merge-failed — when the PUT fails, or answers anything but this merge request merged at
+# the pinned head, the merge request is read once more. Merged at that head exits 0 with a note;
+# another head is reported as moved; anything else is explained from what that read shows, never from
+# the status or the text of the failed call. An unreadable read says the merge may have been made.
+# The PUT is sent once.
+# mutant:724-merge-repeat — the PUT is sent again.
+# mutant:724-merge-lost-refused — a lost answer is read as a refusal.
+# mutant:724-merge-answer-trusted — any answer of the PUT counts as a merge.
+# mutant:724-merge-state-check — merged is not asked of the answer or the second read.
+# mutant:724-merge-head-check — the merged head is not compared.
+# mutant:724-merge-iid-check — the number is not compared.
+# mutant:724-merge-blind — an unreadable second read says nothing about a merge that may be there.
+case_gl_change_merge_failed() {
+  local dir row merged; dir="$(mk_fixture gl-change-merge-failed)"
+  gl_change_fixture "$dir"
+  local pre="the PUT to merge merge request 5 failed or did not merge it:"
+  local unknown="$pre GitLab still reads it as mergeable, so the reason is not known"
+  # marker | file text | merge request overrides | queued statuses | what the line says
+  local rows=(
+    "move-at-merge|$gl_other|||$pre the head of merge request 5 moved: it is $gl_other, not $gl_head"
+    "none||{\"detailed_merge_status\":\"ci_must_pass\"}|mergeable|$pre merge request 5 has detailed_merge_status ci_must_pass"
+    "reject-PUT-merge|405|||$unknown"
+    "reject-PUT-merge|409|||$unknown"
+    "reject-PUT-merge|405||-\n- $gl_other merged|$pre the head of merge request 5 moved: it is $gl_other"
+    "merge-pends||||$unknown"
+  )
+  local name text extra queued want
+  for row in "${rows[@]}"; do
+    IFS='|' read -r name text extra queued want <<<"$row"
+    gl_merge_fresh "$dir" "$extra"
+    [ -z "$queued" ] || printf '%b\n' "$queued" > "$dir/statuses"
+    printf '%s\n' "$text" > "$dir/$name"
+    gl_merge "$dir"
+    gl_fails "$row" "$want"
+    gl_writes "$dir" "$gl_merge_write"
+    gl_waited "$dir" "$row" 2 ""
+    rm -f "${dir:?}/$name"
+  done
+
+  # An answer counts only when it is this merge request, merged, at the pinned head.
+  merged="$(gl_mr 5 merged claude/12-thing)"
+  for row in '.iid = 6' '.state = "opened"' ".sha = \"$gl_other\""; do
+    gl_merge_fresh "$dir"
+    : > "$dir/merge-pends"
+    jq -c "$row" <<<"$merged" > "$dir/raw-PUT-merge"
+    gl_merge "$dir"
+    gl_fails "answer $row" "$unknown"
+    gl_writes "$dir" "$gl_merge_write"
+    rm -f "${dir:?}/merge-pends" "${dir:?}/raw-PUT-merge"
+  done
+
+  for row in "lost-PUT-merge|" "raw-PUT-merge|oops"; do
+    gl_merge_fresh "$dir"
+    printf '%s\n' "${row#*|}" > "$dir/${row%%|*}"
+    gl_merge "$dir"
+    gl_is "$row: merged all the same" 0 ''
+    expect_err "but merge request 5 is merged at $gl_head"
+    gl_writes "$dir" "$gl_merge_write"
+    gl_waited "$dir" "$row" 2 ""
+    rm -f "${dir:?}/${row%%|*}"
+  done
+
+  for row in "lost-PUT-merge|" "reject-PUT-merge|500"; do
+    gl_merge_fresh "$dir"
+    printf '%s\n' "${row#*|}" > "$dir/${row%%|*}"
+    : > "$dir/blind-after-merge"
+    gl_merge "$dir"
+    gl_fails "$row, then no read" "the merge of merge request 5 may have been made"
+    gl_writes "$dir" "$gl_merge_write"
+    rm -f "${dir:?}/${row%%|*}" "${dir:?}/blind-after-merge" "${dir:?}/reject-change"
+  done
+}
+
+# gl-change-merge-method — --merge and --rebase exit 6 with one line and no call.
+# mutant:724-merge-method — another method reaches the merge.
+case_gl_change_merge_method() {
+  local dir row; dir="$(mk_fixture gl-change-merge-method)"
+  gl_change_fixture "$dir"
+  for row in --merge --rebase; do
+    gl_merge_fresh "$dir"
+    gl "$dir" change merge 5 "$row" --match-head-commit "$gl_head"
+    gl_no_out 6 "$row"
+    expect_err "'change merge $row' is not supported on this backend"
+    [ "$(wc -l < "$dir/.stderr" | tr -d ' ')" = "1" ] || { __ok=0; __why="${__why}$row: stderr: $planning_err\n"; }
+    gl_no_calls "$dir"
+  done
+}
+
+# gl-change-merge-denied — with this backend too, a settings file denying either merge literal gives
+# exit 5 and no glab call.
+# mutant:724-merge-denied — forge.sh does not check the settings files.
+case_gl_change_merge_denied() {
+  local dir repo row; dir="$(mk_fixture gl-change-merge-denied)"
+  gl_change_fixture "$dir"
+  gl_merge_fresh "$dir"
+  repo="$(forge_mk_repo "$dir" project "https://gitlab.com/o/r.git")"
+  mkdir -p "$repo/.claude"
+  for row in "settings.json|Bash(gh pr merge:*)" "settings.local.json|Bash(forge.sh change merge:*)" \
+      "settings.json|Bash(forge.sh change merge:*)" "settings.local.json|Bash(gh pr merge:*)"; do
+    rm -f "${repo:?}/.claude/settings.json" "${repo:?}/.claude/settings.local.json"
+    printf '{"permissions":{"deny":["%s"]}}\n' "${row#*|}" > "$repo/.claude/${row%%|*}"
+    gl_repo="$repo"
+    gl_merge "$dir"
+    gl_no_out 5 "$row"
+    gl_no_calls "$dir"
+  done
+  rm -f "${repo:?}/.claude/settings.json" "${repo:?}/.claude/settings.local.json"
+  gl_repo="$repo"
+  gl_merge "$dir"
+  gl_is "without a deny" 0 ''
+  gl_repo=""
+}
+
+# gl_lands DIR METHOD — one change from `change create` to `change merge` on a fake that merges in
+# DIR/origin.git under METHOD. Sets gl_landed to the number of commits the default branch gained.
+gl_landed=""
+gl_lands() {
+  local dir="$1" method="$2" before head
+  mkdir -p "$dir"
+  gl_change_fixture "$dir"
+  gl_work_repo "$dir"
+  forge_git "$dir" -C "$dir/work" push -q origin claude/12-thing >/dev/null 2>&1
+  gl_set "$dir/project.json" ".merge_method = \"$method\""
+  printf '[]\n' > "$dir/changes.json"
+  gl_array "$(gl_issue 12 '["pr-open"]' "$(gl_alice)")" > "$dir/issues.json"
+  printf 'Fixes #12\n' > "$dir/body"
+  gl_in_work "$dir" change create --title 'Thing (#12)' --body-file "$dir/body" --head claude/12-thing
+  gl_is "$method: create" 0 'https://gitlab.com/o/r/-/merge_requests/1'
+  printf 'Fixes #12\n\nEdited.\n' > "$dir/body"
+  gl_in_work "$dir" change edit --branch claude/12-thing --body-file "$dir/body"
+  gl_is "$method: edit" 0 ''
+  gl_ahead "$dir" main later.txt
+  if [ "$method" = "ff" ]; then
+    gl_in_work "$dir" change merge 1 --squash --match-head-commit "$gl_tip12"
+    gl_fails "behind the default branch" "merge request 1 has detailed_merge_status need_rebase, so nothing was merged"
+  fi
+  gl_in_work "$dir" change update-branch 1
+  gl_is "$method: update-branch" 0 ''
+  gl_in_work "$dir" change view 1 --json headRefOid --jq .headRefOid
+  head="$planning_out"
+  [ "$head" = "$(gl_origin "$dir" rev-parse refs/heads/claude/12-thing)" ] && [ "$head" != "$gl_tip12" ] \
+    || { __ok=0; __why="${__why}$method: the head is $head\n"; }
+  before="$(gl_origin "$dir" rev-parse refs/heads/main)"
+  echo checking > "$dir/statuses"
+  gl_in_work "$dir" change merge 1 --squash --match-head-commit "$head"
+  gl_is "$method: merge" 0 ''
+  gl_landed="$(gl_origin "$dir" rev-list --count "$before..refs/heads/main" | tr -d ' ')"
+  [ "$(gl_origin "$dir" log -1 --format=%P refs/heads/main | cut -d' ' -f1)" = "$before" ] \
+    || { __ok=0; __why="${__why}$method: the previous tip is not the first parent\n"; }
+  [ "$(gl_origin "$dir" ls-tree --name-only refs/heads/main | tr '\n' ' ')" = "base.txt later.txt thing.txt " ] \
+    || { __ok=0; __why="${__why}$method: tree: $(gl_origin "$dir" ls-tree --name-only refs/heads/main | tr '\n' ' ')\n"; }
+}
+
+# gl-change-lands — create, edit, update-branch and merge under the fast-forward method add exactly
+# one commit to the default branch and close the issue as COMPLETED; cleanup-after-merge.sh --fix,
+# unchanged, then removes pr-open in its closed-issue sweep and deletes the local branch. The
+# merge-commit method on the same fake adds two, so the count can tell them apart.
+# mutant:724-lands-squash — the merge is not a squash.
+case_gl_change_lands() {
+  local root_dir dir left; root_dir="$(mk_fixture gl-change-lands)"
+  gl_lands "$root_dir/merge" merge
+  [ "$gl_landed" = "2" ] || { __ok=0; __why="${__why}merge-commit method: $gl_landed commit(s)\n"; }
+  dir="$root_dir/ff"
+  gl_lands "$dir" ff
+  [ "$gl_landed" = "1" ] || { __ok=0; __why="${__why}fast-forward method: $gl_landed commit(s)\n"; }
+  gl_in_work "$dir" issue view 12 --json state,stateReason
+  expect_rc 0
+  jq -e '.state == "CLOSED" and .stateReason == "COMPLETED"' <<<"$planning_out" >/dev/null 2>&1 \
+    || { __ok=0; __why="${__why}the issue reads: $planning_out\n"; }
+  gl_reset "$dir"
+  gl_repo="$dir/work"
+  gl_forge="gitlab"
+  gl_host="gitlab.com"
+  gl_run "$dir" "$root/bin/cleanup-after-merge.sh" --fix
+  gl_repo=""
+  gl_forge=""
+  gl_host=""
+  expect_rc 0
+  left="$(forge_git "$dir" -C "$dir/work" for-each-ref --format='%(refname:short)' 'refs/heads/claude/')"
+  [ -z "$left" ] || { __ok=0; __why="${__why}branches left: $left\n($planning_out)\n"; }
+  gl_writes "$dir" 'PUT projects/:id/issues/12 {"remove_labels":"pr-open"}'
+  gl_stored "$dir" issues.json '.[0] | .state == "closed" and .labels == []' "the issue"
+  if [ -e "$dir/.gh-calls" ]; then __ok=0; __why="${__why}gh was called\n"; fi
+}
+
+# gl-decision-record — check-decision-record.sh, unchanged, reads a GitLab issue's description: a
+# complete record passes, a missing element and an empty one fail.
+case_gl_decision_record() {
+  local dir repo row body; dir="$(mk_fixture gl-decision-record)"
+  gl_change_fixture "$dir"
+  repo="$(forge_mk_repo "$dir" project "https://gitlab.com/o/r.git")"
+  cat > "$repo/CLAUDE.md" <<'EOF'
+## Autonomy decision record
+```
+grant-label: autonomy-ok
+element: Scope
+element: Rollback
+```
+EOF
+  local rows=(
+    '0|## Binding decisions\n### Scope\nthe change\n### Rollback\nrevert it\n|  PASS  element: Rollback'
+    '1|## Binding decisions\n### Scope\nthe change\n|  FAIL  element: Rollback (no heading found)'
+    '1|## Binding decisions\n### Scope\nthe change\n### Rollback\n\n|  FAIL  element: Rollback (heading found, no content under it)'
+  )
+  local rc want
+  for row in "${rows[@]}"; do
+    IFS='|' read -r rc body want <<<"$row"
+    gl_array "$(gl_issue 12 '[]' "$(gl_alice)")" \
+      | jq -c --arg d "$(printf '%b' "$body")" '.[0].description = $d' > "$dir/issues.json"
+    gl_repo="$repo"
+    gl_forge="gitlab"
+    gl_host="gitlab.com"
+    gl_run "$dir" "$root/bin/check-decision-record.sh" 12
+    gl_repo=""
+    gl_forge=""
+    gl_host=""
+    expect_rc "$rc"
+    grep -qxF -- "$want" <<<"$planning_out" || { __ok=0; __why="${__why}missing line: $want\n$planning_out\n$planning_err\n"; }
+    grep -qxF -- "  PASS  element: Scope" <<<"$planning_out" || { __ok=0; __why="${__why}Scope did not pass: $planning_out\n"; }
+  done
+  if [ -e "$dir/.gh-calls" ]; then __ok=0; __why="${__why}gh was called\n"; fi
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -27975,7 +28627,15 @@ cases=(
   "gl-change-update-branch-merge|case_gl_change_update_branch|#724: change update-branch merges the target in and pushes, touching nothing local"
   "gl-change-update-branch-refused|case_gl_change_update_branch_refused|#724: change update-branch pushes nothing on a refusal or a failed step"
   "gl-change-update-branch-wait|case_gl_change_update_branch_wait|#724: change update-branch waits for the pushed head, with a limit"
-  "gl-contract-change-writes|case_gl_contract_change_writes|#724: change create, edit and update-branch on both backends"
+  "gl-contract-change-writes|case_gl_contract_change_writes|#724: change create, edit, update-branch and merge on both backends"
+  "gl-change-merge|case_gl_change_merge|#724: change merge sends one PUT for a mergeable head, after a limited wait"
+  "gl-change-merge-failed|case_gl_change_merge_failed|#724: a failed or odd merge answer is judged by one more read"
+  "gl-change-merge-method|case_gl_change_merge_method|#724: --merge and --rebase exit 6 with no call"
+  "gl-change-merge-denied|case_gl_change_merge_denied|#724: a denied merge exits 5 with no glab call"
+  "gl-change-lands|case_gl_change_lands|#724: one change from open to merged lands as one commit and closes its issue"
+  "gl-decision-record|case_gl_decision_record|#724: check-decision-record.sh passes and fails on a GitLab issue"
+  "gl-live-merge|case_gl_live_merge|#724: the live suite's open-to-merged case, off without its variable"
+  "gl-live-merge-fails|case_gl_live_merge_fails|#724: each check of the live merge case fails on a server that behaves otherwise"
   "gl-live-writes|case_gl_live_writes|#723: the live suite's write checks and probes pass, fail and say what was not run"
   "gl-live-approval|case_gl_live_approval|#733: the live suite's approval probes fail on a server that behaves otherwise"
   "gl-updated-times|case_gl_updated_times|#733: comment-updated: the creation time of a comment never edited, else the last edit time"
