@@ -19753,6 +19753,711 @@
       "expect_fail": [
         "gl-contract-scope-cut"
       ]
+    },
+    {
+      "name": "724-create-head",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-create",
+      "edits": [
+        {
+          "from": "[ \"$#\" -le 4 ] || head=\"$6\"",
+          "to": "[ \"$#\" -le 4 ] || head=\"\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-create"
+      ]
+    },
+    {
+      "name": "724-create-target",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-create",
+      "edits": [
+        {
+          "from": "'.default_branch // \"\"' <<<\"$repo\"",
+          "to": "'\"main\"' <<<\"$repo\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-create"
+      ]
+    },
+    {
+      "name": "724-create-short-ref",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-create",
+      "edits": [
+        {
+          "from": "ref=\"$(git symbolic-ref --quiet HEAD)\" || ref=\"\"",
+          "to": "ref=\"refs/heads/$(git symbolic-ref --quiet --short HEAD)\" || ref=\"\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-create"
+      ]
+    },
+    {
+      "name": "724-create-detached",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-create",
+      "edits": [
+        {
+          "from": "*) fail \"HEAD is not on a branch and none was named, so nothing was written\" ;;",
+          "to": "*) printf 'HEAD' ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-create"
+      ]
+    },
+    {
+      "name": "724-create-no-default",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-create",
+      "edits": [
+        {
+          "from": "[ -n \"$target\" ] || fail \"the project has no default branch",
+          "to": "true || fail \"the project has no default branch"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-create"
+      ]
+    },
+    {
+      "name": "724-create-lost",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-create",
+      "edits": [
+        {
+          "from": "answer=\"$(api_write POST \"projects/:id/merge_requests\" \"$payload\")\" || fail \"$unsure\"",
+          "to": "answer=\"$(api_write POST \"projects/:id/merge_requests\" \"$payload\")\" || fail \"the POST failed\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-create"
+      ]
+    },
+    {
+      "name": "724-create-source-check",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-create",
+      "edits": [
+        {
+          "from": "| .source_branch == $sent.source_branch and .target_branch == $sent.target_branch'",
+          "to": "| .target_branch == $sent.target_branch'"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-create"
+      ]
+    },
+    {
+      "name": "724-create-target-check",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-create",
+      "edits": [
+        {
+          "from": "| .source_branch == $sent.source_branch and .target_branch == $sent.target_branch'",
+          "to": "| .source_branch == $sent.source_branch'"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-create"
+      ]
+    },
+    {
+      "name": "724-create-description-check",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-create",
+      "edits": [
+        {
+          "from": "keeps_description \"$payload\" \"$answer\" || fail \"$made was created",
+          "to": "true || fail \"$made was created"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-create"
+      ]
+    },
+    {
+      "name": "724-create-trim-sent",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-create",
+      "edits": [
+        {
+          "from": "and (.description | body) == ($sent.description | body)",
+          "to": "and (.description | body) == $sent.description"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-create"
+      ]
+    },
+    {
+      "name": "724-create-trim-answer",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-create",
+      "edits": [
+        {
+          "from": "and (.description | body) == ($sent.description | body)",
+          "to": "and .description == ($sent.description | body)"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-create"
+      ]
+    },
+    {
+      "name": "724-create-answer-host",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-create",
+      "edits": [
+        {
+          "from": "(.iid | posint) and (.web_url | urlhost) == $host' <<<\"$answer\"",
+          "to": "(.iid | posint)' <<<\"$answer\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-create"
+      ]
+    },
+    {
+      "name": "724-create-answer-iid",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-create",
+      "edits": [
+        {
+          "from": "(.iid | posint) and (.web_url | urlhost) == $host' <<<\"$answer\"",
+          "to": "(.web_url | urlhost) == $host' <<<\"$answer\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-create"
+      ]
+    },
+    {
+      "name": "724-create-host",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-write-host",
+      "edits": [
+        {
+          "from": "repo=\"$(read_project)\" || exit 1",
+          "to": "repo=\"$(api_one \"projects/:id\")\" || exit 1"
+        }
+      ],
+      "expect_fail": [
+        "gl-write-host"
+      ]
+    },
+    {
+      "name": "724-edit-host",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-write-host",
+      "edits": [
+        {
+          "from": "  check_empty \"$all\"\n  check_changes \"$all\"\n  chosen=",
+          "to": "  check_empty \"$all\"\n  chosen="
+        }
+      ],
+      "expect_fail": [
+        "gl-write-host"
+      ]
+    },
+    {
+      "name": "724-create-raw",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-quick-actions",
+      "edits": [
+        {
+          "from": "text=\"$(body_text --body-file \"$file\")\" || fail \"could not read the merge request body\"",
+          "to": "text=\"$(jq -R -s -c . <\"$file\")\" || fail \"could not read the merge request body\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-quick-actions"
+      ]
+    },
+    {
+      "name": "724-edit-raw",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-quick-actions",
+      "edits": [
+        {
+          "from": "text=\"$(body_text --body-file \"$file\")\" || fail \"could not read the new description\"",
+          "to": "text=\"$(jq -R -s -c . <\"$file\")\" || fail \"could not read the new description\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-quick-actions"
+      ]
+    },
+    {
+      "name": "724-edit-branch",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-edit",
+      "edits": [
+        {
+          "from": "  local branch=\"\" file change number text payload answer\n  if [ \"$1\" = \"--branch\" ]; then\n    branch=\"$2\"\n",
+          "to": "  local branch=\"\" file change number text payload answer\n  if [ \"$1\" = \"--branch\" ]; then\n    :\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-edit"
+      ]
+    },
+    {
+      "name": "724-edit-fork",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-edit",
+      "edits": [
+        {
+          "from": "and .source_project_id == .target_project_id) ]",
+          "to": ") ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-edit"
+      ]
+    },
+    {
+      "name": "724-edit-description-check",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-edit",
+      "edits": [
+        {
+          "from": "keeps_description \"$payload\" \"$answer\" \\\n    || fail \"GitLab accepted the request, but its answer",
+          "to": "true \\\n    || fail \"GitLab accepted the request, but its answer"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-edit"
+      ]
+    },
+    {
+      "name": "724-update-parents",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-merge",
+      "edits": [
+        {
+          "from": "-p \"$head_tip\" -p \"$base_tip\"",
+          "to": "-p \"$base_tip\" -p \"$head_tip\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-merge"
+      ]
+    },
+    {
+      "name": "724-update-target-ref",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-merge",
+      "edits": [
+        {
+          "from": "\"refs/remotes/origin/$target^{commit}\"",
+          "to": "\"origin/$target^{commit}\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-merge"
+      ]
+    },
+    {
+      "name": "724-update-source-ref",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-merge",
+      "edits": [
+        {
+          "from": "\"refs/remotes/origin/$source^{commit}\"",
+          "to": "\"origin/$source^{commit}\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-merge"
+      ]
+    },
+    {
+      "name": "724-update-refmap",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-merge",
+      "edits": [
+        {
+          "from": "fetch --no-tags --refmap= origin",
+          "to": "fetch --no-tags origin"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-merge"
+      ]
+    },
+    {
+      "name": "724-update-up-to-date",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-merge",
+      "edits": [
+        {
+          "from": "    0) return 0 ;;\n    1) ;;",
+          "to": "    0) ;;\n    1) ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-merge"
+      ]
+    },
+    {
+      "name": "724-update-identity",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-merge",
+      "edits": [
+        {
+          "from": "if ! git var GIT_AUTHOR_IDENT >/dev/null 2>&1 || ! git var GIT_COMMITTER_IDENT >/dev/null 2>&1; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-merge"
+      ]
+    },
+    {
+      "name": "724-update-stdin",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-merge",
+      "edits": [
+        {
+          "from": "GIT_TERMINAL_PROMPT=0 git \"$@\" </dev/null >&2",
+          "to": "GIT_TERMINAL_PROMPT=0 git \"$@\" >&2"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-merge"
+      ]
+    },
+    {
+      "name": "724-update-prompt",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-merge",
+      "edits": [
+        {
+          "from": "GIT_TERMINAL_PROMPT=0 git \"$@\" </dev/null >&2",
+          "to": "git \"$@\" </dev/null >&2"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-merge"
+      ]
+    },
+    {
+      "name": "724-update-push-stdout",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-merge",
+      "edits": [
+        {
+          "from": "GIT_TERMINAL_PROMPT=0 git \"$@\" </dev/null >&2",
+          "to": "GIT_TERMINAL_PROMPT=0 git \"$@\" </dev/null"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-merge"
+      ]
+    },
+    {
+      "name": "724-update-state",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-refused",
+      "edits": [
+        {
+          "from": "jq -e '.state == \"opened\"' <<<\"$change\"",
+          "to": "jq -e 'true' <<<\"$change\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-refused"
+      ]
+    },
+    {
+      "name": "724-update-fork",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-refused",
+      "edits": [
+        {
+          "from": "\n         and .source_project_id == .target_project_id' <<<\"$change\"",
+          "to": "' <<<\"$change\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-refused"
+      ]
+    },
+    {
+      "name": "724-update-no-ids",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-refused",
+      "edits": [
+        {
+          "from": "jq -e '(.source_project_id | type) == \"number\" and (.target_project_id | type) == \"number\"\n         and ",
+          "to": "jq -e '"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-refused"
+      ]
+    },
+    {
+      "name": "724-update-ref-name",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-refused",
+      "edits": [
+        {
+          "from": "git check-ref-format \"refs/heads/$name\"",
+          "to": "true \"refs/heads/$name\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-refused"
+      ]
+    },
+    {
+      "name": "724-update-head",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-refused",
+      "edits": [
+        {
+          "from": "[ \"$head_tip\" = \"$shown\" ]",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-refused"
+      ]
+    },
+    {
+      "name": "724-update-fetch-failed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-refused",
+      "edits": [
+        {
+          "from": "|| fail \"could not fetch '$source' and '$target' from origin, so nothing was pushed\"",
+          "to": "|| :"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-refused"
+      ]
+    },
+    {
+      "name": "724-update-ancestor-failed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-refused",
+      "edits": [
+        {
+          "from": "*) fail \"could not compare '$source' with '$target', so nothing was pushed\" ;;",
+          "to": "*) ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-refused"
+      ]
+    },
+    {
+      "name": "724-update-conflict",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-refused",
+      "edits": [
+        {
+          "from": "if [ \"$rc\" -eq 1 ]; then\n    names=",
+          "to": "if false; then\n    names="
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-refused"
+      ]
+    },
+    {
+      "name": "724-update-conflict-names",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-refused",
+      "edits": [
+        {
+          "from": "map(select(length > 0) | printable) | join(\", \")",
+          "to": "map(select(length > 0)) | join(\", \")"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-refused"
+      ]
+    },
+    {
+      "name": "724-update-force",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-refused",
+      "edits": [
+        {
+          "from": "remote_git push origin \"$new:refs/heads/$source\"",
+          "to": "remote_git push origin \"+$new:refs/heads/$source\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-refused"
+      ]
+    },
+    {
+      "name": "724-update-no-wait",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-wait",
+      "edits": [
+        {
+          "from": "  reads=0\n  while :; do",
+          "to": "  return 0\n  reads=0\n  while :; do"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-wait"
+      ]
+    },
+    {
+      "name": "724-update-one-read",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-wait",
+      "edits": [
+        {
+          "from": "[ \"$reads\" -lt 30 ] || break",
+          "to": "break"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-wait"
+      ]
+    },
+    {
+      "name": "724-update-wait-long",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-wait",
+      "edits": [
+        {
+          "from": "[ \"$reads\" -lt 30 ] || break",
+          "to": "[ \"$reads\" -lt 31 ] || break"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-wait"
+      ]
+    },
+    {
+      "name": "724-update-wait-short",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-wait",
+      "edits": [
+        {
+          "from": "[ \"$reads\" -lt 30 ] || break",
+          "to": "[ \"$reads\" -lt 29 ] || break"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-wait"
+      ]
+    },
+    {
+      "name": "724-update-wait-seconds",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-wait",
+      "edits": [
+        {
+          "from": "sleep 2 || break",
+          "to": "sleep 1 || break"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-wait"
+      ]
+    },
+    {
+      "name": "724-update-read-fails",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-wait",
+      "edits": [
+        {
+          "from": "if change=\"$(read_change \"$number\")\" && jq -e --arg sha \"$new\"",
+          "to": "change=\"$(read_change \"$number\")\" || exit 1\n    if jq -e --arg sha \"$new\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-wait"
+      ]
+    },
+    {
+      "name": "724-contract-create",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-change-writes",
+      "edits": [
+        {
+          "from": "  printf '%s\\n' \"$made\"",
+          "to": "  printf '%s\\n' \"${made##*/}\""
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-change-writes"
+      ]
+    },
+    {
+      "name": "724-update-target",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-update-branch-merge",
+      "edits": [
+        {
+          "from": "target=\"$(jq -r '.target_branch' <<<\"$change\" | tr -d '\\r')\"",
+          "to": "target=\"main\""
+        }
+      ],
+      "expect_fail": [
+        "gl-change-update-branch-merge"
+      ]
     }
   ]
 }

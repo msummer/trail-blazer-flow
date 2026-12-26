@@ -119,7 +119,10 @@ path-qualified-grant cases, and by the guard hook for the worktree `-C` forms �
 plugin and template ship. As with substitution, a deny matching any one constituent blocks the
 entire composite.
 
-The one commit the harness pushes that the verifier never saw is the changelog route's (#631).
+On the experimental GitLab backend, `change update-branch` pushes a merge of the target branch that
+the verifier never saw, from inside the script, so `hooks/push-guard.sh` does not judge it (see
+[forge.md](forge.md#the-gitlab-mapping), "Updating a change's branch"). The one other commit the
+harness pushes that the verifier never saw is the changelog route's (#631).
 When a harness PR held by the serial merge train's update-branch fallback (an Autonomy-mode train or a full-auto run) conflicts only in its repo's declared append-only changelog section,
 `bin/changelog-merge.sh` builds a merge-from-base commit with git plumbing — objects only, no ref,
 no working-tree file, not the repo's own index — and the orchestrator pushes it as one plain,

@@ -5,14 +5,16 @@
 # validated the verb and its arguments; it is never granted a permission entry of its own and never
 # invoked by name from a skill. `--host` never reaches it: forge.sh consumes it.
 #
-# The implemented verbs are the ones listed below. Each goes to GitLab's REST API (`issue
-# comment-updated` to its GraphQL API) with `glab api` and `jq`, never with another `glab` command,
-# so no default of a wrapped command matters. A read is `api <path> --method GET [--paginate]`,
+# The implemented verbs are the ones listed below. Each reaches GitLab's REST API (`issue
+# comment-updated` its GraphQL API) with `glab api` and `jq`, never with another `glab` command,
+# so no default of a wrapped command matters; `change update-branch` also fetches, merges and pushes
+# with `git`. A read is `api <path> --method GET [--paginate]`,
 # except the GraphQL query of `issue comment-updated`, a POST with the query and its variable as JSON
-# on stdin. A write (below, "Writes") is one JSON request on stdin. The only files this script writes
-# are the role cache's. The whole answer is built before it is printed, and a call that cannot be
-# read fails the whole verb with nothing on stdout. `glab`'s own stderr passes through; the body of a
-# failed call is never printed.
+# on stdin. A write (below, "Writes") is one JSON request on stdin. The only files this script itself
+# writes are the role cache's; the git commands of `change update-branch` add objects to the
+# repository and move remote-tracking refs. The whole answer is built before it is printed, and a
+# call that cannot be read fails the whole verb with nothing on stdout. `glab`'s own stderr passes
+# through; the body of a failed call is never printed.
 #
 #   auth check                   GET user; requires a numeric id and prints `gitlab: signed in`,
 #                                never the user document (exit 127 when glab is not installed)
@@ -84,6 +86,25 @@
 #                                projects/:id/milestones?state=active&per_page=100, paged, for the id
 #                                of the one titled M; then POST projects/:id/issues. Prints
 #                                <project web_url>/-/issues/<iid>
+#   change create --title T --body-file P [--head B]
+#                                GET projects/:id, for the default branch; then POST
+#                                projects/:id/merge_requests {title, description, source_branch,
+#                                target_branch}, the source being B or else the current branch and
+#                                the target the default branch. Prints the answer's web_url.
+#   change edit [--branch B] --body-file P
+#                                the merge request of branch B, or of the current branch, found as by
+#                                `change view --branch`; then PUT it {description}
+#   change update-branch N       GET projects/:id/merge_requests/N, which must be open and from a
+#                                branch of this project; `git fetch` of its source and target
+#                                branch from origin; the source tip there must be the merge
+#                                request's sha. When the target tip is not in it yet: `git merge-tree
+#                                --write-tree` and `git commit-tree` (parents: the source tip, then
+#                                the target tip), `git push origin` of that commit to the source
+#                                branch, never forced, then the merge request is read until its sha
+#                                is that commit: at most 30 reads, 2 seconds apart. A conflict
+#                                names the files and pushes nothing. No working-tree file, index or
+#                                local branch changes. The push is this script's own, so the plugin's
+#                                push guard hook, which reads Bash commands, does not judge it.
 #   issue comment-updated ID     POST graphql: Query.note, with the global id of comment ID as a
 #                                variable. Prints when the comment was created, if it was never
 #                                edited, else when it was last edited, as UTC whole seconds with a Z:
@@ -120,13 +141,14 @@
 #
 # Writes: exactly `api <path> --method POST|PUT --header 'Content-Type: application/json'
 # --input -`, the JSON on stdin, so no title, body or description is an argument of glab. Before any
-# write, a read of the issue or the project has shown a web_url on the expected host. No write is
-# retried. (The GraphQL query has the same request shape and writes nothing.) A label that does not
-# exist fails `issue label-add` and `issue create` before the write, because GitLab would create it.
-# The answer is checked before success is reported, so a request the server accepts while dropping a
-# label, a milestone, the blocked-by line or the close still fails the verb. When the POST of
-# `issue comment` or `issue create` fails, or its answer cannot be read, the verb says the write may
-# have been made: look before repeating it.
+# write, a read of the issue, the project or the merge request has shown a web_url on the expected
+# host. No write is retried. (The GraphQL query has the same request shape and writes nothing.) A
+# label that does not exist fails `issue label-add` and `issue create` before the write, because
+# GitLab would create it. The answer is checked before success is reported, so a request the server
+# accepts while dropping a label, a milestone, the blocked-by line, the close, or a merge request's
+# description or branches still fails the verb. When the POST of `issue comment`, `issue create` or
+# `change create` fails, or its answer cannot be read, the verb says the write may have been made:
+# look before repeating it.
 #
 # Text for a description or a note goes through safe_text: every carriage return is deleted and one
 # space is put before each line that starts with `/`, so quoted text cannot run as a GitLab quick
@@ -248,20 +270,24 @@
 # remote. The project, issue, comment, merge request, run and job answers are checked. An empty list
 # carries no url, so for `issue list`, `issue authors`, `change list`, `change view --branch`,
 # `ci runs` and `ci run-log` it costs one more read, of projects/:id, whose web_url is checked.
-# `label list`, `milestone list`, `repo protection`, `issue create` and `label ensure` read that
-# project on every call, and the other writes read their issue. `issue label-events`, and the diffs,
+# `label list`, `milestone list`, `repo protection`, `issue create`, `label ensure` and `change
+# create` read that project on every call, `change edit` and `change update-branch` read their merge
+# request, and the other writes read their issue. `issue label-events`, and the diffs,
 # pipelines and commit read after a checked merge request, are not checked.
 #
 # --jq J runs `jq -rc` over the answer, a null result printing an empty line.
 #
-# Exit codes: 0 the answer is on stdout, or the write was made or was not needed; 1 a call failed
-# or returned something unreadable, a label or milestone to be set does not exist, an answer does
-# not show the change, there is no merge request for a branch, or `change checks --text` or `--watch` saw a failed or canceled
-# check; 2 a usage error, an unsupported field, a verb not implemented, an approval text given to
+# Exit codes: 0 the answer is on stdout, or the write was made or was not needed; 1 a call or a git
+# command failed or returned something unreadable, a label or milestone to be set does not exist, an
+# answer does not show the change, there is no merge request for a branch, HEAD is detached where a
+# branch is needed, the project has no default branch, `change update-branch` found the merge request
+# not open, from another project or moved, found a conflict, or did not see its push shown, or
+# `change checks --text` or `--watch` saw a failed or canceled check; 2 a usage error, an unsupported field, a verb not implemented, an approval text given to
 # `issue comment`, or a number `issue block` does not take; 6 a verb not supported on this backend; 8 `change checks --text` with a check
 # pending; 127 `auth check` without glab.
-# Requires: glab (signed in to the project's host), jq, and git for the origin remote; sleep for
-# --watch; mktemp, ls, mv and rm when a cache directory is set.
+# Requires: glab (signed in to the project's host), jq, and git for the origin remote and the current
+# branch; git 2.38 or newer, with push access to origin, and tr for `change update-branch`; sleep for
+# --watch and that verb; mktemp, ls, mv and rm when a cache directory is set.
 set -uo pipefail
 export LC_ALL=C
 # With this set, glab prints the HTTP requests and responses, headers included, to stderr.
@@ -1630,6 +1656,146 @@ label_ensure() {
   jq -e --arg n "$name" '.name == $n' <<<"$answer" >/dev/null 2>&1 || fail "the answer to $method $path is not the label '$name'"
 }
 
+# current_branch: the branch HEAD is on, or the verb fails when HEAD is detached. The full ref is
+# read: the short form is heads/<name> for a branch whose name a tag shares.
+current_branch() {
+  local ref
+  ref="$(git symbolic-ref --quiet HEAD)" || ref=""
+  case "$ref" in
+    refs/heads/*) printf '%s' "${ref#refs/heads/}" ;;
+    *) fail "HEAD is not on a branch and none was named, so nothing was written" ;;
+  esac
+}
+
+# keeps_description PAYLOAD ANSWER: ANSWER holds the description that PAYLOAD sent, trailing
+# whitespace apart.
+keeps_description() {
+  jq -e -n 'def body: (. // "") | sub("\\s+\\z"; "");
+    input as $sent | input
+    | has("description") and (.description | body) == ($sent.description | body)' <<<"$1
+$2" >/dev/null 2>&1
+}
+
+change_create() {
+  # forge.sh has checked the arguments and their order.
+  local title="$2" file="$4" head="" repo target text payload answer made unsure
+  [ "$#" -le 4 ] || head="$6"
+  need_host
+  repo="$(read_project)" || exit 1
+  target="$(jq -r '.default_branch // ""' <<<"$repo" | tr -d '\r')" || fail "could not read the default branch"
+  [ -n "$target" ] || fail "the project has no default branch to merge into, so nothing was written"
+  if [ -z "$head" ]; then head="$(current_branch)" || exit 1; fi
+  text="$(body_text --body-file "$file")" || fail "could not read the merge request body"
+  payload="$(jq -c --arg title "$title" --arg head "$head" --arg target "$target" \
+    '{title: $title, description: ., source_branch: $head, target_branch: $target}' <<<"$text")" \
+    || fail "could not build the merge request"
+  unsure="the merge request may have been created: the POST failed or its answer is unreadable, so look at the project's merge requests before repeating it"
+  answer="$(api_write POST "projects/:id/merge_requests" "$payload")" || fail "$unsure"
+  jq -e --arg host "$expected_host" "$JQ_DEFS"'(.iid | posint) and (.web_url | urlhost) == $host' <<<"$answer" >/dev/null 2>&1 \
+    || fail "$unsure"
+  made="$(jq -r '.web_url' <<<"$answer" | tr -d '\r')" || fail "$unsure"
+  jq -e -n 'input as $sent | input
+    | .source_branch == $sent.source_branch and .target_branch == $sent.target_branch' <<<"$payload
+$answer" >/dev/null 2>&1 || fail "$made was created, but not with the source and target branch that were asked for"
+  keeps_description "$payload" "$answer" || fail "$made was created, but GitLab's answer does not hold the description that was sent"
+  printf '%s\n' "$made"
+}
+
+change_edit() {
+  # forge.sh has checked the arguments and their order.
+  local branch="" file change number text payload answer
+  if [ "$1" = "--branch" ]; then
+    branch="$2"
+    shift 2
+  fi
+  file="$2"
+  need_host
+  if [ -z "$branch" ]; then branch="$(current_branch)" || exit 1; fi
+  change="$(branch_change "$branch")" || exit 1
+  number="$(jq -r '.iid | floor' <<<"$change" | tr -d '\r')" || fail "could not read the merge request number"
+  text="$(body_text --body-file "$file")" || fail "could not read the new description"
+  payload="$(jq -c '{description: .}' <<<"$text")" || fail "could not build the change"
+  answer="$(api_write PUT "projects/:id/merge_requests/$number" "$payload")" \
+    || fail "PUT projects/:id/merge_requests/$number failed or its answer is unreadable"
+  keeps_description "$payload" "$answer" \
+    || fail "GitLab accepted the request, but its answer does not hold the new description of merge request $number"
+}
+
+# remote_git ARGS...: a git call that reaches origin. It cannot wait for a typed password, and its
+# stdout goes to stderr: a verb's stdout is its answer.
+remote_git() {
+  GIT_TERMINAL_PROMPT=0 git "$@" </dev/null >&2
+}
+
+# change update-branch N: the merge of the target branch into the source branch, made from git
+# objects alone and pushed. No working-tree file, index or local branch is touched.
+change_update_branch() {
+  local number change source target shown name head_tip base_tip out rc names new reads
+  number="$(plain_number "$1")"
+  need_host
+  change="$(read_change "$number")" || exit 1
+  jq -e '.state == "opened"' <<<"$change" >/dev/null 2>&1 \
+    || fail "merge request $number is not open, so nothing was pushed"
+  jq -e '(.source_project_id | type) == "number" and (.target_project_id | type) == "number"
+         and .source_project_id == .target_project_id' <<<"$change" >/dev/null 2>&1 \
+    || fail "the source branch of merge request $number is not in this project, so nothing was pushed"
+  source="$(jq -r '.source_branch' <<<"$change" | tr -d '\r')" || fail "could not read merge request $number"
+  target="$(jq -r '.target_branch' <<<"$change" | tr -d '\r')" || fail "could not read merge request $number"
+  shown="$(jq -r '.sha' <<<"$change" | tr -d '\r')" || fail "could not read merge request $number"
+  for name in "$source" "$target"; do
+    git check-ref-format "refs/heads/$name" \
+      || fail "merge request $number names a branch that git does not accept, so nothing was pushed"
+  done
+
+  # --refmap= keeps a configured fetch refspec from moving any other ref.
+  remote_git fetch --no-tags --refmap= origin "+refs/heads/$source:refs/remotes/origin/$source" \
+    "+refs/heads/$target:refs/remotes/origin/$target" \
+    || fail "could not fetch '$source' and '$target' from origin, so nothing was pushed"
+  # By their full names: a local branch or tag may be called origin/<name>.
+  head_tip="$(git rev-parse --verify --quiet "refs/remotes/origin/$source^{commit}")" \
+    || fail "'$source' on origin is not a commit, so nothing was pushed"
+  base_tip="$(git rev-parse --verify --quiet "refs/remotes/origin/$target^{commit}")" \
+    || fail "'$target' on origin is not a commit, so nothing was pushed"
+  [ "$head_tip" = "$shown" ] \
+    || fail "'$source' on origin is at $head_tip, not at the head GitLab shows for merge request $number ($shown), so nothing was pushed"
+  rc=0
+  git merge-base --is-ancestor "$base_tip" "$head_tip" || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    1) ;;
+    *) fail "could not compare '$source' with '$target', so nothing was pushed" ;;
+  esac
+
+  # The tree of the merge, then the conflicted files, one a line; a newline in a name reads as `?`.
+  rc=0
+  out="$(git merge-tree --write-tree --name-only --no-messages -z "$head_tip" "$base_tip" | tr '\n\000' '?\n')" || rc=$?
+  if [ "$rc" -eq 1 ]; then
+    names="$(jq -R -s -r "$CHANGE_DEFS"'split("\n") | .[1:] | map(select(length > 0) | printable) | join(", ")' <<<"$out" | tr -d '\r')"
+    fail "merging '$target' into '$source' conflicts in: $names (nothing was pushed)"
+  fi
+  [ "$rc" -eq 0 ] || fail "git merge-tree failed (status $rc), so nothing was pushed. This verb needs git 2.38 or newer"
+  if ! git var GIT_AUTHOR_IDENT >/dev/null 2>&1 || ! git var GIT_COMMITTER_IDENT >/dev/null 2>&1; then
+    export GIT_AUTHOR_NAME="forge-gitlab.sh" GIT_AUTHOR_EMAIL="forge-gitlab@localhost.invalid"
+    export GIT_COMMITTER_NAME="forge-gitlab.sh" GIT_COMMITTER_EMAIL="forge-gitlab@localhost.invalid"
+  fi
+  new="$(git commit-tree "${out%%$'\n'*}" -p "$head_tip" -p "$base_tip" -m "Merge branch '$target' into '$source'")" \
+    || fail "could not make the merge commit, so nothing was pushed"
+  remote_git push origin "$new:refs/heads/$source" \
+    || fail "the push of the merge commit $new to '$source' on origin failed"
+
+  # GitLab takes a moment to show a pushed commit as the head, and the caller reads the head next.
+  reads=0
+  while :; do
+    reads=$((reads + 1))
+    if change="$(read_change "$number")" && jq -e --arg sha "$new" '.sha == $sha' <<<"$change" >/dev/null 2>&1; then
+      return 0
+    fi
+    [ "$reads" -lt 30 ] || break
+    sleep 2 || break
+  done
+  fail "$new was pushed to '$source', but GitLab did not show it as the head of merge request $number after $reads read(s)"
+}
+
 # unsupported WHAT: what GitLab has no counterpart here for, with its own exit status.
 unsupported() {
   echo "forge-gitlab.sh: '$1' is not supported on this backend" >&2
@@ -1649,6 +1815,7 @@ case "$group $verb" in
   "issue comment-updated") ;;
   "issue create"|"issue comment"|"issue label-add"|"issue label-remove"|"issue close"|"label ensure") ;;
   "issue block") ;;
+  "change create"|"change edit"|"change update-branch") ;;
   *) die "'$group $verb' is not implemented for GitLab yet (#684)" ;;
 esac
 shift 2
@@ -1682,4 +1849,7 @@ case "$group $verb" in
   "issue close") issue_close "$@" ;;
   "issue block") issue_block "$@" ;;
   "label ensure") label_ensure "$@" ;;
+  "change create") change_create "$@" ;;
+  "change edit") change_edit "$@" ;;
+  "change update-branch") change_update_branch "$@" ;;
 esac

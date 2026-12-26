@@ -85,10 +85,12 @@ Anything specific to your project lives in your repo:
 - A GitHub repository where you can add labels and open PRs. The kickoff flow creates one for you
   if you're starting from scratch.
 - **GitLab support is experimental** and not usable for a cycle yet: the plugin can read a GitLab
-  project and write to its issues and labels (through `glab api`), but cannot build or merge there.
+  project, write to its issues and labels, and open, edit and update merge requests (through
+  `glab api` and `git`), but cannot build or merge there.
   Approving a plan there takes a comment as well as the label (see
-  [forge.md](docs/reference/forge.md#the-gitlab-mapping)). Most of the writes have passed a live run
-  on GitLab 19.7.0; `issue block` has not been run there.
+  [forge.md](docs/reference/forge.md#the-gitlab-mapping)). Most of the issue and label writes have
+  passed a live run on GitLab 19.7.0; `issue block` and the merge request writes have not been run
+  there.
 
 ---
 
@@ -558,7 +560,7 @@ item, including every hard floor, are in
 | 11 | `Tracker` | Optional | The URL of the repo's live tracker page and optional `section:` lines naming repo files to project onto it, `label-state:` lines mapping labels to display states, and optional `cycle-note: on` and `narrative: on` lines, read by the `tracker` skill ([tracker.md](docs/reference/tracker.md)) |
 | 12 | `Append-only changelog` | Optional | The changelog file and section that only ever grows, so a full-auto run can build issues that share it in parallel and settle its merge conflict mechanically ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
 | 13 | `Post-merge CI` | Optional | The workflows the serial merge train (Autonomous mode or full auto) waits for after each merge, and how long, so a red that only post-merge CI shows stops the run (full auto fixes it forward once). Needs the `Bash(forge.sh ci runs:*)` grant ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
-| 14 | `Forge` | Optional | `host: github` (or `gitlab`), for a repo whose `origin` host is not github.com or gitlab.com (GitHub Enterprise, an SSH host alias), read by `bin/forge.sh`. GitLab support is experimental: it writes to issues and labels, and cannot build or merge ([forge.md](docs/reference/forge.md#the-gitlab-mapping)) |
+| 14 | `Forge` | Optional | `host: github` (or `gitlab`), for a repo whose `origin` host is not github.com or gitlab.com (GitHub Enterprise, an SSH host alias), read by `bin/forge.sh`. GitLab support is experimental: it writes to issues, labels and merge requests, and cannot build or merge ([forge.md](docs/reference/forge.md#the-gitlab-mapping)) |
 | 15 | `Full auto orders` | Optional | The GitHub App bot logins (`issuer: <slug>[bot]`) whose order issue can start a headless full-auto run for one scope, and how old an order may be (`max-age-hours:`), read by `bin/full-auto-order.sh` ([claude-md-contract.md](docs/reference/claude-md-contract.md)). Needs the `Bash(full-auto-order.sh consume:*)` grant |
 
 Example policy sections:
