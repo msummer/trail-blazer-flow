@@ -19768,8 +19768,9 @@ case_fao_self_authored_plain_user() {
 # backend is chosen the way a consumer's would be (gl_run unsets HARNESS_FORGE, which the mutant
 # driver sets for every suite run). Cases named gl-contract- run a verb on both backends: the
 # GitHub side answers from fixture JSON (build_contract_gh, build_contract_change_gh for the change
-# and CI verbs, build_contract_repo_gh for the label, milestone and protection verbs, and
-# build_contract_write_gh for the write verbs), so they pin the documented contract, not a live gh.
+# and CI verbs, build_contract_repo_gh for the label, milestone and protection verbs,
+# build_contract_write_gh for the issue and label write verbs, and build_contract_change_write_gh for
+# the change write verbs), so they pin the documented contract, not a live gh.
 # The gl-contract-scope cases run the milestone scope query they read from
 # skills/issue-cycle/references/full-auto.md.
 #
@@ -19805,14 +19806,20 @@ case_fao_self_authored_plain_user() {
 # jobs-<pipeline>.json, commit-<sha>.json (a missing one a 404) and trace-<job>.txt (printed as it
 # is; a missing one a 404).
 #
+# With DIR/origin.git, a merge request of this project reads with the tip of its source branch there
+# as sha; DIR/sha-lag holds a number of single reads that still show the sha of changes.json after
+# that tip has left it.
+#
 # For the label, milestone and protection verbs it serves labels.json (include_ancestor_groups=false
 # drops an entry with is_project_label false, as GitLab drops a parent group's label),
 # milestones.json (state applied) and protected.json (the protected branches).
 #
 # A write is also logged to DIR/.glab-writes, one "<method> <path> <JSON, keys sorted>" line, and
-# changes the fixtures as the server would: a POST makes an issue, a note (notes-<iid>.json) or a
-# label; a PUT changes an issue (add_labels, remove_labels, state_event, description), a note or a
-# label; label and close changes add events. The writer is the user of user.json. Like the server it
+# changes the fixtures as the server would: a POST makes an issue, a note (notes-<iid>.json), a merge
+# request (changes.json; 409 while one is open for the source branch) or a label; a PUT changes an
+# issue (add_labels, remove_labels, state_event, description), a note, a merge request's description
+# or a label; label and close changes add events. A merge request's description is stored without
+# trailing whitespace, and the command lines that would run in it are added to DIR/.glab-commands. The writer is the user of user.json. Like the server it
 # deletes every carriage return, runs and removes each line that starts `/label`, `/unlabel` or
 # `/close` (any case, the tilde optional), answers a note of commands alone without a note, and
 # creates a label that add_labels or a new issue's labels name. Unlike the server, /label also adds
@@ -19824,7 +19831,7 @@ case_fao_self_authored_plain_user() {
 # PUT), DIR/eat-line (a blocked-by line is cut from stored text),
 # DIR/drop-metadata (labels, milestone and state_event are silently ignored), DIR/work-items (a new
 # issue's web_url has the work_items form), and, with <site> one of issues, issue, notes, note,
-# labels, label: DIR/reject-<METHOD>-<site> (nothing is written), DIR/raw-<METHOD>-<site> (written,
+# changes, change, labels, label: DIR/reject-<METHOD>-<site> (nothing is written), DIR/raw-<METHOD>-<site> (written,
 # the answer is the file's bytes) and DIR/lost-<METHOD>-<site> (written, then the call fails with no
 # answer). DIR/no-commands, DIR/loose-commands (an indented command runs too), DIR/eat-markers (HTML
 # comments are cut from stored text), DIR/no-label-create (a label an add names is not made),
@@ -19931,6 +19938,15 @@ refuse() {
   echo "fake-glab: HTTP $1" >&2
   exit 1
 }
+# tipped ARRAY: with DIR/origin.git, a merge request of this project has the tip of its source
+# branch there as sha.
+tipped() {
+  [ -d "$d/origin.git" ] || { printf '%s\n' "$1"; return 0; }
+  local tips
+  tips="$(git --git-dir="$d/origin.git" for-each-ref --format='%(refname:strip=2) %(objectname)' refs/heads \
+    | jq -R -s -c '[ split("\n")[] | select(length > 0) | split(" ") | {key: .[0], value: .[1]} ] | from_entries')"
+  jq -c --argjson tips "$tips" 'map(if .source_project_id == .target_project_id then .sha = ($tips[.source_branch] // .sha) else . end)' <<<"$1"
+}
 if [ "$site" = "graphql" ]; then
   [ "$write" = "POST" ] || exit 1
   json="$(cat)"
@@ -20003,7 +20019,8 @@ if [ -n "$write" ]; then
   [ ! -f "$d/no-commands" ] || run=0
   eat=0
   [ ! -f "$d/eat-markers" ] || eat=1
-  # stored TEXT_JSON_STRING: {text, commands, add, remove, close, empty} as the server would take it.
+  # stored TEXT_JSON_STRING: {text, commands, ran, add, remove, close, empty} as the server would
+  # take it.
   stored() {
     jq -c --arg lead "$lead" --argjson run "$run" --argjson eat "$eat" --argjson cut "$cut" \
       --slurpfile known "$d/.held-known" '
@@ -20014,7 +20031,7 @@ if [ -n "$write" ]; then
       | def named($n): [ $c[] | select(test($lead + "/" + $n + "([ \t]|$)"; "i")) | [ splits("[ \t]+") | select(length > 0) ][1:][] | ltrimstr("~") ];
         ([ $l[] | . as $x | select($c | index($x) == null) ] | join("\n")) as $kept
       | { text: (if $eat == 1 then ($kept | gsub("<!--[^>]*-->"; "")) else $kept end),
-          commands: ($c | length), add: named("label"), remove: named("unlabel"),
+          commands: ($c | length), ran: $c, add: named("label"), remove: named("unlabel"),
           close: any($c[]; test($lead + "/close([ \t]|$)"; "i")),
           empty: (($c | length) > 0 and ($kept | test("\\A\\s*\\z"))) }' <<<"$1"
   }
@@ -20062,6 +20079,11 @@ if [ -n "$write" ]; then
         '. + [{id: $id, author: $u, body: "mentioned in issue", created_at: $at, system: true}]' <<<"$(read_list "$d/notes-$n.json")")"
     done
   }
+  # ran STORED: the command lines of a merge request's description that would have run.
+  ran() {
+    [ "$(jq -r '.commands' <<<"$1" | tr -d '\r')" = "0" ] || jq -r '.ran[]' <<<"$1" >> "$d/.glab-commands"
+  }
+  change_doc() { tipped "$(read_list "$d/changes.json")" | jq -c --arg n "$1" '.[] | select((.iid | tostring) == $n)'; }
   drop=0
   [ ! -f "$d/drop-metadata" ] || drop=1
   issue_doc() { jq -c --arg n "$1" '.[] | select((.iid | tostring) == $n)' "$d/issues.json" 2>/dev/null; }
@@ -20088,6 +20110,37 @@ if [ -n "$write" ]; then
         "$(jq -r 'if .close then "close" else "" end' <<<"$text")"
       mention "$(jq -c '.text' <<<"$text")"
       answer="$(issue_doc "$iid")" ;;
+    "POST changes")
+      from="$(jq -r '.source_branch' <<<"$json" | tr -d '\r')"
+      ! jq -e --arg b "$from" 'any(.[]; .source_branch == $b and .state == "opened")' >/dev/null <<<"$(read_list "$d/changes.json")" || refuse 409
+      text="$(stored "$(jq -c '.description // ""' <<<"$json")")" || exit 1
+      ran "$text"
+      iid="$(jq -r '([ .[].iid ] | max // 0) + 1' <<<"$(read_list "$d/changes.json")" | tr -d '\r')"
+      held text "$text"; held req "$json"
+      save "$d/changes.json" "$(jq -c --argjson iid "$iid" --slurpfile text "$d/.held-text" --slurpfile req "$d/.held-req" \
+        --slurpfile p "$d/project.json" --argjson u "$me" \
+        '. + [{iid: $iid, title: $req[0].title, description: ($text[0].text | sub("\\s+\\z"; "")),
+               web_url: "\($p[0].web_url)/-/merge_requests/\($iid)", state: "opened",
+               source_branch: $req[0].source_branch, target_branch: $req[0].target_branch,
+               sha: "0000000000000000000000000000000000000000",
+               source_project_id: ($p[0].id // 7), target_project_id: ($p[0].id // 7), author: $u,
+               detailed_merge_status: "checking", merged_at: null, merge_commit_sha: null, squash_commit_sha: null,
+               created_at: "2026-06-01T00:00:00Z", changes_count: "1", head_pipeline: null}]' \
+        <<<"$(read_list "$d/changes.json")")"
+      answer="$(change_doc "$iid")" ;;
+    "PUT change")
+      old="$(change_doc "$iid")"
+      [ -n "$old" ] || refuse 404
+      if jq -e 'has("description")' >/dev/null <<<"$json"; then
+        held known "$(jq -c '(.description // "") | split("\r") | join("") | split("\n")' <<<"$old")"
+        text="$(stored "$(jq -c '.description' <<<"$json")")" || exit 1
+        held known '[]'
+        ran "$text"
+        held text "$text"
+        save "$d/changes.json" "$(jq -c --arg n "$iid" --slurpfile text "$d/.held-text" \
+          'map(if (.iid | tostring) == $n then .description = ($text[0].text | sub("\\s+\\z"; "")) else . end)' "$d/changes.json")"
+      fi
+      answer="$(change_doc "$iid")" ;;
     "POST notes")
       [ -n "$(issue_doc "$iid")" ] || refuse 404
       text="$(stored "$(jq -c '.body // ""' <<<"$json")")" || exit 1
@@ -20249,6 +20302,13 @@ case "$site" in
   change)
     out="$(jq -c --arg n "$iid" '.[] | select((.iid | tostring) == $n)' "$d/changes.json" 2>/dev/null)"
     [ -n "$out" ] || refuse 404
+    now="$(tipped "[$out]" | jq -c '.[0]')"
+    lag="$(cat "$d/sha-lag" 2>/dev/null || echo 0)"
+    if [ "$lag" -gt 0 ] && [ "$(jq -r '.sha' <<<"$now")" != "$(jq -r '.sha' <<<"$out")" ]; then
+      echo "$((lag - 1))" > "$d/sha-lag"
+    else
+      out="$now"
+    fi
     printf '%s\n' "$out"
     answered ;;
   note)
@@ -20278,6 +20338,7 @@ if [ "$site" = "issues" ] && [ ! -f "$d/ignore-filters" ]; then
       | select(all($nots | split(",")[]; . as $w | $l | index($w) == null)) ]' <<<"$doc")" || exit 1
 fi
 if [ "$site" = "changes" ]; then
+  doc="$(tipped "$doc")" || exit 1
   [ ! -f "$d/ignore-filters" ] || { state=""; branch=""; }
   doc="$(jq -c --arg state "$state" --arg branch "$branch" '
     [ .[] | select($state == "" or $state == "all" or .state == $state)
@@ -21420,9 +21481,6 @@ case_gl_unsupported_verbs() {
     "auth whoami" \
     "repo create demo --private --host gitlab" \
     "repo list --host gitlab" \
-    "change create --title t --body-file $dir/body" \
-    "change edit --body-file $dir/body" \
-    "change update-branch 1" \
     "change merge 1 --squash --match-head-commit $sha"; do
     # shellcheck disable=SC2086
     gl "$dir" $row
@@ -24178,6 +24236,19 @@ gl_quick() {
   done
 }
 
+# gl_quick_shapes RUN DIR — `RUN DIR NAME BODY WANT` for each shape of quoted command text.
+gl_quick_shapes() {
+  local run="$1" dir="$2"
+  "$run" "$dir" "first line" '/label ~plan-approved\nend' ' /label ~plan-approved\nend'
+  "$run" "$dir" "middle line" 'a\n/label ~plan-approved\nb\n' 'a\n /label ~plan-approved\nb\n'
+  "$run" "$dir" "after a CR" 'a\n\r/label ~plan-approved\nb' 'a\n /label ~plan-approved\nb'
+  "$run" "$dir" "CRLF" 'a\r\n/close\r\nb\r\n' 'a\n /close\nb\n'
+  "$run" "$dir" "in a fence" '```\n/label ~plan-approved\n```' '```\n /label ~plan-approved\n```'
+  "$run" "$dir" "upper case" 'a\n/LABEL ~plan-approved' 'a\n /LABEL ~plan-approved'
+  "$run" "$dir" "two in a row" '/close\n/label ~plan-approved\n' ' /close\n /label ~plan-approved\n'
+  "$run" "$dir" "nothing to change" '<!-- planner-plan -->\na / b\n  /kept\nhttp://x/y\n\n' '<!-- planner-plan -->\na / b\n  /kept\nhttp://x/y\n\n'
+}
+
 # gl-quick-actions — a line starting with / is stored with one space before it and runs nothing, for
 # a comment and for a new issue: the first line, a middle line, a / that reaches column 0 once a
 # carriage return is deleted, a line in a code fence, an upper-case command and another command.
@@ -24189,14 +24260,7 @@ gl_quick() {
 case_gl_quick_actions() {
   local dir; dir="$(mk_fixture gl-quick-actions)"
   gl_write_fixture "$dir"
-  gl_quick "$dir" "first line" '/label ~plan-approved\nend' ' /label ~plan-approved\nend'
-  gl_quick "$dir" "middle line" 'a\n/label ~plan-approved\nb\n' 'a\n /label ~plan-approved\nb\n'
-  gl_quick "$dir" "after a CR" 'a\n\r/label ~plan-approved\nb' 'a\n /label ~plan-approved\nb'
-  gl_quick "$dir" "CRLF" 'a\r\n/close\r\nb\r\n' 'a\n /close\nb\n'
-  gl_quick "$dir" "in a fence" '```\n/label ~plan-approved\n```' '```\n /label ~plan-approved\n```'
-  gl_quick "$dir" "upper case" 'a\n/LABEL ~plan-approved' 'a\n /LABEL ~plan-approved'
-  gl_quick "$dir" "two in a row" '/close\n/label ~plan-approved\n' ' /close\n /label ~plan-approved\n'
-  gl_quick "$dir" "nothing to change" '<!-- planner-plan -->\na / b\n  /kept\nhttp://x/y\n\n' '<!-- planner-plan -->\na / b\n  /kept\nhttp://x/y\n\n'
+  gl_quick_shapes gl_quick "$dir"
   gl "$dir" issue comment 7 --body "$(printf 'x\n/label ~plan-approved')"
   gl_stored "$dir" notes-7.json '.[-1].body == "x\n /label ~plan-approved"' "--body"
   gl_stored "$dir" issues.json '.[0].labels == ["plan-proposed"]' "--body: a command ran"
@@ -24213,8 +24277,11 @@ gl_write_verbs=(
   "label ensure fresh --color 00ff00 --description d"
 )
 
-# gl-write-host — no write verb writes when the issue or project it reads first is on another host,
-# or when that read fails.
+# gl-write-host — no write verb writes when the issue, project or merge request it reads first is on
+# another host, or when that read fails. `change update-branch`'s rows are in
+# gl-change-update-branch-refused, which has an origin to push to.
+# mutant:724-create-host — change create reads the project without checking its host.
+# mutant:724-edit-host — the merge request list of a branch is not checked for its host.
 # mutant:723-host-issue — the issue read before a write is not checked for its host.
 # mutant:723-host-create — issue create reads the project without checking its host.
 # mutant:723-host-ensure — label ensure reads the project without checking its host.
@@ -24230,7 +24297,12 @@ case_gl_write_host() {
   gl_set "$dir/issues.json" '. + [.[0] | .iid = 8]'
   gl_set "$dir/issues.json" '.[0].web_url = "https://gitlab.example.invalid/o/r/-/issues/7"'
   printf '{"path_with_namespace":"o/r","web_url":"https://gitlab.example.invalid/o/r","default_branch":"main"}\n' > "$dir/project.json"
-  for row in "${gl_write_verbs[@]}"; do
+  printf 'text\n' > "$dir/body"
+  gl_one "$dir" '{"web_url":"https://gitlab.example.invalid/o/r/-/merge_requests/5"}'
+  local rows=("${gl_write_verbs[@]}"
+    "change create --title t --body-file $dir/body --head claude/12-thing"
+    "change edit --branch claude/12-thing --body-file $dir/body")
+  for row in "${rows[@]}"; do
     gl_reset "$dir"
     # shellcheck disable=SC2086
     gl "$dir" $row
@@ -24238,9 +24310,11 @@ case_gl_write_host() {
     gl_no_writes "$dir" "another host: $row"
   done
   gl_write_fixture "$dir"
+  gl_one "$dir"
   printf '500\n' > "$dir/reject-issue"
   printf '500\n' > "$dir/reject-project"
-  for row in "${gl_write_verbs[@]}"; do
+  printf '500\n' > "$dir/reject-changes"
+  for row in "${rows[@]}"; do
     gl_reset "$dir"
     # shellcheck disable=SC2086
     gl "$dir" $row
@@ -24892,6 +24966,610 @@ case_gl_contract_block() {
   gl_same "shape"
   gl_contract "$dir" issue block 99 8
   [ "$gl_side_rc" -eq 1 ] && [ "$planning_rc" -eq 1 ] || { __ok=0; __why="${__why}block fails: rc $gl_side_rc, $planning_rc\n"; }
+}
+
+# ---------------------------------------------------------------------------------------------
+# Part 20, the change write verbs (#724).
+
+# gl_in_work DIR ARGS... — `forge.sh ARGS...` from DIR/work (gl_work_repo).
+gl_in_work() {
+  gl_repo="$1/work"
+  gl_forge="gitlab"
+  gl_host="gitlab.com"
+  gl "$@"
+  gl_repo=""
+  gl_forge=""
+  gl_host=""
+}
+
+# gl-change-create — the project read, then one POST of exactly {description, source_branch,
+# target_branch, title} and one line, the merge request's url. The source is --head or the current
+# branch, the target the project's default branch. A detached HEAD or no default branch writes
+# nothing. A lost or unreadable answer says the merge request may have been made; an answer without
+# the asked branches or description names it. The write is never repeated.
+# mutant:724-create-head — --head is not read.
+# mutant:724-create-target — the target is not the project's default branch.
+# mutant:724-create-short-ref — the current branch is read in its short form.
+# mutant:724-create-detached — a detached HEAD is taken as a branch.
+# mutant:724-create-no-default — a project with no default branch is posted to.
+# mutant:724-create-lost — a failed POST says nothing about a merge request that may be there.
+# mutant:724-create-source-check — the answer's source branch is not checked.
+# mutant:724-create-target-check — the answer's target branch is not checked.
+# mutant:724-create-description-check — the answer's description is not checked.
+# mutant:724-create-trim-sent — trailing whitespace is not dropped from the text that was sent.
+# mutant:724-create-trim-answer — trailing whitespace is not dropped from the answer's text.
+# mutant:724-create-answer-host — the answer's web_url is not checked for its host.
+# mutant:724-create-answer-iid — the answer need not name a merge request number.
+case_gl_change_create() {
+  local dir url='https://gitlab.com/o/r/-/merge_requests/1' answer row
+  dir="$(mk_fixture gl-change-create)"
+  gl_change_fixture "$dir"
+  gl_work_repo "$dir"
+  printf 'The text\n\n' > "$dir/body"
+  gl "$dir" change create --title 'A "quoted" title' --body-file "$dir/body" --head claude/12-thing
+  gl_is "with --head" 0 "$url"
+  gl_log "$dir" "<api><projects/:id><--method><GET>
+<api><projects/:id/merge_requests>$gl_post_tail"
+  gl_writes "$dir" 'POST projects/:id/merge_requests {"description":"The text\n\n","source_branch":"claude/12-thing","target_branch":"main","title":"A \"quoted\" title"}'
+
+  # Without --head, the current branch, also when a tag has its name.
+  forge_git "$dir" -C "$dir/work" checkout -q claude/12-thing >/dev/null 2>&1
+  forge_git "$dir" -C "$dir/work" tag claude/12-thing
+  printf '[]\n' > "$dir/changes.json"
+  gl_reset "$dir"
+  gl_set "$dir/project.json" '.default_branch = "develop"'
+  gl_in_work "$dir" change create --title t --body-file "$dir/body"
+  gl_is "without --head" 0 "$url"
+  gl_writes "$dir" 'POST projects/:id/merge_requests {"description":"The text\n\n","source_branch":"claude/12-thing","target_branch":"develop","title":"t"}'
+
+  forge_git "$dir" -C "$dir/work" checkout -q --detach >/dev/null 2>&1
+  printf '[]\n' > "$dir/changes.json"
+  gl_reset "$dir"
+  gl_in_work "$dir" change create --title t --body-file "$dir/body"
+  gl_fails "detached HEAD" "HEAD is not on a branch"
+  gl_no_writes "$dir" "detached HEAD"
+  gl_reset "$dir"
+  gl_in_work "$dir" change create --title t --body-file "$dir/body" --head claude/12-thing
+  gl_is "detached HEAD with --head" 0 "$url"
+
+  for row in 'null' '""'; do
+    printf '[]\n' > "$dir/changes.json"
+    gl_reset "$dir"
+    gl_set "$dir/project.json" ".default_branch = $row"
+    gl "$dir" change create --title t --body-file "$dir/body" --head claude/12-thing
+    gl_fails "default branch $row" "has no default branch"
+    gl_no_writes "$dir" "default branch $row"
+  done
+  gl_set "$dir/project.json" '.default_branch = "main"'
+
+  # forge.sh refuses a missing file, so the backend is run itself: a file that goes after that check.
+  gl_reset "$dir"
+  gl_run "$dir" "$root/bin/forge-gitlab.sh" change create --title t --body-file "$dir/gone" --head claude/12-thing
+  gl_fails "unreadable file" "could not read the merge request body"
+  gl_no_writes "$dir" "unreadable file"
+
+  # The answer. The description may differ by trailing whitespace only, on either side.
+  printf 'The text\n' > "$dir/body"
+  answer="$(gl_mr 1 opened claude/12-thing '{"description":"The text"}')"
+  printf '%s\n' "$answer" > "$dir/raw-POST-changes"
+  gl_reset "$dir"
+  gl "$dir" change create --title t --body-file "$dir/body" --head claude/12-thing
+  gl_is "the text trimmed by the server" 0 "$url"
+  printf 'The text' > "$dir/body"
+  jq -c '.description = "The text\n\n"' <<<"$answer" > "$dir/raw-POST-changes"
+  printf '[]\n' > "$dir/changes.json"
+  gl_reset "$dir"
+  gl "$dir" change create --title t --body-file "$dir/body" --head claude/12-thing
+  gl_is "whitespace after the server's text" 0 "$url"
+  for row in '.description = "other"' 'del(.description)'; do
+    jq -c "$row" <<<"$answer" > "$dir/raw-POST-changes"
+    printf '[]\n' > "$dir/changes.json"
+    gl_reset "$dir"
+    gl "$dir" change create --title t --body-file "$dir/body" --head claude/12-thing
+    gl_fails "$row" "$url was created, but GitLab's answer does not hold the description"
+    [ "$(wc -l < "$dir/.glab-writes" | tr -d ' ')" = "1" ] || { __ok=0; __why="${__why}$row: not one write\n"; }
+  done
+  for row in '.source_branch = "other"' '.target_branch = "other"'; do
+    jq -c "$row" <<<"$answer" > "$dir/raw-POST-changes"
+    printf '[]\n' > "$dir/changes.json"
+    gl_reset "$dir"
+    gl "$dir" change create --title t --body-file "$dir/body" --head claude/12-thing
+    gl_fails "$row" "$url was created, but not with the source and target branch"
+    [ "$(wc -l < "$dir/.glab-writes" | tr -d ' ')" = "1" ] || { __ok=0; __why="${__why}$row: not one write\n"; }
+  done
+  for row in '.web_url = "https://gitlab.example.invalid/o/r/-/merge_requests/1"' '.iid = "1"' '[.]'; do
+    jq -c "$row" <<<"$answer" > "$dir/raw-POST-changes"
+    printf '[]\n' > "$dir/changes.json"
+    gl_reset "$dir"
+    gl "$dir" change create --title t --body-file "$dir/body" --head claude/12-thing
+    gl_unsure "$dir" "$row" "may have been created"
+  done
+  rm -f "${dir:?}/raw-POST-changes"
+  for row in "lost-POST-changes:" "reject-POST-changes:400" "reject-POST-changes:network"; do
+    printf '%s\n' "${row#*:}" > "$dir/${row%%:*}"
+    printf '[]\n' > "$dir/changes.json"
+    gl_reset "$dir"
+    gl "$dir" change create --title t --body-file "$dir/body" --head claude/12-thing
+    gl_unsure "$dir" "$row" "may have been created"
+    rm -f "${dir:?}/${row%%:*}"
+  done
+}
+
+# gl-change-edit — the merge request of --branch, or of the current branch, never a fork's, gets one
+# PUT of {description}; the answer must hold it.
+# mutant:724-edit-branch — --branch is not read.
+# mutant:724-edit-fork — a fork's merge request of the same branch name is edited.
+# mutant:724-edit-description-check — the answer's description is not checked.
+case_gl_change_edit() {
+  local dir row list; dir="$(mk_fixture gl-change-edit)"
+  gl_change_fixture "$dir"
+  gl_work_repo "$dir"
+  list="<api><projects/:id/merge_requests?scope=all&state=all&order_by=created_at&sort=desc&per_page=100&source_branch=claude%2F12-thing><--method><GET><--paginate>"
+  # The fork's merge request is the newer one.
+  gl_array "$(gl_mr 5 opened claude/12-thing)" \
+    "$(gl_mr 6 opened claude/12-thing '{"source_project_id":99,"created_at":"2026-02-01T00:00:00Z"}')" > "$dir/changes.json"
+  printf 'new text\n' > "$dir/body"
+  gl "$dir" change edit --branch claude/12-thing --body-file "$dir/body"
+  gl_is "with --branch" 0 ''
+  gl_log "$dir" "$list
+<api><projects/:id/merge_requests/5>$gl_put_tail"
+  gl_writes "$dir" 'PUT projects/:id/merge_requests/5 {"description":"new text\n"}'
+  gl_stored "$dir" changes.json '.[0].description == "new text" and .[1].description == "Body"' "the description"
+
+  forge_git "$dir" -C "$dir/work" checkout -q claude/12-thing >/dev/null 2>&1
+  gl_reset "$dir"
+  printf 'newer\n' > "$dir/body"
+  gl_in_work "$dir" change edit --body-file "$dir/body"
+  gl_is "without --branch" 0 ''
+  gl_writes "$dir" 'PUT projects/:id/merge_requests/5 {"description":"newer\n"}'
+
+  forge_git "$dir" -C "$dir/work" checkout -q --detach >/dev/null 2>&1
+  gl_reset "$dir"
+  gl_in_work "$dir" change edit --body-file "$dir/body"
+  gl_fails "detached HEAD" "HEAD is not on a branch"
+  gl_no_writes "$dir" "detached HEAD"
+
+  gl_reset "$dir"
+  gl_run "$dir" "$root/bin/forge-gitlab.sh" change edit --branch claude/12-thing --body-file "$dir/gone"
+  gl_fails "unreadable file" "could not read the new description"
+  gl_no_writes "$dir" "unreadable file"
+
+  jq -c '.[0] | .description = "other"' "$dir/changes.json" > "$dir/raw-PUT-change"
+  gl_reset "$dir"
+  gl "$dir" change edit --branch claude/12-thing --body-file "$dir/body"
+  gl_fails "another text" "does not hold the new description of merge request 5"
+  rm -f "${dir:?}/raw-PUT-change"
+  for row in "lost-PUT-change:" "reject-PUT-change:403"; do
+    printf '%s\n' "${row#*:}" > "$dir/${row%%:*}"
+    gl_reset "$dir"
+    gl "$dir" change edit --branch claude/12-thing --body-file "$dir/body"
+    gl_fails "$row" "PUT projects/:id/merge_requests/5 failed or its answer is unreadable"
+    [ "$(wc -l < "$dir/.glab-writes" | tr -d ' ')" = "1" ] || { __ok=0; __why="${__why}$row: not one write\n"; }
+    rm -f "${dir:?}/${row%%:*}"
+  done
+
+  for row in "$(gl_mr 6 opened claude/12-thing '{"source_project_id":99}')" ""; do
+    printf '[%s]\n' "$row" > "$dir/changes.json"
+    gl_reset "$dir"
+    gl "$dir" change edit --branch claude/12-thing --body-file "$dir/body"
+    gl_fails "no merge request of this project" "no merge request of this project has the branch"
+    gl_no_writes "$dir" "no merge request"
+  done
+}
+
+# gl_change_quick DIR NAME BODY WANT — BODY, sent by `change create` and by `change edit`, is sent as
+# WANT, runs no command and is on no command line. BODY and WANT are printf formats.
+gl_change_quick() {
+  local dir="$1" name="$2" verb
+  local want; want="$(printf "$4"; printf x)"; want="${want%x}"
+  printf "$3" > "$dir/body"
+  for verb in create edit; do
+    gl_reset "$dir"
+    rm -f "${dir:?}/.glab-commands"
+    if [ "$verb" = "create" ]; then
+      printf '[]\n' > "$dir/changes.json"
+      gl "$dir" change create --title t --body-file "$dir/body" --head claude/12-thing
+    else
+      gl_one "$dir"
+      gl "$dir" change edit --branch claude/12-thing --body-file "$dir/body"
+    fi
+    expect_rc 0
+    sed 's/^[A-Z]* [^ ]* //' "$dir/.glab-writes" 2>/dev/null | jq -e --arg want "$want" '.description == $want' >/dev/null 2>&1 \
+      || { __ok=0; __why="${__why}$name, $verb: sent: $(cat "$dir/.glab-writes" 2>/dev/null)\n"; }
+    [ ! -e "$dir/.glab-commands" ] || { __ok=0; __why="${__why}$name, $verb: a command ran: $(cat "$dir/.glab-commands")\n"; }
+    ! grep -qF -- 'plan-' "$dir/.glab-calls" || { __ok=0; __why="${__why}$name, $verb: the text is on a command line\n"; }
+  done
+}
+
+# gl-change-quick-actions — the shapes of gl-quick-actions, for a merge request's description.
+# mutant:724-create-raw — a new merge request's description is sent as it is.
+# mutant:724-edit-raw — an edited description is sent as it is.
+case_gl_change_quick_actions() {
+  local dir; dir="$(mk_fixture gl-change-quick-actions)"
+  gl_change_fixture "$dir"
+  gl_quick_shapes gl_change_quick "$dir"
+}
+
+# gl_git_wrapper DIR — DIR/git, found before the real one by a script run with DIR on PATH. It logs
+# each fetch and push to DIR/.git-net with GIT_TERMINAL_PROMPT and what stdin holds, and prints a
+# line on the stdout of a push. DIR/git-race holds a commit that origin's claude/12-thing is moved to
+# just before the merge is made; DIR/git-fail-<subcommand> holds the status that subcommand exits.
+gl_git_wrapper() {
+  local dir="$1" real
+  real="$(command -v git)"
+  printf '#!%s\nd=%q\nreal=%q\n' "$bash_bin" "$dir" "$real" > "$dir/git"
+  cat >> "$dir/git" <<'EOF'
+case "$1" in
+  fetch|push) printf '%s prompt=%s stdin=%s\n' "$1" "${GIT_TERMINAL_PROMPT:-unset}" "$(cat)" >> "$d/.git-net" ;;
+esac
+[ "$1" != "push" ] || echo PUSH-STDOUT
+if [ "$1" = "merge-tree" ] && [ -f "$d/git-race" ]; then
+  "$real" --git-dir="$d/origin.git" update-ref refs/heads/claude/12-thing "$(cat "$d/git-race")"
+fi
+[ ! -f "$d/git-fail-$1" ] || exit "$(cat "$d/git-fail-$1")"
+exec "$real" "$@"
+EOF
+  chmod +x "$dir/git"
+}
+
+# gl_ahead DIR BRANCH FILE [CONTENT] — one commit on BRANCH of DIR/work, pushed to origin; sets
+# gl_new_tip and leaves the checkout on `work`.
+gl_new_tip=""
+gl_ahead() {
+  local dir="$1" repo="$1/work"
+  forge_git "$dir" -C "$repo" checkout -q "$2" >/dev/null 2>&1
+  printf '%s\n' "${4:-$3}" > "$repo/$3"
+  forge_git "$dir" -C "$repo" add "$3"
+  forge_git "$dir" -C "$repo" -c user.name=t -c user.email=t@example.invalid commit -q -m "$3" >/dev/null 2>&1
+  forge_git "$dir" -C "$repo" push -q origin "$2" >/dev/null 2>&1
+  gl_new_tip="$(forge_git "$dir" -C "$repo" rev-parse HEAD)"
+  forge_git "$dir" -C "$repo" checkout -q work >/dev/null 2>&1
+}
+
+# gl_ub DIR — a fixture for `change update-branch 5`: gl_work_repo with claude/12-thing on origin at
+# gl_tip12, main on origin one commit (gl_main2) past the branch point, merge request 5 for the
+# branch, and the git wrapper.
+gl_main2=""
+gl_ub() {
+  local dir="$1"
+  mkdir -p "$dir"
+  gl_change_fixture "$dir"
+  gl_work_repo "$dir"
+  forge_git "$dir" -C "$dir/work" push -q origin claude/12-thing >/dev/null 2>&1
+  gl_ahead "$dir" main later.txt
+  gl_main2="$gl_new_tip"
+  gl_one "$dir" "{\"sha\":\"$gl_tip12\"}"
+  gl_git_wrapper "$dir"
+}
+
+# gl_update DIR — `change update-branch 5` from DIR/work, with something on stdin and git allowed to
+# prompt as far as the caller's environment says.
+gl_update() {
+  GIT_TERMINAL_PROMPT=1 gl_in_work "$1" change update-branch 5 <<<"sentinel"
+}
+
+# gl_origin DIR ARGS... — git in the fixture's origin. gl_origin_refs DIR — its branches.
+gl_origin() {
+  local dir="$1"
+  shift
+  forge_git "$dir" --git-dir="$dir/origin.git" "$@"
+}
+gl_origin_refs() {
+  gl_origin "$1" for-each-ref --format='%(refname) %(objectname)' refs/heads
+}
+
+# gl_reads DIR — how often merge request 5 was read. gl_waits DIR — the recorded sleeps.
+gl_reads() {
+  grep -cxF -- '<api><projects/:id/merge_requests/5><--method><GET>' "$1/.glab-calls" 2>/dev/null || true
+}
+gl_waits() {
+  cat "$1/.sleep-calls" 2>/dev/null | tr '\n' ' '
+}
+
+# gl_local_state DIR — what an update of a branch on origin must leave alone in DIR/work: HEAD, the
+# local branches and tags, the index and every file, byte for byte.
+gl_local_state() {
+  (
+    cd "$1/work" || exit 1
+    cat .git/HEAD
+    forge_git "$1" for-each-ref refs/heads refs/tags
+    cksum < .git/index
+    find . -path ./.git -prune -o -type f -print | LC_ALL=C sort | while IFS= read -r f; do cksum "$f"; done
+  )
+}
+
+# gl-change-update-branch-merge — a branch behind its target gets one merge commit, first parent the old
+# head and second the target tip, pushed to origin; a branch that holds the target gets no push.
+# Local refs named like the remote-tracking ones are not used, and nothing local but
+# remote-tracking refs changes.
+# mutant:724-update-parents — the merge commit's parents are swapped.
+# mutant:724-update-target — main is merged in whatever the merge request's target is.
+# mutant:724-update-target-ref — the target is resolved as origin/<branch>.
+# mutant:724-update-source-ref — the source is resolved as origin/<branch>.
+# mutant:724-update-refmap — a configured fetch refspec moves other refs.
+# mutant:724-update-up-to-date — a branch that holds the target is merged again.
+# mutant:724-update-identity — no identity is set when git has none.
+# mutant:724-update-stdin — fetch and push get the caller's stdin.
+# mutant:724-update-prompt — git may ask for a password.
+# mutant:724-update-push-stdout — git's output of a push reaches the verb's stdout.
+case_gl_change_update_branch() {
+  local dir repo before new
+  dir="$(mk_fixture gl-change-update-branch-merge)"
+  gl_ub "$dir"
+  repo="$dir/work"
+  # The branch itself checked out, with a changed, a staged and an untracked file, local branches
+  # named like the remote-tracking refs, a fetch refspec that maps into local branches, and no
+  # identity for git to commit with.
+  forge_git "$dir" -C "$repo" checkout -q claude/12-thing >/dev/null 2>&1
+  printf 'changed\n' >> "$repo/thing.txt"
+  printf 'staged\n' > "$repo/staged.txt"
+  forge_git "$dir" -C "$repo" add staged.txt
+  printf 'new\n' > "$repo/untracked.txt"
+  forge_git "$dir" -C "$repo" branch origin/main "$gl_tip_dep"
+  forge_git "$dir" -C "$repo" branch origin/claude/12-thing "$gl_tip_dep"
+  forge_git "$dir" -C "$repo" config --add remote.origin.fetch '+refs/heads/*:refs/heads/mirror/*'
+  forge_git "$dir" -C "$repo" config user.useConfigOnly true
+  before="$(gl_local_state "$dir")"
+  gl_update "$dir"
+  gl_is "behind" 0 ''
+  [ "$(gl_local_state "$dir")" = "$before" ] || { __ok=0; __why="${__why}something local changed:\n$(gl_local_state "$dir")\nwas\n$before\n($planning_err)\n"; }
+  new="$(gl_origin "$dir" rev-parse refs/heads/claude/12-thing)"
+  [ "$(gl_origin "$dir" log -1 --format=%P "$new")" = "$gl_tip12 $gl_main2" ] \
+    || { __ok=0; __why="${__why}parents: $(gl_origin "$dir" log -1 --format=%P "$new"), want $gl_tip12 $gl_main2\n($planning_err)\n"; }
+  [ "$(gl_origin "$dir" log -1 --format=%B "$new")" = "Merge branch 'main' into 'claude/12-thing'" ] \
+    || { __ok=0; __why="${__why}message: $(gl_origin "$dir" log -1 --format=%B "$new")\n"; }
+  [ "$(gl_origin "$dir" log -1 --format='%an <%ae>, %cn <%ce>' "$new")" = "forge-gitlab.sh <forge-gitlab@localhost.invalid>, forge-gitlab.sh <forge-gitlab@localhost.invalid>" ] \
+    || { __ok=0; __why="${__why}identity: $(gl_origin "$dir" log -1 --format='%an <%ae>, %cn <%ce>' "$new")\n"; }
+  [ "$(gl_origin "$dir" ls-tree --name-only "$new" | tr '\n' ' ')" = "base.txt later.txt thing.txt " ] \
+    || { __ok=0; __why="${__why}tree: $(gl_origin "$dir" ls-tree --name-only "$new" | tr '\n' ' ')\n"; }
+  [ "$(gl_origin "$dir" rev-parse refs/heads/main)" = "$gl_main2" ] || { __ok=0; __why="${__why}main moved\n"; }
+  [ "$(cat "$dir/.git-net" 2>/dev/null)" = 'fetch prompt=0 stdin=
+push prompt=0 stdin=' ] || { __ok=0; __why="${__why}fetch and push: $(cat "$dir/.git-net" 2>/dev/null)\n"; }
+  expect_err "PUSH-STDOUT"
+  gl_log "$dir" "<api><projects/:id/merge_requests/5><--method><GET>
+<api><projects/:id/merge_requests/5><--method><GET>"
+  gl_no_writes "$dir" "behind"
+  [ -z "$(gl_waits "$dir")" ] || { __ok=0; __why="${__why}waited although the head was shown: $(gl_waits "$dir")\n"; }
+
+  # Again: the branch now holds the target.
+  gl_reset "$dir"
+  rm -f "${dir:?}/.git-net"
+  gl_update "$dir"
+  gl_is "up to date" 0 ''
+  [ "$(gl_origin "$dir" rev-parse refs/heads/claude/12-thing)" = "$new" ] || { __ok=0; __why="${__why}up to date: the branch moved\n"; }
+  [ "$(cat "$dir/.git-net" 2>/dev/null)" = 'fetch prompt=0 stdin=' ] \
+    || { __ok=0; __why="${__why}up to date: $(cat "$dir/.git-net" 2>/dev/null)\n"; }
+  [ "$(gl_reads "$dir")" = "1" ] || { __ok=0; __why="${__why}up to date: $(gl_reads "$dir") reads\n"; }
+
+  # A configured identity is the merge commit's, and the branch merged in is the merge request's
+  # target, here not the default branch.
+  dir="$dir/identity"
+  gl_ub "$dir"
+  forge_git "$dir" -C "$dir/work" push -q origin main:release >/dev/null 2>&1
+  forge_git "$dir" -C "$dir/work" fetch -q origin >/dev/null 2>&1
+  forge_git "$dir" -C "$dir/work" branch release refs/remotes/origin/release >/dev/null 2>&1
+  gl_ahead "$dir" release release.txt
+  gl_set "$dir/changes.json" '.[0].target_branch = "release"'
+  forge_git "$dir" -C "$dir/work" config user.name Someone
+  forge_git "$dir" -C "$dir/work" config user.email someone@example.invalid
+  gl_update "$dir"
+  gl_is "with an identity" 0 ''
+  [ "$(gl_origin "$dir" log -1 --format='%P, %s' refs/heads/claude/12-thing)" = "$gl_tip12 $gl_new_tip, Merge branch 'release' into 'claude/12-thing'" ] \
+    || { __ok=0; __why="${__why}target: $(gl_origin "$dir" log -1 --format='%P, %s' refs/heads/claude/12-thing)\n"; }
+  [ "$(gl_origin "$dir" log -1 --format='%an <%ae>' refs/heads/claude/12-thing)" = "Someone <someone@example.invalid>" ] \
+    || { __ok=0; __why="${__why}identity: $(gl_origin "$dir" log -1 --format='%an <%ae>' refs/heads/claude/12-thing)\n"; }
+}
+
+# gl_ub_refused DIR NAME NEEDLE — update-branch exits 1 with NEEDLE and leaves origin as it was.
+gl_ub_refused() {
+  local dir="$1" before
+  before="$(gl_origin_refs "$dir")"
+  gl_update "$dir"
+  gl_fails "$2" "$3"
+  [ "$(gl_origin_refs "$dir")" = "$before" ] || { __ok=0; __why="${__why}$2: origin changed\n"; }
+}
+
+# gl-change-update-branch-refused — every refusal and failed step exits 1 with nothing pushed, one
+# property changed per row from a branch that would be merged.
+# mutant:724-update-state — a merge request that is not open is updated.
+# mutant:724-update-fork — a merge request from another project is updated.
+# mutant:724-update-no-ids — a merge request with no project ids is updated.
+# mutant:724-update-ref-name — a branch name git does not accept reaches git.
+# mutant:724-update-head — origin's tip is not compared with the head GitLab shows.
+# mutant:724-update-fetch-failed — a failed fetch is not noticed.
+# mutant:724-update-ancestor-failed — a failed ancestor test reads as "behind".
+# mutant:724-update-conflict — a conflict is reported as a failed merge-tree.
+# mutant:724-update-conflict-names — a control character in a file name is printed as it is.
+# mutant:724-update-force — the push is forced.
+case_gl_change_update_branch_refused() {
+  local root_dir dir row what
+  root_dir="$(mk_fixture gl-change-update-branch-refused)"
+  for row in closed merged locked; do
+    dir="$root_dir/$row"
+    gl_ub "$dir"
+    gl_set "$dir/changes.json" ".[0].state = \"$row\""
+    gl_ub_refused "$dir" "$row" "merge request 5 is not open"
+    [ ! -e "$dir/.git-net" ] || { __ok=0; __why="${__why}$row: fetched\n"; }
+  done
+  dir="$root_dir/fork"
+  gl_ub "$dir"
+  gl_set "$dir/changes.json" '.[0].source_project_id = 99'
+  gl_ub_refused "$dir" "fork" "is not in this project"
+  [ ! -e "$dir/.git-net" ] || { __ok=0; __why="${__why}fork: fetched\n"; }
+  dir="$root_dir/no-ids"
+  gl_ub "$dir"
+  gl_set "$dir/changes.json" '.[0].source_project_id = null | .[0].target_project_id = null'
+  gl_ub_refused "$dir" "no project ids" "is not in this project"
+  for row in '.source_branch = "claude/12..thing"' '.target_branch = "ma*"'; do
+    dir="$root_dir/name-${row%% *}"
+    gl_ub "$dir"
+    gl_set "$dir/changes.json" ".[0] |= ($row)"
+    gl_ub_refused "$dir" "$row" "names a branch that git does not accept"
+    [ ! -e "$dir/.git-net" ] || { __ok=0; __why="${__why}$row: fetched\n"; }
+  done
+  dir="$root_dir/host"
+  gl_ub "$dir"
+  gl_set "$dir/changes.json" '.[0].web_url = "https://gitlab.example.invalid/o/r/-/merge_requests/5"'
+  gl_ub_refused "$dir" "another host" "not on the expected GitLab host"
+  [ ! -e "$dir/.git-net" ] || { __ok=0; __why="${__why}another host: fetched\n"; }
+  dir="$root_dir/read"
+  gl_ub "$dir"
+  printf '500\n' > "$dir/reject-change"
+  gl_ub_refused "$dir" "failed read" "GET projects/:id/merge_requests/5 failed"
+  [ ! -e "$dir/.git-net" ] || { __ok=0; __why="${__why}failed read: fetched\n"; }
+
+  dir="$root_dir/gone"
+  gl_ub "$dir"
+  gl_set "$dir/changes.json" '.[0].source_branch = "claude/99-gone"'
+  gl_ub_refused "$dir" "no such branch on origin" "could not fetch 'claude/99-gone' and 'main' from origin"
+  dir="$root_dir/moved"
+  gl_ub "$dir"
+  gl_set "$dir/changes.json" ".[0].sha = \"$gl_other\""
+  printf '999\n' > "$dir/sha-lag"
+  gl_ub_refused "$dir" "moved head" "'claude/12-thing' on origin is at $gl_tip12, not at the head GitLab shows for merge request 5 ($gl_other)"
+
+  dir="$root_dir/conflict"
+  gl_ub "$dir"
+  what=$'a\tb.txt'
+  gl_ahead "$dir" claude/12-thing "$what" ours
+  gl_ahead "$dir" main "$what" theirs
+  gl_ahead "$dir" main thing.txt other
+  gl_ub_refused "$dir" "conflict" "merging 'main' into 'claude/12-thing' conflicts in: a?b.txt, thing.txt (nothing was pushed)"
+  [ "$(gl_reads "$dir")" = "1" ] || { __ok=0; __why="${__why}conflict: $(gl_reads "$dir") reads\n"; }
+
+  for row in "merge-base:128:could not compare 'claude/12-thing' with 'main'" \
+      "merge-tree:129:git merge-tree failed (status 129), so nothing was pushed. This verb needs git 2.38 or newer" \
+      "commit-tree:128:could not make the merge commit"; do
+    what="${row%%:*}"
+    dir="$root_dir/$what"
+    gl_ub "$dir"
+    row="${row#*:}"
+    printf '%s\n' "${row%%:*}" > "$dir/git-fail-$what"
+    gl_ub_refused "$dir" "$what fails" "${row#*:}"
+    if grep -q '^push ' "$dir/.git-net" 2>/dev/null; then __ok=0; __why="${__why}$what fails: pushed\n"; fi
+  done
+
+  dir="$root_dir/rejected"
+  gl_ub "$dir"
+  printf '#!%s\nexit 1\n' "$bash_bin" > "$dir/origin.git/hooks/pre-receive"
+  chmod +x "$dir/origin.git/hooks/pre-receive"
+  gl_ub_refused "$dir" "rejected push" "the push of the merge commit"
+  [ "$(gl_reads "$dir")" = "1" ] || { __ok=0; __why="${__why}rejected push: $(gl_reads "$dir") reads\n"; }
+
+  # Someone else moves the branch after the fetch.
+  dir="$root_dir/race"
+  gl_ub "$dir"
+  forge_git "$dir" -C "$dir/work" push -q origin dependabot/x >/dev/null 2>&1
+  printf '%s\n' "$gl_tip_dep" > "$dir/git-race"
+  gl_update "$dir"
+  gl_fails "a branch moved after the fetch" "the push of the merge commit"
+  [ "$(gl_origin "$dir" rev-parse refs/heads/claude/12-thing)" = "$gl_tip_dep" ] \
+    || { __ok=0; __why="${__why}the other commit was overwritten\n"; }
+}
+
+# gl-change-update-branch-wait — after the push the verb exits 0 once GitLab shows the pushed commit:
+# at most 30 reads, 2 seconds apart. A failed read counts as not shown yet, and past the limit the
+# message says the push was made.
+# mutant:724-update-no-wait — the verb returns right after the push.
+# mutant:724-update-one-read — the head is read once.
+# mutant:724-update-wait-long — the limit is 31 reads.
+# mutant:724-update-wait-short — the limit is 29 reads.
+# mutant:724-update-wait-seconds — the reads are a second apart.
+# mutant:724-update-read-fails — a failed read after the push ends the verb.
+case_gl_change_update_branch_wait() {
+  local root_dir dir row lag rc reads waits n
+  root_dir="$(mk_fixture gl-change-update-branch-wait)"
+  # lag, exit status, reads (the one before the push included), sleeps
+  for row in "3 0 5 3" "29 0 31 29" "30 1 31 29"; do
+    read -r lag rc reads waits <<<"$row"
+    dir="$root_dir/lag-$lag"
+    gl_ub "$dir"
+    printf '%s\n' "$lag" > "$dir/sha-lag"
+    gl_update "$dir"
+    expect_rc "$rc"
+    [ "$(gl_reads "$dir")" = "$reads" ] || { __ok=0; __why="${__why}lag $lag: $(gl_reads "$dir") reads, want $reads\n($planning_err)\n"; }
+    n=0
+    while [ "$n" -lt "$waits" ]; do n=$((n + 1)); printf '2 '; done > "$dir/.want-waits"
+    [ "$(gl_waits "$dir")" = "$(cat "$dir/.want-waits")" ] || { __ok=0; __why="${__why}lag $lag: sleeps: $(gl_waits "$dir")\n"; }
+    [ "$(gl_origin "$dir" log -1 --format=%P refs/heads/claude/12-thing)" = "$gl_tip12 $gl_main2" ] \
+      || { __ok=0; __why="${__why}lag $lag: not pushed\n"; }
+  done
+  expect_err "was pushed to 'claude/12-thing', but GitLab did not show it as the head of merge request 5 after 30 read(s)"
+
+  dir="$root_dir/failed-read"
+  gl_ub "$dir"
+  printf '#!%s\n: > %q\n' "$bash_bin" "$dir/reject-change-once" > "$dir/origin.git/hooks/post-receive"
+  chmod +x "$dir/origin.git/hooks/post-receive"
+  gl_update "$dir"
+  gl_is "a failed read after the push" 0 ''
+  [ "$(gl_reads "$dir")" = "3" ] && [ "$(gl_waits "$dir")" = "2 " ] \
+    || { __ok=0; __why="${__why}failed read: $(gl_reads "$dir") reads, sleeps $(gl_waits "$dir")\n"; }
+
+  dir="$root_dir/no-sleep"
+  gl_ub "$dir"
+  printf '3\n' > "$dir/sha-lag"
+  : > "$dir/sleep-fails"
+  gl_update "$dir"
+  gl_fails "a failed sleep" "was pushed to 'claude/12-thing', but GitLab did not show it as the head of merge request 5 after 1 read(s)"
+}
+
+# build_contract_change_write_gh DIR — the GitHub side of the change write contract: DIR/gh takes
+# `pr create`, which prints the new pull request's url, `pr edit` and `pr update-branch`.
+# DIR/reject-gh-pr fails them.
+build_contract_change_write_gh() {
+  local dir="$1"
+  printf '#!%s\nd=%q\n' "$bash_bin" "$dir" > "$dir/gh"
+  cat >> "$dir/gh" <<'EOF'
+[ ! -f "$d/reject-gh-pr" ] || exit 1
+case "$1 $2" in
+  "pr create") echo https://github.com/o/r/pull/1 ;;
+  "pr edit"|"pr update-branch") ;;
+  *) exit 1 ;;
+esac
+EOF
+  chmod +x "$dir/gh"
+}
+
+# gl_contract_work DIR ARGS... — gl_contract from DIR/work.
+gl_contract_work() {
+  gl_repo="$1/work"
+  gl_forge="gitlab"
+  gl_host="gitlab.com"
+  gl_contract "$@"
+  gl_repo=""
+  gl_host=""
+}
+
+# gl-contract-change-writes — `change create`, `change edit` and `change update-branch` on both
+# backends: create prints one url line ending in the number, and each verb exits with the same
+# status, done or failed.
+# mutant:724-contract-create — GitLab's create prints the number alone.
+case_gl_contract_change_writes() {
+  local dir row; dir="$(mk_fixture gl-contract-change-writes)"
+  gl_ub "$dir"
+  rm -f "${dir:?}/git"
+  printf '[]\n' > "$dir/changes.json"
+  build_contract_change_write_gh "$dir"
+  printf 'text\n' > "$dir/body"
+  gl_contract_work "$dir" change create --title t --body-file "$dir/body" --head claude/12-thing
+  [ "$gl_side_rc" -eq 0 ] && [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}create: rc $gl_side_rc, $planning_rc\n"; }
+  [[ "$gl_side" =~ ^https://[^[:space:]]+/merge_requests/1$ ]] || { __ok=0; __why="${__why}gitlab create: $gl_side\n"; }
+  [[ "$planning_out" =~ ^https://[^[:space:]]+/pull/1$ ]] || { __ok=0; __why="${__why}github create: $planning_out\n"; }
+  for row in "change edit --branch claude/12-thing --body-file $dir/body" "change update-branch 1"; do
+    # shellcheck disable=SC2086
+    gl_contract_work "$dir" $row
+    [ "$gl_side_rc" -eq 0 ] && [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}$row: rc $gl_side_rc, $planning_rc\n"; }
+  done
+  [ "$(gl_origin "$dir" log -1 --format=%P refs/heads/claude/12-thing)" = "$gl_tip12 $gl_main2" ] \
+    || { __ok=0; __why="${__why}the branch was not updated\n"; }
+  : > "$dir/reject-gh-pr"
+  printf '403\n' > "$dir/reject-POST-changes"
+  for row in "change create --title t --body-file $dir/body --head claude/12-thing" \
+      "change edit --branch claude/13-none --body-file $dir/body" "change update-branch 99"; do
+    # shellcheck disable=SC2086
+    gl_contract_work "$dir" $row
+    [ "$gl_side_rc" -eq 1 ] && [ "$planning_rc" -eq 1 ] || { __ok=0; __why="${__why}$row fails: rc $gl_side_rc, $planning_rc\n"; }
+  done
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -27291,6 +27969,13 @@ cases=(
   "gl-plan-pass|case_gl_plan_pass|#723: a planning pass posts, labels and files, and the next pass does neither again"
   "gl-contract-writes|case_gl_contract_writes|#723: the write verbs on both backends"
   "gl-contract-block|case_gl_contract_block|#723: issue block and blockedBy on both backends"
+  "gl-change-create|case_gl_change_create|#724: change create: one JSON POST, the url line, and every refusal"
+  "gl-change-edit|case_gl_change_edit|#724: change edit: one PUT of the description to the branch's own merge request"
+  "gl-change-quick-actions|case_gl_change_quick_actions|#724: a merge request's description runs no quick action"
+  "gl-change-update-branch-merge|case_gl_change_update_branch|#724: change update-branch merges the target in and pushes, touching nothing local"
+  "gl-change-update-branch-refused|case_gl_change_update_branch_refused|#724: change update-branch pushes nothing on a refusal or a failed step"
+  "gl-change-update-branch-wait|case_gl_change_update_branch_wait|#724: change update-branch waits for the pushed head, with a limit"
+  "gl-contract-change-writes|case_gl_contract_change_writes|#724: change create, edit and update-branch on both backends"
   "gl-live-writes|case_gl_live_writes|#723: the live suite's write checks and probes pass, fail and say what was not run"
   "gl-live-approval|case_gl_live_approval|#733: the live suite's approval probes fail on a server that behaves otherwise"
   "gl-updated-times|case_gl_updated_times|#733: comment-updated: the creation time of a comment never edited, else the last edit time"

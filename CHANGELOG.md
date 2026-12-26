@@ -16,6 +16,12 @@ and fixture/case comments, or, for a migrated mutant, its `dev/mutants/*.json` r
 CLAUDE.md's Conventions). At release time, retitle the `##
 Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
+## Unreleased
+
+- #724: the experimental GitLab backend adds `change create`, `change edit` and `change update-branch`,
+  which merges the target branch in locally (git 2.38 or newer) and pushes it. Nothing can be built or
+  merged there yet, and none of the three has been run against a real GitLab. No consumer step.
+
 ## v3.11.0
 
 This release changes one rule for every repo and carries the first four parts of the experimental

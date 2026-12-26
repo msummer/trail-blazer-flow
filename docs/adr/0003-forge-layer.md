@@ -685,3 +685,37 @@ rights. Unmeasured, each with what follows if the assumption is wrong:
 | both editors keep the visible line | an edit in the page can lose the links, and a resumed kickoff sends them again |
 | on 16.0 too, a description update runs only command lines of the text it is sent | a command left in a body runs when `issue block` writes it |
 | `lock_version` is returned and honoured | a body edit made between the read and the write is overwritten |
+
+## Amendment 2026-12-26: the GitLab backend opens, edits and updates merge requests (#724)
+
+The first of three parts of #724 adds `change create`, `change edit` and `change update-branch` to the
+GitLab backend. `change merge` is not implemented yet, and the build path stays shut behind
+`BUILD_BACKENDS`. The calls and rules are in `docs/reference/forge.md`, under "The GitLab mapping";
+this amendment records where they settle or depart from the decisions above.
+
+**Decision 4, the number.** `change create` prints one line, the new merge request's URL, whose last
+path part is its number, as the GitHub backend's `gh` output does.
+
+**Decision 7, `change update-branch`.** The branch merged in is the merge request's own target branch,
+where decision 7 above says the default branch. For the harness's changes the two are the same. The
+merge is made with `git merge-tree --write-tree` (git 2.38 or newer) and `git commit-tree`, so no
+working-tree file, index or local branch changes, and is pushed without force. The verb then waits for
+GitLab to show the pushed commit as the head, at most 30 reads 2 seconds apart, because the caller
+reads the head next.
+
+**The push guard.** This is the one push a harness script makes itself. `hooks/push-guard.sh` judges
+Bash commands, so it does not see it. The destination is the merge request's source branch, and a
+protected branch is refused by the project's protection alone.
+
+**Quick actions.** A merge request's description runs them as a comment does, so `change create` and
+`change edit` send it through the same protection.
+
+**Probes.** **None of the three verbs has been run against a live GitLab.** Unmeasured, each with what
+follows if the assumption is wrong:
+
+| Assumption | If wrong |
+|---|---|
+| a token with `api` scope can push over HTTPS | `change update-branch` fails at the push, with nothing pushed |
+| a description is stored unchanged apart from trailing whitespace | `change create` and `change edit` exit 1 although the write was made |
+| the merge request read shows a pushed commit as `sha` within the wait | `change update-branch` exits 1 although the push was made |
+| the merge request POST answers with `iid`, `web_url`, both branches and the description | `change create` exits 1 although the merge request was made |

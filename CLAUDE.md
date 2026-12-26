@@ -208,7 +208,8 @@ choice (`HARNESS_FORGE`, the `## Forge` section's malformed tokens, the `origin`
 `gh` argument list each verb maps to, every rejected shape, and that a decoy `forge.sh` or backend
 on `PATH` never runs. Part 20 runs the real `bin/forge.sh` with the GitLab backend,
 `bin/forge-gitlab.sh`, against a fake `glab` that filters, pages and takes writes like the server:
-the read verbs, the issue and label write verbs with their protection against quick actions, who
+the read verbs, the issue, label and merge request write verbs with their protection against quick
+actions (`change update-branch` against a real repository with a bare origin), who
 counts as trusted and the failures that fail closed, the discovery scripts, the status script, the
 stop switch, the merge floor, label setup, a planning pass and the post-merge cleanup end to end,
 contract cases that run a verb on both backends (the full-auto milestone scope query among them,

@@ -9,8 +9,9 @@ The forge layer is the one place the harness talks to the code host
 instead of calling `gh` itself; `forge.sh` validates the call, chooses the backend, and runs that
 backend, `bin/forge-<name>.sh`, which turns the verb into calls to that host. There are two
 backends: GitHub (`bin/forge-github.sh`), which implements every verb, and GitLab
-(`bin/forge-gitlab.sh`), experimental, which implements some of the read verbs and the write verbs for
-issues and labels (see "The GitLab mapping").
+(`bin/forge-gitlab.sh`), experimental, which implements some of the read verbs, the write verbs for
+issues and labels, and `change create`, `change edit` and `change update-branch` (see "The GitLab
+mapping").
 Twelve scripts are on the layer:
 `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`, `bin/harness-status.sh`, the doctor,
 `bin/check-harness.sh`, the merge path, `bin/merge-floor.sh` and `bin/check-decision-record.sh`, the
@@ -152,7 +153,7 @@ the PATH (see "Own-directory resolution").
 | `change checks` | `<number>` then `--json <fields>` | the JSON array of the change's checks with the requested fields, or exactly `none` (one line, exit 0) when the change has no checks at all |
 | `change checks --text` | `<number> --text` | a text listing of the change's checks (GitHub: `gh`'s own), or exactly `none` as above |
 | `change checks --watch` | `--branch <branch> --watch` | waits until the checks finish. GitHub: `gh`'s own watch output, untouched; GitLab: the final listing. A change with no checks is not shown as `none`: it is a message with a non-zero status |
-| `change create` | `--title <text>` (non-empty), `--body-file <path>`, then optionally `--head <branch>`, in that order | the host's own output (for GitHub, the new pull request's url) |
+| `change create` | `--title <text>` (non-empty), `--body-file <path>`, then optionally `--head <branch>`, in that order | for GitHub, the host's own output (the new pull request's url); for GitLab, one line, the new merge request's url. The url's last path part is the change's number on both |
 | `change edit` | optionally `--branch <branch>`, then `--body-file <path>`: replaces the body of that change, or with no `--branch` of the current branch's | stdout is not part of the contract |
 | `change update-branch` | `<number>`: merges the base branch into the change's branch | stdout is not part of the contract |
 | `change merge` | `<number>`, one of `--squash`, `--merge` or `--rebase`, then `--match-head-commit <sha>` | stdout is not part of the contract. Refused while a settings file denies merging (see "`change merge` and the settings check") |
@@ -253,7 +254,7 @@ parse rejects rather than a clean list. On failure the combined text goes to std
 | 5 | `change merge` only, from `forge.sh` itself: the settings check refused. One stderr line, nothing on stdout, no backend run |
 | 6 | Not supported on this backend: the host has no counterpart the backend offers. One stderr line containing `is not supported on this backend`, nothing on stdout, no call. Only the GitLab backend exits it, for every `snapshot` verb and for `repo protection --rules` |
 | 127 | `auth check` only: the forge CLI is not installed (the backend says so on stderr). Every other verb leaves 127 to the backend's own status |
-| anything else | The backend's own status — for GitHub, `gh`'s (1, 2, 4 and 8 are all possible; `change checks` exits 8 while checks are pending); for GitLab, 1 for a failed or unreadable call, for a write whose label or milestone does not exist or whose answer does not show the change, for a branch with no merge request or no protection rule, for an `<owner/name>` that is not this directory's project, and for a failed or canceled check in `change checks --text` or `--watch`, and 8 for a pending one in `--text`. A caller treats any non-zero status of a verb as a failure, except that 8 from `change checks` means pending, and uses `forge.sh backend` to tell a missing backend from an outage |
+| anything else | The backend's own status — for GitHub, `gh`'s (1, 2, 4 and 8 are all possible; `change checks` exits 8 while checks are pending); for GitLab, 1 for a failed or unreadable call, for a write whose label or milestone does not exist or whose answer does not show the change, for a branch with no merge request or no protection rule, for a detached `HEAD` where a branch is needed or a project with no default branch, for a `change update-branch` whose merge request is closed, merged, from another project or not at the head on `origin`, that meets a conflict or a failed git step, or whose push GitLab does not show, for an `<owner/name>` that is not this directory's project, and for a failed or canceled check in `change checks --text` or `--watch`, and 8 for a pending one in `--text`. A caller treats any non-zero status of a verb as a failure, except that 8 from `change checks` means pending, and uses `forge.sh backend` to tell a missing backend from an outage |
 
 ## Backend choice
 
@@ -423,10 +424,12 @@ GitLab support is **experimental** (#684). `bin/forge-gitlab.sh` implements `aut
 `repo info`, `repo protection`, `issue list`, `issue view`, `issue authors`, `issue label-events`,
 `issue comment-updated`, `label list`, `milestone list`, `change list`, `change view`,
 `change checks`, `ci runs` and `ci run-log`, and the writes `issue create`, `issue comment`, `issue label-add`, `issue label-remove`,
-`issue block`, `issue close` and `label ensure`, with the arguments in "Verbs" (`issue ref` and `change ref` never
-reach it). It reaches GitLab only through `glab api`, so it relies on no default of a wrapped `glab`
-command: a read is `--method GET`, adding `--paginate` for a list read to the end, except the
-GraphQL query of `issue comment-updated`, which is a `POST`; a write is described under "Writes".
+`issue block`, `issue close`, `label ensure`, `change create`, `change edit` and
+`change update-branch`, with the arguments in "Verbs" (`issue ref` and `change ref` never
+reach it). `change merge` is not implemented. It reaches GitLab's API only through `glab api`, so it
+relies on no default of a wrapped `glab` command: a read is `--method GET`, adding `--paginate` for a
+list read to the end, except the GraphQL query of `issue comment-updated`, which is a `POST`; a write
+is described under "Writes", and `change update-branch` also uses `git` against `origin`.
 A GitLab change is a merge request, and its number is the merge request's `iid`.
 `:id` in a path is `glab`'s own placeholder for the project of the current directory. Each answer is
 built in full before anything is printed: a call that fails, or returns something the backend cannot
@@ -469,10 +472,11 @@ never 2; a missing `jq` or `glab` and a failing `--jq` filter exit 1 too.
 | `ci runs` | `projects/:id/pipelines?sha=<sha>&source=push&order_by=id&sort=desc&per_page=100` | yes |
 | `ci run-log <run-id>` | `projects/:id/pipelines/<run-id>/jobs?per_page=100`, then `projects/:id/jobs/<id>/trace` per failed job | the jobs |
 
-**Writes.** Each write verb reads the issue or the project first and checks its host, then sends one
-request, `glab api <path> --method POST|PUT --header 'Content-Type: application/json' --input -`, with
-the JSON on stdin, so no title, body or description is an argument of `glab`. It checks the answer
-before it reports success. No write is retried.
+**Writes.** Each write verb reads the issue, the project or the merge request first and checks its
+host, then sends one request, `glab api <path> --method POST|PUT --header 'Content-Type:
+application/json' --input -`, with the JSON on stdin, so no title, body or description is an
+argument of `glab`. It checks the answer before it reports success. No write is retried.
+`change update-branch` is the exception to the one request: it writes with `git push` (below).
 
 | Write verb | `glab api` calls, in order |
 |---|---|
@@ -482,6 +486,8 @@ before it reports success. No write is retried.
 | `issue label-remove` | GET the issue; PUT the issue with `remove_labels` |
 | `issue block` | GET the issue and each blocker; unless the line is right already, PUT the issue with `description`, and `lock_version` when the read gave one |
 | `issue close` | GET the issue; unless it is closed already, PUT the issue with `state_event: close` |
+| `change create` | GET `projects/:id`; POST `projects/:id/merge_requests` with `title`, `description`, `source_branch`, `target_branch` |
+| `change edit` | GET the branch's merge requests, as `change view --branch` does; PUT `projects/:id/merge_requests/<iid>` with `description` |
 | `label ensure` | GET `projects/:id` and the labels; POST `projects/:id/labels` for a new name, or PUT `projects/:id/labels/<id>` for the project's own label |
 
 - **A label must exist.** GitLab creates a label that an add names, so `issue label-add` and
@@ -491,13 +497,20 @@ before it reports success. No write is retried.
   its global `id`. No match exits 1 before any write. Group milestones are not matched.
 - **The answer is checked.** A request the server accepts while leaving out a requested label or
   milestone, keeping a removed label, leaving the issue open or not holding the blocked-by line exits 1. For `issue create` the message
-  names the issue that was created.
-- **A lost answer.** When the POST of `issue comment` or `issue create` fails, or its answer cannot be
-  read, the verb exits 1 with one line saying the write may have been made: look before repeating it.
+  names the issue that was created. The answer to `change create` must hold the source branch, the
+  target branch and the description that were sent (trailing whitespace apart), and the message names
+  the merge request that was made; the answer to `change edit` must hold the description.
+- **A lost answer.** When the POST of `issue comment`, `issue create` or `change create` fails, or its
+  answer cannot be read, the verb exits 1 with one line saying the write may have been made: look
+  before repeating it.
+- **Which merge request.** `change create` takes `--head`, or else the current branch, as the source
+  and the project's default branch as the target; a detached `HEAD` without `--head`, or a project
+  with no default branch, exits 1 with no write. `change edit` takes the merge request of `--branch`,
+  or else of the current branch, as `change view --branch` picks it, so never a fork's.
 - **Quick actions.** GitLab runs a line such as `/label ~plan-approved` in a description or a comment
   with the writer's rights, and the harness quotes other people's text. So every description and
-  comment is sent with its carriage returns deleted and one space before each line that starts with
-  `/`, inside code blocks too. Nothing else in the text is changed. Titles and label names are sent
+  comment, of an issue or a merge request, is sent with its carriage returns deleted and one space
+  before each line that starts with `/`, inside code blocks too. Nothing else in the text is changed. Titles and label names are sent
   as they are. `issue block` sends the whole description back, so a line that someone else wrote gets
   the space too.
 - **No approval text.** `issue comment` posts with the harness's token, and the harness quotes other
@@ -506,6 +519,29 @@ before it reports success. No write is retried.
   call. A word ends at whitespace, so `approves` and `approve,` are posted, and so is the word further
   into the text. This stops an approval posted through this verb only: a session that calls `glab` itself, or a GitLab
   Duo session posting under a person's name, is not stopped by it.
+
+**Updating a change's branch.** GitLab's API has no merge of the base into a merge request's branch,
+so `change update-branch <number>` makes that merge on this machine and pushes it:
+
+1. The merge request is read. It must be open and its source branch must be in this project.
+2. `git fetch` of its source and target branch from `origin`. The source tip there must be the merge
+   request's `sha`.
+3. When the target tip is already in the source branch, it exits 0 without a push.
+4. `git merge-tree --write-tree` and `git commit-tree` make one merge commit: first parent the old
+   head, second parent the target tip, message `Merge branch '<target>' into '<source>'`, under
+   git's own identity, or `forge-gitlab.sh` when git has none. A conflict exits 1 naming the files.
+5. `git push origin <commit>:refs/heads/<source>`, never forced.
+6. The merge request is read until its `sha` is that commit: at most 30 reads, 2 seconds apart, a
+   failed read counting as not shown yet. Past that it exits 1, saying the push was made.
+
+The branch merged in is the merge request's own target branch. A refusal, a conflict or a git step
+that fails before the push exits 1 with nothing pushed. No working-tree file, index or local branch
+changes; git gains objects and remote-tracking refs. It needs git 2.38 or newer and push access
+through `origin`. git cannot stop to ask for a password (`GIT_TERMINAL_PROMPT=0`, stdin closed); a
+prompt that `ssh` itself raises is not covered. The push is made by the script, so the plugin's push
+guard hook, which reads Bash commands, does not judge it: it goes to the merge request's source
+branch whatever that branch is called, and the project's branch protection is what refuses a push to
+a protected one.
 
 **The blocked-by line.** GitLab's blocking links are a paid feature, so `issue block` keeps the links
 of an issue in one line of its description:
@@ -532,8 +568,9 @@ that commit (`issue block` was not among them) and the probes Q1 to Q4 passed. B
 and at `0c04217`. At `0c04217` B2 passed and B3 failed, on the line
 `<!-- harness-blocked-by: 12,34 -->`: the rich text editor did not keep it (how it changed it is not
 known), so the line became the visible one above. **The visible line has not been probed**, and
-`issue block` has not been run against a live GitLab. No result of the probes A1 to A7 is recorded
-(ADR 0003 lists the results and the assumptions). GitLab 16.0 has not been tried.
+`issue block` has not been run against a live GitLab. Neither have `change create`, `change edit` or
+`change update-branch`. No result of the probes A1 to A7 is recorded (ADR 0003 lists the results and
+the assumptions). GitLab 16.0 has not been tried.
 
 **A comment's edit time.** `issue comment-updated` prints one time as UTC whole seconds with a `Z`:
 
@@ -698,8 +735,9 @@ refused** too: a label that vetoes or grants one can be renamed away or in witho
 planner approves nothing itself.
 
 **Approving a plan.** To approve, copy the plan comment's link, post a comment that holds only
-`approve <link>`, and add the `plan-approved` label. **A GitLab issue cannot be built yet**: there are
-no change verbs, so an approval that passes every check reads `build-not-supported`.
+`approve <link>`, and add the `plan-approved` label. **A GitLab issue cannot be built yet**: the build
+path is shut and `change merge` is not implemented, so an approval that passes every check reads
+`build-not-supported`.
 
 `plan-approved` queues the issue, and its newest addition must still be trusted (above). The proof is
 a comment by a user at Developer or above, later than the plan, whose whole text is `approve <link>`
@@ -862,9 +900,9 @@ would read a same-named project there, with a stranger as its Owner. So every pr
 `web_url`, and the `url` of the comment `issue comment-updated` reads, must be an `http(s)` URL on the expected host: the first non-empty of `GITLAB_HOST`,
 `GITLAB_URI` and `GITLAB_URL`, else the host of the `origin` remote, compared without scheme, user,
 port, path or case. A mismatch, or no expected host, exits 1 naming `GITLAB_HOST`. That covers the
-issue, merge request, run and job answers as well. No write is sent before an issue or project read
-has passed this check. A label carries no URL, so `label list`, `label ensure` and `issue create` read
-`projects/:id` on every call, as `milestone list` and `repo protection` do to check the path. An empty
+issue, merge request, run and job answers as well. No write is sent before an issue, project or merge
+request read has passed this check. A label carries no URL, so `label list`, `label ensure`, `issue
+create` and `change create` read `projects/:id` on every call, as `milestone list` and `repo protection` do to check the path. An empty
 list carries no URL, so `issue list`,
 `issue authors`, `change list`, `change view --branch`, `ci runs` and `ci run-log` then make one more
 read, of `projects/:id`, and fail when that project is on another host or cannot be read; without it,
