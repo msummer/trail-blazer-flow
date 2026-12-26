@@ -396,9 +396,9 @@ $ESCALATION_MARKER"
 # outside contributor's suggestion, a maintainer comments themselves.
 TRUSTED_ASSOCIATIONS="OWNER MEMBER COLLABORATOR"
 
-# BUILD_BACKENDS (#733) — the backends a covered plan can be built on. Elsewhere there is no change
-# verb to open a pull request with, so an otherwise covered plan reads build-not-supported.
-BUILD_BACKENDS="github"
+# BUILD_BACKENDS (#733) — the backends that have the change verbs, so a covered plan can be built.
+# On any other backend an otherwise covered plan reads build-not-supported.
+BUILD_BACKENDS="github gitlab"
 
 # APPROVAL_JQ_DEF (#733) — how a comment reads as a word about approval, off GitHub. trimmed cuts
 # outer whitespace as jq \s knows it, from each end with a leading-anchored match only: a
@@ -1137,7 +1137,7 @@ for n in $ready_numbers; do
   trusted_post_plan=$(printf '%s' "$trusted_post_plan" | jq -c --argjson quiet "$quiet" \
     '[ to_entries[] | select(($quiet[.key] | not) or .value.covered_by_approval_reason != null) | .value ]')
 
-  # #733 — the last check: everything above holds, but this backend cannot build yet.
+  # #733 — the last check: everything above holds, but the backend is not one that can build.
   if [ "$covers_plan" = "true" ]; then
     case " $BUILD_BACKENDS " in
       *" $FORGE_BACKEND "*) ;;

@@ -22,8 +22,15 @@
 # with `change merge`, and checks that the default branch gained one commit on its previous tip and
 # that the issue reads CLOSED and COMPLETED. git gets the token from a credential helper in the
 # suite's own git config. A merge request the token may not delete stays, merged. Without the
-# variable it prints that the case was not run. This case has NOT been run: no result of it is
-# recorded anywhere.
+# variable it prints that the case was not run.
+#
+# Result of that case (#724), at commit 3a3a818 on a local GitLab 19.7.0 (Free): a first run stopped
+# at two preconditions, the merge commit method and "Pipelines must succeed", and attempted no
+# merge. With both settings changed on the test project, every check passed: merge-method-ff,
+# merge-squash-allowed, merge-autoclose-on, merge-no-required-pipeline, merge-issue, merge-branch,
+# merge-change-create, merge-change-edit, merge-default-commit, merge-update-branch,
+# merge-stale-head-refused, merge-raw-stale-sha (the server's answer names 409),
+# merge-change-merge, merge-one-commit and merge-issue-closed.
 #
 # Through the verbs it posts a plan, edits it with a raw call, adds and removes a label and closes
 # the issue. Q1 sends a quick action in a raw note; Q2 sends the same line through `issue comment` and
@@ -38,19 +45,20 @@
 # Results (#723), on a local GitLab 19.7.0 (Free): Q1 to Q4 passed at commit 42ca009; B1 and B4
 # passed there and again at 0c04217; B2 passed and B3 failed at 0c04217. Those B probes tried the
 # line `<!-- harness-blocked-by: 12,34 -->`. After the rich text editor did not keep it (how it
-# changed the line is not known), the line became `Harness-blocked-by: 12,34`, on which B1 to B4 and
-# the `issue block` check have NOT been run: run them, B2 and B3 included, before merging a change
-# that relies on the line.
+# changed the line is not known), the line became `Harness-blocked-by: 12,34`. On that line, B1, B4
+# and the `issue block` check passed at fef4882, and B2 and B3 passed at 311d8bc; B2 and B3 were not
+# repeated later.
 #
-# Probes A1 to A6 (#733) have NOT been run either: no result of them is recorded anywhere. They try
-# the comment that approves a plan, `approve <plan comment url>`, on the plan issue, posted with raw
+# Probes A1 to A6 (#733) passed at fef4882 and again at 3a3a818, on a local GitLab 19.7.0 (Free),
+# with A6 then expecting build-not-supported. A6 as written now, expecting covered, has NOT been
+# run. They try the comment that approves a plan, `approve <plan comment url>`, on the plan issue, posted with raw
 # calls because `issue comment` does not post such a text. A1: a comment nobody touched, one holding
 # a link included, has no editor in GraphQL and `issue comment-updated` prints its creation time; it
 # also notes whether REST's updated_at equals created_at. A2: a reaction leaves no editor. A3: an
 # edit through the API sets an editor and a later edit time. A4: the approval reads back byte for
 # byte. A5: with a /label line below, only the approval is stored and the label is added. A6, on an
 # issue of its own: with plan-approved and an approval comment, find-implementation-work.sh reads
-# build-not-supported, and after the comment is deleted approval-comment-missing. It makes the label
+# covered, and after the comment is deleted approval-comment-missing. It makes the label
 # plan-approved when the project has none, and then tries to delete it.
 #
 # A7 is not scripted and has NOT been run: it needs a person in the page. On an issue with a plan,
@@ -60,13 +68,12 @@
 # Another stored form is reported as a near miss by find-implementation-work.sh, and then belongs in
 # the accepted lines.
 #
-# Probes E1 to E4 (#735) have NOT been run either: no result of them is recorded anywhere. They try
-# the system notes that the backend's contentEdits is built from, on an issue of its own, changed
+# Probes E1 to E4 (#735) passed at fef4882 and again at 3a3a818, on a local GitLab 19.7.0 (Free).
+# They try the system notes that the backend's contentEdits is built from, on an issue of its own, changed
 # with raw calls. E1: a label change lists nothing, and a description change is listed at once, with
 # the role of the token's user. E2: a title change is listed. E3: a change that ticks a checkbox and
 # edits other text is listed as a description change. E4: the system note of an edit cannot be
-# deleted, and the edit stays listed. E1 to E3 must pass before `gitlab` is added to BUILD_BACKENDS
-# in bin/find-implementation-work.sh.
+# deleted, and the edit stays listed.
 #
 # E5 is not scripted and has NOT been run: it needs a person with a second account. A Planner or a
 # Reporter edits the title and the description of an issue in the page, and
@@ -75,7 +82,8 @@
 # The merge request pipeline probe prints the head pipeline's kind as one of branch, merge-request,
 # merged-result, none or other; at 42ca009 it printed merge-request. Merged results pipelines are a
 # Premium feature, so a Free instance can only show branch, merge-request or none, and the merged
-# results path stays unmeasured. Nothing here has been tried on GitLab 16.0.
+# results path stays unmeasured. Nothing here has been tried on GitLab 16.0, or on any version other
+# than 19.7.0.
 #
 # Usage:
 #   TBF_LIVE_GITLAB_HOST=<host[:port]> TBF_LIVE_GITLAB_PROJECT=<group/project> \
@@ -678,11 +686,11 @@ approval_gate() {
   sleep 2
   send POST "projects/$enc/issues/$n/notes" "$(jq -n -c --arg b "approve $ref" '{body: $b}')" || return 1
   id="$(jq -r '.id | floor' "$work/sent" | tr -d '\r')" || return 1
-  gate_reads "$n" build-not-supported || return 1
+  gate_reads "$n" covered || return 1
   glab api "projects/$enc/issues/$n/notes/$id" --method DELETE </dev/null >"$work/put" || return 1
   gate_reads "$n" approval-comment-missing
 }
-check probe-a6-approval-gate "an approval did not read build-not-supported, or still counted after its comment was deleted: do not merge" approval_gate
+check probe-a6-approval-gate "an approval did not read covered, or still counted after its comment was deleted: do not merge" approval_gate
 
 # E1 to E4: the record of a title or description change (#735), on an issue of its own, changed with
 # raw calls. E5 needs a person in the page (see the header).

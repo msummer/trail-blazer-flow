@@ -177,7 +177,7 @@ the Free tier, GitLab 16.0 or later. It maps to the contract as follows.
 | `change update-branch` | The orchestrator merges the default branch into the change's branch with git and pushes. The rule against rebasing stays. After the push the merge status reads `unchecked` for a while, so the caller polls. | Decided (probe P4) |
 | `change checks`, `ci runs`, `ci run-log` | Head pipeline, its jobs, failed jobs' traces. Job states map to the bucket vocabulary. No pipeline is `none`. With "Pipelines must succeed" on, GitLab refuses to merge a change that has no pipeline, so the doctor checks that the project has a CI file. | Decided; mapping table in the reference |
 | `repo protection` | Protected branches (push and merge levels, force push) and "Pipelines must succeed". Paid rules are never required. | Decided |
-| `issue block` | Not blocking links. A line in the issue body that `forge.sh` writes and reads. | Decided 2026-12-26: a visible line, itself not yet probed |
+| `issue block` | Not blocking links. A line in the issue body that `forge.sh` writes and reads. | Decided 2026-12-26: a visible line. Probed since: see the last amendment of 2026-12-26 |
 | Marker comments | Notes, with the HTML comment markers unchanged | Decided (probe P1) |
 | Governance paths | `.gitlab-ci.yml` and `.gitlab/` are added to the classifier, on every host | Decided |
 | Sign-in | `glab auth` or `GITLAB_TOKEN`. A token never enters the repo, a log or an issue. | Decided |
@@ -796,3 +796,53 @@ assumption is wrong:
 | a single read of the merge request settles `detailed_merge_status` within the wait, with no recheck asked for | `change merge` exits 1 naming the status |
 | GitLab closes the issue named by a closing word soon after the merge | the issue stays open until `cleanup-after-merge.sh --fix` closes it as not planned |
 | an `api`-scoped token can push over HTTPS through a git credential helper | the live case fails at its first push |
+
+## Amendment 2026-12-26: the build path is open on GitLab, and the live results (#724)
+
+The last of three parts of #724 adds `gitlab` to `BUILD_BACKENDS` in `find-implementation-work.sh`,
+so a GitLab plan that passes every check reads `covered` and carries a binding line.
+`merge-floor.sh` is unchanged. The list stays: a later backend has no change verbs until its own
+part adds them, and until then its plans read `build-not-supported`.
+
+**Probes and the open-to-merged case.** The maintainer ran `dev/live/gitlab-read.sh` against a local
+test instance of GitLab 19.7.0 (Free).
+
+| Probe | Result | At |
+|---|---|---|
+| A1 to A6 | pass; A6 then expected `build-not-supported` | `fef4882`, and again at `3a3a818` |
+| E1 to E4 | pass | `fef4882`, and again at `3a3a818` |
+| B1, B4 and the `issue block` check, on the visible line | pass | `fef4882` |
+| B2, B3, on the visible line | pass | `311d8bc` |
+| the open-to-merged case (`TBF_LIVE_GITLAB_MERGE=1`) | pass | `3a3a818` |
+| A6 expecting `covered`, A7, E5, GitLab 16.0 | **not run** | |
+
+A first run of the open-to-merged case stopped at two preconditions, the merge commit method and
+"Pipelines must succeed", and attempted no merge. With both settings changed on the test project,
+every check passed: `merge-method-ff`, `merge-squash-allowed`, `merge-autoclose-on`,
+`merge-no-required-pipeline`, `merge-issue`, `merge-branch`, `merge-change-create`,
+`merge-change-edit`, `merge-default-commit`, `merge-update-branch`, `merge-stale-head-refused`,
+`merge-raw-stale-sha` (the server's answer names 409), `merge-change-merge`, `merge-one-commit` and
+`merge-issue-closed`. The default branch gained one commit on its previous tip, and the issue read
+`CLOSED` and `COMPLETED`.
+
+This is one version and one edition. Merged results pipelines (Premium) and any other GitLab version
+remain unmeasured. A whole harness cycle on a real GitLab project has not been run, so GitLab stays
+marked experimental.
+
+**What this supersedes.** In the amendments above: that probes A1 to A6 and E1 to E4 have not been
+run; that the visible blocked-by line has not been probed and `issue block` has not been run; that
+`change create`, `change edit`, `change update-branch`, `change merge` and the open-to-merged case
+have not been run against a live GitLab; that the build path stays shut; and that the merge floor
+cannot pass on GitLab. The conditions for removing the gate, A3 and then E1 to E3 passed, were met.
+The assumption tables of the first and second parts of #724 are not graded again here: the case shows
+that the verbs worked on one instance, not how each row behaved, and whether its push went over HTTPS
+is not recorded.
+
+**Two limits of the approval rule, both kept.**
+
+- Any trusted comment that starts with `withdraw` blocks an approval. It fails toward a person and
+  names its reason, and a narrower match could miss a real withdrawal.
+- A decision comment edited into the exact approval line drops out of the decisions while a newer
+  approval stands, so what is built lacks it. Only its author or a Maintainer can do that, the run
+  lists the comment as `edited`, and deleting it has the same effect unseen. Closing this would let a
+  harmless edit of an old approval void the plan.

@@ -103,7 +103,7 @@ someone trusted counts (#722, same section) — approving, then commenting again
 revision, returns the issue to review instead of letting the implementer build the revised plan
 under the old approval.
 
-**Approving on GitLab** (experimental; nothing can be built there yet). Copy the plan comment's link,
+**Approving on GitLab** (experimental). Copy the plan comment's link,
 post a comment that holds only `approve <link>`, then add `plan-approved`. To take it back, comment
 `withdraw`, with a reason if you like. A plan is void once someone below Developer changes the
 issue's title or description after it, and needs a new plan (#735). The exact rule, the reasons an approval does not count and
@@ -528,7 +528,7 @@ blocking; see `skills/issue-implementer/SKILL.md`'s "Durable escalation" subsect
 object it feeds) —
 and, on GitLab only, a seventh, `approvals_not_counted` (`{number, title, url, reason}` for each
 ready issue whose approval does not count, which is then not in `ready_to_implement`; `reason` is
-`build-not-supported` for a good approval).
+that issue's `approval.reason`).
 `counts.human_actions` is a generic sum over all of them (no bucket is excluded; the sum's
 named-exclusion mechanism is retained, empty, as an extension point for a future member). Since
 #346, `followups_to_triage` is untriaged-only: a harness-filed follow-up (#308) is born with
@@ -647,8 +647,8 @@ autonomous merge floor all re-check the label's CURRENT state and halt at the ne
 non-destructively (no label change, no revision-triggering comment — just a
 `<!-- harness-audit -->` comment noting the withdrawal); the issue resumes automatically once a
 human re-adds `plan-approved`. On GitLab the
-`issue-implementer` skill changes no label for the approval-comment reasons or
-`build-not-supported`: it posts one hold comment on the issue saying what to do. Humans gate
+`issue-implementer` skill changes no label for the approval-comment reasons: it posts one hold
+comment on the issue saying what to do. Humans gate
 twice: plan approval and PR merge — each manual unless the repo's CLAUDE.md explicitly
 delegates it or a human grants one full-auto run (see "The CLAUDE.md contract" and "Full auto" above; merge delegation additionally requires the human
 to lift both merge denies).

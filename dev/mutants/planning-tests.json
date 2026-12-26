@@ -18978,14 +18978,14 @@
       ]
     },
     {
-      "name": "733r-gate-open",
+      "name": "724-gate-shut",
       "target": "bin/find-implementation-work.sh",
       "suite": "dev/planning-tests.sh",
       "filter": "gl-comment-history",
       "edits": [
         {
-          "from": "BUILD_BACKENDS=\"github\"",
-          "to": "BUILD_BACKENDS=\"github gitlab\""
+          "from": "BUILD_BACKENDS=\"github gitlab\"",
+          "to": "BUILD_BACKENDS=\"github\""
         }
       ],
       "expect_fail": [
@@ -19442,7 +19442,7 @@
       "filter": "gl-live-approval",
       "edits": [
         {
-          "from": "  gate_reads \"$n\" build-not-supported || return 1\n",
+          "from": "  gate_reads \"$n\" covered || return 1\n",
           "to": ""
         }
       ],
@@ -21770,6 +21770,38 @@
       "filter": "gl-live-merge-fails",
       "edits": [{"from": "  check \"$@\"\n  [ \"$fails\" = \"$before\" ]\n}", "to": "  check \"$@\"\n  true\n}"}],
       "expect_fail": ["gl-live-merge-fails"]
+    },
+    {
+      "name": "724-gate-ignored",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-rule",
+      "edits": [{"from": "      *\" $FORGE_BACKEND \"*) ;;\n", "to": "      *) ;;\n"}],
+      "expect_fail": ["gl-edits-rule"]
+    },
+    {
+      "name": "724-holds-blocked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-holds-checks",
+      "edits": [{"from": "  else \"BLOCKED\" end;\n", "to": "  else \"CLEAN\" end;\n"}],
+      "expect_fail": ["gl-holds-checks"]
+    },
+    {
+      "name": "724-holds-old-pipeline",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-holds-head",
+      "edits": [{"from": "  if ! jq -e '.head_pipeline.sha == .sha' <<<\"$change\" >/dev/null 2>&1; then\n", "to": "  if false; then\n"}],
+      "expect_fail": ["gl-holds-head"]
+    },
+    {
+      "name": "724-holds-ci-file",
+      "target": "bin/governance-paths.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-holds-head",
+      "edits": [{"from": "claude.md|action.yml|action.yaml|.gitlab-ci.yml) return 0 ;;", "to": "claude.md|action.yml|action.yaml) return 0 ;;"}],
+      "expect_fail": ["gl-holds-head"]
     }
   ]
 }

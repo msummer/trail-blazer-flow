@@ -251,8 +251,8 @@ since production is unverified and whether to merge onto it is the human's call.
 
 (b) **Attempt the merge, pinned to the evaluated head**: one `forge.sh change merge <n> <method>
     --match-head-commit <paste the head OID here>` call, `<method>` the repo's merge method
-    (`--squash`, `--merge` or `--rebase`), the OID the `head-oid=` this PR's most recent
-    `merge-floor.sh` run printed (after an update-branch, the re-run's, never the pre-update head). Never merge unpinned.
+    (`--squash`, `--merge` or `--rebase`; on GitLab always `--squash`), the OID the `head-oid=` this PR's most
+    recent `merge-floor.sh` run printed (after an update-branch, the re-run's, never the pre-update head). Never merge unpinned.
 
 (c) **A refused merge escalates loudly.** If the policy section exists but `forge.sh change merge`
     comes back permission-denied, or exits 5 (a settings file denies merging, or cannot be read;
@@ -261,9 +261,9 @@ since production is unverified and whether to merge onto it is the human's call.
     merge:*)`, and the allow entry `Bash(forge.sh change merge:*)` (quote the exit-5 line when
     there is one), and print the **exact command** for the human in the run summary, with the PR
     number and the repo's merge method: `gh pr merge <n> --squash --match-head-commit <head OID>`
-    (adjust the method flag to match; `forge.sh` is not on the human's own PATH; the OID is guard
-    (b)'s pin, so GitHub refuses it if the head has moved). Never route around the refusal — no
-    API calls, no web merges, no asking the user mid-cycle.
+    (adjust the method flag; `forge.sh` is not on the human's PATH; guard (b)'s pin makes GitHub refuse a moved
+    head). For a GitLab PR (`/-/merge_requests/` in its URL), print instead its URL, the head OID and "squash".
+    Never route around the refusal: no API calls, no web merges, no asking the user mid-cycle.
 
 (d) **Merge-landed confirmation.** After the merge command returns, confirm it actually landed
     before reporting it merged (`forge.sh change view <n> --json state,headRefOid --jq '.state,
