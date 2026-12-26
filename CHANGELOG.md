@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #724: the GitLab backend adds `change merge` (`--squash` only); `change update-branch` refuses the
+  default branch and pushes no tags. On every host, `.gitlab-ci.yml` and `.gitlab/` are now
+  governance paths, so a PR touching them waits for a person. Not run on a real GitLab. No consumer step.
 - #735: on GitLab, a title or description change by someone below Developer, made at or after the
   plan, now voids it (`issue-edited-untrusted`); earlier ones are named in the plan comment. GitHub
   is unchanged and there is no consumer step. Not run against a live GitLab.

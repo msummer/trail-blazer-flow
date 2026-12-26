@@ -450,7 +450,7 @@ generic subagents need:
     ## Governance paths
     ```
     docs/policies/
-    .gitlab-ci.yml
+    .circleci/
     Jenkinsfile
     renovate.json
     ```
@@ -462,8 +462,11 @@ generic subagents need:
     for the tracker's governance-path reason, never to decide a merge) — from the section's first fenced code block only; blank lines and
     `#`-prefixed lines inside it are ignored, and every other line is trimmed and treated as one
     glob. **Built-in rules** (case-insensitive, always active whether or not this section exists):
-    any path segment equal to `.claude`, `.github` (all of it, not only workflow files), `adr`, or
-    `adrs`; or a final segment equal to `CLAUDE.md`, `action.yml`, or `action.yaml`. **Declared
+    any path segment equal to `.claude`, `.github` (all of it, not only workflow files), `.gitlab`,
+    `adr`, or `adrs`; or a final segment equal to `CLAUDE.md`, `action.yml`, `action.yaml`, or
+    `.gitlab-ci.yml`. The two GitLab rules hold on every host. A GitLab project with a custom CI file
+    path, or a `.gitlab-ci.yml` that includes files from other paths, declares those paths here: the
+    built-in rules do not see them. **Declared
     globs only ever ADD holds** — the result is the built-in test OR the declared test, never a
     replacement or a narrowing. **Glob dialect:** matching is case-insensitive; a glob with no `/`
     matches the path's final segment at any depth (`Jenkinsfile` also catches `ci/Jenkinsfile`); a

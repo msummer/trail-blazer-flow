@@ -52,8 +52,8 @@
 # EITHER of these fires (declared globs only ever ADD holds — the result is the built-in test OR
 # the declared test, never a replacement):
 #   - Built-in (case-insensitive, unconditional): any path segment equal to `.claude`, `.github`,
-#     `adr`, or `adrs`; or a final path segment equal to `claude.md`, `action.yml`, or
-#     `action.yaml`.
+#     `.gitlab`, `adr`, or `adrs`; or a final path segment equal to `claude.md`, `action.yml`,
+#     `action.yaml`, or `.gitlab-ci.yml`.
 #   - Declared (only when the base tip's CLAUDE.md carries a well-formed "Governance paths"
 #     section — see below): the path matches one of the section's declared globs.
 #
@@ -286,17 +286,18 @@ parse_section() {
   return 0
 }
 
-# is_builtin LP — LP is already lower-cased. The unchanged built-in rules (README item 10): any
-# path segment equal to .claude, .github, adr, or adrs (matched by wrapping LP in a leading and
+# is_builtin LP — LP is already lower-cased. The built-in rules (README item 10): any path segment
+# equal to .claude, .github, .gitlab, adr, or adrs (matched by wrapping LP in a leading and
 # trailing '/' so a segment match can never be fooled by a same-prefix neighbour like
-# "adr-notes" or "my.github"), or a final segment equal to claude.md, action.yml, or action.yaml.
+# "adr-notes" or "my.github"), or a final segment equal to claude.md, action.yml, action.yaml, or
+# .gitlab-ci.yml. The GitLab paths hold on every host (ADR 0003 decision 7).
 is_builtin() {
   local lp="$1"
   case "/$lp/" in
-    */.claude/*|*/.github/*|*/adr/*|*/adrs/*) return 0 ;;
+    */.claude/*|*/.github/*|*/.gitlab/*|*/adr/*|*/adrs/*) return 0 ;;
   esac
   case "${lp##*/}" in
-    claude.md|action.yml|action.yaml) return 0 ;;
+    claude.md|action.yml|action.yaml|.gitlab-ci.yml) return 0 ;;
   esac
   return 1
 }

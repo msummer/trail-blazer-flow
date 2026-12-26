@@ -95,16 +95,33 @@
 #                                the merge request of branch B, or of the current branch, found as by
 #                                `change view --branch`; then PUT it {description}
 #   change update-branch N       GET projects/:id/merge_requests/N, which must be open and from a
-#                                branch of this project; `git fetch` of its source and target
-#                                branch from origin; the source tip there must be the merge
+#                                branch of this project; then GET projects/:id, whose default branch
+#                                must not be that source branch (a project that cannot be read, or
+#                                has no default branch, refuses too); `git fetch` of its source and
+#                                target branch from origin; the source tip there must be the merge
 #                                request's sha. When the target tip is not in it yet: `git merge-tree
 #                                --write-tree` and `git commit-tree` (parents: the source tip, then
-#                                the target tip), `git push origin` of that commit to the source
-#                                branch, never forced, then the merge request is read until its sha
-#                                is that commit: at most 30 reads, 2 seconds apart. A conflict
-#                                names the files and pushes nothing. No working-tree file, index or
-#                                local branch changes. The push is this script's own, so the plugin's
-#                                push guard hook, which reads Bash commands, does not judge it.
+#                                the target tip), `git push --no-follow-tags origin` of that commit
+#                                to the source branch, never forced, so push.followTags sends no tag
+#                                along; then the merge request is read until its sha is that commit:
+#                                at most 30 reads, 2 seconds apart. A conflict names the files and
+#                                pushes nothing. No working-tree file, index or local branch changes.
+#                                The push is this script's own, so the plugin's push guard hook,
+#                                which reads Bash commands, does not judge it.
+#   change merge N --squash --match-head-commit SHA
+#                                GET projects/:id/merge_requests/N, which must be open, at SHA and
+#                                `mergeable`; then PUT .../merge {sha: SHA, squash: true}, with no
+#                                auto-merge key. While detailed_merge_status reads unchecked,
+#                                checking, preparing or approvals_syncing it is read again, at most
+#                                12 times, 5 seconds apart, each read checking the state and the head
+#                                again. The PUT counts when its answer is that merge request, merged
+#                                at SHA; otherwise the merge request is read once more: merged at SHA
+#                                exits 0 with a stderr note, another head is reported as moved,
+#                                anything else is explained by its state and detailed_merge_status,
+#                                and an unreadable one says the merge may have been made. Nothing is
+#                                decided from glab's error text, and the PUT is never repeated. The
+#                                project's squash setting and merge method are not read here: the
+#                                doctor checks them. `--merge` and `--rebase` are not supported.
 #   issue comment-updated ID     POST graphql: Query.note, with the global id of comment ID as a
 #                                variable. Prints when the comment was created, if it was never
 #                                edited, else when it was last edited, as UTC whole seconds with a Z:
@@ -145,10 +162,10 @@
 # host. No write is retried. (The GraphQL query has the same request shape and writes nothing.) A
 # label that does not exist fails `issue label-add` and `issue create` before the write, because
 # GitLab would create it. The answer is checked before success is reported, so a request the server
-# accepts while dropping a label, a milestone, the blocked-by line, the close, or a merge request's
-# description or branches still fails the verb. When the POST of `issue comment`, `issue create` or
-# `change create` fails, or its answer cannot be read, the verb says the write may have been made:
-# look before repeating it.
+# accepts while dropping a label, a milestone, the blocked-by line, the close, a merge, or a merge
+# request's description or branches still fails the verb. When the POST of `issue comment`, `issue
+# create` or `change create` fails, or its answer cannot be read, the verb says the write may have
+# been made: look before repeating it. `change merge` reads the merge request again instead (above).
 #
 # Text for a description or a note goes through safe_text: every carriage return is deleted and one
 # space is put before each line that starts with `/`, so quoted text cannot run as a GitLab quick
@@ -163,9 +180,10 @@
 # deletes the others, or, with none, appends it after a blank line. Whoever may edit the description
 # can write the line, so nothing may be approved, skipped, held or merged because of it.
 #
-# Every `snapshot` verb and `repo protection --rules` are not supported here: exit 6, one stderr
-# line, before any tool check and without a call. Any other verb not listed above exits 2 the same
-# way. On this backend a failed or unreadable call exits 1, never 2.
+# Every `snapshot` verb, `repo protection --rules` and `change merge` with `--merge` or `--rebase`
+# are not supported here: exit 6, one stderr line, before any tool check and without a call. Any
+# other verb not listed above exits 2 the same way. On this backend a failed or unreadable call
+# exits 1, never 2.
 #
 # Branch protection: the rules matching B, by exact name or `*` wildcard, case-sensitively; none
 # exits 1. Over all matching rules the answer is {required_status_checks: {strict, contexts},
@@ -280,8 +298,9 @@
 # carries no url, so for `issue list`, `issue authors`, `change list`, `change view --branch`,
 # `ci runs` and `ci run-log` it costs one more read, of projects/:id, whose web_url is checked.
 # `label list`, `milestone list`, `repo protection`, `issue create`, `label ensure` and `change
-# create` read that project on every call, `change edit` and `change update-branch` read their merge
-# request, and the other writes read their issue. `issue label-events`, and the diffs,
+# create` read that project on every call, `change edit`, `change update-branch` and `change merge`
+# read their merge request (`change update-branch` the project too), and the other writes read their
+# issue. `issue label-events`, and the diffs,
 # pipelines and commit read after a checked merge request, are not checked.
 #
 # --jq J runs `jq -rc` over the answer, a null result printing an empty line.
@@ -290,13 +309,15 @@
 # command failed or returned something unreadable, a label or milestone to be set does not exist, an
 # answer does not show the change, there is no merge request for a branch, HEAD is detached where a
 # branch is needed, the project has no default branch, `change update-branch` found the merge request
-# not open, from another project or moved, found a conflict, or did not see its push shown, or
-# `change checks --text` or `--watch` saw a failed or canceled check; 2 a usage error, an unsupported field, a verb not implemented, an approval text given to
-# `issue comment`, or a number `issue block` does not take; 6 a verb not supported on this backend; 8 `change checks --text` with a check
-# pending; 127 `auth check` without glab.
+# not open, from another project, from the default branch or moved, found a conflict, or did not see
+# its push shown, `change merge` did not merge (not open, moved, not mergeable, or a PUT that left it
+# unmerged or unreadable), or `change checks --text` or `--watch` saw a failed or canceled check;
+# 2 a usage error, an unsupported field, a verb not implemented, an approval text given to `issue
+# comment`, or a number `issue block` does not take; 6 a verb or merge method not supported on this
+# backend; 8 `change checks --text` with a check pending; 127 `auth check` without glab.
 # Requires: glab (signed in to the project's host), jq, and git for the origin remote and the current
 # branch; git 2.38 or newer, with push access to origin, and tr for `change update-branch`; sleep for
-# --watch and that verb; mktemp, ls, mv and rm when a cache directory is set.
+# --watch, that verb and `change merge`; mktemp, ls, mv and rm when a cache directory is set.
 set -uo pipefail
 export LC_ALL=C
 # With this set, glab prints the HTTP requests and responses, headers included, to stderr.
@@ -1765,7 +1786,7 @@ remote_git() {
 # change update-branch N: the merge of the target branch into the source branch, made from git
 # objects alone and pushed. No working-tree file, index or local branch is touched.
 change_update_branch() {
-  local number change source target shown name head_tip base_tip out rc names new reads
+  local number change source target shown name info default head_tip base_tip out rc names new reads
   number="$(plain_number "$1")"
   need_host
   change="$(read_change "$number")" || exit 1
@@ -1781,6 +1802,13 @@ change_update_branch() {
     git check-ref-format "refs/heads/$name" \
       || fail "merge request $number names a branch that git does not accept, so nothing was pushed"
   done
+  # The default branch is never pushed to. A project that cannot be read, or has none, refuses too.
+  info="$(read_project)" || exit 1
+  default="$(jq -r '.default_branch // ""' <<<"$info" | tr -d '\r')" || fail "could not read the default branch"
+  [ -n "$default" ] \
+    || fail "the project has no default branch, so '$source' cannot be ruled out as it, and nothing was pushed"
+  [ "$source" != "$default" ] \
+    || fail "the source branch of merge request $number is the project's default branch '$default', so nothing was pushed"
 
   # --refmap= keeps a configured fetch refspec from moving any other ref.
   remote_git fetch --no-tags --refmap= origin "+refs/heads/$source:refs/remotes/origin/$source" \
@@ -1815,7 +1843,8 @@ change_update_branch() {
   fi
   new="$(git commit-tree "${out%%$'\n'*}" -p "$head_tip" -p "$base_tip" -m "Merge branch '$target' into '$source'")" \
     || fail "could not make the merge commit, so nothing was pushed"
-  remote_git push origin "$new:refs/heads/$source" \
+  # --no-follow-tags, so a user's push.followTags sends no tag along.
+  remote_git push --no-follow-tags origin "$new:refs/heads/$source" \
     || fail "the push of the merge commit $new to '$source' on origin failed"
 
   # GitLab takes a moment to show a pushed commit as the head, and the caller reads the head next.
@@ -1831,6 +1860,57 @@ change_update_branch() {
   fail "$new was pushed to '$source', but GitLab did not show it as the head of merge request $number after $reads read(s)"
 }
 
+# merge_hold CHANGE NUMBER SHA: `ok` when CHANGE is open at SHA and reads as mergeable, else why it
+# is not one to merge: a moved head, a state, or its detailed_merge_status.
+merge_hold() {
+  jq -r --arg n "$2" --arg sha "$3" "$CHANGE_DEFS"'
+    (.detailed_merge_status // "absent" | tostring | printable) as $status
+    | if .sha != $sha then "the head of merge request \($n) moved: it is \(.sha | printable), not \($sha)"
+      elif .state != "opened" then "merge request \($n) is not open: it is \(.state) (detailed_merge_status \($status))"
+      elif .detailed_merge_status != "mergeable" then "merge request \($n) has detailed_merge_status \($status)"
+      else "ok" end' <<<"$1" | tr -d '\r'
+}
+
+# merged_at CHANGE NUMBER SHA: CHANGE is merge request NUMBER, merged, at head SHA.
+merged_at() {
+  jq -e --arg n "$2" --arg sha "$3" '.iid == ($n | tonumber) and .state == "merged" and .sha == $sha' <<<"$1" >/dev/null 2>&1
+}
+
+# change merge N --squash --match-head-commit SHA: one PUT of exactly {sha, squash}, so GitLab merges
+# that head or nothing, and no auto-merge is scheduled. The PUT is never repeated, and nothing is
+# decided from glab's error text.
+change_merge() {
+  # forge.sh has checked the arguments and their order.
+  local number sha="$4" change why payload answer waits=0
+  number="$(plain_number "$1")"
+  need_host
+  # The floor lets an unsettled merge status pass, so the wait for it is here.
+  while :; do
+    change="$(read_change "$number")" || exit 1
+    why="$(merge_hold "$change" "$number" "$sha")" || fail "could not judge merge request $number, so nothing was merged"
+    [ "$why" != "ok" ] || break
+    jq -e --arg sha "$sha" "$CHANGE_DEFS"'.sha == $sha and .state == "opened" and (.detailed_merge_status | merge_state) == "UNKNOWN"' \
+      <<<"$change" >/dev/null 2>&1 || fail "$why, so nothing was merged"
+    [ "$waits" -lt 12 ] || fail "$why after $waits more reads, so nothing was merged"
+    waits=$((waits + 1))
+    sleep 5 || fail "$why, and the wait failed, so nothing was merged"
+  done
+  payload="$(jq -n -c --arg sha "$sha" '{sha: $sha, squash: true}')" || fail "could not build the merge"
+  if answer="$(api_write PUT "projects/:id/merge_requests/$number/merge" "$payload")" \
+      && merged_at "$answer" "$number" "$sha"; then
+    return 0
+  fi
+  change="$(read_change "$number")" \
+    || fail "the merge of merge request $number may have been made: the PUT failed or its answer is unreadable, and so is the merge request, so look at it before repeating"
+  if merged_at "$change" "$number" "$sha"; then
+    echo "forge-gitlab.sh: the PUT failed or its answer is unreadable, but merge request $number is merged at $sha" >&2
+    return 0
+  fi
+  why="$(merge_hold "$change" "$number" "$sha")" || fail "the merge of merge request $number may have been made: look at it before repeating"
+  [ "$why" != "ok" ] || why="GitLab still reads it as mergeable, so the reason is not known"
+  fail "the PUT to merge merge request $number failed or did not merge it: $why"
+}
+
 # unsupported WHAT: what GitLab has no counterpart here for, with its own exit status.
 unsupported() {
   echo "forge-gitlab.sh: '$1' is not supported on this backend" >&2
@@ -1843,6 +1923,10 @@ verb="${2:-}"
 if [ "$group $verb" = "repo protection" ] && [ "${5:-}" = "--rules" ]; then
   unsupported "repo protection --rules"
 fi
+# A merge here lands as one commit, so no other method is offered.
+if [ "$group $verb" = "change merge" ] && [ "${4:-}" != "--squash" ]; then
+  unsupported "change merge ${4:-}"
+fi
 case "$group $verb" in
   "auth check"|"repo info"|"issue list"|"issue view"|"issue authors"|"issue label-events") ;;
   "repo protection"|"label list"|"milestone list") ;;
@@ -1850,7 +1934,7 @@ case "$group $verb" in
   "issue comment-updated") ;;
   "issue create"|"issue comment"|"issue label-add"|"issue label-remove"|"issue close"|"label ensure") ;;
   "issue block") ;;
-  "change create"|"change edit"|"change update-branch") ;;
+  "change create"|"change edit"|"change update-branch"|"change merge") ;;
   *) die "'$group $verb' is not implemented for GitLab yet (#684)" ;;
 esac
 shift 2
@@ -1887,4 +1971,5 @@ case "$group $verb" in
   "change create") change_create "$@" ;;
   "change edit") change_edit "$@" ;;
   "change update-branch") change_update_branch "$@" ;;
+  "change merge") change_merge "$@" ;;
 esac

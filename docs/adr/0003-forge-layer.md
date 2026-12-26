@@ -751,3 +751,48 @@ E3 must pass before `gitlab` is added to `BUILD_BACKENDS`.
 | E3 | a change that ticks a checkbox and edits other text writes a note that counts | not run | text changed with a ticked box goes unnoticed |
 | E4 | a user cannot delete an edit's system note | not run | an editor could remove the record of the edit |
 | E5 (a person with a second account) | a Planner or Reporter can edit another person's title and description, and the backend reads `NONE` for them | not run | if they cannot, the check has nothing to catch; another role in the answer means the rule misses them |
+
+## Amendment 2026-12-26: the GitLab backend merges, and GitLab CI paths are governance (#724)
+
+The second of three parts of #724 adds `change merge`. The build path stays shut behind
+`BUILD_BACKENDS`, so the merge floor still cannot pass on GitLab. This amendment supersedes two
+statements of the part 1 amendment above: `change merge` is now implemented, and the default branch
+is no longer left to the project's branch protection. The calls and rules are in
+`docs/reference/forge.md`, under "The GitLab mapping".
+
+**Decision 4, the methods.** `change merge` takes `--squash` only. `--merge` and `--rebase` exit 6
+with one stderr line and no call, because a change is to land as one commit.
+
+**Decision 7, `change merge`.** One `PUT .../merge` with exactly `sha` and `squash: true`, never an
+auto-merge key, never repeated. No PUT is sent for a merge request that is not open, has another head
+or does not read `mergeable`. While the status is `unchecked`, `checking`, `preparing` or
+`approvals_syncing`, the merge request is read again at most 12 times, 5 seconds apart, because the
+merge floor lets those words pass. After a PUT that fails, or answers anything but the merge request
+merged at `sha`, it is read once more: merged at `sha` is success, another head is a moved head,
+anything else is explained by its state and `detailed_merge_status`, and an unreadable answer says the
+merge may have been made. The verb does not read the merge method or the squash setting: the doctor
+guarantees them, and a project that forbids squashing would land every commit (probe P2).
+
+**`change update-branch`.** It now also refuses a merge request whose source branch is the project's
+default branch, before any fetch, and refuses when the project cannot be read or has no default
+branch. Its push passes `--no-follow-tags`, so `push.followTags` in a user's git configuration sends
+no local annotated tag. Any other protected branch is still refused by the project's protection alone.
+
+**Decision 7, governance paths.** `bin/governance-paths.sh` now applies the two rules this decision
+names, on every host: any path with a `.gitlab` segment, or whose final segment is `.gitlab-ci.yml`,
+in any case. A custom CI file path, and files that the CI file includes from elsewhere, are for the
+project to declare under "Governance paths".
+
+**Probes.** **`change merge` has not been run against a live GitLab, and the live suite's
+open-to-merged case (`TBF_LIVE_GITLAB_MERGE=1`) has not been run.** Probe P2 above measured the 409
+for a moved head and the 405 for the other refusals. Unmeasured, each with what follows if the
+assumption is wrong:
+
+| Assumption | If wrong |
+|---|---|
+| the merge API compares `sha` with the `sha` the merge request read shows | every `change merge` exits 1 with nothing merged |
+| the merge PUT answers with the merge request, `merged`, at its head | `change merge` succeeds only on the second read, with a note |
+| a merged merge request still reads the head it was merged at as `sha` | `change merge` exits 1 although the merge was made |
+| a single read of the merge request settles `detailed_merge_status` within the wait, with no recheck asked for | `change merge` exits 1 naming the status |
+| GitLab closes the issue named by a closing word soon after the merge | the issue stays open until `cleanup-after-merge.sh --fix` closes it as not planned |
+| an `api`-scoped token can push over HTTPS through a git credential helper | the live case fails at its first push |

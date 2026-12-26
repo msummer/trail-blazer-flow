@@ -2894,6 +2894,10 @@ case_gov_none() {
   [ -z "$gov_err" ] || { __ok=0; __why="${__why}stderr: expected empty, got '$gov_err'\n"; }
 }
 
+# mutant:724-gov-gitlab-dir — a `.gitlab` segment is not governance.
+# mutant:724-gov-gitlab-nested — a `.gitlab` segment is governance only at the repo root.
+# mutant:724-gov-gitlab-ci — `.gitlab-ci.yml` is not governance.
+# mutant:724-gov-gitlab-ci-suffix — any name ending in `.gitlab-ci.yml` is governance.
 case_gov_builtin_rules() {
   local dir base head
   dir="$(mk_gov_repo gov-builtin-rules)"
@@ -2911,9 +2915,24 @@ case_gov_builtin_rules() {
   printf 'x\n' > "$dir/src/adr-notes/x.txt"
   printf 'x\n' > "$dir/notes/claude.md.txt"
   printf 'x\n' > "$dir/pkg/my.github/x.txt"
+  mkdir -p "$dir/.gitlab/merge_request_templates" "$dir/sub" "$dir/pkg/.gitlab" "$dir/pkg/my.gitlab"
+  printf 'x\n' > "$dir/pkg/.gitlab/x.yml"
+  printf 'x\n' > "$dir/.gitlab/merge_request_templates/x.md"
+  printf 'x\n' > "$dir/.gitlab-ci.yml"
+  printf 'x\n' > "$dir/sub/.GitLab-CI.yml"
+  printf 'x\n' > "$dir/pkg/my.gitlab/x.txt"
+  printf 'x\n' > "$dir/notes/x.gitlab-ci.yml.txt"
+  printf 'x\n' > "$dir/notes/my.gitlab-ci.yml"
   head="$(gov_commit "$dir")"
   run_gov "$dir" "$base" "$head"
   expect_rc 0
+  expect_gov_out "governance: .gitlab/merge_request_templates/x.md"
+  expect_gov_out "governance: pkg/.gitlab/x.yml"
+  expect_gov_out "governance: .gitlab-ci.yml"
+  expect_gov_out "governance: sub/.GitLab-CI.yml"
+  expect_gov_out "changed: pkg/my.gitlab/x.txt"
+  expect_gov_out "changed: notes/x.gitlab-ci.yml.txt"
+  expect_gov_out "changed: notes/my.gitlab-ci.yml"
   expect_gov_out "governance: .github/dependabot.yml"
   expect_gov_out "governance: .claude/settings.json"
   expect_gov_out "governance: docs/adr/0001-x.md"
@@ -11174,7 +11193,7 @@ cases=(
   "deadline-kill-tree|case_deadline_kill_tree|#463: wait_deadline/kill_tree's shared mechanism against a synthetic TERM-ignoring root+child tree -> overrun detected, case failed and told why, returns in under 8s (not the child's own 15s lifetime), both pids dead afterwards"
   "codex-sched-overran-skip|case_codex_sched_overran_skip|#463: sched_launch's own already-overran short-circuit, forced directly via sched_overran=true -> no process started (sched_pid empty), no trail-blazer/runs directory ever appears"
   "gov-none|case_gov_none|governance-paths.sh floor mode: no governance path changed -> verdict=none, empty stderr"
-  "gov-builtin-rules|case_gov_builtin_rules|governance-paths.sh floor mode: every built-in alternative fires, three near-misses stay changed: -> verdict=hold"
+  "gov-builtin-rules|case_gov_builtin_rules|governance-paths.sh floor mode: every built-in alternative fires, the near-misses stay changed: -> verdict=hold"
   "gov-github-renamed|case_gov_github_renamed|governance-paths.sh floor mode: --no-renames prints both the old and new path of a rename regardless of diff.renames"
   "gov-case-varied-claude-dir|case_gov_case_varied_claude_dir|governance-paths.sh floor mode: .Claude/LESSONS.md is governance (case-insensitive built-in match) but not lessons-only (case-sensitive exact-set compare) -> hold"
   "gov-lessons-only|case_gov_lessons_only|governance-paths.sh floor mode: .claude/LESSONS.md alone (plus a non-governance path) -> verdict=lessons-only"

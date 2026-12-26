@@ -209,12 +209,13 @@ choice (`HARNESS_FORGE`, the `## Forge` section's malformed tokens, the `origin`
 on `PATH` never runs. Part 20 runs the real `bin/forge.sh` with the GitLab backend,
 `bin/forge-gitlab.sh`, against a fake `glab` that filters, pages and takes writes like the server:
 the read verbs, the issue, label and merge request write verbs with their protection against quick
-actions (`change update-branch` against a real repository with a bare origin), who
+actions (`change update-branch` and `change merge` against a real repository with a bare origin), who
 counts as trusted and the failures that fail closed, the discovery scripts, the status script, the
 stop switch, the merge floor, label setup, a planning pass and the post-merge cleanup end to end,
-contract cases that run a verb on both backends (the full-auto milestone scope query among them,
-read from `skills/issue-cycle/references/full-auto.md`), and the refusals, silence, merge request
-probe and write checks of the opt-in live suite, `dev/live/gitlab-read.sh`. That suite runs against a real GitLab project the maintainer names
+the decision record check, contract cases that run a verb on both backends (the full-auto milestone
+scope query among them, read from `skills/issue-cycle/references/full-auto.md`), and the refusals,
+silence, merge request probe, write checks and open-to-merged case of the opt-in live suite,
+`dev/live/gitlab-read.sh`. That suite runs against a real GitLab project the maintainer names
 in the environment, never in CI; it sits under `dev/live/` because assertion 4.9 requires every
 `dev/*.sh` to be a CI step. The `gh` stub
 validates every `--json` field list a call
@@ -226,6 +227,7 @@ a fail-closed skip on the first failure), and a stub `sleep` keeps the suite's w
 in CI as the sixth command, but it is not part of `dev/selfcheck.sh` itself; run it by hand
 whenever `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`,
 `bin/harness-status.sh`, `bin/merge-floor.sh`, `bin/tracker-sync.sh`, `bin/full-auto-order.sh`,
+`bin/check-decision-record.sh`, `bin/cleanup-after-merge.sh`,
 `bin/forge.sh`, `bin/forge-github.sh`, `bin/forge-gitlab.sh`, `dev/live/gitlab-read.sh`,
 `skills/issue-cycle/references/full-auto.md`, or `templates/tracker/index.html` changes. It reads the repository's own
 `origin` host unless `HARNESS_FORGE` is set, so run it from a checkout whose origin is on
