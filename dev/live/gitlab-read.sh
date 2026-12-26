@@ -11,14 +11,22 @@
 # the protected branches with the token; `repo protection` itself is checked only when the default
 # branch has a protection rule of its own name.
 #
-# The writes and probes have NOT been run: no result of them is recorded anywhere. Through the verbs
-# it posts a plan, edits it with a raw call, adds and removes a label and closes the issue. Q1 sends
-# a quick action in a raw note; Q2 sends the same line through `issue comment` and `issue create`;
-# Q3 is the plan's edit and label events; Q4 adds an unknown label with a raw call. B1 to B4 try the
-# blocked-by line `<!-- harness-blocked-by: 12,34 -->`: written and read by API (B1), kept through an
-# edit in the page's plain text editor (B2) and rich text editor (B3), and leaving no "mentioned in"
-# note on the blocking issue (B4). B2 and B3 need a person: with TBF_LIVE_GITLAB_PAGE_EDIT=1 the
-# suite names the issue by its title and waits for Enter; without it they are reported as not run.
+# Through the verbs it posts a plan, edits it with a raw call, adds and removes a label and closes
+# the issue. Q1 sends a quick action in a raw note; Q2 sends the same line through `issue comment` and
+# `issue create`; Q3 is the plan's edit and label events; Q4 adds an unknown label with a raw call.
+# B1 to B4 try the blocked-by line `Harness-blocked-by: 12,34`: written and read by API (B1), kept
+# through an edit in the page's plain text editor (B2) and rich text editor (B3), and leaving no
+# "mentioned in" note on the blocking issue (B4). B2 and B3 need a person: with
+# TBF_LIVE_GITLAB_PAGE_EDIT=1 the suite names the issue by its title and waits for Enter, and when the
+# line is not there unchanged it prints the lines it reads back from that issue; without it they are
+# reported as not run. It also runs `issue block` on an issue of its own and reads blockedBy back.
+#
+# Results (#723), on a local GitLab 19.7.0 (Free): Q1 to Q4 passed at commit 42ca009; B1 and B4
+# passed there and again at 0c04217; B2 passed and B3 failed at 0c04217. Those B probes tried the
+# line `<!-- harness-blocked-by: 12,34 -->`. After the rich text editor did not keep it (how it
+# changed the line is not known), the line became `Harness-blocked-by: 12,34`, on which B1 to B4 and
+# the `issue block` check have NOT been run: run them, B2 and B3 included, before merging a change
+# that relies on the line.
 #
 # Probes A1 to A6 (#733) have NOT been run either: no result of them is recorded anywhere. They try
 # the comment that approves a plan, `approve <plan comment url>`, on the plan issue, posted with raw
@@ -38,10 +46,10 @@
 # Another stored form is reported as a near miss by find-implementation-work.sh, and then belongs in
 # the accepted lines.
 #
-# The merge request pipeline probe has NOT been run: no result of it is recorded anywhere. It prints
-# the head pipeline's kind as one of branch, merge-request, merged-result, none or other. Merged
-# results pipelines are a Premium feature, so a Free instance can only show branch, merge-request or
-# none, and the merged results path stays unmeasured there.
+# The merge request pipeline probe prints the head pipeline's kind as one of branch, merge-request,
+# merged-result, none or other; at 42ca009 it printed merge-request. Merged results pipelines are a
+# Premium feature, so a Free instance can only show branch, merge-request or none, and the merged
+# results path stays unmeasured. Nothing here has been tried on GitLab 16.0.
 #
 # Usage:
 #   TBF_LIVE_GITLAB_HOST=<host[:port]> TBF_LIVE_GITLAB_PROJECT=<group/project> \
@@ -55,9 +63,10 @@
 # or a tool missing). A run that did nothing never exits 0.
 #
 # No value of the host, project or token variable is printed: after the checks on the variables,
-# every command's output goes to files in a private temporary directory, and only check names,
-# PASS or FAIL and fixed reasons reach the terminal. The token travels in the environment, never
-# on a command line.
+# every command's output goes to files in a private temporary directory. The terminal gets only
+# check names, PASS or FAIL, fixed reasons, notes, requests to the person and, when the blocked-by
+# line is not kept, the lines of the suite's own test issue, without any line that holds the host,
+# the project or the token. The token travels in the environment, never on a command line.
 set -uo pipefail
 export LC_ALL=C
 
@@ -632,7 +641,7 @@ approval_gate() {
 }
 check probe-a6-approval-gate "an approval did not read build-not-supported, or still counted after its comment was deleted: do not merge" approval_gate
 
-# B1 to B4: the candidate blocked-by line in an issue body.
+# B1 to B4: the blocked-by line in an issue body.
 blocked=""
 blocked_line=""
 blocked_body=""
@@ -644,9 +653,25 @@ body_identical() {
   seeded="$seeded $blocked"
   raw_issue "$blocked" && holds "$work/raw" --arg d "$blocked_body" '.description == $d'
 }
+# has_line — the description last read holds the line unchanged.
+has_line() {
+  holds "$work/raw" --arg l "$blocked_line" '.description | split("\r") | join("") | split("\n") | any(.[]; . == $l)'
+}
 line_kept() {
-  raw_issue "$blocked" \
-    && holds "$work/raw" --arg l "$blocked_line" '.description | split("\r") | join("") | split("\n") | any(.[]; . == $l)'
+  raw_issue "$blocked" && has_line
+}
+# read_back NAME — the description last read from the test issue, one quoted line each. A line that
+# holds the host (with or without its port), the project or the token is not printed.
+read_back() {
+  local line
+  jq -r '
+    [env.TBF_LIVE_GITLAB_HOST, (env.TBF_LIVE_GITLAB_HOST | split(":")[0]),
+     env.TBF_LIVE_GITLAB_PROJECT, env.TBF_LIVE_GITLAB_TOKEN] as $hidden
+    | (.description // "") | split("\n")[] | select(length > 0) | ascii_downcase as $low
+    | if any($hidden[]; . as $v | $low | contains($v | ascii_downcase))
+      then "(a line holding a variable\u0027s value, not printed)" else tojson end' "$work/raw" \
+    | tr -d '\r' >"$work/back"
+  while IFS= read -r line; do say "  note  $1 read back: $line"; done <"$work/back"
 }
 # page_edit NAME EDITOR — B2 and B3: a person edits the issue in the page, then the line is read.
 page_edit() {
@@ -661,6 +686,7 @@ page_edit() {
     return 0
   fi
   check "$1" "the line is not there unchanged after the edit" line_kept
+  has_line || read_back "$1"
 }
 no_mention() {
   # GitLab writes its system notes after the request.
@@ -669,10 +695,23 @@ no_mention() {
     && jq -e -s 'length > 0 and all(.[]; type == "array") and (add | all(.[]; .body | contains("mentioned in") | not))' "$work/notes" >"$work/jq"
 }
 
+# block_verb — `issue block` on an issue of its own: the line is appended, a repeat succeeds, and
+# blockedBy reads both blockers back.
+block_verb() {
+  local n
+  created block "$work/body" || return 1
+  n="$new_issue"
+  bash "$forge" issue block "$n" "$blocker,$plan_issue" \
+    && bash "$forge" issue block "$n" "$blocker" \
+    && bash "$forge" issue view "$n" --json blockedBy >"$work/view" \
+    && holds "$work/view" --argjson a "$plan_issue" --argjson b "$blocker" \
+      '.blockedBy.totalCount == 2 and [.blockedBy.nodes[].number] == [$a, $b]'
+}
+
 printf 'blocker\n' >"$work/body"
 if [ -n "$plan_issue" ] && created blocker "$work/body"; then
   blocker="$new_issue"
-  blocked_line="<!-- harness-blocked-by: $plan_issue,$blocker -->"
+  blocked_line="Harness-blocked-by: $plan_issue,$blocker"
   blocked_body="Edit one word of this sentence.
 
 $blocked_line"
@@ -686,6 +725,7 @@ $blocked_line"
     fi
     check probe-b4-no-mention "the blocking issue has a \"mentioned in\" note, or its notes could not be read" no_mention
   fi
+  check write-issue-block "forge.sh issue block did not leave both blockers on the issue" block_verb
 else
   failed probes-b "the issues for the blocked-by probes could not be made"
 fi

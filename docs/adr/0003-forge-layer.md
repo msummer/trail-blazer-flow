@@ -1,9 +1,10 @@
 # ADR 0003: Forge layer and GitLab support
 
 - **Status:** Accepted, 2026-12-20; amended 2026-12-23 (#694, decisions 2 and 6; #695, decisions 1
-  and 2), 2026-12-24 (#720, decisions 3, 4 and 7) and 2026-12-25 (#721, decision 7; #722, decisions
-  4 and 7; #723, decisions 4 and 7; #733, decisions 4 and 7). Choices marked *pending probe* are
-  settled by a live probe on a GitLab project and recorded by amending this ADR.
+  and 2), 2026-12-24 (#720, decisions 3, 4 and 7), 2026-12-25 (#721, decision 7; #722, decisions
+  4 and 7; #723, decisions 4 and 7; #733, decisions 4 and 7) and 2026-12-26 (#723, decisions 4 and
+  7). Choices marked *pending probe* are settled by a live probe on a GitLab project and recorded by
+  amending this ADR.
 - **Verified against:** `main` at `b3a9599` (v3.8.1); `gh` call sites counted call by call and
   checked by a second pass; GitLab's public documentation (docs.gitlab.com, fetched 2026-12-20,
   which describes GitLab 19.x); `glab` 1.140.0 as installed.
@@ -176,7 +177,7 @@ the Free tier, GitLab 16.0 or later. It maps to the contract as follows.
 | `change update-branch` | The orchestrator merges the default branch into the change's branch with git and pushes. The rule against rebasing stays. After the push the merge status reads `unchecked` for a while, so the caller polls. | Decided (probe P4) |
 | `change checks`, `ci runs`, `ci run-log` | Head pipeline, its jobs, failed jobs' traces. Job states map to the bucket vocabulary. No pipeline is `none`. With "Pipelines must succeed" on, GitLab refuses to merge a change that has no pipeline, so the doctor checks that the project has a CI file. | Decided; mapping table in the reference |
 | `repo protection` | Protected branches (push and merge levels, force push) and "Pipelines must succeed". Paid rules are never required. | Decided |
-| `issue block` | Not blocking links. A line in the issue body that `forge.sh` writes and reads. | *Pending probe* of the format |
+| `issue block` | Not blocking links. A line in the issue body that `forge.sh` writes and reads. | Decided 2026-12-26: a visible line, itself not yet probed |
 | Marker comments | Notes, with the HTML comment markers unchanged | Decided (probe P1) |
 | Governance paths | `.gitlab-ci.yml` and `.gitlab/` are added to the classifier, on every host | Decided |
 | Sign-in | `glab auth` or `GITLAB_TOKEN`. A token never enters the repo, a log or an issue. | Decided |
@@ -217,8 +218,9 @@ tier) with one shell runner, and `glab` 1.140.0. The first run on an older insta
 | P5 | Does `members/all` show a member who has access only through a parent group or an invited group? | Yes to both. A member of the parent group and a member of an invited group each appear with their effective level (the invited group's level caps it). A user with no access is a 404. The plain `members` endpoint lists direct members only. A note's author object carries no role. |
 | P6 | Which `glab` commands print stable JSON, and where is `glab api` the safer call? | `glab api` returns the REST body unchanged, exits 1 on an HTTP error and pages with `--paginate`; the backend uses it for every read and for the merge. The wrapped commands print JSON under different flags (`-O json` on `issue list`, `-F json` on the rest), `glab ci status` has no JSON output and exits 1 for a failed pipeline, and `glab issue view --comments` adds a `Notes` key in a different case. `glab` assumes HTTPS unless `GLAB_API_PROTOCOL` or the host's `api_protocol` says otherwise. |
 
-Not probed yet: the format of the blocked-by line, an instance older than 19.x, and merge request
-pipelines (the probe project ran branch pipelines only).
+Not probed on 2026-12-20: the format of the blocked-by line, an instance older than 19.x, and merge
+request pipelines (the probe project ran branch pipelines only). The amendment of 2026-12-26 records
+what has been probed since.
 
 ## Spike
 
@@ -632,3 +634,54 @@ through the API left no editor, an edited approval would count.
 
 A5 being unknown, the planner's footer keeps the comment and the label as two separate steps and
 says nothing about a `/label` line in the same comment.
+
+## Amendment 2026-12-26: the blocked-by line on GitLab, and the write probes (#723)
+
+This part adds `issue block`, and the `blockedBy` field of `issue list` and `issue view`, to the
+GitLab backend.
+
+**The probes of 2026-12-25.** The results below come from two runs of `dev/live/gitlab-read.sh`
+against a throwaway project on a local GitLab 19.7.0 (Free): at `42ca009` by the maintainer's
+assistant, at the maintainer's request, and at `0c04217` by the maintainer, who also made the page
+edits. These results supersede the statements in the amendments above that Q1 to Q4 and B1 to B4
+have not been run.
+
+| Probe | Result | At |
+|---|---|---|
+| Q1 | pass: a raw note with a quick action at column 0 does change the label, so the protection is needed | `42ca009` (PR #736) |
+| Q2 | pass: the same line through `issue comment` and `issue create` changes no label | `42ca009` |
+| Q3 | pass: the plan's markers survive a raw edit, and both label events are listed | `42ca009` |
+| Q4 | pass: a raw add of an unknown label creates it, so the check before the write stays | `42ca009` |
+| B1 | pass: the body line written by API reads back identical | `42ca009` and `0c04217` |
+| B2 | pass: after an edit of another word in the plain text editor, the line is unchanged | `0c04217` |
+| B3 | **fail**: after an edit of another word in the rich text editor, the line is no longer there unchanged | `0c04217` |
+| B4 | pass: no "mentioned in" note on the blocking issue | `42ca009` and `0c04217` |
+
+B1 to B4 tried the candidate line `<!-- harness-blocked-by: 12,34 -->`. It is not known how the rich
+text editor changed it, removed or rewritten: the suite deleted the issue before anyone read the
+stored description. An earlier run the same evening failed B2 as well; that one is void, because the
+edit in the page may have touched the line itself. The merge request pipeline probe, run at
+`42ca009`, reported the head pipeline's kind as `merge-request`; merged results stay unmeasured on a
+Free instance. No result of A1 to A7 is recorded here. GitLab 16.0 was not tried.
+
+**Decision 7, the line.** B3 failed, so the fallback the plan named is used: a visible line,
+`Harness-blocked-by: 12,34`, a whole line of its own. The HTML comment form is neither written nor
+read. The rules of reading and writing are in `docs/reference/forge.md`, under "The GitLab mapping".
+**The visible line has NOT been probed**: B1 to B4 are still to be run on it, B2 and B3 by a person,
+and `issue block` itself has not been run against a live GitLab.
+
+**Decision 4, the contract.** `blockedBy` is `{nodes: [{number}], totalCount}`, as callers already
+read it on GitHub. GitLab's `issue block` also refuses, with exit 2 and no call, a number that is 0
+or over 10 digits, or the issue itself among its blockers. No verb removes a blocker. GitLab does not
+know the line as a link: it shows no relation and holds nothing because of it. Anyone who can write
+the body can write the line, so nothing may be approved, skipped, held or merged because of it.
+
+**Writes.** `issue block` sends the whole description back through the quick-action protection, so a
+command line that someone else left there gains a space rather than running with the harness's
+rights. Unmeasured, each with what follows if the assumption is wrong:
+
+| Assumption | If wrong |
+|---|---|
+| both editors keep the visible line | an edit in the page can lose the links, and a resumed kickoff sends them again |
+| on 16.0 too, a description update runs only command lines of the text it is sent | a command left in a body runs when `issue block` writes it |
+| `lock_version` is returned and honoured | a body edit made between the read and the write is overwritten |

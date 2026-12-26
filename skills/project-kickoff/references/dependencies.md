@@ -4,6 +4,10 @@ GitHub, and the tracker, read only **native issue dependencies** (the `blockedBy
 prose "depends on" notes in the issue bodies stay as context for planners and are never parsed.
 So once the backlog is filed, record each dependency as a native link, as below.
 
+On GitLab the free tier has no native link, so `forge.sh issue block` keeps each issue's blockers in a
+`Harness-blocked-by:` line of its body instead, which the same calls below write and read. The
+tracker does not read it.
+
 ## Order: create first, link after
 
 1. Create the whole backlog in dependency order (walking skeleton first) with plain
