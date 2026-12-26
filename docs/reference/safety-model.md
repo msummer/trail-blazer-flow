@@ -1037,7 +1037,9 @@ queues the issue, its newest addition still having to be trusted, and the approv
 user's own unedited comment whose whole text is `approve <link to the plan comment>`. A comment
 starting with `withdraw` takes it back, every tie in time fails closed, and the harness's own
 `issue comment` posts no approval text. The label's trust rule, the role rule and the edit checks
-on the plan and decision comments stay. Nothing is built on GitLab yet: an approval that passes
+on the plan and decision comments stay. The issue's own text is checked too (#735): a title or
+description change by someone below Developer, made at or after the plan comment, voids the plan,
+and only a new plan clears it. Nothing is built on GitLab yet: an approval that passes
 every check reads `build-not-supported`. The full rule and its limits are in
 [forge.md](forge.md#the-gitlab-mapping), "Approving a plan"; none of the GitLab behaviour it rests
 on has been measured live.

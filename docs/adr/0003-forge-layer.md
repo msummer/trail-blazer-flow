@@ -3,7 +3,7 @@
 - **Status:** Accepted, 2026-12-20; amended 2026-12-23 (#694, decisions 2 and 6; #695, decisions 1
   and 2), 2026-12-24 (#720, decisions 3, 4 and 7), 2026-12-25 (#721, decision 7; #722, decisions
   4 and 7; #723, decisions 4 and 7; #733, decisions 4 and 7) and 2026-12-26 (#723, decisions 4 and
-  7). Choices marked *pending probe* are settled by a live probe on a GitLab project and recorded by
+  7; #724, decisions 4 and 7; #735, decisions 4 and 7). Choices marked *pending probe* are settled by a live probe on a GitLab project and recorded by
   amending this ADR.
 - **Verified against:** `main` at `b3a9599` (v3.8.1); `gh` call sites counted call by call and
   checked by a second pass; GitLab's public documentation (docs.gitlab.com, fetched 2026-12-20,
@@ -719,3 +719,35 @@ follows if the assumption is wrong:
 | a description is stored unchanged apart from trailing whitespace | `change create` and `change edit` exit 1 although the write was made |
 | the merge request read shows a pushed commit as `sha` within the wait | `change update-branch` exits 1 although the push was made |
 | the merge request POST answers with `iid`, `web_url`, both branches and the description | `change create` exits 1 although the merge request was made |
+
+## Amendment 2026-12-26: an edit of a GitLab issue's title or description (#735)
+
+A GitLab user below Developer may be able to rewrite a trusted person's issue, and the role that
+counts for the issue is its author's. The rule and its limits are in `docs/reference/forge.md`,
+under "The GitLab mapping", "Edits of the title and description"; this amendment records where they
+settle or depart from the decisions above.
+
+**Decision 4, the contract.** The GitLab backend's `issue view` and `issue list` gain the field
+`contentEdits`, a list of `{author: {login}, authorAssociation, createdAt, what}`. GitHub's backend,
+its calls and both discovery scripts' output on GitHub are unchanged.
+
+**Decision 7, the source.** The changes are read from the issue's system notes, which the backend
+already reads with the comments. GraphQL's `lastEditedBy` is not used: it names only the last
+editor, so a later trusted edit would hide an earlier untrusted one, and it leaves out the title.
+
+**The rule.** What is built was planned from a text no untrusted person has changed since, and any
+earlier untrusted change was named in the plan the maintainer approved. An untrusted change is
+measured from the plan comment, not from the approval: measured from the approval, a change made
+between the two would reach a build without anyone having been told. `find-implementation-work.sh`
+then reads `issue-edited-untrusted`, and the implementer returns the issue to review.
+
+**Probes.** **None has been run.** The note texts come from GitLab's source at 16.0 and 19.7. E1 to
+E3 must pass before `gitlab` is added to `BUILD_BACKENDS`.
+
+| Probe | Assumption | Result | If wrong |
+|---|---|---|---|
+| E1 | a label change writes no note that reads as an edit, and a description change writes one at once, with the editor as its author | not run | an edit goes unnoticed, or a label change voids plans |
+| E2 | a title change writes its note | not run | a title change goes unnoticed |
+| E3 | a change that ticks a checkbox and edits other text writes a note that counts | not run | text changed with a ticked box goes unnoticed |
+| E4 | a user cannot delete an edit's system note | not run | an editor could remove the record of the edit |
+| E5 (a person with a second account) | a Planner or Reporter can edit another person's title and description, and the backend reads `NONE` for them | not run | if they cannot, the check has nothing to catch; another role in the answer means the rule misses them |

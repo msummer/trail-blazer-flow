@@ -206,7 +206,7 @@
 # other status, an unknown one too, is pending.
 #
 # Issue fields accepted by --json, and no other: number, title, body, url, state, stateReason,
-# author, labels, comments, blockedBy.
+# author, labels, comments, blockedBy, contentEdits.
 #   number        the issue's iid (for `issue view`, it must be the number asked for)
 #   title, body   title; description, or ""
 #   url           web_url
@@ -224,6 +224,15 @@
 #                 <web_url>#note_<id>. There is deliberately NO includesCreatedEdit key:
 #                 bin/find-implementation-work.sh reads `false` there as "never edited", and with
 #                 the key absent it asks `issue comment-updated` about the comment.
+#   contentEdits  who changed the title or description: one {author:{login}, authorAssociation,
+#                 createdAt, what} per system note that records it, oldest first (time, then note
+#                 id), what `title` or `description`. From the same notes read as comments. A note
+#                 counts when its text, lower-cased and after whitespace and one optional `<p>`,
+#                 starts `changed title from ` (title), or `changed the description`, `marked the
+#                 checklist item ` or `marked the task ` (description). A checklist note counts
+#                 because GitLab writes no separate note for other text changed in the same edit.
+#                 login is the username when it is only letters, digits, `.`, `_` and `-`, else
+#                 `unknown`. No note text is printed. GitHub's backend has no such field.
 #
 # After paging, `issue list` filters again here (state, every --label present, no --without-label
 # present, an exact milestone title), then cuts to --limit (30 when absent; 0 is refused). A label
@@ -316,6 +325,11 @@ def username: (.username? // null) | if plain_name then . else "unknown" end;
 def body_lines: (. // "") | split("\r") | add // "" | split("\n");
 def blocked_line: test("\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]{0,9})* *\\z");
 def blocked_numbers: [ body_lines[] | select(blocked_line) | scan("[0-9]+") | tonumber ] | unique;
+def edit_kind:
+  ascii_downcase | sub("\\A\\s*(<p>)?"; "")
+  | if startswith("changed title from ") then "title"
+    elif startswith("changed the description") or startswith("marked the checklist item ") or startswith("marked the task ") then "description"
+    else null end;
 def author_key: if (.author | type) == "object" and (.author.id | posint) then (.author.id | floor | tostring) else "" end;
 def user_key: if (.user | type) == "object" and (.user.id | posint) then (.user.id | floor | tostring) else "" end;
 def association($roles): user_key as $k | if $k == "" then "MISSING" else ($roles[$k] // "NONE") end;
@@ -625,21 +639,24 @@ check_fields() {
   done
 }
 
-ISSUE_FIELDS="number title body url state stateReason author labels comments blockedBy"
+ISSUE_FIELDS="number title body url state stateReason author labels comments blockedBy contentEdits"
 
 # render_issues ARRAY FIELDS: the raw issues as the contract's issue objects, cut to FIELDS. Notes
 # and state events are read only when a field needs them, and only for the issues in ARRAY.
+# `comments` and `contentEdits` come from one notes read, and roles are looked up only for the
+# authors of the parts asked for.
 render_issues() {
   local raw="$1" fields="$2" numbers n answer line stream="" ids roles="{}"
-  if wants "$fields" comments || wants "$fields" stateReason; then
+  if wants "$fields" comments || wants "$fields" contentEdits || wants "$fields" stateReason; then
     numbers="$(jq -r '.[].iid | floor' <<<"$raw" | tr -d '\r')" || fail "could not read the issue numbers"
     for n in $numbers; do
-      if wants "$fields" comments; then
+      if wants "$fields" comments || wants "$fields" contentEdits; then
         answer="$(api_list "projects/:id/issues/$n/notes?order_by=created_at&sort=asc&per_page=100")" || exit 1
-        line="$(jq -c --argjson n "$n" '
+        line="$(jq -c --argjson n "$n" "$JQ_DEFS"'
           if all(.[]; (.id | type) == "number" and (.body | type) == "string"
                       and (.created_at | type) == "string" and (.system | type) == "boolean")
           then {iid: $n, notes: [.[] | select(.system == false)]}
+               + {edits: [.[] | select(.system == true) | select((.body | edit_kind) != null)]}
           else error("note") end' <<<"$answer" 2>/dev/null)" || fail "the notes of issue $n are not readable"
         stream="$stream$line
 "
@@ -655,9 +672,15 @@ render_issues() {
       fi
     done
   fi
-  if wants "$fields" comments; then
-    ids="$(jq -r -n "$JQ_DEFS"'[inputs | .notes? // [] | .[] | author_key | select(. != "")] | unique | .[]' <<<"$stream" | tr -d '\r')" \
-      || fail "could not read the comment authors"
+  if wants "$fields" comments || wants "$fields" contentEdits; then
+    ids="$(jq -r -n --arg fields "$fields" "$JQ_DEFS"'
+      ($fields | split(",")) as $f
+      | [ inputs
+          | (if ($f | index("comments")) != null then .notes? // [] else [] end)
+            + (if ($f | index("contentEdits")) != null then .edits? // [] else [] end)
+          | .[] | author_key | select(. != "") ]
+      | unique | .[]' <<<"$stream" | tr -d '\r')" \
+      || fail "could not read the note authors"
     roles="$(lookup_roles "$ids" "$raw")" || exit 1
   fi
   jq -n -c --arg fields "$fields" "$JQ_DEFS"'
@@ -676,11 +699,22 @@ render_issues() {
              body: .n.body,
              createdAt: .t,
              url: ($web + "#note_" + (.id | tostring))});
+    def content_edits($roles):
+      [ .[] | {t: (.created_at | ghtime), id: .id, n: .} ]
+      | sort_by([.t, .id])
+      | map({author: {login: (.n.author | username)},
+             authorAssociation: ($roles[(.n | author_key)] // "NONE"),
+             createdAt: .t,
+             what: (.n.body | edit_kind)});
     input as $issues | input as $roles
     | [inputs] as $extra
-    | ($extra | map(select(has("notes")) | {key: (.iid | tostring), value: .notes}) | from_entries) as $notes
-    | ($extra | map(select(has("events")) | {key: (.iid | tostring), value: .events}) | from_entries) as $events
     | ($fields | split(",")) as $f
+    # A map is empty when its field is not asked for, so the other part of the notes is not judged.
+    | (if ($f | index("comments")) == null then {}
+       else $extra | map(select(has("notes")) | {key: (.iid | tostring), value: .notes}) | from_entries end) as $notes
+    | (if ($f | index("contentEdits")) == null then {}
+       else $extra | map(select(has("edits")) | {key: (.iid | tostring), value: .edits}) | from_entries end) as $edits
+    | ($extra | map(select(has("events")) | {key: (.iid | tostring), value: .events}) | from_entries) as $events
     | [ $issues[]
         | (.iid | floor | tostring) as $k
         | { number: (.iid | floor),
@@ -692,7 +726,8 @@ render_issues() {
             author: {login: (.author.username? // null)},
             labels: [ .labels[] | {name: .} ],
             blockedBy: (.description | blocked_numbers | {nodes: map({number: .}), totalCount: length}),
-            comments: (.web_url as $web | $notes[$k] // [] | comments($web; $roles)) }
+            comments: (.web_url as $web | $notes[$k] // [] | comments($web; $roles)),
+            contentEdits: ($edits[$k] // [] | content_edits($roles)) }
         | with_entries(select(.key as $x | $f | index($x))) ]' <<<"$raw
 $roles
 $stream" 2>/dev/null || fail "could not build the answer (an unreadable timestamp, for one)"

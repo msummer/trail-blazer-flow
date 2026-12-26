@@ -1096,8 +1096,8 @@
       "filter": "plan-stall",
       "edits": [
         {
-          "from": "\n  --json number,title,url,author,comments \\",
-          "to": "\n  --json number,title,url,author \\"
+          "from": "\n  --json number,title,url,author,comments$edits_field \\",
+          "to": "\n  --json number,title,url,author$edits_field \\"
         }
       ],
       "expect_fail": [
@@ -1112,8 +1112,8 @@
       "filter": "plan-stall",
       "edits": [
         {
-          "from": "\n    --json number,title,url,author,comments \\",
-          "to": "\n    --json number,title,url,author \\"
+          "from": "\n    --json number,title,url,author,comments$edits_field \\",
+          "to": "\n    --json number,title,url,author$edits_field \\"
         }
       ],
       "expect_fail": [
@@ -20457,6 +20457,987 @@
       ],
       "expect_fail": [
         "gl-change-update-branch-merge"
+      ]
+    },
+    {
+      "name": "735-prefix-title",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": "if startswith(\"changed title from \") then \"title\"",
+          "to": "if false then \"title\""
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-prefix-description",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": "elif startswith(\"changed the description\") or ",
+          "to": "elif "
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-prefix-checklist",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": " or startswith(\"marked the checklist item \")",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-prefix-task",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": " or startswith(\"marked the task \")",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-p-form",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": "(<p>)?\"; \"\")",
+          "to": "\"; \"\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-leading-space",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": "sub(\"\\\\A\\\\s*(<p>)?\"",
+          "to": "sub(\"\\\\A(<p>)?\""
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-case",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": "ascii_downcase | sub(",
+          "to": "sub("
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-anywhere",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": "elif startswith(\"changed the description\")",
+          "to": "elif contains(\"changed the description\")"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-person-comment",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": "edits: [.[] | select(.system == true) | ",
+          "to": "edits: [.[] | "
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-notes-comments-only",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": "if wants \"$fields\" comments || wants \"$fields\" contentEdits; then\n        answer=",
+          "to": "if wants \"$fields\" comments; then\n        answer="
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-ids-edits-dropped",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": "+ (if ($f | index(\"contentEdits\")) != null then .edits? // [] else [] end)",
+          "to": "+ []"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-ids-comment-authors",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": "(if ($f | index(\"comments\")) != null then .notes? // [] else [] end)",
+          "to": "(.notes? // [])"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-edit-login",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": "map({author: {login: (.n.author | username)},",
+          "to": "map({author: {login: (.n.author.username? // null)},"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-edit-order",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": "| sort_by([.t, .id])\n      | map({author: {login: (.n.author | username)},",
+          "to": "| sort_by([.t])\n      | map({author: {login: (.n.author | username)},"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-edit-time",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": "createdAt: .t,\n             what:",
+          "to": "createdAt: .n.created_at,\n             what:"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-edit-field",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-field",
+      "edits": [
+        {
+          "from": "blockedBy contentEdits\"",
+          "to": "blockedBy\""
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-field"
+      ]
+    },
+    {
+      "name": "735-time-swallowed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-unreadable",
+      "edits": [
+        {
+          "from": "def content_edits($roles):\n      [ .[] | {t: (.created_at | ghtime),",
+          "to": "def content_edits($roles):\n      [ .[] | {t: (.created_at as $raw | try ($raw | ghtime) catch $raw),"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-unreadable"
+      ]
+    },
+    {
+      "name": "735-edits-always-judged",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-unreadable",
+      "edits": [
+        {
+          "from": "(if ($f | index(\"contentEdits\")) == null then {}",
+          "to": "(if false then {}"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-unreadable"
+      ]
+    },
+    {
+      "name": "735-comments-always-judged",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-unreadable",
+      "edits": [
+        {
+          "from": "(if ($f | index(\"comments\")) == null then {}",
+          "to": "(if false then {}"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-unreadable"
+      ]
+    },
+    {
+      "name": "735-impl-role-filter",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-rule",
+      "edits": [
+        {
+          "from": "[ .contentEdits[]\n              | select( ((.authorAssociation // \"\") | ascii_upcase) as $assoc | ($ok | index($assoc)) == null )\n",
+          "to": "[ .contentEdits[]\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-rule"
+      ]
+    },
+    {
+      "name": "735-impl-tie",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-rule",
+      "edits": [
+        {
+          "from": "after_plan: ($lastPlan != null and .createdAt >= $lastPlan)",
+          "to": "after_plan: ($lastPlan != null and .createdAt > $lastPlan)"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-rule"
+      ]
+    },
+    {
+      "name": "735-impl-no-plan-guard",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-rule",
+      "edits": [
+        {
+          "from": "after_plan: ($lastPlan != null and .createdAt >= $lastPlan)",
+          "to": "after_plan: (.createdAt >= $lastPlan)"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-rule"
+      ]
+    },
+    {
+      "name": "735-impl-from-approval",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-rule",
+      "edits": [
+        {
+          "from": "jq 'any(.[]; .after_plan)')\" = \"true\"",
+          "to": "jq --arg at \"$approved_at\" 'any(.[]; .createdAt >= $at)')\" = \"true\""
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-rule"
+      ]
+    },
+    {
+      "name": "735-impl-after-gate",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-rule",
+      "edits": [
+        {
+          "from": "  if [ \"$covers_plan\" = \"true\" ] && [ \"$(printf '%s' \"$untrusted_edits\" | jq 'any(.[]; .after_plan)')\" = \"true\" ]; then\n    covers_plan=\"false\"\n    reason=\"issue-edited-untrusted\"\n  fi\n",
+          "to": ""
+        },
+        {
+          "from": "building is not supported on this backend yet\" >&2\n        ;;\n    esac\n  fi\n",
+          "to": "building is not supported on this backend yet\" >&2\n        ;;\n    esac\n  fi\n  if [ \"$covers_plan\" = \"true\" ] && [ \"$(printf '%s' \"$untrusted_edits\" | jq 'any(.[]; .after_plan)')\" = \"true\" ]; then\n    covers_plan=\"false\"\n    reason=\"issue-edited-untrusted\"\n  fi\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-rule"
+      ]
+    },
+    {
+      "name": "735-impl-any-verdict",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-rule",
+      "edits": [
+        {
+          "from": "if [ \"$covers_plan\" = \"true\" ] && [ \"$(printf '%s' \"$untrusted_edits\"",
+          "to": "if [ \"$(printf '%s' \"$untrusted_edits\""
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-rule"
+      ]
+    },
+    {
+      "name": "735-impl-covers-kept",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-rule",
+      "edits": [
+        {
+          "from": "    covers_plan=\"false\"\n    reason=\"issue-edited-untrusted\"",
+          "to": "    reason=\"issue-edited-untrusted\""
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-rule"
+      ]
+    },
+    {
+      "name": "735-impl-no-warn",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-rule",
+      "edits": [
+        {
+          "from": "      echo \"warn: issue #$n: $desc\" >&2\n      untrusted_edits_total=",
+          "to": "      untrusted_edits_total="
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-rule"
+      ]
+    },
+    {
+      "name": "735-impl-no-suffix",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-rule",
+      "edits": [
+        {
+          "from": "(if .after_plan then \" after the plan — that plan cannot be built; check the text, then ask for a new plan\" else \"\" end)",
+          "to": "\"\""
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-rule"
+      ]
+    },
+    {
+      "name": "735-impl-not-counted",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-rule",
+      "edits": [
+        {
+          "from": "untrusted_edits_total=$((untrusted_edits_total+1))",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-rule"
+      ]
+    },
+    {
+      "name": "735-impl-no-entry-key",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-rule",
+      "edits": [
+        {
+          "from": "     + (if $backend == \"github\" then {} else {untrusted_edits: $ued} end)",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-rule"
+      ]
+    },
+    {
+      "name": "735-impl-retry-field",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-rule",
+      "edits": [
+        {
+          "from": "    if issue=$(\"$FORGE\" issue view \"$n\" --json number,title,url,comments,labels$edits_field",
+          "to": "    if issue=$(\"$FORGE\" issue view \"$n\" --json number,title,url,comments,labels"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-rule"
+      ]
+    },
+    {
+      "name": "735-impl-optional",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-stub",
+      "edits": [
+        {
+          "from": "[ .contentEdits[]\n              | select",
+          "to": "[ .contentEdits[]?\n              | select"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-stub"
+      ]
+    },
+    {
+      "name": "735-impl-github-keys",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-github",
+      "edits": [
+        {
+          "from": "then {} else {untrusted_edits: $ued} end)",
+          "to": "then {untrusted_edits: $ued} else {untrusted_edits: $ued} end)"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-github"
+      ]
+    },
+    {
+      "name": "735-impl-github-count",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-github",
+      "edits": [
+        {
+          "from": "| if $backend == \"github\" then . else .counts.untrusted_edits = $ued end",
+          "to": "| .counts.untrusted_edits = $ued"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-github"
+      ]
+    },
+    {
+      "name": "735-impl-github-field",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-impl-",
+      "edits": [
+        {
+          "from": "  id_form=\"#issuecomment-<id>\"\n  edits_field=\"\"",
+          "to": "  id_form=\"#issuecomment-<id>\"\n  edits_field=\",contentEdits\""
+        }
+      ],
+      "expect_fail": [
+        "forge-impl-single-issue-argv",
+        "forge-impl-retry-argv",
+        "forge-impl-intent-argv"
+      ]
+    },
+    {
+      "name": "735-plan-role-filter",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": "[ .contentEdits[]\n      | select(((.authorAssociation // \"\") | ascii_upcase) as $x | ($eok | index($x)) == null)\n",
+          "to": "[ .contentEdits[]\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-tie",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": "after_plan: ($eplan != null and .createdAt >= $eplan)",
+          "to": "after_plan: ($eplan != null and .createdAt > $eplan)"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-marker-untrusted",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": "       | select(((.authorAssociation // \"\") | ascii_upcase) as $x | ($eok | index($x)) != null)\n       | select((.body // \"\") | startswith($m))",
+          "to": "       | select((.body // \"\") | startswith($m))"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-marker-dropped",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": "| select((.body // \"\") | startswith($m)) | .createdAt ] | max) as $eplan",
+          "to": "| .createdAt ] | max) as $eplan"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-marker-contains",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": "startswith($m)) | .createdAt ] | max) as $eplan",
+          "to": "contains($m)) | .createdAt ] | max) as $eplan"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-oldest-plan",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": "| .createdAt ] | max) as $eplan",
+          "to": "| .createdAt ] | min) as $eplan"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-initial-dropped",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": "\"$EDITS_JQ_DEF\"'[ .[] | edit_entry ]')",
+          "to": "\"$EDITS_JQ_DEF\"'[]')"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-candidate-dropped",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": "      untrusted_edits=$(jq -n --argjson arr \"$untrusted_edits\" --argjson e \"$entry\" '$arr + [$e]')",
+          "to": "      :"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-no-warn",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": "      echo \"warn: $desc\" >&2\n      untrusted_edit_total",
+          "to": "      untrusted_edit_total"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-no-suffix",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": "(if .after_plan then \" after the plan — that plan cannot be built; check the text, then ask for a new plan\" else \"\" end)",
+          "to": "\"\""
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-not-counted",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": "untrusted_edit_total=$((untrusted_edit_total+1))",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-counts-issues",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": ".counts.untrusted_edits = $total'",
+          "to": ".counts.untrusted_edits = ($ue | length)'"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-no-keys",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": "'. + {untrusted_edits: $ue} | .counts.untrusted_edits = $total')",
+          "to": "'.')"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-optional",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": "[ .contentEdits[]\n      | select",
+          "to": "[ .contentEdits[]?\n      | select"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-retry-initial",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": "\n    --json number,title,url,author,comments$edits_field \\",
+          "to": "\n    --json number,title,url,author,comments \\"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-retry-candidate",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-planning",
+      "edits": [
+        {
+          "from": "    if issue=$(\"$FORGE\" issue view \"$n\" --json number,title,url,author,comments$edits_field",
+          "to": "    if issue=$(\"$FORGE\" issue view \"$n\" --json number,title,url,author,comments"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-planning"
+      ]
+    },
+    {
+      "name": "735-plan-github-keys",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-github",
+      "edits": [
+        {
+          "from": "if [ \"$forge_backend\" != \"github\" ]; then\n  untrusted_edit_total=0",
+          "to": "if true; then\n  untrusted_edit_total=0"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-github"
+      ]
+    },
+    {
+      "name": "735-plan-github-field",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-planning-",
+      "edits": [
+        {
+          "from": "[ \"$forge_backend\" != \"github\" ] || edits_field=\"\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "forge-planning-intent-argv"
+      ]
+    },
+    {
+      "name": "735-notice-role",
+      "target": "skills/issue-planner/SKILL.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-notice",
+      "edits": [
+        {
+          "from": " | select(.authorAssociation as $a | [\"OWNER\",\"MEMBER\",\"COLLABORATOR\"] | index($a) | not)",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-notice"
+      ]
+    },
+    {
+      "name": "735-notice-what",
+      "target": "skills/issue-planner/SKILL.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-notice",
+      "edits": [
+        {
+          "from": "\"- \\(.what) changed by",
+          "to": "\"- changed by"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-notice"
+      ]
+    },
+    {
+      "name": "735-notice-who",
+      "target": "skills/issue-planner/SKILL.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-notice",
+      "edits": [
+        {
+          "from": " by \\(.author.login) (\\(.authorAssociation))",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-notice"
+      ]
+    },
+    {
+      "name": "735-notice-when",
+      "target": "skills/issue-planner/SKILL.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-notice",
+      "edits": [
+        {
+          "from": ", \\(.createdAt)\"'",
+          "to": "\"'"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-notice"
+      ]
+    },
+    {
+      "name": "735-live-e1-label",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-edits",
+      "edits": [
+        {
+          "from": "  edits && holds \"$work/view\" '.contentEdits == []' || return 1\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-edits"
+      ]
+    },
+    {
+      "name": "735-live-e1-count",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-edits",
+      "edits": [
+        {
+          "from": "'(.contentEdits | length) == 1 and (.contentEdits[0]",
+          "to": "'(.contentEdits | length) >= 1 and (.contentEdits[0]"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-edits"
+      ]
+    },
+    {
+      "name": "735-live-e1-what",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-edits",
+      "edits": [
+        {
+          "from": "| .what == \"description\" and (",
+          "to": "| ("
+        }
+      ],
+      "expect_fail": [
+        "gl-live-edits"
+      ]
+    },
+    {
+      "name": "735-live-e1-role",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-edits",
+      "edits": [
+        {
+          "from": "(.authorAssociation | . == \"OWNER\" or . == \"MEMBER\" or . == \"COLLABORATOR\"))'",
+          "to": "true)'"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-edits"
+      ]
+    },
+    {
+      "name": "735-live-e2",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-edits",
+      "edits": [
+        {
+          "from": "edits && [ \"$(count_edits title)\" = \"1\" ]",
+          "to": "edits"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-edits"
+      ]
+    },
+    {
+      "name": "735-live-e3",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-edits",
+      "edits": [
+        {
+          "from": "-gt \"$before\" ]",
+          "to": "-ge \"$before\" ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-edits"
+      ]
+    },
+    {
+      "name": "735-live-e4-delete",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-edits",
+      "edits": [
+        {
+          "from": "  ! glab api \"projects/$enc/issues/$edits_issue/notes/$id\" --method DELETE </dev/null >\"$work/put\" || return 1\n",
+          "to": "  glab api \"projects/$enc/issues/$edits_issue/notes/$id\" --method DELETE </dev/null >\"$work/put\" || true\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-edits"
+      ]
+    },
+    {
+      "name": "735-live-e4-listed",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-edits",
+      "edits": [
+        {
+          "from": "edits && [ \"$(jq -r '.contentEdits | length' \"$work/view\" | tr -d '\\r')\" = \"$before\" ]",
+          "to": "edits"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-edits"
       ]
     }
   ]

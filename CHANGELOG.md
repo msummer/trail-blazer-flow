@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #735: on GitLab, a title or description change by someone below Developer, made at or after the
+  plan, now voids it (`issue-edited-untrusted`); earlier ones are named in the plan comment. GitHub
+  is unchanged and there is no consumer step. Not run against a live GitLab.
 - #724: the experimental GitLab backend adds `change create`, `change edit` and `change update-branch`,
   which merges the target branch in locally (git 2.38 or newer) and pushes it. Nothing can be built or
   merged there yet, and none of the three has been run against a real GitLab. No consumer step.
