@@ -10,7 +10,7 @@ instead of calling `gh` itself; `forge.sh` validates the call, chooses the backe
 backend, `bin/forge-<name>.sh`, which turns the verb into calls to that host. There are two
 backends: GitHub (`bin/forge-github.sh`), which implements every verb, and GitLab
 (`bin/forge-gitlab.sh`), experimental, which implements some of the read verbs and the write verbs for
-issues and labels, but `issue block` (see "The GitLab mapping").
+issues and labels (see "The GitLab mapping").
 Twelve scripts are on the layer:
 `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`, `bin/harness-status.sh`, the doctor,
 `bin/check-harness.sh`, the merge path, `bin/merge-floor.sh` and `bin/check-decision-record.sh`, the
@@ -126,7 +126,7 @@ the PATH (see "Own-directory resolution").
 | `issue comment` | `<number>` then `--body <text>` (the text is not empty and is one argument, however many lines it holds) or `--body-file <path>` | one opaque reference to the new comment; a caller may hold it or hand it back but never parses it. The GitHub backend passes the command's stdout through unchanged; the GitLab backend prints `<issue web_url>#note_<id>`, the `url` that `issue view --json comments` gives the same comment. The GitLab backend refuses, with exit 2 and no call, a text whose first word is `approve` or `approved` in any case |
 | `issue label-add` | `<number> <label>` | stdout is not part of the contract |
 | `issue label-remove` | `<number> <label>` | stdout is not part of the contract |
-| `issue block` | `<number> <number>[,<number>]...`: the blocked issue, then the issues that block it | stdout is not part of the contract |
+| `issue block` | `<number> <number>[,<number>]...`: the blocked issue, then the issues that block it | stdout is not part of the contract. The GitLab backend keeps the links in the issue body (see "The blocked-by line") and refuses, with exit 2 and no call, a number that is 0 or over 10 digits, or the issue itself among its blockers |
 | `issue close` | `<number>` | stdout is not part of the contract |
 | `issue provenance` | `<number>` | one JSON object, `{number, url, is_pull_request, state, created_at, author_login, author_is_bot, labels, body}`: the issue's number and url, whether the number names a pull request, its state, creation time (UTC, `YYYY-MM-DDTHH:MM:SSZ`), the author's login as the forge spells it (`""` when absent; an app's login is expected to be `<slug>[bot]`, not yet probed live for an app-authored issue) and whether it is a bot, the label names as an array, and the body (`""` when absent) |
 | `issue body-edited` | `<number>` | one JSON object, `{number, last_edited_at}`: the issue's number, and the time its body was last edited (`null` for a body never edited). A caller requires the object, the number it asked for and the `last_edited_at` key, so an empty reply or one carrying no issue is never read as "never edited". The call fails (non-zero exit) for a number that names no issue or names a pull request |
@@ -423,7 +423,7 @@ GitLab support is **experimental** (#684). `bin/forge-gitlab.sh` implements `aut
 `repo info`, `repo protection`, `issue list`, `issue view`, `issue authors`, `issue label-events`,
 `issue comment-updated`, `label list`, `milestone list`, `change list`, `change view`,
 `change checks`, `ci runs` and `ci run-log`, and the writes `issue create`, `issue comment`, `issue label-add`, `issue label-remove`,
-`issue close` and `label ensure`, with the arguments in "Verbs" (`issue ref` and `change ref` never
+`issue block`, `issue close` and `label ensure`, with the arguments in "Verbs" (`issue ref` and `change ref` never
 reach it). It reaches GitLab only through `glab api`, so it relies on no default of a wrapped `glab`
 command: a read is `--method GET`, adding `--paginate` for a list read to the end, except the
 GraphQL query of `issue comment-updated`, which is a `POST`; a write is described under "Writes".
@@ -454,6 +454,7 @@ never 2; a missing `jq` or `glab` and a failing `--jq` filter exit 1 too.
 | `issue view <number>` | `projects/:id/issues/<number>` | no |
 | field `comments` | `projects/:id/issues/<number>/notes?order_by=created_at&sort=asc&per_page=100`, per issue | yes |
 | field `stateReason` | `projects/:id/issues/<number>/resource_state_events?per_page=100`, per issue | yes |
+| field `blockedBy` | no call: read from the issue's `description` | no |
 | `issue authors` | the open list without filters, then the role lookup | yes |
 | `issue comment-updated <comment-id>` | `graphql`, `--method POST`: `Query.note` with `gid://gitlab/Note/<comment-id>` as a variable, the JSON on stdin | no |
 | `issue label-events` | `projects/:id/issues/<number>/resource_label_events?per_page=100`, then the role lookup, never from the cache | yes |
@@ -479,6 +480,7 @@ before it reports success. No write is retried.
 | `issue create` | GET `projects/:id`; with `--label`, GET the labels; with `--milestone`, GET `projects/:id/milestones?state=active&per_page=100`, paged; POST `projects/:id/issues` with `title`, `description`, `labels`, `milestone_id` |
 | `issue label-add` | GET the issue and the labels; PUT the issue with `add_labels` |
 | `issue label-remove` | GET the issue; PUT the issue with `remove_labels` |
+| `issue block` | GET the issue and each blocker; unless the line is right already, PUT the issue with `description`, and `lock_version` when the read gave one |
 | `issue close` | GET the issue; unless it is closed already, PUT the issue with `state_event: close` |
 | `label ensure` | GET `projects/:id` and the labels; POST `projects/:id/labels` for a new name, or PUT `projects/:id/labels/<id>` for the project's own label |
 
@@ -488,7 +490,7 @@ before it reports success. No write is retried.
 - **A milestone** is matched by its exact title among the project's own active milestones and sent as
   its global `id`. No match exits 1 before any write. Group milestones are not matched.
 - **The answer is checked.** A request the server accepts while leaving out a requested label or
-  milestone, keeping a removed label or leaving the issue open exits 1. For `issue create` the message
+  milestone, keeping a removed label, leaving the issue open or not holding the blocked-by line exits 1. For `issue create` the message
   names the issue that was created.
 - **A lost answer.** When the POST of `issue comment` or `issue create` fails, or its answer cannot be
   read, the verb exits 1 with one line saying the write may have been made: look before repeating it.
@@ -496,7 +498,8 @@ before it reports success. No write is retried.
   with the writer's rights, and the harness quotes other people's text. So every description and
   comment is sent with its carriage returns deleted and one space before each line that starts with
   `/`, inside code blocks too. Nothing else in the text is changed. Titles and label names are sent
-  as they are.
+  as they are. `issue block` sends the whole description back, so a line that someone else wrote gets
+  the space too.
 - **No approval text.** `issue comment` posts with the harness's token, and the harness quotes other
   people's text. So a comment whose first word is `approve` or `approved`, in any case, after any
   leading whitespace and judged after the carriage returns are deleted, is refused with exit 2 and no
@@ -504,10 +507,33 @@ before it reports success. No write is retried.
   into the text. This stops an approval posted through this verb only: a session that calls `glab` itself, or a GitLab
   Duo session posting under a person's name, is not stopped by it.
 
-The write verbs have **not** been run against a live GitLab, and the probes of the live suite, Q1 to
-Q4, B1 to B4 and A1 to A6, have **not** been run, nor has A7 (ADR 0003 lists the assumptions they
-would test).
-That one space stops a quick action rests on GitLab's source and documentation, not on a measurement.
+**The blocked-by line.** GitLab's blocking links are a paid feature, so `issue block` keeps the links
+of an issue in one line of its description:
+
+```
+Harness-blocked-by: 12,34
+```
+
+- **Read** (the `blockedBy` field): carriage returns are deleted, then every line that is exactly that
+  form counts: numbers of 1 to 10 digits without a leading zero, separated by commas alone, nothing
+  before the words and only spaces after the last number. The numbers of all such lines are read
+  together, ascending, each once. A line in a code block counts, because the reader does not
+  interpret Markdown. Any other line is ignored and left as it is.
+- **Write** (`issue block`): the old and the new numbers, ascending, go on the last such line and the
+  other such lines are deleted; with none, the line is appended after a blank line. When the one line
+  there holds them already, nothing is written. Every blocker is read first, so one that does not
+  exist exits 1 before any write. No verb removes a blocker: a person edits the line.
+- **It is not evidence.** Anyone who can write the body can write this line, so nothing may be
+  approved, skipped, held or merged because of it. Its only reader is the kickoff's resume step
+  (`skills/project-kickoff/references/dependencies.md`), which uses it to avoid sending a link again.
+
+**What has been run live**, on a local GitLab 19.7.0 (Free). At commit `42ca009` the write verbs of
+that commit (`issue block` was not among them) and the probes Q1 to Q4 passed. B1 and B4 passed there
+and at `0c04217`. At `0c04217` B2 passed and B3 failed, on the line
+`<!-- harness-blocked-by: 12,34 -->`: the rich text editor did not keep it (how it changed it is not
+known), so the line became the visible one above. **The visible line has not been probed**, and
+`issue block` has not been run against a live GitLab. No result of the probes A1 to A7 is recorded
+(ADR 0003 lists the results and the assumptions). GitLab 16.0 has not been tried.
 
 **A comment's edit time.** `issue comment-updated` prints one time as UTC whole seconds with a `Z`:
 
@@ -536,8 +562,8 @@ comment's `id`, a `url` on another host, an `author.id` that is missing or does 
 experimental in GitLab's source, so an instance without it fails the read. All of this about GitLab
 comes from a reading of its schema and source; no real comment has been read.
 
-**Fields.** `issue list` and `issue view` accept these nine and no other (exit 2): `number`,
-`title`, `body`, `url`, `state`, `stateReason`, `author`, `labels`, `comments`. `repo info` accepts
+**Fields.** `issue list` and `issue view` accept these ten and no other (exit 2): `number`,
+`title`, `body`, `url`, `state`, `stateReason`, `author`, `labels`, `comments`, `blockedBy`. `repo info` accepts
 `nameWithOwner`, `url`, `defaultBranchRef` and, on this backend only, five project settings the
 doctor reads: `mergeMethod` (`merge_method`), `squashOption` (`squash_option`), `autocloseIssues`
 (`autoclose_referenced_issues`), `pipelinesMustSucceed` (`only_allow_merge_if_pipeline_succeeds`)
@@ -552,6 +578,7 @@ and `ciConfigPath` (`ci_config_path`), each `null` when GitLab does not return i
 | `stateReason` | closed: `COMPLETED` when the last `closed` state event names a merge request or a commit, else `NOT_PLANNED`. Open: `REOPENED` when the last state event is `reopened`, else `""` |
 | `author` | `{login: author.username}`, `null` when there is none |
 | `labels` | `[{name}]`; every label must be a string |
+| `blockedBy` | `{nodes: [{number}], totalCount}` from the description (see "The blocked-by line"); with no line, empty `nodes` and 0 |
 | `comments` | the notes that are not system notes, oldest first, each `{author:{login}, authorAssociation, body, createdAt, url}`: `body` byte for byte, `url` `<web_url>#note_<id>` |
 | `nameWithOwner`, `url`, `defaultBranchRef` | `path_with_namespace` (which may have more than two parts, in a nested group), `web_url`, `{name: default_branch or ""}` |
 
@@ -889,7 +916,8 @@ diffs, and the head pipeline's commit), and that the label events it makes carry
 trusted role. It also checks that the token can read the labels, the project settings the doctor
 checks and the protected branches; `repo protection` itself is run only when the default branch has a
 rule of its own name. Through the verbs it creates labels and an issue, posts a plan comment, edits it
-with a raw API call, adds and removes a label and closes the issue. It then runs these probes:
+with a raw API call, adds and removes a label and closes the issue. It runs `issue block` on an issue
+of its own and reads `blockedBy` back. It also runs these probes:
 
 | Probe | What it checks |
 |---|---|
@@ -897,7 +925,7 @@ with a raw API call, adds and removes a label and closes the issue. It then runs
 | Q2 | the same line sent by `issue comment` and `issue create` (first line, middle, after a carriage return, in a code block, upper case) changes no label, and the text differs only by the space and the carriage return |
 | Q3 | the plan's markers survive a raw edit, and the label events list the add and the remove |
 | Q4 | a raw add of an unknown label creates it, so the check before the write is needed |
-| B1 | the candidate blocked-by line `<!-- harness-blocked-by: 12,34 -->` in an issue body reads back unchanged |
+| B1 | the blocked-by line `Harness-blocked-by: 12,34` in an issue body reads back unchanged |
 | B2, B3 | the line survives a person's edit in the page's plain text and rich text editors |
 | B4 | the blocking issue gets no "mentioned in" note |
 | A1 | a comment nobody touched, one holding a link included, has no editor in GraphQL, and `issue comment-updated` prints its creation time; notes whether REST's `updated_at` equals `created_at` |
@@ -916,8 +944,10 @@ text editor, and read the stored body back with `issue view`. A stored form that
 line is reported as `not-exact`.
 
 B2 and B3 need a person: with `TBF_LIVE_GITLAB_PAGE_EDIT=1` the suite names the issue by its title and
-waits for Enter; without it, or with nothing on standard input, it says they were not run. **None of Q1
-to Q4, B1 to B4, A1 to A6 or A7 has been run.** The suite is opt-in and never runs in CI. It reads
+waits for Enter; without it, or with nothing on standard input, it says they were not run. When the
+line is not there unchanged, it prints the lines of its own test issue as it reads them back, leaving
+out any line that holds the host, the project path or the token. Which probes have been run, and on
+which line, is under "What has been run live" above. The suite is opt-in and never runs in CI. It reads
 `TBF_LIVE_GITLAB_HOST`, `TBF_LIVE_GITLAB_PROJECT`, `TBF_LIVE_GITLAB_TOKEN` and
 `TBF_LIVE_GITLAB_CONFIRM` (which must equal the project path), and optionally
 `TBF_LIVE_GITLAB_PROTOCOL` (`https`, the default, or `http`). Besides the issues, notes, labels and
@@ -927,10 +957,10 @@ the merge request (or closes it) and the branch. No runner is needed. It exits 0
 passed, 1 when one failed, and 2 when it did not run, and prints only check names, `PASS` or `FAIL`,
 notes, requests to the person and fixed reasons, never a variable's value.
 
-**The merge request pipeline probe has not been run.** The suite prints the head pipeline's kind as
-`branch`, `merge-request`, `merged-result`, `none` or `other`. Merged results pipelines are a Premium
-feature, so a Free instance can show only `branch`, `merge-request` or `none`, and the merged results
-rule above stays unmeasured there.
+**The merge request pipeline probe.** The suite prints the head pipeline's kind as
+`branch`, `merge-request`, `merged-result`, `none` or `other`; at `42ca009` it printed
+`merge-request`. Merged results pipelines are a Premium feature, so a Free instance can show only
+`branch`, `merge-request` or `none`, and the merged results rule above stays unmeasured.
 
 ## Permissions
 

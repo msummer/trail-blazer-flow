@@ -105,6 +105,11 @@
 #                                <issue web_url>#note_<id>, the url `issue view` gives that comment.
 #                                A text whose first word is `approve` or `approved`, in any case, is
 #                                not posted: exit 2, no call. An approval is to be a person's comment.
+#   issue block N M[,M]...       GET the issue and each M; then PUT the issue {description} with the
+#                                blocked-by line (below) holding the old numbers and every M, and
+#                                {lock_version} when the read gave one. No PUT when the one line
+#                                there holds them already. A number that is 0 or over 10 digits, or N
+#                                itself among the M, is refused: exit 2, no call.
 #   issue label-add N L          GET the issue and the labels, then PUT the issue {add_labels}
 #   issue label-remove N L       GET the issue, then PUT the issue {remove_labels}
 #   issue close N                GET the issue; PUT {state_event: close} unless it is closed already
@@ -119,13 +124,22 @@
 # retried. (The GraphQL query has the same request shape and writes nothing.) A label that does not
 # exist fails `issue label-add` and `issue create` before the write, because GitLab would create it.
 # The answer is checked before success is reported, so a request the server accepts while dropping a
-# label, a milestone or the close still fails the verb. When the POST of `issue comment` or
-# `issue create` fails, or its answer cannot be read, the verb says the write may have been made:
-# look before repeating it.
+# label, a milestone, the blocked-by line or the close still fails the verb. When the POST of
+# `issue comment` or `issue create` fails, or its answer cannot be read, the verb says the write may
+# have been made: look before repeating it.
 #
 # Text for a description or a note goes through safe_text: every carriage return is deleted and one
 # space is put before each line that starts with `/`, so quoted text cannot run as a GitLab quick
-# action with the token's rights. Nothing else in the text is changed.
+# action with the token's rights. Nothing else in the text is changed. `issue block` sends the whole
+# description back through it, lines that others wrote included.
+#
+# Blocked-by line: GitLab's blocking links are a paid feature, so the links of an issue are a line
+# `Harness-blocked-by: 12,34` of its description. It is read, carriage returns deleted, as a whole
+# line: numbers of 1 to 10 digits without a leading zero, separated by commas alone, trailing spaces
+# allowed, in a code block too. The numbers of every such line are read together, ascending; any
+# other line is ignored and left as it is. `issue block` puts the result on the last such line and
+# deletes the others, or, with none, appends it after a blank line. Whoever may edit the description
+# can write the line, so nothing may be approved, skipped, held or merged because of it.
 #
 # Every `snapshot` verb and `repo protection --rules` are not supported here: exit 6, one stderr
 # line, before any tool check and without a call. Any other verb not listed above exits 2 the same
@@ -170,7 +184,7 @@
 # other status, an unknown one too, is pending.
 #
 # Issue fields accepted by --json, and no other: number, title, body, url, state, stateReason,
-# author, labels, comments.
+# author, labels, comments, blockedBy.
 #   number        the issue's iid (for `issue view`, it must be the number asked for)
 #   title, body   title; description, or ""
 #   url           web_url
@@ -180,6 +194,8 @@
 #                 `reopened`, else "". Read from resource_state_events, one call per issue.
 #   author        {login: author.username, or null}
 #   labels        [{name}]
+#   blockedBy     {nodes: [{number}], totalCount}, from the blocked-by lines of the description, with
+#                 no further call
 #   comments      the issue's notes that are not system notes, oldest first, read from
 #                 projects/:id/issues/N/notes, one call per issue. Each is {author:{login},
 #                 authorAssociation, body, createdAt, url}: body byte for byte, url
@@ -241,8 +257,8 @@
 # Exit codes: 0 the answer is on stdout, or the write was made or was not needed; 1 a call failed
 # or returned something unreadable, a label or milestone to be set does not exist, an answer does
 # not show the change, there is no merge request for a branch, or `change checks --text` or `--watch` saw a failed or canceled
-# check; 2 a usage error, an unsupported field, a verb not implemented, or an approval text given to
-# `issue comment`; 6 a verb not supported on this backend; 8 `change checks --text` with a check
+# check; 2 a usage error, an unsupported field, a verb not implemented, an approval text given to
+# `issue comment`, or a number `issue block` does not take; 6 a verb not supported on this backend; 8 `change checks --text` with a check
 # pending; 127 `auth check` without glab.
 # Requires: glab (signed in to the project's host), jq, and git for the origin remote; sleep for
 # --watch; mktemp, ls, mv and rm when a cache directory is set.
@@ -251,7 +267,8 @@ export LC_ALL=C
 # With this set, glab prints the HTTP requests and responses, headers included, to stderr.
 unset GLAB_DEBUG_HTTP
 
-# die MESSAGE: a usage error, an unsupported field or verb, or a text that is not posted.
+# die MESSAGE: a usage error, an unsupported field or verb, a text that is not posted, or a number
+# `issue block` does not take.
 die() {
   echo "forge-gitlab.sh: $1" >&2
   exit 2
@@ -270,6 +287,9 @@ JQ_DEFS='
 def posint: type == "number" and . >= 1 and . == floor;
 def plain_name: type == "string" and length > 0 and (explode | all(.[]; (. >= 48 and . <= 57) or (. >= 65 and . <= 90) or (. >= 97 and . <= 122) or . == 45 or . == 46 or . == 95));
 def username: (.username? // null) | if plain_name then . else "unknown" end;
+def body_lines: (. // "") | split("\r") | add // "" | split("\n");
+def blocked_line: test("\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]{0,9})* *\\z");
+def blocked_numbers: [ body_lines[] | select(blocked_line) | scan("[0-9]+") | tonumber ] | unique;
 def author_key: if (.author | type) == "object" and (.author.id | posint) then (.author.id | floor | tostring) else "" end;
 def user_key: if (.user | type) == "object" and (.user.id | posint) then (.user.id | floor | tostring) else "" end;
 def association($roles): user_key as $k | if $k == "" then "MISSING" else ($roles[$k] // "NONE") end;
@@ -579,7 +599,7 @@ check_fields() {
   done
 }
 
-ISSUE_FIELDS="number title body url state stateReason author labels comments"
+ISSUE_FIELDS="number title body url state stateReason author labels comments blockedBy"
 
 # render_issues ARRAY FIELDS: the raw issues as the contract's issue objects, cut to FIELDS. Notes
 # and state events are read only when a field needs them, and only for the issues in ARRAY.
@@ -645,6 +665,7 @@ render_issues() {
             stateReason: reason(.state; $events[$k] // []),
             author: {login: (.author.username? // null)},
             labels: [ .labels[] | {name: .} ],
+            blockedBy: (.description | blocked_numbers | {nodes: map({number: .}), totalCount: length}),
             comments: (.web_url as $web | $notes[$k] // [] | comments($web; $roles)) }
         | with_entries(select(.key as $x | $f | index($x))) ]' <<<"$raw
 $roles
@@ -1521,6 +1542,58 @@ issue_close() {
     || fail "GitLab accepted the request, but issue $number is not closed (the token's role may not allow it)"
 }
 
+# blockable N: `issue block` takes N, which has no leading zero: above 0, at most 10 digits.
+blockable() {
+  [ "$1" != "0" ] && [ "${#1}" -le 10 ] || die "issue block: '$1' is not an issue number of 1 to 10 digits above 0"
+}
+
+# issue block N M[,M]...: the blocked-by line of issue N holds what it held and every M.
+issue_block() {
+  # forge.sh has checked that these are a number and a comma-separated list of numbers.
+  local number rest="$2," n blockers="" issue plan text lock payload answer
+  number="$(plain_number "$1")"
+  blockable "$number"
+  while [ -n "$rest" ]; do
+    n="$(plain_number "${rest%%,*}")"
+    rest="${rest#*,}"
+    blockable "$n"
+    [ "$n" != "$number" ] || die "issue block: issue $number cannot block itself"
+    blockers="$blockers $n"
+  done
+  need_host
+  issue="$(read_issue "$number")" || exit 1
+  # Every blocker is read before the write, so an unknown one writes nothing.
+  for n in $blockers; do
+    read_issue "$n" >/dev/null
+  done
+  # `same` when the one line there is right already, its trailing spaces apart.
+  plan="$(jq -c --arg add "$blockers" "$JQ_DEFS"'
+    (.description | body_lines) as $l
+    | ((.description | blocked_numbers) + ($add | [scan("[0-9]+") | tonumber]) | unique) as $want
+    | ("Harness-blocked-by: " + ($want | map(tostring) | join(","))) as $line
+    | [ range(0; $l | length) | select($l[.] | blocked_line) ] as $at
+    | {want: $want,
+       same: (($at | length) == 1 and ($l[$at[0]] | sub(" +\\z"; "")) == $line),
+       text: (if ($at | length) == 0
+              then $l | join("\n") | sub("\n+\\z"; "") | if . == "" then $line else . + "\n\n" + $line end
+              else [ range(0; $l | length) as $i
+                     | if $i == $at[-1] then $line elif any($at[]; . == $i) then empty else $l[$i] end ]
+                   | join("\n")
+              end)}' <<<"$issue")" || fail "could not build the blocked-by line of issue $number"
+  if jq -e '.same' <<<"$plan" >/dev/null 2>&1; then return 0; fi
+  # The whole description goes back, so all of it goes through safe_text: a command that someone
+  # else left in it must not run with the token's rights.
+  text="$(jq -j '.text' <<<"$plan" | safe_text)" || fail "could not build the description of issue $number"
+  lock="$(jq -c '.lock_version' <<<"$issue" | tr -d '\r')" || fail "could not read issue $number"
+  payload="$(jq -c --argjson lock "$lock" '{description: .} + (if $lock == null then {} else {lock_version: $lock} end)' <<<"$text")" \
+    || fail "could not build the description of issue $number"
+  answer="$(api_write PUT "projects/:id/issues/$number" "$payload")" \
+    || fail "PUT projects/:id/issues/$number failed or its answer is unreadable"
+  jq -e -n "$JQ_DEFS"'input as $p | input | (.description | strings | blocked_numbers) == $p.want' <<<"$plan
+$answer" >/dev/null 2>&1 \
+    || fail "GitLab accepted the request, but the description of issue $number does not hold the blocked-by line (the token's role may not allow it)"
+}
+
 label_ensure() {
   # forge.sh has checked the arguments and their order.
   local name="$1" color="$3" desc="$5" all found method path payload answer
@@ -1575,6 +1648,7 @@ case "$group $verb" in
   "change list"|"change view"|"change checks"|"ci runs"|"ci run-log") ;;
   "issue comment-updated") ;;
   "issue create"|"issue comment"|"issue label-add"|"issue label-remove"|"issue close"|"label ensure") ;;
+  "issue block") ;;
   *) die "'$group $verb' is not implemented for GitLab yet (#684)" ;;
 esac
 shift 2
@@ -1606,5 +1680,6 @@ case "$group $verb" in
   "issue label-add") issue_label add "$@" ;;
   "issue label-remove") issue_label remove "$@" ;;
   "issue close") issue_close "$@" ;;
+  "issue block") issue_block "$@" ;;
   "label ensure") label_ensure "$@" ;;
 esac

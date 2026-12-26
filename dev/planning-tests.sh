@@ -19812,8 +19812,12 @@ case_fao_self_authored_plain_user() {
 # deletes every carriage return, runs and removes each line that starts `/label`, `/unlabel` or
 # `/close` (any case, the tilde optional), answers a note of commands alone without a note, and
 # creates a label that add_labels or a new issue's labels name. Unlike the server, /label also adds
-# a label that does not exist, and a command in a code block runs. Markers, for writes only:
-# DIR/gitlab-16 (a description update also runs the commands already in the old text),
+# a label that does not exist, and a command in a code block runs. A description update runs only
+# the command lines the old text did not hold, and leaves the others in the text. A PUT whose
+# lock_version is not the issue's is refused, and a new description moves it. Markers, for writes
+# only: DIR/gitlab-16 (a description update also runs the command lines the old text held already,
+# when the new text still holds them), DIR/lock-moves (someone else moves lock_version just before a
+# PUT), DIR/eat-line (a blocked-by line is cut from stored text),
 # DIR/drop-metadata (labels, milestone and state_event are silently ignored), DIR/work-items (a new
 # issue's web_url has the work_items form), and, with <site> one of issues, issue, notes, note,
 # labels, label: DIR/reject-<METHOD>-<site> (nothing is written), DIR/raw-<METHOD>-<site> (written,
@@ -19822,7 +19826,8 @@ case_fao_self_authored_plain_user() {
 # comments are cut from stored text), DIR/no-label-create (a label an add names is not made),
 # DIR/mention (a written description that names an issue number puts a "mentioned in" note on that
 # issue), DIR/page-edit and DIR/page-eats-line (each read after the first of an issue with a
-# blocked-by line shows the text edited, or without the line) are what the live suite's probes must
+# blocked-by line shows the text edited, or with the line replaced by DIR/page-eats-line's text) are
+# what the live suite's probes must
 # notice.
 #
 # A note PUT also sets the note's updated_at, last_edited_at and editor, and a POST to
@@ -19987,18 +19992,23 @@ if [ -n "$write" ]; then
   [ -n "$me" ] || me='{"id":1,"username":"alice"}'
   lead='^'
   [ ! -f "$d/loose-commands" ] || lead='^ *'
+  cut=0
+  [ ! -f "$d/eat-line" ] || cut=1
+  held known '[]'
   run=1
   [ ! -f "$d/no-commands" ] || run=0
   eat=0
   [ ! -f "$d/eat-markers" ] || eat=1
   # stored TEXT_JSON_STRING: {text, commands, add, remove, close, empty} as the server would take it.
   stored() {
-    jq -c --arg lead "$lead" --argjson run "$run" --argjson eat "$eat" '
+    jq -c --arg lead "$lead" --argjson run "$run" --argjson eat "$eat" --argjson cut "$cut" \
+      --slurpfile known "$d/.held-known" '
       (split("\r") | join("")) as $t
-      | ($t | split("\n")) as $l
-      | [ $l[] | select($run == 1 and test($lead + "/(label|unlabel|close)([ \t]|$)"; "i")) ] as $c
+      | ($t | split("\n") | if $cut == 1 then map(select(startswith("Harness-blocked-by:") | not)) else . end) as $l
+      | [ $l[] | . as $x | select($run == 1 and test($lead + "/(label|unlabel|close)([ \t]|$)"; "i")
+                                and ($known[0] | index($x) == null)) ] as $c
       | def named($n): [ $c[] | select(test($lead + "/" + $n + "([ \t]|$)"; "i")) | [ splits("[ \t]+") | select(length > 0) ][1:][] | ltrimstr("~") ];
-        ([ $l[] | select($run == 0 or (test($lead + "/(label|unlabel|close)([ \t]|$)"; "i") | not)) ] | join("\n")) as $kept
+        ([ $l[] | . as $x | select($c | index($x) == null) ] | join("\n")) as $kept
       | { text: (if $eat == 1 then ($kept | gsub("<!--[^>]*-->"; "")) else $kept end),
           commands: ($c | length), add: named("label"), remove: named("unlabel"),
           close: any($c[]; test($lead + "/close([ \t]|$)"; "i")),
@@ -20110,6 +20120,15 @@ if [ -n "$write" ]; then
     "PUT issue")
       old="$(issue_doc "$iid")"
       [ -n "$old" ] || refuse 404
+      # A number for lock_version only where the fixture has one.
+      if [ -f "$d/lock-moves" ]; then
+        save "$d/issues.json" "$(jq -c --arg n "$iid" 'map(if (.iid | tostring) == $n then .lock_version += 1 else . end)' "$d/issues.json")"
+        old="$(issue_doc "$iid")"
+      fi
+      held req "$json"; held old "$old"
+      jq -e -n --slurpfile r "$d/.held-req" --slurpfile o "$d/.held-old" \
+        '($r[0] | has("lock_version") | not) or ($o[0] | has("lock_version") | not) or $r[0].lock_version == $o[0].lock_version' \
+        >/dev/null || refuse 409
       add='[]'; remove='[]'; event=""
       if [ "$drop" -eq 0 ]; then
         add="$(jq -c '(.add_labels // "") | split(",")' <<<"$json")"
@@ -20117,16 +20136,16 @@ if [ -n "$write" ]; then
         event="$(jq -r '.state_event // ""' <<<"$json" | tr -d '\r')"
       fi
       if jq -e 'has("description")' >/dev/null <<<"$json"; then
+        [ -f "$d/gitlab-16" ] || held known "$(jq -c '(.description // "") | split("\r") | join("") | split("\n")' <<<"$old")"
         text="$(stored "$(jq -c '.description' <<<"$json")")" || exit 1
+        held known '[]'
         held text "$text"
-        save "$d/issues.json" "$(jq -c --arg n "$iid" --slurpfile text "$d/.held-text" 'map(if (.iid | tostring) == $n then .description = $text[0].text else . end)' "$d/issues.json")"
-        texts="$text"
-        if [ -f "$d/gitlab-16" ]; then
-          texts="$texts $(stored "$(jq -c '.description // ""' <<<"$old")")"
-        fi
-        add="$(jq -c -s --argjson a "$add" '$a + (map(.add) | add)' <<<"$texts")"
-        remove="$(jq -c -s --argjson a "$remove" '$a + (map(.remove) | add)' <<<"$texts")"
-        jq -e -s 'any(.[]; .close)' >/dev/null <<<"$texts" && event=close
+        save "$d/issues.json" "$(jq -c --arg n "$iid" --slurpfile text "$d/.held-text" 'map(if (.iid | tostring) == $n
+          then .description = $text[0].text | if has("lock_version") then .lock_version += 1 else . end
+          else . end)' "$d/issues.json")"
+        add="$(jq -c --argjson a "$add" '$a + .add' <<<"$text")"
+        remove="$(jq -c --argjson a "$remove" '$a + .remove' <<<"$text")"
+        ! jq -e '.close' >/dev/null <<<"$text" || event=close
         mention "$(jq -c '.text' <<<"$text")"
       fi
       change_issue "$iid" "$add" "$remove" "$event"
@@ -20212,13 +20231,13 @@ case "$site" in
     out="$(jq -c --arg n "$iid" '.[] | select((.iid | tostring) == $n)' "$d/issues.json" 2>/dev/null)"
     [ -n "$out" ] || refuse 404
     if { [ -f "$d/page-edit" ] || [ -f "$d/page-eats-line" ]; } \
-        && jq -e '(.description // "") | contains("harness-blocked-by")' >/dev/null <<<"$out"; then
+        && jq -e '(.description // "") | contains("Harness-blocked-by: ")' >/dev/null <<<"$out"; then
       reads="$(cat "$d/.page-reads" 2>/dev/null || echo 0)"
       reads=$((reads + 1))
       echo "$reads" > "$d/.page-reads"
       if [ "$reads" -ge 2 ]; then
         out="$(jq -c --arg n "$reads" '.description = $n + " " + .description' <<<"$out")"
-        [ ! -f "$d/page-eats-line" ] || out="$(jq -c '.description |= sub("<!-- harness-blocked-by[^>]*-->"; "")' <<<"$out")"
+        [ ! -f "$d/page-eats-line" ] || out="$(jq -c --arg t "$(cat "$d/page-eats-line")" '.description |= sub("Harness-blocked-by: [0-9,]+"; $t)' <<<"$out")"
       fi
     fi
     printf '%s\n' "$out"
@@ -20699,7 +20718,8 @@ case_gl_list_refusals() {
   gl_no_calls "$dir"
 }
 
-# gl-list-fields — the nine fields, their names and values, and --jq over them.
+# gl-list-fields — every field but blockedBy (gl-blocked-by-field), their names and values, and
+# --jq over them.
 case_gl_list_fields() {
   local dir; dir="$(mk_fixture gl-list-fields)"
   gl_list_fixture "$dir"
@@ -21391,7 +21411,6 @@ case_gl_unsupported_verbs() {
   printf 'text\n' > "$dir/body"
   sha="0123456789012345678901234567890123456789"
   for row in \
-    "issue block 7 8" \
     "issue provenance 7" \
     "issue body-edited 7" \
     "auth whoami" \
@@ -23157,6 +23176,12 @@ case_gl_live_probe() {
 # mutant:723-live-b4 — B4 passes with a "mentioned in" note.
 # mutant:723-live-page-unset — the page edit is asked for without the variable.
 # mutant:733-live-a-unposted — approval probes that could not start are not reported.
+# mutant:723-block-live-line — the B probes try the HTML comment line.
+# mutant:723-block-live-verb — the issue block check passes whatever blockedBy reads.
+# mutant:723-block-live-read-back — a failed page edit prints no line.
+# mutant:723-block-live-read-back-all — a line holding a variable's value is printed.
+# mutant:723-block-live-read-back-case — such a line in another case is printed.
+# mutant:723-block-live-read-back-port — a host named without its port is printed.
 case_gl_live_writes() {
   local dir probe line; dir="$(mk_fixture gl-live-writes)"
   gl_live_server "$dir"
@@ -23167,9 +23192,13 @@ case_gl_live_writes() {
       probe-q3-events write-unknown-label probe-q1-raw-command probe-q2-comment probe-q2-create \
       probe-q4-unknown-label-created write-issue-close probe-b1-body-line probe-b4-no-mention seed-change \
       probe-a1-never-edited probe-a2-reaction probe-a3-edit probe-a4-approval-bytes probe-a5-label-line \
-      probe-a6-approval-gate; do
+      probe-a6-approval-gate write-issue-block; do
     gl_line "  PASS  $probe"
   done
+  gl_stored "$dir/w" issues.json 'any(.[]; (.title | endswith(" blocked-by"))
+    and (.description | test("\n\nHarness-blocked-by: [0-9]+,[0-9]+\\z")))' "the line the B probes try"
+  gl_no_line 'read back'
+
   gl_line '  note  probe-a1: REST updated_at equals created_at: yes'
   gl_line '  note  probes B2 and B3 not run: set TBF_LIVE_GITLAB_PAGE_EDIT=1 and edit the issue in the page when asked'
   gl_no_line 'press Enter'
@@ -23184,11 +23213,24 @@ case_gl_live_writes() {
   gl_probe "$dir" 'null' TBF_LIVE_GITLAB_PAGE_EDIT=1 <"$dir/enter"
   gl_line '  PASS  probe-b2-plain-editor'
   gl_line '  PASS  probe-b3-rich-editor'
+  gl_no_line 'read back'
   gl_live_silent "page edit"
   rm -f "${dir:?}/w/page-edit"
   : > "$dir/w/page-eats-line"
   gl_probe "$dir" 'null' TBF_LIVE_GITLAB_PAGE_EDIT=1 <"$dir/enter"
   gl_line '  FAIL  probe-b2-plain-editor — the line is not there unchanged after the edit'
+  grep -qE '^  note  probe-b2-plain-editor read back: "[0-9]+ Edit one word of this sentence\."$' <<<"$planning_out" \
+    || { __ok=0; __why="${__why}the description was not printed:\n$planning_out\n"; }
+  # By now every read has lost the line, so blockedBy reads nothing back.
+  gl_line '  FAIL  write-issue-block — forge.sh issue block did not leave both blockers on the issue'
+  gl_live_silent "line eaten"
+  # The edited line names the host, the project and the token, one of them in capitals.
+  printf 'at SECRET-HOST.EXAMPLE.INVALID\nin secretgroup/secretproject\nwith glpat-SENTINELTOKEN\nkept' > "$dir/w/page-eats-line"
+  gl_probe "$dir" 'null' TBF_LIVE_GITLAB_PAGE_EDIT=1 TBF_LIVE_GITLAB_HOST=secret-host.example.invalid:8443 <"$dir/enter"
+  gl_line '  note  probe-b2-plain-editor read back: "kept"'
+  gl_line "  note  probe-b2-plain-editor read back: (a line holding a variable's value, not printed)"
+  gl_no_line 'SECRET-HOST'
+  gl_live_silent "values read back"
   rm -f "${dir:?}/w/page-eats-line"
   : > "$dir/w/no-commands"
   : > "$dir/w/mention"
@@ -23200,6 +23242,7 @@ case_gl_live_writes() {
   rm -f "${dir:?}/w/no-commands" "${dir:?}/w/mention" "${dir:?}/w/no-label-create"
   : > "$dir/w/loose-commands"
   : > "$dir/w/eat-markers"
+  : > "$dir/w/eat-line"
   gl_probe "$dir" 'null'
   for line in 'probe-q2-comment — a command posted with issue comment ran, or the text changed: do not merge' \
       'probe-q2-create — a command posted with issue create ran, or the text changed: do not merge' \
@@ -23208,7 +23251,7 @@ case_gl_live_writes() {
       'probe-b1-body-line — a body holding the line did not come back identical'; do
     gl_line "  FAIL  $line"
   done
-  rm -f "${dir:?}/w/loose-commands" "${dir:?}/w/eat-markers"
+  rm -f "${dir:?}/w/loose-commands" "${dir:?}/w/eat-markers" "${dir:?}/w/eat-line"
   printf '403\n' > "$dir/w/reject-PUT-issue"
   gl_probe "$dir" 'null'
   gl_line '  FAIL  write-label-add-remove — forge.sh issue label-add or label-remove failed'
@@ -23913,8 +23956,8 @@ gl_issue7="<api><projects/:id/issues/7><--method><GET>"
 gl_labels_get="<api><projects/:id/labels?per_page=100><--method><GET><--paginate>"
 
 # gl-fake-writes — the control for the safety cases: sent raw, a line starting /label runs on the
-# fake, in a note and in a new issue, add_labels creates a label that does not exist, and with
-# DIR/gitlab-16 a description update also runs the command already in the old text.
+# fake, in a note, in a new issue and as a new line of a description, add_labels creates a label that
+# does not exist, and a command line the old description held runs again only with DIR/gitlab-16.
 case_gl_fake_writes() {
   local dir; dir="$(mk_fixture gl-fake-writes)"
   gl_write_fixture "$dir"
@@ -23934,12 +23977,15 @@ case_gl_fake_writes() {
   gl_stored "$dir" issues.json '.[-1].labels == ["new-one","x3"] and .[-1].description == ""' "a new issue's command"
   gl_stored "$dir" labels.json 'any(.[]; .name == "new-one")' "a new issue's label is created"
   gl_set "$dir/issues.json" '.[0].description = "/label ~left"'
-  raw projects/:id/issues/7 PUT '{"description":"plain"}'
-  gl_stored "$dir" issues.json '.[0].labels | index("left") == null' "19: old text is not run"
-  gl_set "$dir/issues.json" '.[0].description = "/label ~left"'
+  raw projects/:id/issues/7 PUT '{"description":"/label ~left\n/label ~added"}'
+  gl_stored "$dir" issues.json '.[0] | (.labels | index("left") == null and index("added") != null) and .description == "/label ~left"' "19: only a new line runs"
   : > "$dir/gitlab-16"
+  gl_set "$dir/issues.json" '.[0].description = "/label ~left"'
   raw projects/:id/issues/7 PUT '{"description":"plain"}'
-  gl_stored "$dir" issues.json '.[0].labels | index("left") != null' "16.0: old text is run"
+  gl_stored "$dir" issues.json '.[0].labels | index("left") == null' "16.0: a line that is gone does not run"
+  gl_set "$dir/issues.json" '.[0].description = "/label ~left"'
+  raw projects/:id/issues/7 PUT '{"description":"/label ~left\nplain"}'
+  gl_stored "$dir" issues.json '.[0].labels | index("left") != null' "16.0: a line kept from the old text runs"
 }
 
 # gl-comment — one issue read, one JSON POST, and one line that is the url `issue view` gives that
@@ -24060,6 +24106,7 @@ gl_write_verbs=(
   "issue label-add 7 bug"
   "issue label-remove 7 plan-proposed"
   "issue close 7"
+  "issue block 7 8"
   "label ensure fresh --color 00ff00 --description d"
 )
 
@@ -24076,6 +24123,8 @@ gl_write_verbs=(
 case_gl_write_host() {
   local dir row; dir="$(mk_fixture gl-write-host)"
   gl_write_fixture "$dir"
+  # An issue for `issue block` to be blocked by.
+  gl_set "$dir/issues.json" '. + [.[0] | .iid = 8]'
   gl_set "$dir/issues.json" '.[0].web_url = "https://gitlab.example.invalid/o/r/-/issues/7"'
   printf '{"path_with_namespace":"o/r","web_url":"https://gitlab.example.invalid/o/r","default_branch":"main"}\n' > "$dir/project.json"
   for row in "${gl_write_verbs[@]}"; do
@@ -24267,6 +24316,253 @@ case_gl_close() {
   gl_no_writes "$dir" "already closed"
 }
 
+# gl_block_fixture DIR — gl_write_fixture, with the issues 8, 9, 10 and 12 beside 7.
+gl_block_fixture() {
+  local dir="$1"
+  gl_write_fixture "$dir"
+  gl_array "$(gl_issue 7 '["plan-proposed"]' "$(gl_alice)")" "$(gl_issue 8 '[]' "$(gl_alice)")" \
+    "$(gl_issue 9 '[]' "$(gl_alice)")" "$(gl_issue 10 '[]' "$(gl_alice)")" \
+    "$(gl_issue 12 '[]' "$(gl_alice)")" > "$dir/issues.json"
+}
+
+# gl_describe DIR TEXT — issue 7's description is TEXT.
+gl_describe() {
+  jq -c --arg t "$2" 'map(if .iid == 7 then .description = $t else . end)' "$1/issues.json" > "$1/issues.json.tmp" \
+    && mv "$1/issues.json.tmp" "$1/issues.json"
+}
+
+# gl_put TEXT — the write log's line for a PUT of TEXT as issue 7's description.
+gl_put() {
+  printf 'PUT projects/:id/issues/7 %s' "$(jq -n -c --arg d "$1" '{description: $d}')"
+}
+
+# gl_blocked DIR NAME BEFORE BLOCKERS AFTER — `issue block 7 BLOCKERS` over the description BEFORE
+# exits 0 with no stdout, and its one write leaves AFTER.
+gl_blocked() {
+  local dir="$1"
+  gl_describe "$dir" "$3"
+  gl_reset "$dir"
+  gl "$dir" issue block 7 "$4"
+  gl_is "$2" 0 ''
+  gl_writes "$dir" "$(gl_put "$5")"
+  gl_stored "$dir" issues.json '.[0].description == $want' "$2: stored" --arg want "$5"
+}
+
+# gl-block — `issue block` reads the issue and each blocker, then PUTs the description with one
+# blocked-by line holding the old numbers and the new ones, ascending: appended after a blank line,
+# or put where the last line was, the others deleted. A line of another shape is neither read nor
+# changed, and a right line is not written again. A zero, a number over 10 digits and the issue
+# itself exit 2 without a call. An unknown issue or blocker, or one on another host, writes
+# nothing; a stale lock_version, a refused PUT and an answer without the line fail.
+# mutant:723-block-union-old — the old numbers are dropped.
+# mutant:723-block-order — the numbers are neither sorted nor made unique.
+# mutant:723-block-empty-body — an empty body gets blank lines before the line.
+# mutant:723-block-blank-line — the line is appended with no blank line before it.
+# mutant:723-block-final-newlines — the body's final newlines are kept before the appended line.
+# mutant:723-block-first-line — the union replaces the first line, not the last.
+# mutant:723-block-other-lines — the other lines are kept.
+# mutant:723-block-same — a right line is written again.
+# mutant:723-block-same-count — a right first line of several counts as right.
+# mutant:723-block-same-spaces — a right line with trailing spaces is written again.
+# mutant:723-block-read-cr — a line ending in a carriage return is not read.
+# mutant:723-block-line-spaces — trailing spaces hide a line.
+# mutant:723-block-line-start — text before the line's first word is allowed.
+# mutant:723-block-line-end — text after the numbers is allowed.
+# mutant:723-block-line-case — the words match in any case.
+# mutant:723-block-line-zero — a first number that is 0 or starts with 0 is read.
+# mutant:723-block-line-long — a first number over 10 digits is read.
+# mutant:723-block-line-next-zero — a later number that starts with 0 is read.
+# mutant:723-block-line-next-long — a later number over 10 digits is read.
+# mutant:723-block-line-comma-space — a space after a comma is read.
+# mutant:723-block-number-zeros — the issue's number keeps its leading zeros.
+# mutant:723-block-blocker-zeros — a blocker keeps its leading zeros.
+# mutant:723-block-zero — 0 is not refused.
+# mutant:723-block-length — 11 digits are taken.
+# mutant:723-block-blocked-unchecked — the issue's own number is not judged.
+# mutant:723-block-blocker-unchecked — a blocker's number is not judged.
+# mutant:723-block-self — an issue blocks itself.
+# mutant:723-block-preread-issue — the write goes out although the issue's read failed.
+# mutant:723-block-preread-blocker — the write goes out although a blocker's read failed.
+# mutant:723-block-lock — lock_version is not sent.
+# mutant:723-block-lock-absent — a null lock_version is sent when the read gave none.
+# mutant:723-block-put-failed — a failed PUT is not reported as one.
+# mutant:723-block-answer — any answer is a success.
+case_gl_block() {
+  local dir row before; dir="$(mk_fixture gl-block)"
+  gl_block_fixture "$dir"
+  gl_describe "$dir" 'text'
+  gl "$dir" issue block 7 9,8
+  gl_is "new line" 0 ''
+  gl_log "$dir" "$gl_issue7
+<api><projects/:id/issues/9><--method><GET>
+<api><projects/:id/issues/8><--method><GET>
+<api><projects/:id/issues/7>$gl_put_tail"
+  gl_writes "$dir" "$(gl_put $'text\n\nHarness-blocked-by: 8,9')"
+  gl_reset "$dir"
+  gl "$dir" issue block 7 9,8
+  gl_is "repeated" 0 ''
+  gl_no_writes "$dir" "repeated"
+
+  gl_blocked "$dir" "empty body" '' 8 'Harness-blocked-by: 8'
+  gl_set "$dir/issues.json" '.[0].description = null'
+  gl_reset "$dir"
+  gl "$dir" issue block 7 8
+  gl_is "null body" 0 ''
+  gl_writes "$dir" "$(gl_put 'Harness-blocked-by: 8')"
+  gl_blocked "$dir" "no line, final newline" $'text\n' 8 $'text\n\nHarness-blocked-by: 8'
+  gl_blocked "$dir" "no line, blank lines at the end" $'text\n\n\n' 8 $'text\n\nHarness-blocked-by: 8'
+  gl_blocked "$dir" "last line" $'a\n\nHarness-blocked-by: 9' 8 $'a\n\nHarness-blocked-by: 8,9'
+  gl_blocked "$dir" "last line, final newline" $'a\nHarness-blocked-by: 9\n' 8 $'a\nHarness-blocked-by: 8,9\n'
+  gl_blocked "$dir" "first line" $'Harness-blocked-by: 9\nz' 8 $'Harness-blocked-by: 8,9\nz'
+  gl_blocked "$dir" "middle line" $'a\nHarness-blocked-by: 9\nz' 8 $'a\nHarness-blocked-by: 8,9\nz'
+  gl_blocked "$dir" "trailing spaces" 'Harness-blocked-by: 9   ' 8 'Harness-blocked-by: 8,9'
+  gl_blocked "$dir" "two lines" $'Harness-blocked-by: 12\na\nHarness-blocked-by: 9\nz' 8 \
+    $'a\nHarness-blocked-by: 8,9,12\nz'
+  gl_blocked "$dir" "three lines" $'Harness-blocked-by: 9\nHarness-blocked-by: 10\na\nHarness-blocked-by: 12\n' 8 \
+    $'a\nHarness-blocked-by: 8,9,10,12\n'
+  gl_blocked "$dir" "two right lines" $'Harness-blocked-by: 8\nx\nHarness-blocked-by: 8' 8 $'x\nHarness-blocked-by: 8'
+  gl_blocked "$dir" "not ascending" 'Harness-blocked-by: 9,8' 8 'Harness-blocked-by: 8,9'
+  gl_blocked "$dir" "by number, not by text" 'Harness-blocked-by: 9' 12 'Harness-blocked-by: 9,12'
+  gl_blocked "$dir" "10 digits are read" 'Harness-blocked-by: 1234567890' 8 'Harness-blocked-by: 8,1234567890'
+  gl_blocked "$dir" "a blocker twice" 'x' 9,9 $'x\n\nHarness-blocked-by: 9'
+  gl_blocked "$dir" "in a fence" $'```\nHarness-blocked-by: 9\n```' 8 $'```\nHarness-blocked-by: 8,9\n```'
+  gl_blocked "$dir" "CRLF" $'a\r\nHarness-blocked-by: 9\r\nz\r\n' 8 $'a\nHarness-blocked-by: 8,9\nz\n'
+  gl_blocked "$dir" "CRLF, no line" $'a\r\n\r\n' 8 $'a\n\nHarness-blocked-by: 8'
+  before=$'Harness-blocked-by: 9, 10\nHarness-blocked-by: #9\nharness-blocked-by: 9\n Harness-blocked-by: 9\nSee Harness-blocked-by: 9\nHarness-blocked-by: 9 x\nHarness-blocked-by: 9\t\nHarness-blocked-by: 09\nHarness-blocked-by: 0\nHarness-blocked-by: 12345678901\nHarness-blocked-by: 9,09\nHarness-blocked-by: 9,12345678901\nHarness-blocked-by: 9,\nHarness-blocked-by: 9,,10\nHarness-blocked-by:9\nHarness-blocked-by:  9\nHarness-blocked-by: \n<!-- harness-blocked-by: 9 -->'
+  gl_blocked "$dir" "lines of other shapes" "$before" 8 "$before"$'\n\nHarness-blocked-by: 8'
+
+  for row in $'a\nHarness-blocked-by: 8,9\nz' 'Harness-blocked-by: 8,9   ' $'a\r\nHarness-blocked-by: 8,9\r\n'; do
+    gl_describe "$dir" "$row"
+    gl_reset "$dir"
+    gl "$dir" issue block 7 9
+    gl_is "right already: $row" 0 ''
+    gl_no_writes "$dir" "right already: $row"
+  done
+
+  gl_describe "$dir" 'x'
+  gl_reset "$dir"
+  gl "$dir" issue block 007 008,09
+  gl_is "leading zeros" 0 ''
+  gl_log "$dir" "$gl_issue7
+<api><projects/:id/issues/8><--method><GET>
+<api><projects/:id/issues/9><--method><GET>
+<api><projects/:id/issues/7>$gl_put_tail"
+  gl_writes "$dir" "$(gl_put $'x\n\nHarness-blocked-by: 8,9')"
+
+  for row in "0 8" "000 8" "7 0" "7 000" "7 8,0" "12345678901 8" "7 12345678901" "7 8,12345678901"; do
+    gl_reset "$dir"
+    # shellcheck disable=SC2086
+    gl "$dir" issue block $row
+    gl_no_out 2 "$row"
+    expect_err "is not an issue number of 1 to 10 digits above 0"
+    gl_no_calls "$dir"
+  done
+  for row in "7 7" "7 007" "007 7" "7 8,7"; do
+    gl_reset "$dir"
+    # shellcheck disable=SC2086
+    gl "$dir" issue block $row
+    gl_no_out 2 "$row"
+    expect_err "issue block: issue 7 cannot block itself"
+    gl_no_calls "$dir"
+  done
+
+  gl_describe "$dir" 'x'
+  for row in "7 1234567890" "7 8,99" "99 8"; do
+    gl_reset "$dir"
+    # shellcheck disable=SC2086
+    gl "$dir" issue block $row
+    gl_no_out 1 "unknown: $row"
+    gl_no_writes "$dir" "unknown: $row"
+  done
+  gl_set "$dir/issues.json" 'map(if .iid == 8 then .web_url = "https://gitlab.example.invalid/o/r/-/issues/8" else . end)'
+  gl_reset "$dir"
+  gl "$dir" issue block 7 9,8
+  gl_fails "blocker on another host" "not on the expected GitLab host"
+  gl_no_writes "$dir" "blocker on another host"
+
+  gl_block_fixture "$dir"
+  gl_set "$dir/issues.json" '.[0].description = "x" | .[0].lock_version = 4'
+  gl_reset "$dir"
+  gl "$dir" issue block 7 8
+  gl_is "with lock_version" 0 ''
+  gl_writes "$dir" 'PUT projects/:id/issues/7 {"description":"x\n\nHarness-blocked-by: 8","lock_version":4}'
+  : > "$dir/lock-moves"
+  gl_reset "$dir"
+  gl "$dir" issue block 7 9
+  gl_fails "stale lock_version" "PUT projects/:id/issues/7 failed"
+  [ "$(wc -l < "$dir/.glab-writes" | tr -d ' ')" = "1" ] || { __ok=0; __why="${__why}stale lock_version: not one write\n"; }
+  gl_stored "$dir" issues.json '.[0].description == "x\n\nHarness-blocked-by: 8"' "stale lock_version: the body changed"
+  rm -f "${dir:?}/lock-moves"
+
+  gl_describe "$dir" 'x'
+  for row in '{"iid":7}' '{"iid":7,"description":"x"}' '{"iid":7,"description":"Harness-blocked-by: 9"}' \
+      '{"iid":7,"description":"Harness-blocked-by: 8,9"}'; do
+    gl_describe "$dir" 'x'
+    printf '%s' "$row" > "$dir/raw-PUT-issue"
+    gl "$dir" issue block 7 8
+    gl_fails "answer $row" "does not hold the blocked-by line"
+  done
+  rm -f "${dir:?}/raw-PUT-issue"
+  printf '403\n' > "$dir/reject-PUT-issue"
+  gl_describe "$dir" 'x'
+  gl_reset "$dir"
+  gl "$dir" issue block 7 8
+  gl_fails "refused PUT" "PUT projects/:id/issues/7 failed"
+  [ "$(wc -l < "$dir/.glab-writes" | tr -d ' ')" = "1" ] || { __ok=0; __why="${__why}refused PUT: not one write\n"; }
+  rm -f "${dir:?}/reject-PUT-issue"
+
+  # A 300 KB body goes through, in no argument.
+  gl_set "$dir/issues.json" '.[0].description = ("x" * 300000)'
+  gl_reset "$dir"
+  gl "$dir" issue block 7 8
+  gl_is "300 KB" 0 ''
+  gl_stored "$dir" issues.json '.[0].description == ("x" * 300000) + "\n\nHarness-blocked-by: 8"' "300 KB: stored"
+}
+
+# gl-block-quick-actions — `issue block` sends a stranger's command line with a space before it, so
+# it runs neither on a server that runs a description's new lines nor on one that runs the lines the
+# old text held already (DIR/gitlab-16), where the line is appended and where it is replaced.
+# mutant:723-block-raw-text — the description is sent as it is.
+case_gl_block_quick_actions() {
+  local dir mode; dir="$(mk_fixture gl-block-quick-actions)"
+  for mode in current gitlab-16; do
+    gl_block_fixture "$dir"
+    rm -f "${dir:?}/gitlab-16"
+    [ "$mode" = "current" ] || : > "$dir/gitlab-16"
+    gl_blocked "$dir" "$mode, appended" $'/label ~plan-approved\ntext' 8 \
+      $' /label ~plan-approved\ntext\n\nHarness-blocked-by: 8'
+    gl_stored "$dir" issues.json '.[0] | .labels == ["plan-proposed"] and .state == "opened"' "$mode, appended: a command ran"
+    gl_blocked "$dir" "$mode, replaced" $'a\n\r/label ~plan-approved\n/close\nHarness-blocked-by: 9' 8 \
+      $'a\n /label ~plan-approved\n /close\nHarness-blocked-by: 8,9'
+    gl_stored "$dir" issues.json '.[0] | .labels == ["plan-proposed"] and .state == "opened"' "$mode, replaced: a command ran"
+  done
+}
+
+# gl-blocked-by-field — `issue view` and `issue list` give blockedBy from the description's lines,
+# ascending, each number once, empty with no line, at the cost of no further call.
+# mutant:723-block-field-count — totalCount is not the number of nodes.
+case_gl_blocked_by_field() {
+  local dir none='{"blockedBy":{"nodes":[],"totalCount":0}}'
+  local two='[{"number":7},{"number":8},{"number":12}]'
+  dir="$(mk_fixture gl-blocked-by-field)"
+  gl_block_fixture "$dir"
+  gl_set "$dir/issues.json" '.[1].description = null
+    | .[2].description = "Harness-blocked-by: 12,7\r\na\r\nHarness-blocked-by: 8,12 \r\nHarness-blocked-by: #3"'
+  gl "$dir" issue view 7 --json blockedBy
+  gl_is "no line" 0 "$none"
+  gl_log "$dir" "$gl_issue7"
+  gl "$dir" issue view 8 --json blockedBy
+  gl_is "no body" 0 "$none"
+  gl "$dir" issue view 9 --json blockedBy
+  gl_is "lines" 0 "{\"blockedBy\":{\"nodes\":$two,\"totalCount\":3}}"
+  gl "$dir" issue view 9 --json blockedBy --jq '.blockedBy.nodes[].number'
+  gl_is "--jq" 0 $'7\n8\n12'
+  gl_reset "$dir"
+  gl "$dir" issue list --state open --json number,blockedBy
+  gl_is "list" 0 "[{\"number\":7,\"blockedBy\":{\"nodes\":[],\"totalCount\":0}},{\"number\":8,\"blockedBy\":{\"nodes\":[],\"totalCount\":0}},{\"number\":9,\"blockedBy\":{\"nodes\":$two,\"totalCount\":3}},{\"number\":10,\"blockedBy\":{\"nodes\":[],\"totalCount\":0}},{\"number\":12,\"blockedBy\":{\"nodes\":[],\"totalCount\":0}}]"
+  gl_log "$dir" '<api><projects/:id/issues?scope=all&state=opened&order_by=created_at&sort=desc&per_page=100><--method><GET><--paginate>'
+}
+
 # gl-create-milestone — --milestone is resolved by exact title among the active milestones, paged,
 # to its global id; no active match fails before the write; an issue without it fails the verb.
 # mutant:723-milestone-missing — an unknown title is not a failure.
@@ -24375,8 +24671,9 @@ case_gl_setup_labels() {
 }
 
 # gl-plan-pass — a planning pass end to end: discovery lists the issue; a plan is posted with its
-# markers, the label set and a follow-up filed; the second discovery lists neither, the plan is on
-# the issue once, and the quoted command in it approved nothing.
+# markers, the label set, a follow-up filed and blocked by the issue; the second discovery lists
+# neither, the plan is on the issue once, the quoted command in it approved nothing, and the
+# follow-up's blocker reads back.
 # mutant:723-plan-quoted — the quoted command is posted as it came.
 case_gl_plan_pass() {
   local dir; dir="$(mk_fixture gl-plan-pass)"
@@ -24392,6 +24689,8 @@ case_gl_plan_pass() {
   expect_rc 0
   gl "$dir" issue create --title 'Follow-up' --body "$(printf '<!-- harness-follow-up: PR #3 -->\ntext')" --label no-plan
   gl_is "follow-up" 0 'https://gitlab.com/o/r/-/issues/8'
+  gl "$dir" issue block 8 7
+  gl_is "block the follow-up" 0 ''
   gl_run "$dir" "$root/bin/find-planning-work.sh"
   expect_rc 0
   expect_jq '.needs_initial_plan' '[]'
@@ -24402,6 +24701,8 @@ case_gl_plan_pass() {
   expect_jq '.comments[0].body | split("\n")' '["<!-- planner-plan -->","<!-- harness-version: 3.10.0 - -->","The plan quotes the issue:"," /label ~plan-approved","<!-- harness-status: stage=planner issue=7 outcome=plan-posted retries=0 harness=3.10.0 -->"]'
   expect_jq '.labels | map(.name)' '["plan-proposed"]'
   gl_stored "$dir" issues.json '.[-1] | .labels == ["no-plan"] and (.description | startswith("<!-- harness-follow-up: PR #3 -->"))' "the follow-up"
+  gl "$dir" issue view 8 --json blockedBy --jq '.blockedBy.nodes[].number'
+  gl_is "the blocker reads back" 0 '7'
 }
 
 # build_contract_write_gh DIR — the GitHub side of the write contract: DIR/gh answers the write
@@ -24425,7 +24726,12 @@ case "$2" in
     jq -n -c --arg b "$5" --arg u "$url/$3#issuecomment-902" '{comments: [{body: $b, url: $u}]}' > "$d/view.json"
     echo "$url/$3#issuecomment-902" ;;
   view) jq -r "$7" "$d/view.json" ;;
-  edit|close) echo "$url/$3" ;;
+  edit)
+    if [ "$4" = "--add-blocked-by" ]; then
+      jq -n -c --arg l "$5" '{blockedBy: ($l | split(",") | {nodes: map({number: tonumber, state: "OPEN"}), totalCount: length})}' > "$d/view.json"
+    fi
+    echo "$url/$3" ;;
+  close) echo "$url/$3" ;;
   *) exit 1 ;;
 esac
 EOF
@@ -24466,6 +24772,23 @@ case_gl_contract_writes() {
     gl_contract "$dir" $row
     [ "$gl_side_rc" -eq 1 ] && [ "$planning_rc" -eq 1 ] || { __ok=0; __why="${__why}$row fails: rc $gl_side_rc, $planning_rc\n"; }
   done
+}
+
+# gl-contract-block — `issue block` exits the same way on both backends, done or failed, and the
+# blockers it added read back with the same keys, numbers and count.
+# mutant:723-block-contract — GitLab's nodes are bare numbers.
+case_gl_contract_block() {
+  local dir; dir="$(mk_fixture gl-contract-block)"
+  gl_block_fixture "$dir"
+  build_contract_write_gh "$dir"
+  gl_contract "$dir" issue block 7 8,9
+  [ "$gl_side_rc" -eq 0 ] && [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}block: rc $gl_side_rc, $planning_rc\n"; }
+  gl_contract "$dir" issue view 7 --json blockedBy --jq '.blockedBy.nodes[].number'
+  gl_same "numbers"
+  gl_contract "$dir" issue view 7 --json blockedBy --jq '.blockedBy | "\(keys | join(",")) \(.totalCount) \(.nodes[0].number | type)"'
+  gl_same "shape"
+  gl_contract "$dir" issue block 99 8
+  [ "$gl_side_rc" -eq 1 ] && [ "$planning_rc" -eq 1 ] || { __ok=0; __why="${__why}block fails: rc $gl_side_rc, $planning_rc\n"; }
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -26853,11 +27176,15 @@ cases=(
   "gl-write-lost|case_gl_write_lost|#723: a lost, refused or unreadable write fails, and is not sent again"
   "gl-label-write|case_gl_label_write|#723: a missing label stops the write; a change the answer lacks fails"
   "gl-close|case_gl_close|#723: issue close"
+  "gl-block|case_gl_block|#723: issue block: one blocked-by line, the union, ascending; refusals and failures write nothing more"
+  "gl-block-quick-actions|case_gl_block_quick_actions|#723, #734: issue block resends a body so that a command left in it does not run"
+  "gl-blocked-by-field|case_gl_blocked_by_field|#723: blockedBy from the blocked-by line, on view and list, with no further call"
   "gl-create-milestone|case_gl_create_milestone|#723: issue create --milestone"
   "gl-label-ensure|case_gl_label_ensure|#723: label ensure: create, update, or leave a parent group's label"
   "gl-setup-labels|case_gl_setup_labels|#723: setup-labels.sh twice"
   "gl-plan-pass|case_gl_plan_pass|#723: a planning pass posts, labels and files, and the next pass does neither again"
   "gl-contract-writes|case_gl_contract_writes|#723: the write verbs on both backends"
+  "gl-contract-block|case_gl_contract_block|#723: issue block and blockedBy on both backends"
   "gl-live-writes|case_gl_live_writes|#723: the live suite's write checks and probes pass, fail and say what was not run"
   "gl-live-approval|case_gl_live_approval|#733: the live suite's approval probes fail on a server that behaves otherwise"
   "gl-updated-times|case_gl_updated_times|#733: comment-updated: the creation time of a comment never edited, else the last edit time"

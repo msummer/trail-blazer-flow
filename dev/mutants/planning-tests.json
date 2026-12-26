@@ -17153,6 +17153,642 @@
       ]
     },
     {
+      "name": "723-block-union-old",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "((.description | blocked_numbers) + ($add",
+          "to": "([] + ($add"
+        }
+      ],
+      "expect_fail": [
+        "gl-block",
+        "gl-block-quick-actions"
+      ]
+    },
+    {
+      "name": "723-block-order",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "| unique) as $want",
+          "to": ") as $want"
+        }
+      ],
+      "expect_fail": [
+        "gl-block",
+        "gl-block-quick-actions"
+      ]
+    },
+    {
+      "name": "723-block-empty-body",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "if . == \"\" then $line else",
+          "to": "if false then $line else"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-blank-line",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "else . + \"\\n\\n\" + $line end",
+          "to": "else . + \"\\n\" + $line end"
+        }
+      ],
+      "expect_fail": [
+        "gl-block",
+        "gl-block-quick-actions"
+      ]
+    },
+    {
+      "name": "723-block-final-newlines",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": " | sub(\"\\n+\\\\z\"; \"\") | if",
+          "to": " | if"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-first-line",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "if $i == $at[-1] then $line",
+          "to": "if $i == $at[0] then $line"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-other-lines",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "elif any($at[]; . == $i) then empty",
+          "to": "elif false then empty"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-same",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "same: (($at | length) == 1 and",
+          "to": "same: (false and"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-same-count",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "same: (($at | length) == 1 and",
+          "to": "same: (($at | length) >= 1 and"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-same-spaces",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "($l[$at[0]] | sub(\" +\\\\z\"; \"\")) == $line",
+          "to": "$l[$at[0]] == $line"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-read-cr",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "def body_lines: (. // \"\") | split(\"\\r\") | add // \"\" |",
+          "to": "def body_lines: (. // \"\") |"
+        }
+      ],
+      "expect_fail": [
+        "gl-block",
+        "gl-blocked-by-field"
+      ]
+    },
+    {
+      "name": "723-block-line-spaces",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]{0,9})* *\\\\z\");",
+          "to": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]{0,9})*\\\\z\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-block",
+        "gl-blocked-by-field"
+      ]
+    },
+    {
+      "name": "723-block-line-start",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]{0,9})* *\\\\z\");",
+          "to": "test(\"Harness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]{0,9})* *\\\\z\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-line-end",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]{0,9})* *\\\\z\");",
+          "to": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]{0,9})* *\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-line-case",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]{0,9})* *\\\\z\");",
+          "to": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]{0,9})* *\\\\z\"; \"i\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-line-zero",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]{0,9})* *\\\\z\");",
+          "to": "test(\"\\\\AHarness-blocked-by: [0-9]{1,10}(,[1-9][0-9]{0,9})* *\\\\z\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-line-long",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]{0,9})* *\\\\z\");",
+          "to": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]*(,[1-9][0-9]{0,9})* *\\\\z\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-line-next-zero",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]{0,9})* *\\\\z\");",
+          "to": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[0-9]{1,10})* *\\\\z\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-line-next-long",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]{0,9})* *\\\\z\");",
+          "to": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]*)* *\\\\z\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-line-comma-space",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]{0,9}(,[1-9][0-9]{0,9})* *\\\\z\");",
+          "to": "test(\"\\\\AHarness-blocked-by: [1-9][0-9]{0,9}(, ?[1-9][0-9]{0,9})* *\\\\z\");"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-number-zeros",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "  number=\"$(plain_number \"$1\")\"\n  blockable",
+          "to": "  number=\"$1\"\n  blockable"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-blocker-zeros",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "n=\"$(plain_number \"${rest%%,*}\")\"",
+          "to": "n=\"${rest%%,*}\""
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-zero",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "[ \"$1\" != \"0\" ] && [ \"${#1}\" -le 10 ]",
+          "to": "[ \"${#1}\" -le 10 ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-length",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "[ \"${#1}\" -le 10 ]",
+          "to": "[ \"${#1}\" -le 11 ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-blocked-unchecked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "  blockable \"$number\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-blocker-unchecked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "    blockable \"$n\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-self",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "    [ \"$n\" != \"$number\" ] || die \"issue block: issue $number cannot block itself\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-preread-issue",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "issue=\"$(read_issue \"$number\")\" || exit 1\n  # Every blocker",
+          "to": "issue=\"$(read_issue \"$number\")\" || issue='{}'\n  # Every blocker"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-preread-blocker",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "    read_issue \"$n\" >/dev/null\n",
+          "to": "    (read_issue \"$n\") >/dev/null\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-lock",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "then {} else {lock_version: $lock} end",
+          "to": "then {} else {} end"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-lock-absent",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "(if $lock == null then {} else {lock_version: $lock} end)",
+          "to": "{lock_version: $lock}"
+        }
+      ],
+      "expect_fail": [
+        "gl-block",
+        "gl-block-quick-actions"
+      ]
+    },
+    {
+      "name": "723-block-put-failed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "    || fail \"PUT projects/:id/issues/$number failed or its answer is unreadable\"\n  jq -e -n",
+          "to": "    || true\n  jq -e -n"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-answer",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block",
+      "edits": [
+        {
+          "from": "(.description | strings | blocked_numbers) == $p.want",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "gl-block"
+      ]
+    },
+    {
+      "name": "723-block-raw-text",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-block-quick-actions",
+      "edits": [
+        {
+          "from": "| safe_text)\" || fail \"could not build the description of issue $number\"",
+          "to": "| jq -R -s -c .)\" || fail \"could not build the description of issue $number\""
+        }
+      ],
+      "expect_fail": [
+        "gl-block-quick-actions"
+      ]
+    },
+    {
+      "name": "723-block-field-count",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-blocked-by-field",
+      "edits": [
+        {
+          "from": "totalCount: length}),",
+          "to": "totalCount: 0}),"
+        }
+      ],
+      "expect_fail": [
+        "gl-blocked-by-field"
+      ]
+    },
+    {
+      "name": "723-block-contract",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-block",
+      "edits": [
+        {
+          "from": "blockedBy: (.description | blocked_numbers | {nodes: map({number: .}),",
+          "to": "blockedBy: (.description | blocked_numbers | {nodes: .,"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-block"
+      ]
+    },
+    {
+      "name": "723-block-live-line",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "blocked_line=\"Harness-blocked-by: $plan_issue,$blocker\"",
+          "to": "blocked_line=\"<!-- harness-blocked-by: $plan_issue,$blocker -->\""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-block-live-verb",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "      '.blockedBy.totalCount == 2 and [.blockedBy.nodes[].number] == [$a, $b]'\n",
+          "to": "      'true'\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-block-live-read-back",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "  has_line || read_back \"$1\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-block-live-read-back-all",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "if any($hidden[]; . as $v",
+          "to": "if any([][]; . as $v"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-block-live-read-back-case",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "contains($v | ascii_downcase))",
+          "to": "contains($v))"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
+      "name": "723-block-live-read-back-port",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-writes",
+      "edits": [
+        {
+          "from": "(env.TBF_LIVE_GITLAB_HOST | split(\":\")[0]),",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-writes"
+      ]
+    },
+    {
       "name": "733-updated-editor-ignored",
       "target": "bin/forge-gitlab.sh",
       "suite": "dev/planning-tests.sh",

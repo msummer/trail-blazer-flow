@@ -87,8 +87,8 @@ Anything specific to your project lives in your repo:
 - **GitLab support is experimental** and not usable for a cycle yet: the plugin can read a GitLab
   project and write to its issues and labels (through `glab api`), but cannot build or merge there.
   Approving a plan there takes a comment as well as the label (see
-  [forge.md](docs/reference/forge.md#the-gitlab-mapping)). The writes have not been run against a
-  real GitLab.
+  [forge.md](docs/reference/forge.md#the-gitlab-mapping)). Most of the writes have passed a live run
+  on GitLab 19.7.0; `issue block` has not been run there.
 
 ---
 

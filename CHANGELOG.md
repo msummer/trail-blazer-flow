@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #723: the experimental GitLab backend adds `issue block` and the `blockedBy` field, kept as a
+  `Harness-blocked-by:` line in the issue body. Neither that line nor the verb has been run against a
+  real GitLab; the earlier live probe results are in ADR 0003. No consumer step.
 - #733: on the experimental GitLab backend a plan is approved by a trusted user's unedited comment
   `approve <plan comment link>` plus the `plan-approved` label; `withdraw` takes it back. Nothing is
   built there yet (`build-not-supported`). Not yet run against a real GitLab. No consumer step.
