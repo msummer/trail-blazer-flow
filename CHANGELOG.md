@@ -16,7 +16,16 @@ and fixture/case comments, or, for a migrated mutant, its `dev/mutants/*.json` r
 CLAUDE.md's Conventions). At release time, retitle the `##
 Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
-## Unreleased
+## v3.11.0
+
+This release changes one rule for every repo and carries the first four parts of the experimental
+GitLab backend (ADR 0003, stage 2). The rule: a full-auto `milestone:` run now leaves out the issues
+that are on hold (`no-plan`) when its scope is resolved, for the whole run (#740, ADR 0004). On
+GitLab the harness can read issues, merge requests, checks and CI runs, write issues and labels,
+and count a plan approval made by a trusted user's comment. It builds and merges nothing there yet,
+and none of it has been run against a GitLab other than a local test instance. On GitHub a
+`plan-approved` label counts only when a trusted user added it (#722), with unchanged outcomes.
+No consumer step: nothing to re-copy.
 
 - #723: the experimental GitLab backend adds `issue block` and the `blockedBy` field, kept as a
   `Harness-blocked-by:` line in the issue body. Neither that line nor the verb has been run against a
