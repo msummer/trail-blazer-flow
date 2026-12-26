@@ -568,6 +568,9 @@ GitLab merges that head or nothing. It never sends an auto-merge key, and it nev
    made. Nothing is decided from `glab`'s error text or status code: GitLab answers 409 for a moved
    head, and 405 with no reason for the other refusals that were probed (probe P2 of ADR 0003).
 
+When the permission rules deny the call, or the settings check exits 5, the issue cycle prints the
+merge request's URL, its head commit and "squash", for a person to merge by hand.
+
 `--merge` and `--rebase` exit 6 with no call: a merge lands as one commit only with a squash under
 the fast-forward method. The verb does not read the project's merge method or squash setting; the
 doctor checks both (see "The doctor's settings checks"). With a squash setting of "Do not allow",
@@ -597,11 +600,20 @@ Harness-blocked-by: 12,34
 that commit (`issue block` was not among them) and the probes Q1 to Q4 passed. B1 and B4 passed there
 and at `0c04217`. At `0c04217` B2 passed and B3 failed, on the line
 `<!-- harness-blocked-by: 12,34 -->`: the rich text editor did not keep it (how it changed it is not
-known), so the line became the visible one above. **The visible line has not been probed**, and
-`issue block` has not been run against a live GitLab. Neither have `change create`, `change edit`,
-`change update-branch` or `change merge`: the live suite's open-to-merged case has not been run. No
-result of the probes A1 to A7 or E1 to E5 is recorded (ADR 0003 lists the results and the
-assumptions). GitLab 16.0 has not been tried.
+known), so the line became the visible one above. On the visible line, B1, B4 and the `issue block`
+check passed at `fef4882`, and B2 and B3 at `311d8bc`; B2 and B3 were not repeated later. The probes
+A1 to A6 and E1 to E4 passed at `fef4882` and again at `3a3a818`; A6 then expected
+`build-not-supported`.
+
+The live suite's open-to-merged case passed at `3a3a818`, so `change create`, `change edit`,
+`change update-branch` and `change merge` have run live. A first run stopped at two preconditions,
+the merge commit method and "Pipelines must succeed", and attempted no merge. With both settings
+changed on the test project, every check passed: one merge request went from open to merged, the
+default branch gained one commit, and the issue was closed. A whole harness cycle on a real GitLab
+project has not been run.
+
+**Not run:** A6 expecting `covered`, A7, E5, merged results pipelines (Premium), and GitLab 16.0 or
+any version other than 19.7.0. ADR 0003 lists the results and the assumptions.
 
 **A comment's edit time.** `issue comment-updated` prints one time as UTC whole seconds with a `Z`:
 
@@ -628,7 +640,8 @@ comment's `id`, a `url` on another host, an `author.id` that is missing or does 
 `lastEditedBy` key, or an editor without an edit time. A reply in a thread has the `id`
 `gid://gitlab/DiscussionNote/<comment-id>`, which counts as that comment. `Query.note` is marked
 experimental in GitLab's source, so an instance without it fails the read. All of this about GitLab
-comes from a reading of its schema and source; no real comment has been read.
+comes from a reading of its schema and source. The live suite's probes A1 to A3 have since checked
+on real comments what an untouched comment, a reaction and an edit set; the rest has not been checked.
 
 **Fields.** `issue list` and `issue view` accept these eleven and no other (exit 2): `number`,
 `title`, `body`, `url`, `state`, `stateReason`, `author`, `labels`, `comments`, `blockedBy`,
@@ -768,8 +781,8 @@ refused** too: a label that vetoes or grants one can be renamed away or in witho
 planner approves nothing itself.
 
 **Approving a plan.** To approve, copy the plan comment's link, post a comment that holds only
-`approve <link>`, and add the `plan-approved` label. **A GitLab issue cannot be built yet**: the build
-path is shut, so an approval that passes every check reads `build-not-supported`.
+`approve <link>`, and add the `plan-approved` label. An approval that passes every check reads
+`covered`, and `find-implementation-work.sh` gives it a binding line, as on GitHub.
 
 `plan-approved` queues the issue, and its newest addition must still be trusted (above). The proof is
 a comment by a user at Developer or above, later than the plan, whose whole text is `approve <link>`
@@ -804,7 +817,7 @@ and author, and `approved_at_history` lists all of them. The label reasons (`app
 | `approval-comment-edited` | `false` | the newest approval was edited |
 | `closed-after-approval` and the plan and decision edit reasons | as on GitHub | measured from the approval comment's time |
 | `issue-edited-untrusted` | `false` | a title or description edit by someone below Developer is as new as the plan comment, or newer |
-| `build-not-supported` | `false` | everything above passed |
+| `covered` | `true` | everything above passed |
 
 Under a label reason the comments are not judged: `approved_at` and `approved_by` are `null`, and the
 history and `uncounted_approvals` are empty. Otherwise each comment that did not count for a reason of
@@ -818,7 +831,8 @@ is still revision feedback, so the reason written after the word is what the nex
 trusted comment that happens to start with `withdraw` counts as a withdrawal.
 
 That edit check has two limits. A comment edited into the exact approval line is listed as `edited`
-and does not void a newer approval. A withdrawal is dated by its creation, so a comment posted between
+and does not void a newer approval. A decision rewritten that way is missing from what is built, and
+deleting the comment has the same effect and cannot be seen. A withdrawal is dated by its creation, so a comment posted between
 the plan and the approval and edited into a withdrawal after it gives
 `decision-edited-after-approval`, not `approval-withdrawn`; one posted before the plan is not a
 decision comment, and editing it into a withdrawal leaves the approval standing.
@@ -840,7 +854,8 @@ under a person's name, can post one. An Owner or administrator can back-date a c
 can delete a withdrawal, and one who edits a comment and then loses the account may leave no trace.
 All of these could approve anyway. Roles are read at the time of the check, as everywhere in this
 backend; `find-implementation-work.sh --issue` reads them without the role cache. The GitLab behaviour
-behind this rule was read from its schema and source, not measured live.
+behind this rule was read from its schema and source. The live suite's probes A1 to A6 check part of
+it (see "What has been run live"). A7, how the page stores a pasted link, has not been run.
 
 **Edits of the title and description.** A user below Developer, whose role reads `NONE` here, may be
 able to rewrite a trusted person's issue (not measured live). The backend's `contentEdits` reads each
@@ -866,9 +881,10 @@ GraphQL's `lastEditedBy` is not used: it names only the last editor, and not for
 
 The limits:
 
-- **None of this was measured live.** The note texts come from GitLab's source at 16.0 and 19.7. A
-  note worded differently would go unseen, which fails open. The live suite's probes E1 to E3 must
-  pass before `gitlab` is added to `BUILD_BACKENDS`.
+- **Measured on one version.** The note texts come from GitLab's source at 16.0 and 19.7. The live
+  suite's probes E1 to E4 passed on 19.7.0 (Free), with edits made through the API by the token's
+  user. A Planner's or a Reporter's edit in the page (E5) and GitLab 16.0 have not been tried. A note
+  worded differently would go unseen, which fails open.
 - A harmless edit, a fixed typo or a ticked box, voids the plan as much as any other.
 - Roles are read at the time of the check, not of the edit.
 - What happens to the notes of an issue moved or cloned from another project was not looked at.
@@ -985,10 +1001,10 @@ have GitLab-specific code; several callers still name `gh` in what they print.
 | Caller | Behaviour |
 |---|---|
 | `find-planning-work.sh` | works; it reports `counts.labels_unproven: true`, so the planner auto-approves nothing, and under `--carry-over` lists an untrusted addition of `plan-approved` in `untrusted_approval_labels`. An approval or a short approval attempt is not revision feedback, and an attempt that approves nothing gets a `warn:` line. It lists untrusted title and description edits in `untrusted_edits`, with `counts.untrusted_edits` and a `warn:` line each |
-| `find-implementation-work.sh` | reads the approval from a comment (see "Approving a plan") and adds `uncounted_approvals` and `untrusted_edits` and their counts. A plan with an untrusted edit of the title or description since it was posted reads `issue-edited-untrusted`. No plan is covered yet: an approval that passes every check ends `build-not-supported` |
+| `find-implementation-work.sh` | reads the approval from a comment (see "Approving a plan") and adds `uncounted_approvals` and `untrusted_edits` and their counts. A plan with an untrusted edit of the title or description since it was posted reads `issue-edited-untrusted`. An approval that passes every check is `covered` and carries a binding line |
 | `harness-status.sh` | works: the issue buckets, with each ready issue whose `covers_plan` is `false` in `waiting_on_human.approvals_not_counted`, with its reason, in place of `ready_to_implement`; a role cache for the run, and the open `claude/*` merge requests with `ci` `passing`, `failing`, `pending` or `none`. Each open merge request costs one read, plus its pipeline list when it has no head pipeline. A merge request that cannot be read (one whose pipelines the user may not view included) fails the whole list: `prs_query_unavailable` and `degraded: true` |
 | `harness-stop.sh` | works through `issue list --direct`; it still requires `gh` on the PATH and reports `stop=unknown`, which halts, without it; its `clear=` line names `gh` |
-| `merge-floor.sh` | exits 2 without `gh` on the PATH; with it, reads the merge request and its checks and holds: `fail=binding` in the harness's mode (it names the implementation script's reason, `build-not-supported` for a good approval), `fail=author` with `--dependabot`. It can never pass |
+| `merge-floor.sh` | exits 2 without `gh` on the PATH; with it, runs the same checks as on GitHub, so it passes a good merge request and holds a bad one. With `--dependabot` it always holds on `fail=author`, because the backend marks no author as a bot |
 | the doctor | a `PASS` naming the backend and what chose it, sign-in lines that name `glab`, the lifecycle labels and branch protection read as on GitHub, and one verdict for each of the four settings below. Its other lines keep their GitHub wording (`gh not ready`, `run: setup-labels.sh`, which creates them here too) |
 | `cleanup-after-merge.sh` | syncs the default branch, deletes the local `claude/*` branch of a merged merge request (never of a fork's), and with `--fix` comments on, closes and relabels issues as on GitHub. Its comments still write the merge request as `#<n>`, which on GitLab links to an issue |
 | `tracker-sync.sh` | page mode reads only `repo info`, so it works, except for a nested-group project (`bad-repo-name`); sync mode reads the milestones and ends `query-failed site=issues-open` at its first `snapshot` query |
@@ -1040,7 +1056,7 @@ of its own and reads `blockedBy` back. It also runs these probes:
 | A3 | an edit through the API sets an editor and a later edit time |
 | A4 | a comment `approve <plan comment url>` reads back byte for byte |
 | A5 | the same with a `/label` line below stores only the approval and adds the label |
-| A6 | on an issue of its own, `find-implementation-work.sh` reads `build-not-supported` for an approval, and `approval-comment-missing` once the comment is deleted |
+| A6 | on an issue of its own, `find-implementation-work.sh` reads `covered` for an approval, and `approval-comment-missing` once the comment is deleted |
 | E1 | on an issue of its own, a label change lists no edit, and a raw description change is listed at once with the token user's role |
 | E2 | a raw title change is listed |
 | E3 | a raw change that ticks a checkbox and edits other text is listed as a description change |
@@ -1056,7 +1072,7 @@ line is reported as `not-exact`.
 
 **E5 is not scripted and needs a person with a second account:** a Planner or a Reporter edits the
 title and the description of an issue in the page, and `issue view <n> --json contentEdits` must then
-show `NONE` for both. E1 to E3 must pass before `gitlab` is added to `BUILD_BACKENDS`.
+show `NONE` for both.
 
 **The open-to-merged case** runs only with `TBF_LIVE_GITLAB_MERGE=1`, and **leaves its commits on the
 default branch**; without the variable the suite says it was not run. It first checks, each by name,
@@ -1067,8 +1083,8 @@ commits to the default branch, runs `change update-branch`, checks that both `ch
 merge call refuse the old head with the change still open, merges with `change merge`, and checks that
 the default branch gained one commit on its previous tip and that the issue reads `CLOSED` and
 `COMPLETED`. git gets the token from a credential helper in the suite's own git config, so it is on no
-command line. The token's user needs the right to push and to merge to the default branch. **It has
-not been run.**
+command line. The token's user needs the right to push and to merge to the default branch. **It
+passed at commit `3a3a818` on GitLab 19.7.0 (Free)**, and has not been run on another version.
 
 B2 and B3 need a person: with `TBF_LIVE_GITLAB_PAGE_EDIT=1` the suite names the issue by its title and
 waits for Enter; without it, or with nothing on standard input, it says they were not run. When the

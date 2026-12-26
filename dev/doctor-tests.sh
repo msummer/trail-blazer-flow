@@ -3026,7 +3026,7 @@ case_gov_declared_globs() {
 docs/policies/
 # CI and bots
 Jenkinsfile
-.gitlab-ci.yml
+.drone.yml
 infra/*.tf
 ```
 EOF
@@ -3034,7 +3034,7 @@ EOF
   mkdir -p "$dir/docs/policies/sec" "$dir/ci" "$dir/infra/net" "$dir/.github/workflows"
   printf 'x\n' > "$dir/docs/policies/sec/p.md"
   printf 'x\n' > "$dir/ci/Jenkinsfile"
-  printf 'x\n' > "$dir/.GitLab-CI.yml"
+  printf 'x\n' > "$dir/.Drone.yml"
   printf 'x\n' > "$dir/infra/net/main.tf"
   printf 'x\n' > "$dir/.github/workflows/ci.yml"
   printf 'x\n' > "$dir/docs/policy.md"
@@ -3047,7 +3047,7 @@ EOF
   expect_rc 0
   expect_gov_out "governance: docs/policies/sec/p.md"
   expect_gov_out "governance: ci/Jenkinsfile"
-  expect_gov_out "governance: .GitLab-CI.yml"
+  expect_gov_out "governance: .Drone.yml"
   expect_gov_out "governance: infra/net/main.tf"
   expect_gov_out "governance: .github/workflows/ci.yml"
   expect_gov_out "changed: docs/policy.md"

@@ -19930,7 +19930,7 @@ case_fao_self_authored_plain_user() {
 # changes the fixtures as the server would: a POST makes an issue, a note (notes-<iid>.json), a merge
 # request (changes.json; 409 while one is open for the source branch) or a label; a PUT changes an
 # issue (add_labels, remove_labels, state_event, title, description), a note, a merge request's
-# description or a label, or merges a merge request (below); label and close changes add events. A changed title or description of an
+# description or a label, or merges a merge request (above); label and close changes add events. A changed title or description of an
 # issue also adds the system note the server writes: `<p>changed title from … to …</p>`, `changed the
 # description`, or, when the number of `[x]` differs, only `marked the checklist item **…** as
 # completed`, whatever else changed. DIR/silent-edits names the kinds (title, description,
@@ -20849,12 +20849,12 @@ case_gl_plan_all_rejected() {
   gl_only_gets "$dir"
 }
 
-# gl-build-path-closed — find-implementation-work.sh on the same fixture never reports a plan as
-# covered. Where a Maintainer added plan-approved the label only queues the issue: with no approval
-# comment the reason is approval-comment-missing, and with one it is build-not-supported. Where a
+# gl-build-path — find-implementation-work.sh on the same fixture. Where a Maintainer added
+# plan-approved the label only queues the issue: with no approval comment the reason is
+# approval-comment-missing, and with one the plan is covered and carries its binding line. Where a
 # Reporter added it, the reason is approval-label-untrusted.
-case_gl_build_path_closed() {
-  local dir; dir="$(mk_fixture gl-build-path-closed)"
+case_gl_build_path() {
+  local dir; dir="$(mk_fixture gl-build-path)"
   gl_buckets "$dir"
   gl_run "$dir" "$root/bin/find-implementation-work.sh"
   expect_rc 0
@@ -20865,9 +20865,9 @@ case_gl_build_path_closed() {
   gl_also "$dir" 13 "$(gl_said 1302 "$(gl_bob)" "approve $(gl_link 13)" 2026-01-03T10:00:00Z)"
   gl_run "$dir" "$root/bin/find-implementation-work.sh"
   expect_rc 0
-  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false]'
-  expect_jq '.plan_selection | map(.approval.reason)' '["build-not-supported","approval-label-untrusted"]'
-  expect_jq '.plan_selection | map(.binding_line)' '[null,null]'
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[true,false]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["covered","approval-label-untrusted"]'
+  expect_jq '.plan_selection | map(.binding_line)' '["<!-- harness-plan-binding: issue=13 plan=https://gitlab.com/o/r/-/issues/13#note_1301 approved-at=2026-01-03T10:00:00Z -->",null]'
   gl_only_gets "$dir"
 }
 
@@ -22970,10 +22970,10 @@ case_gl_status() {
   gl_only_gets "$dir"
 }
 
-# gl-impl-discovery — find-implementation-work.sh: the excluded labels, the reason of each plan that
-# is not covered, and an empty ready list from another host read as unavailable. #5 has its label
-# from before the plan and an approval comment, so only the gate is left; #6 was closed after its
-# approval comment; #8 has no approval comment.
+# gl-impl-discovery — find-implementation-work.sh: the excluded labels, the reason of each ready
+# plan, and an empty ready list from another host read as unavailable. #5 has its label from before
+# the plan and an approval comment, so it is covered; #6 was closed after its approval comment; #8
+# has no approval comment.
 # mutant:721-empty-check-impl — an empty ready list from another host reads as empty.
 case_gl_impl_discovery() {
   local dir n plan='<!-- planner-plan -->\nthe plan' items; dir="$(mk_fixture gl-impl-discovery)"
@@ -22997,8 +22997,8 @@ case_gl_impl_discovery() {
   gl_run "$dir" "$root/bin/find-implementation-work.sh"
   expect_rc 0
   expect_jq '.ready | map(.number)' '[4,5,6,7,8]'
-  expect_jq '.plan_selection | map(.approval.reason)' '["no-plan","build-not-supported","closed-after-approval","approval-unreadable","approval-comment-missing"]'
-  expect_jq '.plan_selection | map(.approval.covers_plan == true)' '[false,false,false,false,false]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["no-plan","covered","closed-after-approval","approval-unreadable","approval-comment-missing"]'
+  expect_jq '.plan_selection | map(.approval.covers_plan == true)' '[false,true,false,false,false]'
   gl_run "$dir" "$root/bin/find-implementation-work.sh" --issue 9
   expect_rc 0
   expect_jq '.plan_selection | map(.approval.reason)' '["approval-label-absent"]'
@@ -23038,51 +23038,188 @@ gl_work_repo() {
   forge_git "$dir" -C "$repo" checkout -q -b work main >/dev/null 2>&1
 }
 
-# gl-floor — merge-floor.sh, unchanged, holds an otherwise good GitLab merge request on the plan
-# binding alone, and with --dependabot on the author alone. With a Maintainer's plan-approved label
-# and approval comment the binding hold is build-not-supported; without the comment it is
-# approval-comment-missing; with a Reporter's label it is the untrusted label.
-# mutant:721-floor-author — the change carries no author login.
-# mutant:722-floor-none-counts — any association but MISSING counts, so the Reporter label is not held on.
-case_gl_floor() {
-  local dir vline='<!-- harness-status: stage=verifier issue=12 outcome=pass retries=0 harness=3.3.0 -->'
-  dir="$(mk_fixture gl-floor)"
+# gl_floor_fixture DIR — a merge request the merge floor passes, the baseline of gl-floor and the
+# gl-holds cases: merge request 5 on claude/12-thing, pushed to origin, with a green pipeline and, in
+# its body, the verifier's line and issue 12's binding line; on the issue a Maintainer's plan (note
+# 1201), verdict (1202), approval comment (1203) and plan-approved label. Sets gl_repo, gl_forge and
+# gl_host; the case resets them.
+gl_vline='<!-- harness-status: stage=verifier issue=12 outcome=pass retries=0 harness=3.3.0 -->'
+gl_bline='<!-- harness-plan-binding: issue=12 plan=https://gitlab.com/o/r/-/issues/12#note_1201 approved-at=2026-01-03T00:00:00Z -->'
+gl_floor_fixture() {
+  local dir="$1"
+  mkdir -p "$dir"
   gl_change_fixture "$dir"
   gl_work_repo "$dir"
-  gl_array "$(gl_mr 5 opened claude/12-thing "$(jq -nc --arg sha "$gl_tip12" --arg body "Fixes #12"$'\n\n'"$vline" --argjson p "$(gl_pipeline 9 success "$gl_tip12")" '{sha: $sha, description: $body, head_pipeline: $p}')")" \
-    "$(gl_mr 6 opened dependabot/x "$(jq -nc --arg sha "$gl_tip_dep" --argjson p "$(gl_pipeline 9 success "$gl_tip_dep")" '{sha: $sha, head_pipeline: $p, author: {id: 2, username: "dependabot"}}')")" > "$dir/changes.json"
+  forge_git "$dir" -C "$dir/work" push -q origin claude/12-thing >/dev/null 2>&1
+  gl_one "$dir" "$(jq -nc --arg sha "$gl_tip12" --arg body "Fixes #12"$'\n\n'"$gl_vline"$'\n'"$gl_bline" \
+    --argjson p "$(gl_pipeline 9 success "$gl_tip12")" '{sha: $sha, description: $body, head_pipeline: $p}')"
   gl_array "$(gl_job 1 build success)" > "$dir/jobs-9.json"
   gl_array "$(gl_issue 12 '["plan-approved","pr-open"]' "$(gl_alice)")" > "$dir/issues.json"
   gl_array "$(gl_note 1201 "$(gl_bob)" '<!-- planner-plan -->\nthe plan' 2026-01-02T10:00:00Z)" \
-    "$(gl_note 1202 "$(gl_bob)" "<!-- verifier-verdict -->\\n<!-- verifier-verdict-branch: claude/12-thing -->\\n$vline" 2026-01-04T10:00:00Z)" > "$dir/notes-12.json"
+    "$(gl_note 1202 "$(gl_bob)" "<!-- verifier-verdict -->\\n<!-- verifier-verdict-branch: claude/12-thing -->\\n$gl_vline" 2026-01-04T10:00:00Z)" > "$dir/notes-12.json"
   gl_also "$dir" 12 "$(gl_said 1203 "$(gl_bob)" "approve $(gl_link 12)" 2026-01-03T00:00:00Z)"
   gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-03T00:00:00Z)" > "$dir/label-events-12.json"
   gl_repo="$dir/work"
   gl_forge="gitlab"
   gl_host="gitlab.com"
+}
+
+# gl_floor_passes DIR [ARGS...] — the merge floor passes merge request 5.
+gl_floor_passes() {
+  local dir="$1"
+  shift
+  gl_run "$dir" "$root/bin/merge-floor.sh" 5 "$@"
+  expect_rc 0
+  expect_floor_first 'floor=pass'
+  expect_floor_count 'fail=' 0
+}
+
+# gl_floor_holds DIR LINE... — the merge floor holds merge request 5 with these fail= lines and no
+# other.
+gl_floor_holds() {
+  local dir="$1" line
+  shift
   gl_run "$dir" "$root/bin/merge-floor.sh" 5
   expect_rc 1
   expect_floor_first 'floor=hold'
-  expect_floor_line 'fail=binding plan binding: build-not-supported'
-  expect_floor_count 'fail=' 1
+  for line in "$@"; do expect_floor_line "$line"; done
+  expect_floor_count 'fail=' "$#"
+}
+
+# gl_floor_body DIR BODY — merge request 5's description becomes BODY.
+gl_floor_body() {
+  jq -c --arg b "$2" '.[0].description = $b' "$1/changes.json" > "$1/changes.new" && mv "$1/changes.new" "$1/changes.json"
+}
+
+# gl-floor — merge-floor.sh, unchanged, passes a good GitLab merge request, also when the binding
+# line in its body is that of an older approval that still counts. It holds it for a Reporter's
+# plan-approved label and for a missing approval comment. With --dependabot a merge request by
+# another author is held on that alone.
+# mutant:721-floor-author — the change carries no author login.
+# mutant:722-floor-none-counts — any association but MISSING counts, so the Reporter label is not held on.
+case_gl_floor() {
+  local dir; dir="$(mk_fixture gl-floor)"
+  gl_floor_fixture "$dir"
+  gl_set "$dir/changes.json" ". + [$(gl_mr 6 opened dependabot/x "$(jq -nc --arg sha "$gl_tip_dep" --argjson p "$(gl_pipeline 9 success "$gl_tip_dep")" '{sha: $sha, head_pipeline: $p, author: {id: 2, username: "dependabot"}}')")]"
+  gl_floor_passes "$dir"
   expect_floor_line 'ci=green'
+  expect_floor_line 'governance=none'
+  expect_floor_line 'approved-at=2026-01-03T00:00:00Z'
+  expect_floor_line 'approved-by=bob'
+  gl_also "$dir" 12 "$(gl_said 1204 "$(gl_carol)" "approve $(gl_link 12)" 2026-01-05T00:00:00Z)"
+  gl_floor_passes "$dir"
+  expect_floor_line 'approved-at=2026-01-03T00:00:00Z'
+  expect_floor_line 'approved-by=bob'
   gl_run "$dir" "$root/bin/merge-floor.sh" 6 --dependabot
   expect_rc 1
   expect_floor_first 'floor=hold'
   expect_floor_count 'fail=' 1
   expect_floor_count 'fail=author ' 1
   gl_array "$(gl_label_event 1 add plan-approved dave 2026-01-03T00:00:00Z)" > "$dir/label-events-12.json"
-  gl_run "$dir" "$root/bin/merge-floor.sh" 5
+  gl_floor_holds "$dir" 'fail=binding plan binding: approval-label-untrusted'
+  gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-03T00:00:00Z)" > "$dir/label-events-12.json"
+  gl_set "$dir/notes-12.json" 'map(select(.id != 1203 and .id != 1204))'
+  gl_floor_holds "$dir" 'fail=binding plan binding: approval-comment-missing'
+  gl_repo=""
+  gl_forge=""
+  gl_host=""
+}
+
+# gl-holds-checks — from the baseline, one change each: a failed, a running and no pipeline, the last
+# passing with --allow-no-ci; a draft and a merge request not yet approved by the project's rules.
+# mutant:724-holds-blocked — an unlisted merge status reads CLEAN.
+case_gl_holds_checks() {
+  local dir status; dir="$(mk_fixture gl-holds-checks)"
+  gl_floor_fixture "$dir/failed"
+  gl_set "$dir/failed/changes.json" '.[0].head_pipeline.status = "failed"'
+  gl_floor_holds "$dir/failed" 'fail=ci CI failing on the head commit'
+  gl_floor_fixture "$dir/running"
+  gl_set "$dir/running/changes.json" '.[0].head_pipeline.status = "running"'
+  gl_floor_holds "$dir/running" 'fail=ci CI pending on the head commit'
+  gl_floor_fixture "$dir/none"
+  gl_set "$dir/none/changes.json" '.[0].head_pipeline = null'
+  gl_floor_holds "$dir/none" 'fail=ci no checks configured — not green without an explicit no-CI opt-in'
+  gl_floor_passes "$dir/none" --allow-no-ci
+  expect_floor_line 'ci=none-allowed'
+  for status in draft_status not_approved; do
+    gl_floor_fixture "$dir/$status"
+    gl_set "$dir/$status/changes.json" ".[0].detailed_merge_status = \"$status\""
+    gl_floor_holds "$dir/$status" 'fail=merge-state mergeStateStatus is BLOCKED'
+  done
+  gl_repo=""
+  gl_forge=""
+  gl_host=""
+}
+
+# gl-holds-head — from the baseline, one change each: a commit pushed after the pipeline ran; a head
+# commit that is not on origin; the default branch moved on; a change that adds .gitlab-ci.yml; and
+# another target branch.
+# mutant:724-holds-old-pipeline — a pipeline of an older commit judges the head.
+# mutant:724-holds-ci-file — .gitlab-ci.yml is no governance path.
+case_gl_holds_head() {
+  local dir d unknown=abababababababababababababababababababab; dir="$(mk_fixture gl-holds-head)"
+  d="$dir/stale"
+  gl_floor_fixture "$d"
+  gl_ahead "$d" claude/12-thing later.txt
+  gl_floor_holds "$d" 'fail=ci CI pending on the head commit'
+  d="$dir/unknown"
+  gl_floor_fixture "$d"
+  forge_git "$d" -C "$d/work" push -q origin :claude/12-thing >/dev/null 2>&1
+  gl_set "$d/changes.json" ".[0].sha = \"$unknown\" | .[0].head_pipeline.sha = \"$unknown\""
+  gl_run "$d" "$root/bin/merge-floor.sh" 5
   expect_rc 1
   expect_floor_first 'floor=hold'
-  expect_floor_line 'fail=binding plan binding: approval-label-untrusted'
-  expect_floor_count 'fail=' 1
-  gl_array "$(gl_label_event 1 add plan-approved bob 2026-01-03T00:00:00Z)" > "$dir/label-events-12.json"
-  jq -c '[ .[] | select(.id != 1203) ]' "$dir/notes-12.json" > "$dir/notes.tmp" && mv "$dir/notes.tmp" "$dir/notes-12.json"
-  gl_run "$dir" "$root/bin/merge-floor.sh" 5
-  expect_rc 1
-  expect_floor_line 'fail=binding plan binding: approval-comment-missing'
-  expect_floor_count 'fail=' 1
+  expect_floor_count 'fail=behind ' 1
+  expect_floor_count 'fail=governance ' 1
+  expect_floor_count 'fail=' 2
+  d="$dir/base"
+  gl_floor_fixture "$d"
+  gl_ahead "$d" main later.txt
+  gl_floor_holds "$d" "fail=behind PR is behind main at ${gl_new_tip:0:12} — update the branch and let CI re-run"
+  d="$dir/ci-file"
+  gl_floor_fixture "$d"
+  gl_ahead "$d" claude/12-thing .gitlab-ci.yml
+  gl_set "$d/changes.json" ".[0].sha = \"$gl_new_tip\" | .[0].head_pipeline.sha = \"$gl_new_tip\""
+  gl_floor_holds "$d" 'fail=governance governance path(s): .gitlab-ci.yml'
+  d="$dir/target"
+  gl_floor_fixture "$d"
+  gl_set "$d/changes.json" '.[0].target_branch = "release"'
+  gl_floor_holds "$d" 'fail=base base branch release is not the default branch main'
+  gl_repo=""
+  gl_forge=""
+  gl_host=""
+}
+
+# gl-holds-record — from the baseline, one change each: a body without the verifier's line; no
+# archived verdict; a body without a binding line, or with one of another approval time; a trusted
+# comment after the approval; and a description changed by a Reporter after the plan.
+case_gl_holds_record() {
+  local dir d; dir="$(mk_fixture gl-holds-record)"
+  d="$dir/verifier"
+  gl_floor_fixture "$d"
+  gl_floor_body "$d" "Fixes #12"$'\n\n'"$gl_bline"
+  gl_floor_holds "$d" "fail=provenance PR body lacks the verifier's outcome=pass status line for issue 12" \
+    "fail=archive the PR body's verifier line does not match the verdict archived for head branch claude/12-thing"
+  d="$dir/verdict"
+  gl_floor_fixture "$d"
+  gl_set "$d/notes-12.json" 'map(select(.id != 1202))'
+  gl_floor_holds "$d" "fail=archive no archived verifier verdict for head branch claude/12-thing posted by the PR's author bob as OWNER, MEMBER or COLLABORATOR"
+  d="$dir/no-binding"
+  gl_floor_fixture "$d"
+  gl_floor_body "$d" "Fixes #12"$'\n\n'"$gl_vline"
+  gl_floor_holds "$d" "fail=binding the PR body's binding line matches no plan-approved event for this plan — re-approve that plan to release it"
+  d="$dir/other-binding"
+  gl_floor_fixture "$d"
+  gl_floor_body "$d" "Fixes #12"$'\n\n'"$gl_vline"$'\n'"${gl_bline/00:00:00Z/00:00:01Z}"
+  gl_floor_holds "$d" "fail=binding the PR body's binding line matches no plan-approved event for this plan — re-approve that plan to release it"
+  d="$dir/later-comment"
+  gl_floor_fixture "$d"
+  gl_also "$d" 12 "$(gl_said 1204 "$(gl_bob)" 'also rename the flag' 2026-01-05T00:00:00Z)"
+  gl_floor_holds "$d" 'fail=post-approval post-approval comment not covered by the approval: https://gitlab.com/o/r/-/issues/12#note_1204'
+  d="$dir/edited"
+  gl_floor_fixture "$d"
+  gl_also "$d" 12 "$(gl_edit 1205 "$(gl_dave)" 'changed the description' 2026-01-04T00:00:00Z)"
+  gl_floor_holds "$d" 'fail=binding plan binding: issue-edited-untrusted'
   gl_repo=""
   gl_forge=""
   gl_host=""
@@ -23889,7 +24026,7 @@ case_gl_live_approval() {
   gl_marked "$dir" autolink "  FAIL  probe-a4-approval-bytes — approve and the plan's link did not read back byte for byte"
   gl_marked "$dir" inert-commands "$a5"
   gl_marked "$dir" keep-commands "$a5"
-  local a6="  FAIL  probe-a6-approval-gate — an approval did not read build-not-supported, or still counted after its comment was deleted: do not merge"
+  local a6="  FAIL  probe-a6-approval-gate — an approval did not read covered, or still counted after its comment was deleted: do not merge"
   gl_marked "$dir" autolink "$a6"
   gl_marked "$dir" keep-deleted "$a6"
   # Every issue read fails, so issue comment posts no plan, while a raw note can still be posted.
@@ -26499,9 +26636,8 @@ case_gl_updated_bad() {
   [ ! -e "$dir/.glab-writes" ] || { __ok=0; __why="${__why}something was written\n"; }
 }
 
-# gl-updated-path-closed — comment-updated answers for a GitLab plan comment, and
-# find-implementation-work.sh still reports no plan as covered. With no approval comment it sends
-# no query.
+# gl-updated-path-closed — comment-updated answers for a GitLab plan comment, and with no approval
+# comment find-implementation-work.sh reports no plan as covered and sends no query.
 # mutant:733r-missing-continues — with no approval the plan is judged as if it were approved.
 case_gl_updated_path_closed() {
   local dir; dir="$(mk_fixture gl-updated-path-closed)"
@@ -27248,7 +27384,7 @@ case_gl_approval_untrusted() {
 # gl-approval-readded — the newest addition decides. #1: a Maintainer adds, the label is removed, a
 # Reporter adds again. #2: the reverse. #3: both add in the same second. #4: a Reporter, then a
 # Maintainer, then a Reporter. Each has a Maintainer's approval comment, so where the label rule
-# passes (#2) only the gate is left; elsewhere the comment is not judged, and approved_at is null.
+# passes (#2) the plan is covered; elsewhere the comment is not judged, and approved_at is null.
 # mutant:722-tie-counts — an uncounted add in the same second as a counted one is passed over.
 # mutant:722-any-trusted-add — any counted addition is enough.
 # mutant:722-oldest-uncounted — the oldest uncounted addition is compared.
@@ -27270,8 +27406,8 @@ case_gl_approval_readded() {
     "$(gl_label_event 11 add plan-approved dave 2026-01-05T00:00:00Z)" > "$dir/label-events-4.json"
   gl_impl "$dir"
   expect_rc 0
-  expect_jq '.plan_selection | map(.approval.reason)' '["approval-label-untrusted","build-not-supported","approval-label-untrusted","approval-label-untrusted"]'
-  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false,false,false]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["approval-label-untrusted","covered","approval-label-untrusted","approval-label-untrusted"]'
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,true,false,false]'
   expect_jq '.plan_selection | map(.approval.approved_at)' '[null,"2026-01-03T10:00:00Z",null,null]'
   expect_jq '.plan_selection | map(.approval.approved_at_history | length)' '[0,1,0,0]'
   expect_jq '.plan_selection | map(.untrusted_approval_labels | map(.createdAt[8:10]))' '[["05"],["03"],["03"],["05","03"]]'
@@ -27307,7 +27443,7 @@ case_gl_approval_role_changed() {
   gl_array "$(gl_label_event 1 add plan-approved carol 2026-01-03T00:00:00Z)" > "$dir/label-events-1.json"
   gl_approve "$dir" 1
   gl_impl "$dir"
-  expect_jq '.plan_selection[0].approval.reason' '"build-not-supported"'
+  expect_jq '.plan_selection[0].approval.reason' '"covered"'
   gl_array "$(gl_member 1 50)" "$(gl_member 2 40)" "$(gl_member 3 20)" > "$dir/members.json"
   gl_impl "$dir"
   expect_jq '.plan_selection[0].approval.reason' '"approval-label-untrusted"'
@@ -27548,7 +27684,7 @@ case_gl_comment_form() {
   gl_also "$dir" 19 "$(gl_said 1902 "$(gl_bob)" "APPROVE $(gl_link 19)" "$at")"
   gl_impl "$dir"
   expect_rc 0
-  expect_jq '[.plan_selection[] | select(.approval.reason == "build-not-supported") | .number]' '[1,2,3,4,5]'
+  expect_jq '[.plan_selection[] | select(.approval.reason == "covered") | .number]' '[1,2,3,4,5]'
   expect_jq '[.plan_selection[] | select(.approval.reason == "approval-comment-missing") | .number]' '[6,7,8,9,10,11,12,13,14,15,16,17,18,19]'
   expect_jq '[.plan_selection[] | select(.uncounted_approvals != []) | .number]' '[10,11,12,13,14,15,16,17,19]'
   expect_jq '[.plan_selection[] | .uncounted_approvals[] | .why] | unique' '["not-exact"]'
@@ -27557,7 +27693,6 @@ case_gl_comment_form() {
   # Another comment's link (#11) and another plan's (#12) are attempts, not decisions.
   expect_jq '[.plan_selection[10, 11].trusted_post_plan]' '[[],[]]'
   expect_err "issue #6: no approval comment for this plan — to approve, a maintainer posts a comment that holds only: approve $(gl_link 6)"
-  expect_err "issue #1: the plan is approved, but building is not supported on this backend yet"
   gl_only_gets "$dir"
 }
 
@@ -27581,8 +27716,8 @@ case_gl_comment_who() {
   gl_also "$dir" 6 "$(gl_said 602 "$(gl_carol)" "approve $(gl_link 6)" "$at")"
   gl_impl "$dir"
   expect_rc 0
-  expect_jq '.plan_selection | map(.approval.reason)' '["approval-comment-untrusted","approval-comment-missing","approval-comment-missing","approval-comment-missing","build-not-supported","build-not-supported"]'
-  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false,false,false,false,false]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["approval-comment-untrusted","approval-comment-missing","approval-comment-missing","approval-comment-missing","covered","covered"]'
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false,false,false,true,true]'
   expect_jq '.plan_selection | map(.approval.approved_by)' '[null,null,null,null,"bob","carol"]'
   expect_jq '.plan_selection[0].uncounted_approvals' '[{"author":"dave","association":"NONE","createdAt":"2026-01-03T10:00:00Z","url":"https://gitlab.com/o/r/-/issues/1#note_102","why":"untrusted"}]'
   expect_jq '.plan_selection | map(.uncounted_approvals | map(.why))' '[["untrusted"],[],[],[],["untrusted"],[]]'
@@ -27622,9 +27757,9 @@ case_gl_comment_withdraw() {
     "$(gl_said 1004 "$(gl_bob)" 'withdraw' "$later")"
   gl_impl "$dir"
   expect_rc 0
-  expect_jq '[.plan_selection[] | select(.approval.reason == "build-not-supported") | .number]' '[1,4,6,7,8]'
+  expect_jq '[.plan_selection[] | select(.approval.reason == "covered") | .number]' '[1,4,6,7,8]'
   expect_jq '[.plan_selection[] | select(.approval.reason == "approval-withdrawn") | .number]' '[2,3,5,9,10]'
-  expect_jq '.plan_selection | map(.approval.covers_plan) | unique' '[false]'
+  expect_jq '.plan_selection | map(.approval.covers_plan) | unique' '[false,true]'
   expect_jq '.plan_selection[2].uncounted_approvals' '[{"author":"bob","association":"MEMBER","createdAt":"2026-01-03T10:00:00Z","url":"https://gitlab.com/o/r/-/issues/3#note_302","why":"withdrawn"}]'
   expect_jq '.plan_selection[8].uncounted_approvals | map(.why)' '["withdrawn"]'
   expect_jq '.plan_selection[6].approval | [.approved_at, .approved_by]' '["2026-01-05T10:00:00Z","carol"]'
@@ -27658,8 +27793,8 @@ case_gl_comment_edited() {
     "$(gl_said 503 "$(gl_carol)" "approve $(gl_link 5)" "$old" "$ed")"
   gl_impl "$dir"
   expect_rc 0
-  expect_jq '.plan_selection | map(.approval.reason)' '["approval-comment-edited","approval-comment-edited","build-not-supported","approval-comment-edited","approval-comment-edited"]'
-  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false,false,false,false]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["approval-comment-edited","approval-comment-edited","covered","approval-comment-edited","approval-comment-edited"]'
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false,true,false,false]'
   expect_jq '.plan_selection | map(.approval.approved_at_history | map(.approved_by))' '[["bob"],[],["carol"],["carol"],["bob"]]'
   expect_jq '.plan_selection[0].approval | [.approved_at, .approved_by]' "[\"$old\",\"bob\"]"
   expect_jq '.plan_selection[1].approval | [.approved_at, .approved_by]' '[null,null]'
@@ -27712,7 +27847,7 @@ case_gl_comment_ties() {
   gl_array "$(gl_state_event 1 closed bob "$before")" > "$dir/state-events-10.json"
   gl_impl "$dir"
   expect_rc 0
-  expect_jq '.plan_selection | map(.approval.reason)' '["build-not-supported","plan-edited-after-approval","plan-edited-after-approval","build-not-supported","decision-edited-after-approval","decision-edited-after-approval","build-not-supported","build-not-supported","closed-after-approval","build-not-supported"]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["covered","plan-edited-after-approval","plan-edited-after-approval","covered","decision-edited-after-approval","decision-edited-after-approval","covered","covered","closed-after-approval","covered"]'
   expect_jq '.plan_selection | map(.trusted_post_plan[].covered_by_approval)' '[true,false,false,true,false]'
   expect_jq '.counts | [.plan_edited_after_approval, .decision_edited_after_approval, .closed_after_approval, .post_approval_comments]' '[2,2,1,1]'
   expect_err "issue #2: plan comment was edited ($at) after the approval comment ($at)"
@@ -27751,9 +27886,9 @@ case_gl_comment_label() {
   gl_only_gets "$dir"
 }
 
-# gl-comment-history — two approvals of one plan: both are in the history, newest first, and no
-# entry carries a binding line while the build gate is shut.
-# mutant:733r-gate-open — GitLab is a backend that can build.
+# gl-comment-history — two approvals of one plan: both are in the history, newest first, each
+# entry with its own binding line, and the top-level line is the newest one's.
+# mutant:724-gate-shut — GitLab is not a backend that can build.
 # mutant:733r-history-newest-only — the history holds the newest approval alone.
 case_gl_comment_history() {
   local dir; dir="$(mk_fixture gl-comment-history)"
@@ -27762,8 +27897,8 @@ case_gl_comment_history() {
   gl_also "$dir" 1 "$(gl_said 103 "$(gl_carol)" "approve $(gl_link 1)" 2026-01-04T10:00:00Z)"
   gl_impl "$dir" --issue 1
   expect_rc 0
-  expect_jq '.plan_selection[0].approval' '{"approved_at":"2026-01-04T10:00:00Z","approved_by":"carol","covers_plan":false,"reason":"build-not-supported","approved_at_history":[{"approved_at":"2026-01-04T10:00:00Z","approved_by":"carol","binding_line":null},{"approved_at":"2026-01-03T10:00:00Z","approved_by":"bob","binding_line":null}]}'
-  expect_jq '.plan_selection[0].binding_line' 'null'
+  expect_jq '.plan_selection[0].approval' '{"approved_at":"2026-01-04T10:00:00Z","approved_by":"carol","covers_plan":true,"reason":"covered","approved_at_history":[{"approved_at":"2026-01-04T10:00:00Z","approved_by":"carol","binding_line":"<!-- harness-plan-binding: issue=1 plan=https://gitlab.com/o/r/-/issues/1#note_101 approved-at=2026-01-04T10:00:00Z -->"},{"approved_at":"2026-01-03T10:00:00Z","approved_by":"bob","binding_line":"<!-- harness-plan-binding: issue=1 plan=https://gitlab.com/o/r/-/issues/1#note_101 approved-at=2026-01-03T10:00:00Z -->"}]}'
+  expect_jq '.plan_selection[0].binding_line' '"<!-- harness-plan-binding: issue=1 plan=https://gitlab.com/o/r/-/issues/1#note_101 approved-at=2026-01-04T10:00:00Z -->"'
   expect_jq '.plan_selection[0].trusted_post_plan' '[]'
   expect_jq '.counts.uncounted_approvals' '0'
   gl_only_gets "$dir"
@@ -27794,7 +27929,7 @@ case_gl_comment_excluded() {
   expect_rc 0
   expect_jq '.plan_selection[0].trusted_post_plan | map(.url | split("#note_")[1])' '["103","106","107","108"]'
   expect_jq '.plan_selection[0].uncounted_approvals | map(.url | split("#note_")[1])' '["109","108","107","105"]'
-  expect_jq '.plan_selection[0].approval.reason' '"build-not-supported"'
+  expect_jq '.plan_selection[0].approval.reason' '"covered"'
   gl_only_gets "$dir"
 }
 
@@ -27826,8 +27961,8 @@ case_gl_comment_left_out() {
   gl_also "$dir" 7 "$(gl_said 703 "$(gl_carol)" 'approve v3' "$after" 2026-01-05T10:00:00Z)"
   gl_impl "$dir"
   expect_rc 0
-  expect_jq '.plan_selection | map(.approval.reason)' '["decision-edited-after-approval","decision-edited-after-approval","decision-edited-after-approval","decision-edit-unreadable","build-not-supported","build-not-supported","build-not-supported"]'
-  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false,false,null,false,false,false]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["decision-edited-after-approval","decision-edited-after-approval","decision-edited-after-approval","decision-edit-unreadable","covered","covered","covered"]'
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false,false,null,true,true,true]'
   expect_jq '.plan_selection | map(.trusted_post_plan | map([(.url | split("#note_")[1]), .covered_by_approval, .covered_by_approval_reason]))' '[[["103",false,"decision-edited-after-approval"]],[["203",false,"decision-edited-after-approval"]],[["303",false,"decision-edited-after-approval"]],[["403",null,"decision-edit-unreadable"]],[],[],[]]'
   expect_jq '.plan_selection[0].trusted_post_plan' '[{"author":"carol","association":"COLLABORATOR","createdAt":"2026-01-02T12:00:00Z","url":"https://gitlab.com/o/r/-/issues/1#note_103","covered_by_approval":false,"covered_by_approval_reason":"decision-edited-after-approval"}]'
   expect_jq '.counts | [.decision_edited_after_approval, .decision_edit_unreadable, .trusted_post_plan, .post_approval_comments]' '[3,1,4,0]'
@@ -27890,7 +28025,7 @@ EOF
   printf 'gitlab\n' > "$dir/backend"
   run_script_at "$dir" "$dir/find-implementation-work.sh"
   expect_rc 0
-  expect_jq '.plan_selection | map(.approval.reason)' '["approval-comment-unreadable","approval-comment-unreadable","approval-comment-unreadable","approval-comment-unreadable","build-not-supported"]'
+  expect_jq '.plan_selection | map(.approval.reason)' '["approval-comment-unreadable","approval-comment-unreadable","approval-comment-unreadable","approval-comment-unreadable","covered"]'
   if grep -qF -- 'comment-updated 3x' "$dir/.forge-calls"; then __ok=0; __why="${__why}an id that is not digits was looked up\n"; fi
   printf 'github\n' > "$dir/backend"
   rm -f "${dir:?}/.forge-calls"
@@ -27918,7 +28053,7 @@ case_gl_comment_fresh() {
   gl_entry "$dir/cache/gitlab-role-4.json" "$gl_scope" 4 OWNER 1
   gl_cache="$dir/cache"
   gl_impl "$dir"
-  expect_jq '.plan_selection[0].approval.reason' '"build-not-supported"'
+  expect_jq '.plan_selection[0].approval.reason' '"covered"'
   gl_impl "$dir" --issue 1
   expect_jq '.plan_selection[0].approval.reason' '"approval-comment-untrusted"'
   gl_cache=""
@@ -27961,8 +28096,8 @@ case_gl_comment_planning() {
 }
 
 # gl-comment-status — #1 approved, #2 with no approval comment, #3 with an unreadable verdict (the
-# role of the label's user cannot be read), #4 approved and then changed by a Reporter. All but #3
-# wait for a person.
+# role of the label's user cannot be read), #4 approved and then changed by a Reporter. #2 and #4
+# wait for a person; #1, whose plan is covered, and #3 are ready to implement.
 # mutant:733r-status-not-moved — the issues stay in ready_to_implement.
 # mutant:733r-status-unreadable-moved — an unknown verdict is moved too.
 # mutant:733r-status-reason — the entry carries no reason.
@@ -27977,9 +28112,9 @@ case_gl_comment_status() {
   gl_also "$dir" 4 "$(gl_note 404 "$(gl_user 5 eve)" 'changed the description' 2026-01-04T10:00:00Z true)"
   gl_run "$dir" "$root/bin/harness-status.sh"
   expect_rc 0
-  expect_jq '.waiting_on_human.approvals_not_counted' '[{"number":1,"title":"Issue 1","url":"https://gitlab.com/o/r/-/issues/1","reason":"build-not-supported"},{"number":2,"title":"Issue 2","url":"https://gitlab.com/o/r/-/issues/2","reason":"approval-comment-missing"},{"number":4,"title":"Issue 4","url":"https://gitlab.com/o/r/-/issues/4","reason":"issue-edited-untrusted"}]'
-  expect_jq '.harness_will_handle.ready_to_implement | map(.number)' '[3]'
-  expect_jq '[.counts.ready_to_implement, .counts.approvals_not_counted, .counts.human_actions]' '[1,3,3]'
+  expect_jq '.waiting_on_human.approvals_not_counted' '[{"number":2,"title":"Issue 2","url":"https://gitlab.com/o/r/-/issues/2","reason":"approval-comment-missing"},{"number":4,"title":"Issue 4","url":"https://gitlab.com/o/r/-/issues/4","reason":"issue-edited-untrusted"}]'
+  expect_jq '.harness_will_handle.ready_to_implement | map(.number)' '[1,3]'
+  expect_jq '[.counts.ready_to_implement, .counts.approvals_not_counted, .counts.human_actions]' '[2,2,2]'
 }
 
 # gl-comment-github — the same words on GitHub. #1 an OWNER's `approve <plan url>` after the plan is
@@ -28186,12 +28321,14 @@ case_gl_edits_unreadable() {
 # edit before the plan; #2 in its second; #3 between plan and approval; #4 after the approval; #5 a
 # trusted edit after it; #6 a title edit; #7 a checklist note; #8 a stranger's edit; #9 an edit and
 # an edited plan; #10 an edit with no approval; #11 an edit and an unreadable decision edit; #12 two
-# approvals and an edit; #13 an edit and no trusted plan. A copy of the script whose GitLab can build
-# shows that the verdict does not rest on the build gate.
+# approvals and an edit; #13 an edit and no trusted plan. A copy of the script that cannot build on
+# GitLab shows that an untrusted edit wins over build-not-supported, which an unedited plan reads
+# there.
 # mutant:735-impl-role-filter — a trusted edit counts.
 # mutant:735-impl-tie — an edit in the plan's own second is not after it.
 # mutant:735-impl-from-approval — the time is compared with the approval.
 # mutant:735-impl-after-gate — the check runs after the build gate.
+# mutant:724-gate-ignored — every backend passes the build gate.
 # mutant:735-impl-any-verdict — the check runs whatever the verdict.
 # mutant:735-impl-covers-kept — the reason is set and covers_plan stays true.
 # mutant:735-impl-no-warn — no warn line.
@@ -28221,11 +28358,11 @@ case_gl_edits_rule() {
     "$(gl_edit 1204 "$(gl_dave)" 'changed the description' 2026-01-01T10:00:00Z)" \
     "$(gl_edit 1205 "$(gl_dave)" 'changed the description' "$after")"
   gl_array "$(gl_edit 1305 "$(gl_dave)" 'changed the description' "$after")" > "$dir/notes-13.json"
-  want_reasons='["build-not-supported","issue-edited-untrusted","issue-edited-untrusted","issue-edited-untrusted","build-not-supported","issue-edited-untrusted","issue-edited-untrusted","issue-edited-untrusted","plan-edited-after-approval","approval-comment-missing","decision-edit-unreadable","issue-edited-untrusted","no-plan"]'
+  want_reasons='["covered","issue-edited-untrusted","issue-edited-untrusted","issue-edited-untrusted","covered","issue-edited-untrusted","issue-edited-untrusted","issue-edited-untrusted","plan-edited-after-approval","approval-comment-missing","decision-edit-unreadable","issue-edited-untrusted","no-plan"]'
   gl_impl "$dir"
   expect_rc 0
   expect_jq '.plan_selection | map(.approval.reason)' "$want_reasons"
-  expect_jq '.plan_selection | map(.approval.covers_plan)' '[false,false,false,false,false,false,false,false,false,false,null,false,false]'
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[true,false,false,false,true,false,false,false,false,false,null,false,false]'
   expect_jq '.plan_selection | map(.untrusted_edits | map(.after_plan))' '[[false],[true],[true],[true],[],[true],[true],[true],[true],[true],[true],[false,true],[false]]'
   expect_jq '.plan_selection[5].untrusted_edits' '[{"author":"dave","association":"NONE","createdAt":"2026-01-04T10:00:00Z","what":"title","after_plan":true}]'
   expect_jq '.counts.untrusted_edits' '13'
@@ -28243,18 +28380,27 @@ case_gl_edits_rule() {
   gl_impl "$dir" --issue 2
   expect_jq '.plan_selection[0].approval.reason' '"issue-edited-untrusted"'
   gl_impl "$dir" --issue 5
-  expect_jq '.plan_selection[0].approval.reason' '"build-not-supported"'
-  gl_only_gets "$dir"
-  # With GitLab among the backends that can build, a voided plan still has no binding line.
-  mkdir "$dir/open"
-  cp "$root/bin/forge.sh" "$root/bin/forge-gitlab.sh" "$dir/open/"
-  sed 's/^BUILD_BACKENDS="github"$/BUILD_BACKENDS="github gitlab"/' "$root/bin/find-implementation-work.sh" > "$dir/open/find-implementation-work.sh"
-  gl_run "$dir" "$dir/open/find-implementation-work.sh" --issue 12
+  expect_jq '.plan_selection[0].approval | [.covers_plan, .reason]' '[true,"covered"]'
+  # A voided plan has no binding line.
+  gl_impl "$dir" --issue 12
   expect_rc 0
   expect_jq '.plan_selection[0].approval | [.covers_plan, .reason, (.approved_at_history | map(.binding_line))]' '[false,"issue-edited-untrusted",[null,null]]'
   expect_jq '.plan_selection[0].binding_line' 'null'
-  gl_run "$dir" "$dir/open/find-implementation-work.sh" --issue 5
-  expect_jq '.plan_selection[0].approval | [.covers_plan, .reason]' '[true,"covered"]'
+  gl_only_gets "$dir"
+  # On a copy that cannot build on GitLab, the edit still wins and an unedited plan is not covered.
+  mkdir "$dir/shut"
+  cp "$root/bin/forge.sh" "$root/bin/forge-gitlab.sh" "$dir/shut/"
+  sed 's/^BUILD_BACKENDS="github gitlab"$/BUILD_BACKENDS="github"/' "$root/bin/find-implementation-work.sh" > "$dir/shut/find-implementation-work.sh"
+  grep -qxF -- 'BUILD_BACKENDS="github"' "$dir/shut/find-implementation-work.sh" \
+    || { __ok=0; __why="${__why}the copy does not list github alone\n"; }
+  gl_run "$dir" "$dir/shut/find-implementation-work.sh" --issue 12
+  expect_rc 0
+  expect_jq '.plan_selection[0].approval.reason' '"issue-edited-untrusted"'
+  gl_run "$dir" "$dir/shut/find-implementation-work.sh" --issue 5
+  expect_rc 0
+  expect_jq '.plan_selection[0].approval | [.covers_plan, .reason]' '[false,"build-not-supported"]'
+  expect_jq '.plan_selection[0].binding_line' 'null'
+  expect_err "warn: issue #5: the plan is approved, but building is not supported on this backend yet"
 }
 
 # gl-edits-planning — #1 to #3 and #9 need a first plan: an untrusted edit, a trusted one, none, and
@@ -29082,7 +29228,7 @@ cases=(
   "gl-plan-buckets|case_gl_plan_buckets|#720: find-planning-work.sh, unchanged, sorts a GitLab fixture spanning several pages into the expected buckets, GET calls only"
   "gl-plan-buckets-carried|case_gl_plan_buckets_carried|#720: the same fixture under --carry-over: awaiting_approval binds the note url and an earlier approval withholds"
   "gl-plan-all-rejected|case_gl_plan_all_rejected|#720: every GitLab call rejected: exit 0, empty buckets, three unavailable flags"
-  "gl-build-path-closed|case_gl_build_path_closed|#720: find-implementation-work.sh never reports a GitLab plan as covered, whoever added plan-approved"
+  "gl-build-path|case_gl_build_path|#720, #724: find-implementation-work.sh covers a GitLab plan only with a trusted label and an approval comment"
   "gl-list-paths|case_gl_list_paths|#720: the exact request of each issue list shape"
   "gl-list-page-styles|case_gl_list_page_styles|#720: merged and per-page arrays read the same"
   "gl-list-empty-output|case_gl_list_empty_output|#720: an empty answer fails the verb; an empty array from the expected host is an empty list"
@@ -29173,7 +29319,10 @@ cases=(
   "gl-ci-run-log|case_gl_ci_run_log|#721: ci run-log: the failed jobs' traces, all or nothing"
   "gl-status|case_gl_status|#721: harness-status lists GitLab merge requests with their CI word"
   "gl-impl-discovery|case_gl_impl_discovery|#721: find-implementation-work exclusions and approval reasons on GitLab"
-  "gl-floor|case_gl_floor|#721: the merge floor holds a good GitLab merge request on binding, and on author for Dependabot"
+  "gl-floor|case_gl_floor|#721, #724: the merge floor passes a good GitLab merge request, and holds it on author, label and approval"
+  "gl-holds-checks|case_gl_holds_checks|#724: the merge floor holds a GitLab merge request on its pipeline and merge status"
+  "gl-holds-head|case_gl_holds_head|#724: the merge floor holds a GitLab merge request on its head, base, target and CI file"
+  "gl-holds-record|case_gl_holds_record|#724: the merge floor holds a GitLab merge request on its records and approval"
   "gl-cleanup|case_gl_cleanup|#721, #723: cleanup deletes a merged change's local branch and closes and unlabels its issue"
   "gl-contract-changes|case_gl_contract_changes|#721: change list and view: the same keys and values on both backends"
   "gl-contract-checks|case_gl_contract_checks|#721: change checks: the same rows, words and exit statuses on both backends"
@@ -29215,7 +29364,7 @@ cases=(
   "gl-live-approval|case_gl_live_approval|#733: the live suite's approval probes fail on a server that behaves otherwise"
   "gl-updated-times|case_gl_updated_times|#733: comment-updated: the creation time of a comment never edited, else the last edit time"
   "gl-updated-bad|case_gl_updated_bad|#733: comment-updated fails with nothing on stdout on an answer it cannot trust"
-  "gl-updated-path-closed|case_gl_updated_path_closed|#733: comment-updated answers and still no GitLab plan is covered"
+  "gl-updated-path-closed|case_gl_updated_path_closed|#733: comment-updated answers, and with no approval comment no plan is covered"
   "gl-comment-form|case_gl_comment_form|#733: only the exact approval line of this plan approves"
   "gl-comment-who|case_gl_comment_who|#733: who may approve, and only after the plan"
   "gl-comment-withdraw|case_gl_comment_withdraw|#733: a withdrawal takes back the approvals before it"
