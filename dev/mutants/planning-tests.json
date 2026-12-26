@@ -21802,6 +21802,14 @@
       "filter": "gl-holds-head",
       "edits": [{"from": "claude.md|action.yml|action.yaml|.gitlab-ci.yml) return 0 ;;", "to": "claude.md|action.yml|action.yaml) return 0 ;;"}],
       "expect_fail": ["gl-holds-head"]
+    },
+    {
+      "name": "728-pl-shard-last",
+      "target": "dev/planning-tests.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "suite-shards",
+      "edits": [{"from": "($1 - 1) % shard_n + 1", "to": "$1 % shard_n"}],
+      "expect_fail": ["suite-shards"]
     }
   ]
 }

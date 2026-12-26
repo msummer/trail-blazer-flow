@@ -22,35 +22,90 @@ permissions:
 
 jobs:
   selfcheck:
+    # The gate (#728): the one check a branch rule asks for by name. The work runs in the three part
+    # jobs below; this job runs after them whatever their outcome, and passes only when every entry
+    # in `needs` succeeded, so a failed, cancelled or skipped part turns it red. Keep `needs:` on
+    # one line: dev/selfcheck.sh 4.9 reads it, and fails when a job that runs a dev/*.sh step for
+    # this check is not listed there (the mutant driver's own step excepted).
+    needs: [selfcheck-suites, selfcheck-gate-tests, selfcheck-planning]
+    if: always()
     runs-on: ubuntu-latest
-    # The nine commands below are the whole pull-request job; they run unchanged on every event.
-    # The full mutant driver run lives in selfcheck-driver below (#526), so this ceiling (#539)
-    # no longer grows with the registry.
-    # Headroom rule for both suites jobs (here and selfcheck-macos): a ceiling is at least 1.5 times
-    # the slowest recent full run of the job's steps, rounded up to the next whole 5 minutes; a
+    timeout-minutes: 5
+    steps:
+      - name: every part succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS"
+
+  selfcheck-suites:
+    # A part of selfcheck: every command of that check except the two sharded suites below and the
+    # driver. Declared against selfcheck in dev/selfcheck.sh 4.9's split_jobs, as are the other two
+    # parts and selfcheck-driver, so together they must run every dev/*.sh exactly once.
+    # No part has an `if:`: they run on every event.
+    runs-on: ubuntu-latest
+    # Headroom rule for the part jobs and selfcheck-macos: a ceiling is at least 1.5 times the
+    # slowest recent full run of the job's steps, rounded up to the next whole 5 minutes; a
     # cancelled run counts as its completed steps plus an estimate for the unfinished ones. Re-apply
-    # the rule whenever any run passes 2/3 of the ceiling. Basis here: about 1020 s estimated for the
-    # slowest full run (a push cancelled at 917 s with three suites unfinished), times 1.5, is about
-    # 1530 s, so 30.
-    timeout-minutes: 30
+    # the rule whenever any run passes 2/3 of the ceiling. Basis for the three parts: no run of the
+    # split jobs yet, so projections from the times these steps took while they shared one job — the
+    # longest part about 322 s, times 1.5 is about 483 s, so the rule asks for at least 10; 15 is set
+    # because these are projections.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash dev/selfcheck.sh
-      - run: bash dev/selfcheck-tests.sh
       - run: bash dev/doctor-tests.sh
       - run: bash dev/hook-tests.sh
       - run: bash dev/cleanup-tests.sh
-      - run: bash dev/planning-tests.sh
       - run: bash dev/lock-tests.sh
       - run: bash dev/stop-tests.sh
       - run: bash dev/mutant-driver-tests.sh
 
+  selfcheck-gate-tests:
+    # A part of selfcheck: the gate's negative-test harness, split over a matrix. The harness takes
+    # its share from SELFCHECK_TESTS_SHARD; n is the matrix's own size, so removing the last entry
+    # leaves a complete smaller split, and removing an earlier one gives an index above n, which
+    # exits 2 and turns the check red. The value goes through env:, so the step line stays a bare
+    # `bash dev/selfcheck-tests.sh`, which is the shape 4.9 counts.
+    runs-on: ubuntu-latest
+    # Ceiling per the headroom rule in selfcheck-suites above.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash dev/selfcheck-tests.sh
+        env:
+          SELFCHECK_TESTS_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  selfcheck-planning:
+    # A part of selfcheck: the planning suite, split over a matrix through PLANNING_TESTS_SHARD the
+    # same way as selfcheck-gate-tests above. Add a matrix entry when a shard passes 2/3 of the
+    # ceiling.
+    runs-on: ubuntu-latest
+    # Ceiling per the headroom rule in selfcheck-suites above.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash dev/planning-tests.sh
+        env:
+          PLANNING_TESTS_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+
   selfcheck-driver:
-    # The mutant driver, split out of selfcheck (#526) and sharded four ways: each shard is a
-    # parallel job running a deterministic slice of whole (suite, filter) groups (dev/mutant-driver.sh
-    # --shard). Declared against its partner in dev/selfcheck.sh 4.9's split_jobs, so together with
-    # selfcheck it must still run every dev/*.sh exactly once. Post-merge, nightly and manual
-    # dispatch only — never a pull request, so the required `selfcheck` check is unaffected.
+    # The mutant driver, kept out of the selfcheck parts (#526) and sharded four ways: each shard is
+    # a parallel job running a deterministic slice of whole (suite, filter) groups
+    # (dev/mutant-driver.sh --shard). Declared against selfcheck in dev/selfcheck.sh 4.9's
+    # split_jobs, so together with the three part jobs it must still run every dev/*.sh exactly once.
+    # Post-merge, nightly and manual dispatch only — never a pull request, and not in selfcheck's
+    # `needs:`, so the required `selfcheck` check is unaffected.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     # Per-shard ceiling.
@@ -132,7 +187,7 @@ jobs:
     # selfcheck-macos-driver job above (#471).
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
-    # Ceiling per the headroom rule in selfcheck's comment above (#539): slowest recent run 1506 s,
+    # Ceiling per the headroom rule in selfcheck-suites' comment above (#539): slowest recent run 1506 s,
     # times 1.5, is about 2259 s, so 40.
     timeout-minutes: 40
     steps:

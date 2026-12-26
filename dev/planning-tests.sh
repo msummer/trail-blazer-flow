@@ -40,7 +40,12 @@
 # Usage: bash dev/planning-tests.sh [name-filter] — same output contract as
 # dev/cleanup-tests.sh, dev/doctor-tests.sh, and dev/selfcheck-tests.sh: one PASS/FAIL line per
 # case, a `== summary: N pass, M fail ==` footer, exit 0 iff nothing failed; a filter with no
-# match exits 1.
+# match exits 1. PLANNING_TESTS_SHARD (env var) <i>/<n>, with 1 <= i <= n, runs every n-th matched
+# case in declared order, starting at the i-th, so the n shards together run each matched case
+# exactly once; a sharded run prints `== planning-tests: shard <i>/<n>: <selected> of <matched>
+# cases ==` before the footer, and a shard left empty exits 0. Unset or empty means no sharding; a
+# malformed value prints a message on stderr and exits 2 before any case runs. The variable is
+# unset once read, so a nested run does not inherit it.
 #
 # Every write happens under one `mktemp -d` root, removed via an EXIT trap (but the live suite that
 # Part 20 runs makes, and removes, a temporary directory of its own). Parts 1-17 need no git
@@ -328,6 +333,38 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 filter="${1:-}"
 # A role cache directory of the caller's own must not reach any case (Part 20 sets its own).
 unset HARNESS_FORGE_CACHE_DIR
+
+# Sharding (#728): read once, then unset, because case suite-shards runs this script again and
+# those nested runs must not inherit it. The accepted shape is dev/mutant-driver.sh's own --shard.
+shard_spec="${PLANNING_TESTS_SHARD:-}"
+unset PLANNING_TESTS_SHARD
+shard_die() {
+  echo "dev/planning-tests.sh: PLANNING_TESTS_SHARD must be <i>/<n> with 1 <= i <= n, got '$shard_spec'" >&2
+  exit 2
+}
+shard_i=""; shard_n=""
+if [ -n "$shard_spec" ]; then
+  case "$shard_spec" in
+    */*/*) shard_die ;;
+    */*) ;;
+    *) shard_die ;;
+  esac
+  shard_i="${shard_spec%%/*}"
+  shard_n="${shard_spec#*/}"
+  case "$shard_i" in
+    ''|*[!0-9]*|0*) shard_die ;;
+  esac
+  case "$shard_n" in
+    ''|*[!0-9]*|0*) shard_die ;;
+  esac
+  if [ "$shard_i" -gt "$shard_n" ]; then
+    shard_die
+  fi
+fi
+
+# in_shard K — true when this run takes the K-th matched case (1-based): every case when not
+# sharded.
+in_shard() { [ -z "$shard_n" ] || [ $(( ($1 - 1) % shard_n + 1 )) -eq "$shard_i" ]; }
 
 tmpbase="$(mktemp -d)"
 cleanup() {
@@ -11271,6 +11308,67 @@ case_empty_needle_guard() {
     case "$saved_why" in
       *"$helper: empty needle"*) : ;;
       *) __ok=0; __why="${__why}$helper's empty-needle guard did not name itself: '$saved_why'\n" ;;
+    esac
+  done
+}
+
+# suite_shard_run SPEC FILTER — one nested run of THIS SAME script with PLANNING_TESTS_SHARD set to
+# SPEC. Leaves its stdout in $suite_out, its stderr in $suite_err (kept apart, so the malformed
+# specs can pin which stream carries the message), its exit status in $suite_rc, and the case names
+# of its PASS/FAIL lines, one per line in order, in $suite_names. Names only, never verdicts.
+suite_shard_run() {
+  suite_out="$(PLANNING_TESTS_SHARD="$1" "$bash_bin" "$root/dev/planning-tests.sh" "$2" 2>"$tmpbase/suite-shards.err")"
+  suite_rc=$?
+  suite_err="$(cat "$tmpbase/suite-shards.err")"
+  suite_names="$(printf '%s\n' "$suite_out" | sed -n -E 's/^  (PASS|FAIL)  ([^ ]*) .*/\2/p')"
+}
+
+# mutant:728-pl-shard-last — in_shard's remainder is taken without the offset of one, so the last
+# shard of any split never matches and its cases run in no shard.
+# suite-shards (#728) — the filter "stub-json-" run unsharded (with an empty value, which must
+# behave as unset) and as each of four shards: the shards' case names together must equal the
+# unsharded list with no name twice, every shard must run at least one case, and each shard line's
+# counts must add up. A one-case filter pins the empty shard, and each malformed spec must exit 2
+# with nothing on stdout.
+case_suite_shards() {
+  local i spec all union got shown total matched_n selected_n
+  suite_shard_run "" stub-json-
+  [ "$suite_rc" -eq 0 ] || { __ok=0; __why="${__why}unsharded run: rc $suite_rc\n"; }
+  all="$(printf '%s\n' "$suite_names" | sort)"
+  total="$(grep -c . <<<"$all")"
+  [ "$total" -ge 4 ] || { __ok=0; __why="${__why}unsharded run: $total case(s), too few to fill four shards\n"; }
+  case "$suite_out" in
+    *"planning-tests: shard"*) __ok=0; __why="${__why}unsharded run printed a shard line\n" ;;
+  esac
+  union=""; selected_n=0
+  for i in 1 2 3 4; do
+    suite_shard_run "$i/4" stub-json-
+    [ "$suite_rc" -eq 0 ] || { __ok=0; __why="${__why}shard $i/4: rc $suite_rc\n"; }
+    got="$(grep -c . <<<"$suite_names")"
+    [ "$got" -ge 1 ] || { __ok=0; __why="${__why}shard $i/4 ran no case\n"; }
+    shown="== planning-tests: shard $i/4: $got of $total cases =="
+    grep -qxF -- "$shown" <<<"$suite_out" || { __ok=0; __why="${__why}shard $i/4: missing line '$shown'\n"; }
+    selected_n=$((selected_n+got))
+    union="$union$suite_names
+"
+  done
+  [ "$selected_n" -eq "$total" ] || { __ok=0; __why="${__why}the four shards ran $selected_n case(s), the unsharded run $total\n"; }
+  union="$(printf '%s' "$union" | grep . | sort)"
+  [ "$union" = "$all" ] || { __ok=0; __why="${__why}the four shards' names differ from the unsharded run's: $(tr '\n' ' ' <<<"$union")\n"; }
+
+  suite_shard_run "2/2" stub-json-missing-json-argument
+  matched_n="== planning-tests: shard 2/2: 0 of 1 cases =="
+  [ "$suite_rc" -eq 0 ] || { __ok=0; __why="${__why}empty shard: rc $suite_rc\n"; }
+  [ -z "$suite_names" ] || { __ok=0; __why="${__why}empty shard ran: $suite_names\n"; }
+  grep -qxF -- "$matched_n" <<<"$suite_out" || { __ok=0; __why="${__why}empty shard: missing line '$matched_n'\n"; }
+
+  for spec in 0/2 3/2 2 1/2/3 a/2 01/2; do
+    suite_shard_run "$spec" stub-json-
+    [ "$suite_rc" -eq 2 ] || { __ok=0; __why="${__why}'$spec': rc $suite_rc, expected 2\n"; }
+    [ -z "$suite_out" ] || { __ok=0; __why="${__why}'$spec': printed on stdout\n"; }
+    case "$suite_err" in
+      *"PLANNING_TESTS_SHARD must be <i>/<n>"*) : ;;
+      *) __ok=0; __why="${__why}'$spec': no message on stderr\n" ;;
     esac
   done
 }
@@ -28705,6 +28803,7 @@ cases=(
   "plan-carry-over-extra-arg|case_plan_carry_over_extra_arg|#312: a second argument (even a repeated --carry-over) is a usage error — exit 2, empty stdout, stderr usage line"
   "plan-carry-over-withheld-then-eligible|case_plan_carry_over_withheld_then_eligible|#312: a withheld candidate does not leak its withheld flag into the next candidate"
   "empty-needle-guard|case_empty_needle_guard|#262: expect_err/expect_no_err/expect_warn_count all refuse an empty needle"
+  "suite-shards|case_suite_shards|#728: PLANNING_TESTS_SHARD runs each matched case in exactly one shard, and a malformed value exits 2 before any case"
   "impl-reopened-closed-after-approval|case_impl_reopened_closed_after_approval|#375: an older close/reopen before approval, then a newer close/reopen after it: not covered, reason closed-after-approval"
   "impl-reopened-close-tie-not-covered|case_impl_reopened_close_tie_not_covered|#375: a closed event's created_at ties the newest plan-approved labeling: fail-closed, not covered"
   "impl-reopened-reapproved-covered|case_impl_reopened_reapproved_covered|#375: closed, reopened, then re-approved by a second person: coverage restored"
@@ -29854,6 +29953,7 @@ for row in "${cases[@]}"; do
     *) continue ;;
   esac
   matched=$((matched+1))
+  in_shard "$matched" || continue
   rest="${row#*|}"
   fn="${rest%%|*}"
   desc="${rest#*|}"
@@ -29886,6 +29986,7 @@ if [ "$matched" -eq 0 ]; then
 fi
 
 echo
+[ -z "$shard_n" ] || echo "== planning-tests: shard $shard_i/$shard_n: $((pass+fail)) of $matched cases =="
 echo "== summary: $pass pass, $fail fail =="
 if [ "$fail" -gt 0 ]; then
   exit 1

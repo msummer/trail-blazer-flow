@@ -14,6 +14,13 @@
 #   -j/--serial always wins over SELFCHECK_TESTS_JOBS. The resolved count is printed as this
 #   run's first stdout line, `== selfcheck-tests: <N> jobs ==`, so every recorded run states its
 #   own concurrency.
+#   SELFCHECK_TESTS_SHARD (env var) <i>/<n>, with 1 <= i <= n, runs every n-th matched work item
+#               (case rows first, in declared order, then the harness-* self-tests), starting at
+#               the i-th, so the n shards together run each matched item exactly once. A sharded run
+#               prints `== selfcheck-tests: shard <i>/<n>: <selected> of <matched> cases ==`
+#               before the footer, and a shard left empty exits 0. Unset or empty means no
+#               sharding; a malformed value prints usage on stderr and exits 2 before any case
+#               runs. The variable is unset once read, so a nested run does not inherit it.
 #
 # Contract, one row per case: apply ONE documented perturbation to a throwaway copy of this
 # repo, run the PRISTINE gate (dev/selfcheck.sh, from this checkout — never the copy's own,
@@ -54,14 +61,15 @@
 # launch/reap/print code path, one case at a time. No per-case timeout exists (BSD has no portable
 # `timeout`): a hung gate run still keeps the whole suite from finishing — print_ready cannot cross
 # a not-yet-done case — but the OTHER slots
-# keep launching and finishing cases around it while it hangs. The three self-tests below, driven
+# keep launching and finishing cases around it while it hangs. Three of the self-tests below, driven
 # by an env-var-injected SELFCHECK_TESTS_FAULT (harness-internal, never a case-table perturbation),
 # prove exactly three properties mechanically — a `die:<case>` fault (a dead case is counted as a
 # FAIL), a `slow:<case>` fault (declared order survives an out-of-order finish), and a
 # `refill:<waiter>:<starter>` fault (a freed slot is refilled by a later-declared case rather than
 # waiting for the whole batch to drain) — and prove nothing beyond those three: not every real
 # death mode, not scheduling behaviour under an externally loaded runner, and not cross-run
-# reproducibility of wall-clock timings.
+# reproducibility of wall-clock timings. The fourth, harness-shard, injects no fault: it runs this
+# script again with SELFCHECK_TESTS_SHARD set and pins which work items each shard runs.
 #
 # This is one of several dev/*.sh scripts that write files — dev/doctor-tests.sh,
 # dev/hook-tests.sh, dev/cleanup-tests.sh, dev/planning-tests.sh, dev/lock-tests.sh, and
@@ -135,7 +143,8 @@ usage: dev/selfcheck-tests.sh [-j <n>|--serial] [name-filter]
   name-filter  run only the cases whose name contains this substring
 
 With no name-filter, runs every case. SELFCHECK_TESTS_JOBS overrides the detected default when
-neither -j nor --serial is given.
+neither -j nor --serial is given. SELFCHECK_TESTS_SHARD=<i>/<n> (1 <= i <= n) runs every n-th
+matched case, starting at the i-th.
 EOF
       exit 0
       ;;
@@ -171,6 +180,35 @@ elif [ -n "${SELFCHECK_TESTS_JOBS:-}" ]; then
 else
   jobs="$(detect_jobs)"
 fi
+
+# Sharding (#728): read once, then unset, because the self-tests below run this script again and
+# those nested runs must not inherit it. The accepted shape is dev/mutant-driver.sh's own --shard.
+shard_spec="${SELFCHECK_TESTS_SHARD:-}"
+unset SELFCHECK_TESTS_SHARD
+shard_where="SELFCHECK_TESTS_SHARD must be <i>/<n> with 1 <= i <= n"
+shard_i=""; shard_n=""
+if [ -n "$shard_spec" ]; then
+  case "$shard_spec" in
+    */*/*) usage_die "$shard_where, got '$shard_spec'" ;;
+    */*) ;;
+    *) usage_die "$shard_where, got '$shard_spec'" ;;
+  esac
+  shard_i="${shard_spec%%/*}"
+  shard_n="${shard_spec#*/}"
+  case "$shard_i" in
+    ''|*[!0-9]*|0*) usage_die "$shard_where, got '$shard_spec'" ;;
+  esac
+  case "$shard_n" in
+    ''|*[!0-9]*|0*) usage_die "$shard_where, got '$shard_spec'" ;;
+  esac
+  if [ "$shard_i" -gt "$shard_n" ]; then
+    usage_die "$shard_where, got '$shard_spec'"
+  fi
+fi
+
+# in_shard K — true when this run takes the K-th matched work item (1-based): every item when not
+# sharded.
+in_shard() { [ -z "$shard_n" ] || [ $(( ($1 - 1) % shard_n + 1 )) -eq "$shard_i" ]; }
 
 tmpbase="$(mktemp -d)"
 resdir="$tmpbase/results"
@@ -818,8 +856,8 @@ p_4_9_split_job_dropped() {
   ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
 # p_4_9_ubuntu_split_job_dropped — the ubuntu twin of the case above: drops the driver's run step
-# from inside selfcheck-driver only, so the selfcheck+selfcheck-driver group loses its one
-# dev/mutant-driver.sh coverage (the macOS group still runs it, so the set bijection alone would
+# from inside selfcheck-driver only, so the selfcheck group (the part jobs plus selfcheck-driver)
+# loses its one dev/mutant-driver.sh coverage (the macOS group still runs it, so the set bijection alone would
 # not catch this).
 p_4_9_ubuntu_split_job_dropped() {
   local f="$1/.github/workflows/selfcheck.yml"
@@ -829,7 +867,7 @@ p_4_9_ubuntu_split_job_dropped() {
     { print }
   ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
-# p_4_9_cross_job_move — moves the doctor-tests.sh run step out of the selfcheck job and into
+# p_4_9_cross_job_move — moves the doctor-tests.sh run step out of the selfcheck-suites job and into
 # selfcheck-macos-driver: the script's TOTAL run-step count across the whole file is unchanged
 # (still 2), but it is now 0 in the selfcheck group and 2 in the selfcheck-macos group. A
 # total-count check would pass this; the per-group rule must not.
@@ -837,8 +875,25 @@ p_4_9_cross_job_move() {
   local f="$1/.github/workflows/selfcheck.yml"
   awk '
     /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { job = $0; sub(/^  /, "", job); sub(/:.*/, "", job) }
-    job == "selfcheck" && /run: bash dev\/doctor-tests\.sh/ { next }
+    job == "selfcheck-suites" && /run: bash dev\/doctor-tests\.sh/ { next }
     job == "selfcheck-macos-driver" && /run: bash dev\/mutant-driver\.sh/ { print "      - run: bash dev/doctor-tests.sh" }
+    { print }
+  ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+}
+# mutant:728-sc-ungated-off — 4.9 no longer requires a selfcheck-group script step to be in a job
+# the selfcheck job needs.
+# p_4_9_ungated_part — takes one part job out of the selfcheck job's needs: list, so that job's
+# script runs outside the required check while every group count still holds.
+p_4_9_ungated_part() { edit "$1/.github/workflows/selfcheck.yml" 's/^\(    needs: \[.*\), selfcheck-planning\]/\1]/'; }
+# p_4_9_ungated_move — moves the hook-tests.sh run step out of selfcheck-suites into
+# selfcheck-driver, which folds into the same coverage group but is not in needs: and never runs on
+# a pull request. Every group count and the set bijection still hold.
+p_4_9_ungated_move() {
+  local f="$1/.github/workflows/selfcheck.yml"
+  awk '
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { job = $0; sub(/^  /, "", job); sub(/:.*/, "", job) }
+    job == "selfcheck-suites" && /run: bash dev\/hook-tests\.sh/ { next }
+    job == "selfcheck-driver" && /run: bash dev\/mutant-driver\.sh/ { print "      - run: bash dev/hook-tests.sh" }
     { print }
   ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
@@ -1191,8 +1246,10 @@ cases=(
   "4.9-uneven-jobs|4.9|p_4_9_one_job_only|delete the workflow's last line (the macOS suites job's dev/mutant-driver-tests.sh step, #359), leaving that script covered on ubuntu only"
   "4.9-split-job-dropped|4.9|p_4_9_split_job_dropped|drop dev/mutant-driver.sh's run step from the selfcheck-macos-driver job only, leaving it uncovered in that job's group"
   "4.9-ubuntu-split-job-dropped|4.9|p_4_9_ubuntu_split_job_dropped|drop dev/mutant-driver.sh's run step from the selfcheck-driver job only, leaving the selfcheck group without driver coverage"
-  "4.9-cross-job-move|4.9|p_4_9_cross_job_move|move the doctor-tests.sh run step from the ubuntu job into selfcheck-macos-driver: total count unchanged, per-group coverage broken"
+  "4.9-cross-job-move|4.9|p_4_9_cross_job_move|move the doctor-tests.sh run step from selfcheck-suites into selfcheck-macos-driver: total count unchanged, per-group coverage broken"
   "4.9-job-extraction|4.9|p_4_9_job_extraction|re-indent every job key so the gate parses zero jobs under jobs: (runs-on cross-check)"
+  "4.9-ungated-part|4.9|p_4_9_ungated_part|take selfcheck-planning out of the selfcheck job's needs: list, so its script runs outside the required check"
+  "4.9-ungated-move|4.9|p_4_9_ungated_move|move the hook-tests.sh run step into selfcheck-driver, which the selfcheck job does not need: per-group coverage unchanged"
   "4.9-duplicate-in-group|4.9|p_4_9_duplicate_in_group|run dev/mutant-driver-tests.sh twice in the selfcheck-macos group (a second step inside selfcheck-macos-driver): every group still covers every script at least once"
   "4.11-local|4.11|p_4_11_local|reintroduce a raw sed of \"\$settings_local\" in bin/check-harness.sh"
   "4.11-comment||p_4_11_comment|control: an indented comment mentioning grep and quoting \"\$settings\" is not flagged"
@@ -1467,7 +1524,8 @@ dispatch_case() {
 # "pending" -> "running" -> "done". next_launch is the lowest not-yet-launched index; next_print is
 # the lowest not-yet-printed index. slot_idx/slot_pid track which case (if any) occupies each of
 # the $jobs slots. n_jobs is set once, after the case table's enqueue loop below finishes, to the
-# highest case_no enqueued (0 for a filter that matches only self-tests, e.g. "harness-dead").
+# highest case_no enqueued (0 when no case row is enqueued: a filter that matches only self-tests,
+# e.g. "harness-dead", or a shard that takes no row).
 case_no=0
 n_jobs=0
 next_launch=1
@@ -1594,7 +1652,7 @@ run_pool() {
 # harness-dead-case (#336) — proves a child that dies without writing a verdict is reported as a
 # FAIL naming the case and the missing-verdict wording, never silently omitted from the totals.
 # Runs a real, nested invocation of THIS SAME script (SELFCHECK_TESTS_JOBS=2, a die: fault on
-# exactly one matched case — "1.1-hooks" matches exactly one case row and neither self-test) and
+# exactly one matched case — "1.1-hooks" matches exactly one case row and no self-test) and
 # pins its stdout+rc. The die fault exits before any gate ever runs, so this nested run costs
 # essentially nothing. See the file header's "what these self-tests do NOT prove" note: this
 # covers one injected death mode only, never every real death mode. This self-test is also the
@@ -1683,8 +1741,68 @@ run_refill_selftest() {
   fi
 }
 
+# shard_run SPEC FILTER — one nested, one-job run of THIS SAME script with SELFCHECK_TESTS_SHARD set
+# to SPEC. Leaves its stdout in $shard_out, its stderr in $shard_err (kept apart, so the malformed
+# specs can pin which stream carries the message), its exit status in $shard_rc, and the case names
+# of its PASS/FAIL lines, space-separated in order, in $shard_seq.
+shard_run() {
+  shard_out="$(SELFCHECK_TESTS_JOBS=1 SELFCHECK_TESTS_SHARD="$1" bash "$root/dev/selfcheck-tests.sh" "$2" 2>"$tmpbase/shard.err")"
+  shard_rc=$?
+  shard_err="$(cat "$tmpbase/shard.err")"
+  shard_seq="$(printf '%s\n' "$shard_out" | sed -n -E 's/^  (PASS|FAIL)  ([^ ]*) .*/\2/p' | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+}
+
+# shard_expect SPEC FILTER NAMES LINE [FOOTER] — one shard_run that must run exactly NAMES in that
+# order and print LINE as a whole line (an empty LINE means: no shard line at all). With FOOTER, it
+# must also exit 0 and print FOOTER as a whole line; without it, no verdict is judged, for a run
+# that executes another self-test, whose own verdict is that self-test's business. Appends what
+# differs to $shard_bad.
+shard_expect() {
+  shard_run "$1" "$2"
+  [ "$shard_seq" = "$3" ] || shard_bad="$shard_bad '$1' $2: ran '$shard_seq', expected '$3';"
+  if [ -n "$4" ]; then
+    grep -qxF -- "$4" <<<"$shard_out" || shard_bad="$shard_bad '$1' $2: missing line '$4';"
+  else
+    grep -qF -- "selfcheck-tests: shard" <<<"$shard_out" && shard_bad="$shard_bad '$1' $2: printed a shard line;"
+  fi
+  [ -n "${5:-}" ] || return 0
+  [ "$shard_rc" -eq 0 ] || shard_bad="$shard_bad '$1' $2: rc $shard_rc;"
+  grep -qxF -- "$5" <<<"$shard_out" || shard_bad="$shard_bad '$1' $2: missing footer '$5';"
+}
+
+# mutant:728-sct-shard-last — in_shard's remainder is taken without the offset of one, so the last
+# shard of any split never matches and its work items run in no shard.
+# harness-shard (#728) — proves SELFCHECK_TESTS_SHARD splits the matched work items with none lost
+# or repeated: the filter "1.7" (case rows 1.7, 1.7-dev, 1.7-comment) and the filter "harness-dead"
+# (one self-test, so one shard of two is left empty), an empty value behaving as unset, and each
+# malformed spec exiting 2 with nothing on stdout. The nested runs use one job, so nothing here
+# depends on the pool's ordering or refilling, which the self-tests above own.
+run_shard_selftest() {
+  local spec desc
+  shard_bad=""
+  desc="SELFCHECK_TESTS_SHARD=<i>/<n> runs each matched work item in exactly one shard, and a malformed value exits 2 before any case"
+  shard_expect "1/2" 1.7 "1.7 1.7-comment" "== selfcheck-tests: shard 1/2: 2 of 3 cases ==" "== summary: 2 pass, 0 fail =="
+  shard_expect "2/2" 1.7 "1.7-dev" "== selfcheck-tests: shard 2/2: 1 of 3 cases ==" "== summary: 1 pass, 0 fail =="
+  shard_expect "1/2" harness-dead "harness-dead-case" "== selfcheck-tests: shard 1/2: 1 of 1 cases =="
+  shard_expect "2/2" harness-dead "" "== selfcheck-tests: shard 2/2: 0 of 1 cases ==" "== summary: 0 pass, 0 fail =="
+  shard_expect "" harness-dead "harness-dead-case" ""
+  for spec in 0/2 3/2 2 1/2/3 a/2 01/2; do
+    shard_run "$spec" 1.7
+    [ "$shard_rc" -eq 2 ] || shard_bad="$shard_bad '$spec': rc $shard_rc, expected 2;"
+    [ -z "$shard_out" ] || shard_bad="$shard_bad '$spec': printed on stdout;"
+    grep -qF -- "SELFCHECK_TESTS_SHARD must be <i>/<n>" <<<"$shard_err" || shard_bad="$shard_bad '$spec': no message on stderr;"
+  done
+  if [ -z "$shard_bad" ]; then
+    case_ok "harness-shard" "$desc"
+  else
+    case_bad "harness-shard" "$desc"
+    echo "    $shard_bad"
+  fi
+}
+
 # ---------------------------------------------------------------------------------------------
 matched=0
+selected=0
 
 for row in "${cases[@]}"; do
   name="${row%%|*}"
@@ -1693,6 +1811,8 @@ for row in "${cases[@]}"; do
     *) continue ;;
   esac
   matched=$((matched+1))
+  in_shard "$matched" || continue
+  selected=$((selected+1))
   rest="${row#*|}"
   expected="${rest%%|*}"
   rest="${rest#*|}"
@@ -1708,15 +1828,23 @@ done
 n_jobs=$case_no
 run_pool
 
-case "harness-dead-case" in
-  *"$filter"*) matched=$((matched+1)); run_deadcase_selftest ;;
-esac
-case "harness-order" in
-  *"$filter"*) matched=$((matched+1)); run_order_selftest ;;
-esac
-case "harness-pool-refill" in
-  *"$filter"*) matched=$((matched+1)); run_refill_selftest ;;
-esac
+# run_selftest NAME FN — counts the self-test NAME as one more matched work item when the filter
+# matches it, and runs FN when that item falls in this run's shard.
+run_selftest() {
+  case "$1" in
+    *"$filter"*) : ;;
+    *) return 0 ;;
+  esac
+  matched=$((matched+1))
+  in_shard "$matched" || return 0
+  selected=$((selected+1))
+  "$2"
+}
+
+run_selftest "harness-dead-case" run_deadcase_selftest
+run_selftest "harness-order" run_order_selftest
+run_selftest "harness-pool-refill" run_refill_selftest
+run_selftest "harness-shard" run_shard_selftest
 
 if [ "$matched" -eq 0 ]; then
   echo "no case name contains '$filter'"
@@ -1724,12 +1852,13 @@ if [ "$matched" -eq 0 ]; then
 fi
 
 accounting_bad=0
-if [ "$((pass+fail))" -ne "$matched" ]; then
-  echo "  FAIL  harness-accounting — pass ($pass) + fail ($fail) = $((pass+fail)), expected $matched matched work items; a case vanished from the totals"
+if [ "$((pass+fail))" -ne "$selected" ]; then
+  echo "  FAIL  harness-accounting — pass ($pass) + fail ($fail) = $((pass+fail)), expected $selected selected work items; a case vanished from the totals"
   accounting_bad=1
 fi
 
 echo
+[ -z "$shard_n" ] || echo "== selfcheck-tests: shard $shard_i/$shard_n: $selected of $matched cases =="
 echo "== summary: $pass pass, $fail fail =="
 if [ "$fail" -gt 0 ] || [ "$accounting_bad" -eq 1 ]; then
   exit 1

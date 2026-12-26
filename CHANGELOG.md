@@ -21,6 +21,8 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 - #724: a plan approved on the experimental GitLab backend can now be built, and merged under the same
   merge floor as on GitHub. The live suite took one merge request from open to merged on GitLab 19.7.0;
   a whole cycle has not been run on a real project. No consumer step.
+- #728: the `selfcheck` check is now a gate over three parallel parts, and `dev/selfcheck-tests.sh` and
+  `dev/planning-tests.sh` take `SELFCHECK_TESTS_SHARD` / `PLANNING_TESTS_SHARD`. No consumer step.
 - #724: the GitLab backend adds `change merge` (`--squash` only); `change update-branch` refuses the
   default branch and pushes no tags. On every host, `.gitlab-ci.yml` and `.gitlab/` are now
   governance paths, so a PR touching them waits for a person. Not run on a real GitLab. No consumer step.

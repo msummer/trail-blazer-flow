@@ -839,6 +839,37 @@
       "expect_fail": [
         "1.11-exempt-absent"
       ]
+    },
+    {
+      "name": "728-sct-shard-last",
+      "target": "dev/selfcheck-tests.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "harness-shard",
+      "edits": [
+        {
+          "from": "($1 - 1) % shard_n + 1",
+          "to": "$1 % shard_n"
+        }
+      ],
+      "expect_fail": [
+        "harness-shard"
+      ]
+    },
+    {
+      "name": "728-sc-ungated-off",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "4.9-ungated",
+      "edits": [
+        {
+          "from": " && [ -z \"$ungated\" ]",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "4.9-ungated-part",
+        "4.9-ungated-move"
+      ]
     }
   ]
 }
