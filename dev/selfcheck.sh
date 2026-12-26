@@ -851,9 +851,12 @@ fi
 # only one of several jobs in the same group — satisfying the set-based bijection while quietly
 # losing coverage elsewhere (see #58) — still fails, and a script MOVED from one group's job into
 # another group's job also fails (a total-count check alone would miss that). split_jobs is the
-# one declared exception: a job that carries only PART of a sibling job's former coverage (a
-# driver-only job split out of a suites job, #471, #526) is folded into that sibling's group instead of
-# forming its own — a legitimate exception needs an explicit entry here, not a silent gap. A
+# one declared exception: a job that carries only PART of another job's group (a driver-only job,
+# #471, #526, or a part job of the selfcheck check, #728) is folded into that job's group instead of
+# forming its own — a legitimate exception needs an explicit entry here, not a silent gap. In the
+# selfcheck group, every job that runs one of these steps must also be named in the selfcheck job's
+# one-line `needs: [...]`, or its script would not be part of the check a pull request waits for;
+# mutant-driver.sh's step is the one exemption, because it never runs on a pull request. A
 # parsed-job-count cross-check against the `runs-on:` line count keeps the job-key parser itself
 # from passing vacuously (a re-indented `jobs:` block that yields zero parsed jobs must still
 # fail, not silently produce zero empty groups). Report all failure modes separately, like 2.4
@@ -869,10 +872,10 @@ else
   job_count="$(grep -cE '^[[:space:]]+runs-on:' "$wf")"
   # split_jobs — space-separated "<job>=<partner>" pairs. <job>'s steps are folded into
   # <partner>'s coverage group instead of forming a group of their own. selfcheck-macos-driver
-  # (#471) carries only the driver step split out of selfcheck-macos, and selfcheck-driver (#526)
-  # only the driver step split out of selfcheck, so each pair together must still cover every
-  # dev/*.sh script exactly once.
-  split_jobs="selfcheck-macos-driver=selfcheck-macos selfcheck-driver=selfcheck"
+  # (#471) carries only the driver step split out of selfcheck-macos; selfcheck-driver (#526) and
+  # the three part jobs (#728) carry the steps of the selfcheck group, whose selfcheck job runs none
+  # itself. Each group must still cover every dev/*.sh script exactly once.
+  split_jobs="selfcheck-macos-driver=selfcheck-macos selfcheck-driver=selfcheck selfcheck-suites=selfcheck selfcheck-gate-tests=selfcheck selfcheck-planning=selfcheck"
   wf9_pairs="$(awk -v decl="$split_jobs" '
     BEGIN {
       npairs = split(decl, pairlist, " ")
@@ -886,6 +889,7 @@ else
       }
       injobs = 0
       curgroup = ""
+      curjob = ""
     }
     /^jobs:[[:space:]]*$/ { injobs = 1; next }
     /^[^[:space:]#]/ { injobs = 0 }
@@ -895,14 +899,24 @@ else
       sub(/:.*/, "", name)
       g = (name in grp) ? grp[name] : name
       curgroup = g
+      curjob = name
       print "J " g
       next
+    }
+    injobs && curjob == "selfcheck" && /^    needs:[[:space:]]*\[[^]]*\][[:space:]]*(#.*)?$/ {
+      list = $0
+      sub(/^[^[]*\[/, "", list)
+      sub(/\].*$/, "", list)
+      gsub(/[[:space:]]/, "", list)
+      nneeds = split(list, needlist, ",")
+      for (i = 1; i <= nneeds; i++) print "N " needlist[i]
     }
     injobs && curgroup != "" && /^[[:space:]]*-[[:space:]]*run:[[:space:]]*bash[[:space:]]+dev\/[A-Za-z0-9._-]+\.sh[[:space:]]*$/ {
       script = $0
       sub(/^[[:space:]]*-[[:space:]]*run:[[:space:]]*bash[[:space:]]+dev\//, "", script)
       sub(/[[:space:]]*$/, "", script)
       print "R " curgroup " " script
+      if (curgroup == "selfcheck") print "S " curjob " " script
     }
   ' "$wf")"
   parsed_jobs="$(grep -c '^J ' <<<"$wf9_pairs")"
@@ -916,14 +930,22 @@ else
       [ "$n" -eq 1 ] || uneven="$uneven $s@$g($n)"
     done
   done
-  if [ -z "$scripts_without_step" ] && [ -z "$steps_without_script" ] && [ -z "$uneven" ] && [ -z "$jobs_mismatch" ]; then
-    ok "4.9 dev/*.sh <-> .github/workflows/selfcheck.yml run-step bijection holds, per job group"
+  gate_needs="$(sed -nE 's/^N //p' <<<"$wf9_pairs")"
+  ungated=""
+  while read -r tag job s; do
+    [ "$tag" = "S" ] || continue
+    [ "$s" = "mutant-driver.sh" ] && continue
+    grep -qxF -- "$job" <<<"$gate_needs" || ungated="$ungated $s@$job"
+  done <<<"$wf9_pairs"
+  if [ -z "$scripts_without_step" ] && [ -z "$steps_without_script" ] && [ -z "$uneven" ] && [ -z "$jobs_mismatch" ] && [ -z "$ungated" ]; then
+    ok "4.9 dev/*.sh <-> .github/workflows/selfcheck.yml run-step bijection holds, per job group, and each selfcheck-group step but the mutant driver's is in a job the selfcheck job needs"
   else
     msg="4.9 bijection broken:"
     [ -n "$scripts_without_step" ] && msg="$msg dev/ script(s) with no CI run step: $(printf '%s' "$scripts_without_step" | tr '\n' ' ');"
     [ -n "$steps_without_script" ] && msg="$msg CI run step(s) naming a nonexistent dev/ script: $(printf '%s' "$steps_without_script" | tr '\n' ' ');"
     [ -n "$uneven" ] && msg="$msg dev/ script(s) not run exactly once per job group (script@group(run-steps)):$uneven;"
     [ -n "$jobs_mismatch" ] && msg="$msg job parse mismatch: $jobs_mismatch;"
+    [ -n "$ungated" ] && msg="$msg dev/ script step(s) in a job the selfcheck job does not need (script@job):$ungated;"
     bad "$msg"
   fi
 fi

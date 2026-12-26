@@ -34,8 +34,12 @@ bash dev/selfcheck.sh
 
 It prints a `PASS`/`FAIL` line per assertion (grouped and labelled in its own output) and a
 `== summary: N pass, M fail ==` footer, and exits 0 iff nothing failed. The same command runs in
-CI (`.github/workflows/selfcheck.yml`, four jobs — `selfcheck` on `ubuntu-latest`, the only
-required check on every pull request; `selfcheck-macos` on `macos-latest`, which prepends `/bin`
+CI (`.github/workflows/selfcheck.yml`, seven jobs — `selfcheck` on `ubuntu-latest`, the only
+required check on every pull request, a gate that runs no command itself and passes only when each
+of its three part jobs succeeded; the parts, on `ubuntu-latest`: `selfcheck-suites` (seven
+commands, one after another), `selfcheck-gate-tests` (`dev/selfcheck-tests.sh`, a two-shard matrix)
+and `selfcheck-planning` (`dev/planning-tests.sh`, a four-shard matrix) (#728);
+`selfcheck-macos` on `macos-latest`, which prepends `/bin`
 to `PATH` so the same commands run under Apple's bash 3.2 instead of a newer bash, and which since
 #365 and #581 runs only nightly and on manual dispatch — never on a pull request or a push to
 `main`, because the maintainer's own local run already happens under bash 3.2, so a BSD-only
@@ -48,14 +52,15 @@ The driver (#359) runs as a four-shard matrix on each platform (#526): the
 ubuntu shards are the `selfcheck-driver` job, gated by `if: github.event_name != 'pull_request'`
 and on a push running only the records the pushed range can affect (#464), and the macOS shards
 are `selfcheck-macos-driver`; each shard's `timeout-minutes` is sized for its own slice of a
-*full* driver run. `selfcheck` runs the other nine commands on every event, and `selfcheck-macos`
-runs the same nine and never the driver. So a pull request runs nine commands on `ubuntu` only
+*full* driver run. The three parts together run the other nine commands on every event, and
+`selfcheck-macos` runs the same nine and never the driver. So a pull request runs nine commands on `ubuntu` only
 (driver-tests still runs; the driver itself, and both macOS jobs entirely, never run on a pull
 request), a merge to `main` runs all ten on `ubuntu` and nothing on macOS, a Monday-to-Saturday
 nightly run runs ten on `ubuntu` and nine on macOS, and only the Sunday (weekly) run and a
-dispatch run run all ten on both platforms, the ten on each split across that platform's two
+dispatch run run all ten on both platforms, the ten on each split across that platform's
 jobs; a red check means one of the commands that ran
-failed — reproduce locally with `bash dev/selfcheck.sh`, `bash dev/selfcheck-tests.sh`, `bash dev/doctor-tests.sh`,
+failed, or, for the `selfcheck` check, that a part job did not succeed (cancelled and skipped
+included) — reproduce locally with `bash dev/selfcheck.sh`, `bash dev/selfcheck-tests.sh`, `bash dev/doctor-tests.sh`,
 `bash dev/hook-tests.sh`, `bash dev/cleanup-tests.sh`, `bash dev/planning-tests.sh`,
 `bash dev/lock-tests.sh`, `bash dev/stop-tests.sh`, `bash dev/mutant-driver.sh`, and
 `bash dev/mutant-driver-tests.sh` (on a
@@ -74,7 +79,7 @@ runs under `PATH=/bin:$PATH`, not every iteration.
 `dev/selfcheck-tests.sh` is the gate's own negative-test harness — a separate script, not part of
 `dev/selfcheck.sh` itself, that copies this repo to a throwaway temp directory, applies one
 documented perturbation per case, and asserts the gate fails with exactly the expected assertion
-id(s). It runs in CI as the second command; run it by hand whenever `dev/selfcheck.sh` changes,
+id(s). It runs in CI; run it by hand whenever `dev/selfcheck.sh` changes,
 and add a case for any assertion that parses structure out of a file, compares two extracted
 sets, or exercises script behavior — a fixed-string or numeric-threshold assertion may ship
 without one, listed in the harness's exempt comment with a one-line reason each. Cases run
@@ -85,7 +90,9 @@ never waiting for the rest of a batch to drain — overridable with `SELFCHECK_T
 totals, and the exit status always follow the cases' declared order regardless of completion
 order, and a case whose child dies before reporting a verdict is counted as a FAIL naming the
 case rather than silently dropped. The single-case/filter form
-(`bash dev/selfcheck-tests.sh <case>`) is unchanged.
+(`bash dev/selfcheck-tests.sh <case>`) is unchanged. `SELFCHECK_TESTS_SHARD=<i>/<n>` runs every
+n-th matched case or self-test, starting at the i-th, so the n shards together run each exactly
+once; a malformed value exits 2 before any case runs.
 
 `dev/doctor-tests.sh` is a separate negative-test harness for the *consumer* doctor
 (`bin/check-harness.sh`), its scoped-autonomy companion (`bin/check-decision-record.sh`), the
@@ -125,7 +132,7 @@ rolling pool `dev/selfcheck-tests.sh` uses — one child per case, sized from th
 (clamped at 16, falling back to 2), overridable with `DOCTOR_TESTS_JOBS=<n>` or `-j <n>`, with
 `--serial` (`-j 1`) restoring one case at a time — and print in declared order whatever order they
 finish in, a child that dies before reporting counting as a FAIL naming the case; its time-bound
-rows run in that pool like every other row. The suite runs in CI as the third command, but
+rows run in that pool like every other row. The suite runs in CI, but
 it is not part of `dev/selfcheck.sh` itself; run it by hand whenever `bin/check-harness.sh`,
 `bin/forge.sh`, `bin/forge-github.sh`, `bin/forge-gitlab.sh`, `bin/check-decision-record.sh`, `bin/governance-paths.sh`, `bin/reserve-paths.sh`,
 `bin/changelog-merge.sh`, `bin/codex-setup.sh`, or `bin/codex-scheduled-run.sh` changes.
@@ -154,7 +161,7 @@ own lexer legitimately uses `awk`, so that isn't in its trap set). `run_push_gua
 read the developer's or CI runner's real global `git` config. Its time-bound cases use the same
 active-deadline helpers as `dev/doctor-tests.sh`, and several of its flood cases (for example
 `ab-lostscan-noop-flood`) size their deadlines from a same-run control measurement (#470). It runs
-in CI as the fourth command, but it is not part of `dev/selfcheck.sh` itself; run it by hand
+in CI, but it is not part of `dev/selfcheck.sh` itself; run it by hand
 whenever any of the five `hooks/*.sh` scripts changes.
 
 `dev/cleanup-tests.sh` is a separate negative-test harness for `bin/cleanup-after-merge.sh`: it
@@ -166,8 +173,8 @@ mutating writes, the orphaned-follow-up quarantine sweep, and the closed-issue `
 The stub validates every `--json` field list the script sends against `gh`'s own live-probed
 field sets, `GH_ISSUE_JSON_FIELDS` and `GH_PR_JSON_FIELDS` — its `repo)` arm stays deliberately
 unvalidated, a third, unprobed field set. `GH_ISSUE_JSON_FIELDS` is a byte-identical copy shared by
-`dev/cleanup-tests.sh`, `dev/planning-tests.sh`, and `dev/stop-tests.sh`. It runs in CI as the
-fifth command, but it is not part of `dev/selfcheck.sh` itself; run it by hand whenever
+`dev/cleanup-tests.sh`, `dev/planning-tests.sh`, and `dev/stop-tests.sh`. It runs in CI,
+but it is not part of `dev/selfcheck.sh` itself; run it by hand whenever
 `bin/cleanup-after-merge.sh`, `bin/forge.sh` or `bin/forge-github.sh` changes.
 
 `dev/planning-tests.sh` is a separate negative-test harness for both of this repo's discovery
@@ -223,8 +230,10 @@ sends against `gh`'s own documented field set, a family of `reject-<site>(-once)
 markers pins a bounded-retry-then-fail-closed shape at each script's batch `gh` call sites (the
 implementer script's `--issue <n>` prefetch is deliberately not retried, pinned by its own
 fixture), `bin/tracker-sync.sh` retries none of its queries (Part 17's `reject-<site>` markers pin
-a fail-closed skip on the first failure), and a stub `sleep` keeps the suite's wall clock free of the real backoff wait. It runs
-in CI as the sixth command, but it is not part of `dev/selfcheck.sh` itself; run it by hand
+a fail-closed skip on the first failure), and a stub `sleep` keeps the suite's wall clock free of the real backoff wait.
+`PLANNING_TESTS_SHARD=<i>/<n>` runs every n-th matched case, starting at the i-th, so the n shards
+together run each exactly once; a malformed value exits 2 before any case runs. It runs
+in CI, but it is not part of `dev/selfcheck.sh` itself; run it by hand
 whenever `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`,
 `bin/harness-status.sh`, `bin/merge-floor.sh`, `bin/tracker-sync.sh`, `bin/full-auto-order.sh`,
 `bin/check-decision-record.sh`, `bin/cleanup-after-merge.sh`,
@@ -244,7 +253,7 @@ different-host holder, reclaiming a same-host holder whose pid is no longer aliv
 exits 0, that a worktree of the same checkout shares one lock, that the recorded pid follows the
 precedence `--owner-pid` > `TBF_OWNER_PID` > `${CLAUDE_PID:-$PPID}` (#408), and that `acquire`
 refuses outright, before creating anything, when the resolved owner's own command line names a
-Codex `app-server` daemon (#408). It runs in CI as the seventh command, but it is not part of
+Codex `app-server` daemon (#408). It runs in CI, but it is not part of
 `dev/selfcheck.sh` itself; run it by hand whenever `bin/harness-lock.sh` changes.
 
 `dev/stop-tests.sh` is a separate negative-test harness for `bin/harness-stop.sh`, the read-only
@@ -255,8 +264,8 @@ carrying the same `GH_ISSUE_JSON_FIELDS` copy `dev/cleanup-tests.sh` and
 `dev/planning-tests.sh` use. It pins the union semantics across the GitHub-issue and local-file
 stop routes, the stdout grammar, the one-bounded-retry `gh` query, and a
 `never-mutates` case (a recording `git` wrapper plus a byte-identical fixture-tree
-listing) proving the script only reads the tree it checks, never writes to it. It runs in CI as
-the eighth command, but it is not part of `dev/selfcheck.sh` itself; run it by hand
+listing) proving the script only reads the tree it checks, never writes to it. It runs in CI,
+but it is not part of `dev/selfcheck.sh` itself; run it by hand
 whenever `bin/harness-stop.sh` changes.
 
 `dev/mutant-driver.sh` (#359) is a checked-in mutant driver: it reads every `dev/mutants/*.json`
@@ -328,10 +337,10 @@ the skip drops and its count line, the exit 0 when nothing is left, its composit
 shard, its no-op when unset, empty or under change-based selection, and the value check), that a
 suite run sees `HARNESS_FORGE=github` even when the driver's own environment leaves it unset, and the
 CLI (`-j <n>`/`--serial`/`MUTANT_DRIVER_JOBS`/an
-unknown filter). It runs in CI as the last command in both the `selfcheck` and `selfcheck-macos` jobs
+unknown filter). It runs in CI in both the `selfcheck-suites` and `selfcheck-macos` jobs
 (neither driver job runs it) — but since `selfcheck-macos`'s job-level `if:` (#365, #581) keeps
 it off pull requests and pushes entirely, a pull request or a merge runs it only via the
-`selfcheck` (ubuntu) job; both jobs run it nightly and on manual dispatch. It is not part of
+`selfcheck-suites` (ubuntu) job; both jobs run it nightly and on manual dispatch. It is not part of
 `dev/selfcheck.sh` itself — run it by hand whenever `dev/mutant-driver.sh` changes.
 
 Per-PR history of what each suite pins — the "Since #N, X gains…" narrative — lives in

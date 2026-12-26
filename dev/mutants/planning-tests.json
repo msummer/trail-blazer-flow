@@ -21770,6 +21770,14 @@
       "filter": "gl-live-merge-fails",
       "edits": [{"from": "  check \"$@\"\n  [ \"$fails\" = \"$before\" ]\n}", "to": "  check \"$@\"\n  true\n}"}],
       "expect_fail": ["gl-live-merge-fails"]
+    },
+    {
+      "name": "728-pl-shard-last",
+      "target": "dev/planning-tests.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "suite-shards",
+      "edits": [{"from": "($1 - 1) % shard_n + 1", "to": "$1 % shard_n"}],
+      "expect_fail": ["suite-shards"]
     }
   ]
 }
