@@ -19023,6 +19023,100 @@
       "expect_fail": [
         "gl-comment-left-out"
       ]
+    },
+    {
+      "name": "740-scope-held-ignored",
+      "target": "skills/issue-cycle/references/full-auto.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-scope",
+      "edits": [
+        {
+          "from": "then \"held\" else \"in\" end",
+          "to": "then \"in\" else \"in\" end"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-scope-held",
+        "gl-contract-scope-all-held",
+        "gl-contract-scope-cut"
+      ]
+    },
+    {
+      "name": "740-scope-held-dropped",
+      "target": "skills/issue-cycle/references/full-auto.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-scope",
+      "edits": [
+        {
+          "from": "--jq '.[] | \"\\(.number) ",
+          "to": "--jq '.[] | select(([.labels[].name] | index(\"no-plan\")) == null) | \"\\(.number) "
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-scope-held",
+        "gl-contract-scope-all-held",
+        "gl-contract-scope-cut"
+      ]
+    },
+    {
+      "name": "740-scope-first-label",
+      "target": "skills/issue-cycle/references/full-auto.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-scope",
+      "edits": [
+        {
+          "from": "([.labels[].name] | index(\"no-plan\"))",
+          "to": "([.labels[0].name] | index(\"no-plan\"))"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-scope-held"
+      ]
+    },
+    {
+      "name": "740-scope-label-prefix",
+      "target": "skills/issue-cycle/references/full-auto.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-scope",
+      "edits": [
+        {
+          "from": "([.labels[].name] | index(\"no-plan\")) != null",
+          "to": "any(.labels[].name; startswith(\"no-plan\"))"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-scope-held"
+      ]
+    },
+    {
+      "name": "740-scope-state-all",
+      "target": "skills/issue-cycle/references/full-auto.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-scope",
+      "edits": [
+        {
+          "from": "--state open --limit 100 --json number,labels",
+          "to": "--state all --limit 100 --json number,labels"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-scope-held"
+      ]
+    },
+    {
+      "name": "740-scope-limit",
+      "target": "skills/issue-cycle/references/full-auto.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-scope",
+      "edits": [
+        {
+          "from": "--limit 100 --json number,labels",
+          "to": "--limit 30 --json number,labels"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-scope-cut"
+      ]
     }
   ]
 }

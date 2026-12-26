@@ -1,6 +1,7 @@
 # ADR 0004: Full auto from an owner's order
 
-- **Status:** Accepted, 2026-12-22; amended 2026-12-22 (#702, decisions 2, 3, 5, 9 and 10).
+- **Status:** Accepted, 2026-12-22; amended 2026-12-22 (#702, decisions 2, 3, 5, 9 and 10)
+  and 2026-12-26 (#740, decision 4).
 - **Verified against:** `main` at `d8ce6ba` (v3.8.1); the files cited in Context read at that
   commit. Statements about GitHub App behaviour are the maintainer's answer to the plan's
   question Q1 on #702 and are marked *to verify in the build*; nothing here was probed live.
@@ -140,6 +141,14 @@ above stands; where it differs from this note, this note governs.*
 - **Decision 10, Codex.** On Codex the rules file forbids `full-auto-order.sh` outright, as it does
   `codex-scheduled-run.sh`; it is not gated. `full-auto.md`'s Codex section gained one sentence
   saying an `order:` token is not honoured there.
+
+*Amended 2026-12-26 (#740). The accepted text above stands; where it differs from this note, this
+note governs.*
+
+- **Decision 4, how a scope resolves.** A `milestone:<title>` scope leaves out every issue that
+  carries `no-plan` when it resolves, and those issues stay out for the whole run, whatever their
+  labels do later. A `#<n>` token scope is resolved as before: a token names its issue on purpose.
+  Both routes resolve a scope this way.
 
 ## Consequences
 

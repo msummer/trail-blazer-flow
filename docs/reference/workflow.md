@@ -425,9 +425,18 @@ that also names an order, `order:<n>` (#702, ADR 0004). The procedure is
   prompt-enforced.
   Never a release, the governance surface, or anything the Autonomy reserve covers, even when
   named. If in doubt the run is a normal cycle and reports `full auto: not applied — <reason>`.
-- **Scope.** A milestone is resolved once with one `forge.sh issue list` query; a failed query, an
-  empty result or exactly 100 results stops the run. The list is frozen: follow-ups filed during
-  the run are out, except the one fix-forward issue below. Out-of-scope issues get no dispatch, label or comment.
+- **Scope.** A milestone is resolved once with one `forge.sh issue list` query. Its open issues
+  without the `no-plan` label are the scope. Those on hold (`no-plan`) at that moment are left out
+  for the whole run, whatever their labels do later, and the report lists them apart. A failed
+  query, a line of an unexpected shape, no output, no issue that is not on hold, or exactly 100
+  results (held issues counted) stops the run. The list is frozen: follow-ups filed during the
+  run are out, except the one fix-forward issue below. Out-of-scope issues get no dispatch, label
+  or comment. A `#<n>` token names its issue on purpose, so a held issue named that way stays in
+  scope: it is not planned while it is held, and one that already has an approved plan or an open
+  PR can still be built or merged. A controller can compute the same milestone list from the issue
+  host: the milestone's open issues without `no-plan`, when the milestone has fewer than 100 open
+  issues in all. The tracker snapshot's `held` state is not that list, because its other states win
+  over `no-plan`.
 - **Waves.** Up to 4 in-scope issues with pairwise-disjoint Affected areas form a wave, built in
   worktree-parallel mode (a single-issue wave is sequential). The one changelog file a repo
   declares in its "Append-only changelog" section (`bin/changelog-merge.sh --declared`) is left
