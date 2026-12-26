@@ -22,7 +22,7 @@
 # Output (JSON): ready (as before, unchanged shape: {number,title,url}) plus plan_selection — an
 # array with one entry per ready issue that could be fetched, {number, plan, trusted_post_plan,
 # untrusted_post_plan, approval, binding_line, untrusted_approval_labels}, plus, off GitHub only,
-# uncounted_approvals (see "The approval off GitHub" below):
+# uncounted_approvals and untrusted_edits (see "The approval off GitHub" below):
 #   plan               : the newest comment that OPENS WITH "<!-- planner-plan -->" (startswith,
 #                         anchored to the comment's first line — #281, superseding #275) AND has a
 #                         trusted authorAssociation (OWNER/MEMBER/COLLABORATOR, ascii_upcase
@@ -212,6 +212,10 @@
 #                  comment's time. There is no plan-after-approval: an approval is later than its
 #                  plan. A tie in time fails closed, and covered_by_approval needs a comment
 #                  strictly earlier than the approval.
+#   issue-edited-untrusted      false  someone outside TRUSTED_ASSOCIATIONS changed the title or the
+#                  description (#735) as late as the plan comment or later: measured from the plan,
+#                  not the approval, so a new plan clears it and approving the same one again does
+#                  not. A decision-edit-unreadable verdict stays.
 #   build-not-supported         false  everything else holds, and the backend is not in
 #                  BUILD_BACKENDS
 # An approval is unedited only when `forge.sh issue comment-updated` prints the comment's own
@@ -223,6 +227,14 @@
 # untrusted), a near miss (not-exact), and each approval that is edited or unreadable (edited,
 # edit-unreadable) or, when the newest is withdrawn, taken back (withdrawn). Each has one warn:
 # line and one place in counts.uncounted_approvals.
+#
+# The issue's own text (#735). Off GitHub untrusted_edits lists, oldest first and whatever the
+# verdict, every title or description change by someone outside TRUSTED_ASSOCIATIONS, from the
+# backend's contentEdits, as {author, association, createdAt, what, after_plan}: after_plan is true
+# when the change is not older than the selected plan comment (false with no plan). Each has one
+# warn: line and one place in counts.untrusted_edits. An answer without contentEdits ends the run
+# with nothing on stdout. A trusted author's change never counts. On GitHub neither is read nor
+# published: an edit of the title or body is not detected there.
 #
 # One warn: line per non-covered issue, one distinct ASCII stem per reason — except reason:
 # no-plan, which reuses the existing "no maintainer-authored plan comment" line rather than
@@ -312,8 +324,8 @@
 # reason), and (#284) ready_query_retried / ready_query_unavailable
 # (true iff the ready query's first attempt failed / iff BOTH attempts failed, see above) and
 # fetch_retries (how many per-issue fetches inside the loop needed a retry, regardless of whether
-# that retry succeeded), and, off GitHub only, uncounted_approvals (#733, the entries of every
-# issue's list of that name). ready and counts.ready/counts.truncated keep their current names and
+# that retry succeeded), and, off GitHub only, uncounted_approvals (#733) and untrusted_edits
+# (#735), each the entries of every issue's list of that name. ready and counts.ready/counts.truncated keep their current names and
 # computation — ready_query_unavailable: true still yields counts.truncated: false (a complete,
 # merely empty, document was still printed). #302 adds one more: plan_marker_quoters (how many
 # trusted, post-latest-plan comments carried the plan marker somewhere in their body without
@@ -443,13 +455,17 @@ if ! FORGE_BACKEND=$("$FORGE" backend); then
   exit 2
 fi
 
-# approval_mark and id_form name the approval and the comment url in the warn lines.
+# approval_mark and id_form name the approval and the comment url in the warn lines. edits_field
+# adds contentEdits to each issue read off GitHub (#735): empty on GitHub, so its arguments are
+# those of a run without it.
 if [ "$FORGE_BACKEND" = "github" ]; then
   approval_mark="plan-approved label"
   id_form="#issuecomment-<id>"
+  edits_field=""
 else
   approval_mark="approval comment"
   id_form="#note_<id>"
+  edits_field=",contentEdits"
 fi
 
 # comment_id URL — the digits of the comment id in URL, or nothing. They go into an API path, so
@@ -485,7 +501,7 @@ fetch_retries=0
 prefetched_issue=""
 if [ -n "$single_issue" ]; then
   # #284 — deliberately NOT retried; see the script header's own paragraph on this narrowing.
-  if ! prefetched_issue=$("$FORGE" issue view "$single_issue" --json number,title,url,comments,labels 2>/dev/null); then
+  if ! prefetched_issue=$("$FORGE" issue view "$single_issue" --json number,title,url,comments,labels$edits_field 2>/dev/null); then
     echo "warn: could not fetch issue #$single_issue — skipping it this run" >&2
     fetch_failures=1
     ready="[]"
@@ -542,6 +558,7 @@ approval_label_absent=0
 approval_label_untrusted=0
 closed_after_approval=0
 uncounted_total=0
+untrusted_edits_total=0
 for n in $ready_numbers; do
   # Tolerate per-issue failures: one transient gh/API error must not kill the whole
   # discovery run (matters for unattended/scheduled runs). #284: a first failure is retried once
@@ -550,10 +567,10 @@ for n in $ready_numbers; do
   # above — reuse it rather than fetching it twice (and never enter this retry at all).
   if [ -n "$prefetched_issue" ]; then
     issue="$prefetched_issue"
-  elif ! issue=$("$FORGE" issue view "$n" --json number,title,url,comments,labels 2>/dev/null); then
+  elif ! issue=$("$FORGE" issue view "$n" --json number,title,url,comments,labels$edits_field 2>/dev/null); then
     fetch_retries=$((fetch_retries+1))
     sleep "$RETRY_SLEEP" || true
-    if issue=$("$FORGE" issue view "$n" --json number,title,url,comments,labels 2>/dev/null); then
+    if issue=$("$FORGE" issue view "$n" --json number,title,url,comments,labels$edits_field 2>/dev/null); then
       echo "warn: issue #$n: fetch failed once — retried after 30s and succeeded (transient API blip absorbed)" >&2
     else
       echo "warn: could not fetch issue #$n — skipping it this run" >&2
@@ -649,6 +666,18 @@ for n in $ready_numbers; do
               url: (.url // null),
               has_plan_marker: (.body | contains($m)),
               has_harness_marker: ((.body | contains($a)) or (.body | contains($v)) or (.body | contains($e))) } ],
+        # #735 — untrusted changes of the title or description; null on GitHub. No `?` and no
+        # default on .contentEdits: an answer without the key must end the run, never read as none.
+        untrusted_edits: (
+          if $byComment then
+            [ .contentEdits[]
+              | select( ((.authorAssociation // "") | ascii_upcase) as $assoc | ($ok | index($assoc)) == null )
+              | { author: (.author.login // "unknown"), association: (.authorAssociation // "MISSING"),
+                  createdAt: .createdAt, what: .what,
+                  after_plan: ($lastPlan != null and .createdAt >= $lastPlan) } ]
+          else null
+          end
+        ),
         missing_association: ([ $c[] | select(has("authorAssociation") | not) ] | length),
         verdict_archives_skipped: (
           if $lastPlan == null then 0
@@ -1093,6 +1122,15 @@ for n in $ready_numbers; do
     fi
   fi
 
+  # #735 — the plan was made from the text the issue had then: an untrusted change of the title or
+  # description from that second on voids it, whenever it was approved. Every earlier reason,
+  # decision-edit-unreadable included, keeps winning.
+  untrusted_edits=$(printf '%s' "$result" | jq -c '.untrusted_edits // []')
+  if [ "$covers_plan" = "true" ] && [ "$(printf '%s' "$untrusted_edits" | jq 'any(.[]; .after_plan)')" = "true" ]; then
+    covers_plan="false"
+    reason="issue-edited-untrusted"
+  fi
+
   # #733 — a withdrawal or an attempt leaves the list unless the check above marked it: the
   # implementer skill names the offending comment from here.
   quiet=$(printf '%s' "$result" | jq -c '.trusted_post_plan_quiet')
@@ -1135,10 +1173,11 @@ for n in $ready_numbers; do
 
   entry=$(jq -n --argjson n "$n" --argjson p "$plan" --argjson tpp "$trusted_post_plan" --argjson upp "$untrusted_post_plan" \
     --argjson appr "$approval_json" --argjson bl "$binding_line" --argjson ual "$label_untrusted" \
-    --argjson unc "$uncounted" --arg backend "$FORGE_BACKEND" \
+    --argjson unc "$uncounted" --argjson ued "$untrusted_edits" --arg backend "$FORGE_BACKEND" \
     '{number: $n, plan: $p, trusted_post_plan: $tpp, untrusted_post_plan: $upp, approval: $appr, binding_line: $bl,
       untrusted_approval_labels: $ual}
-     + (if $backend == "github" then {} else {uncounted_approvals: $unc} end)')
+     + (if $backend == "github" then {} else {uncounted_approvals: $unc} end)
+     + (if $backend == "github" then {} else {untrusted_edits: $ued} end)')
   plan_selection=$(jq -n --argjson arr "$plan_selection" --argjson e "$entry" '$arr + [$e]')
 
   if [ "$plan" = "null" ]; then
@@ -1175,6 +1214,16 @@ for n in $ready_numbers; do
       echo "warn: issue #$n: approval not counted, by $desc" >&2
       uncounted_total=$((uncounted_total+1))
     done <<<"$uncounted_lines"
+  fi
+
+  # warn (#735): one line per untrusted change of the title or description.
+  edit_lines=$(printf '%s' "$untrusted_edits" | jq -r '.[] | "the \(.what) was changed by an untrusted author (\(.author)/\(.association), \(.createdAt))" + (if .after_plan then " after the plan — that plan cannot be built; check the text, then ask for a new plan" else "" end)')
+  if [ -n "$edit_lines" ]; then
+    while IFS= read -r desc; do
+      [ -n "$desc" ] || continue
+      echo "warn: issue #$n: $desc" >&2
+      untrusted_edits_total=$((untrusted_edits_total+1))
+    done <<<"$edit_lines"
   fi
 
   # warn (a): an untrusted plan-marker comment is ignored for plan selection — one line per
@@ -1276,6 +1325,7 @@ jq -n \
   --argjson pmq "$plan_marker_quoters" \
   --argjson hmq "$harness_marker_quoters" \
   --argjson unc "$uncounted_total" \
+  --argjson ued "$untrusted_edits_total" \
   --arg backend "$FORGE_BACKEND" \
   '{ready: $ready,
     plan_selection: $selection,
@@ -1306,4 +1356,5 @@ jq -n \
              plan_marker_quoters: $pmq,
              harness_marker_quoters: $hmq,
              fetch_retries: $fr}}
-   | if $backend == "github" then . else .counts.uncounted_approvals = $unc end'
+   | if $backend == "github" then . else .counts.uncounted_approvals = $unc end
+   | if $backend == "github" then . else .counts.untrusted_edits = $ued end'

@@ -455,7 +455,7 @@ never 2; a missing `jq` or `glab` and a failing `--jq` filter exit 1 too.
 | `issue list` | `projects/:id/issues?scope=all&state=opened&order_by=created_at&sort=desc&per_page=100`, then `&labels=A,B`, then `&not[labels]=C,D` | yes |
 | `issue list --direct` | the same with `state=opened`, `closed` or `all`, and `&milestone=<URL-encoded title>` last | yes |
 | `issue view <number>` | `projects/:id/issues/<number>` | no |
-| field `comments` | `projects/:id/issues/<number>/notes?order_by=created_at&sort=asc&per_page=100`, per issue | yes |
+| fields `comments`, `contentEdits` | `projects/:id/issues/<number>/notes?order_by=created_at&sort=asc&per_page=100`, per issue, one read for both | yes |
 | field `stateReason` | `projects/:id/issues/<number>/resource_state_events?per_page=100`, per issue | yes |
 | field `blockedBy` | no call: read from the issue's `description` | no |
 | `issue authors` | the open list without filters, then the role lookup | yes |
@@ -569,8 +569,8 @@ and at `0c04217`. At `0c04217` B2 passed and B3 failed, on the line
 `<!-- harness-blocked-by: 12,34 -->`: the rich text editor did not keep it (how it changed it is not
 known), so the line became the visible one above. **The visible line has not been probed**, and
 `issue block` has not been run against a live GitLab. Neither have `change create`, `change edit` or
-`change update-branch`. No result of the probes A1 to A7 is recorded (ADR 0003 lists the results and
-the assumptions). GitLab 16.0 has not been tried.
+`change update-branch`. No result of the probes A1 to A7 or E1 to E5 is recorded (ADR 0003 lists the
+results and the assumptions). GitLab 16.0 has not been tried.
 
 **A comment's edit time.** `issue comment-updated` prints one time as UTC whole seconds with a `Z`:
 
@@ -599,8 +599,9 @@ comment's `id`, a `url` on another host, an `author.id` that is missing or does 
 experimental in GitLab's source, so an instance without it fails the read. All of this about GitLab
 comes from a reading of its schema and source; no real comment has been read.
 
-**Fields.** `issue list` and `issue view` accept these ten and no other (exit 2): `number`,
-`title`, `body`, `url`, `state`, `stateReason`, `author`, `labels`, `comments`, `blockedBy`. `repo info` accepts
+**Fields.** `issue list` and `issue view` accept these eleven and no other (exit 2): `number`,
+`title`, `body`, `url`, `state`, `stateReason`, `author`, `labels`, `comments`, `blockedBy`,
+`contentEdits` (this backend only). `repo info` accepts
 `nameWithOwner`, `url`, `defaultBranchRef` and, on this backend only, five project settings the
 doctor reads: `mergeMethod` (`merge_method`), `squashOption` (`squash_option`), `autocloseIssues`
 (`autoclose_referenced_issues`), `pipelinesMustSucceed` (`only_allow_merge_if_pipeline_succeeds`)
@@ -617,6 +618,7 @@ and `ciConfigPath` (`ci_config_path`), each `null` when GitLab does not return i
 | `labels` | `[{name}]`; every label must be a string |
 | `blockedBy` | `{nodes: [{number}], totalCount}` from the description (see "The blocked-by line"); with no line, empty `nodes` and 0 |
 | `comments` | the notes that are not system notes, oldest first, each `{author:{login}, authorAssociation, body, createdAt, url}`: `body` byte for byte, `url` `<web_url>#note_<id>` |
+| `contentEdits` | the system notes that record a change of the title or description, oldest first (time, then note id), each `{author:{login}, authorAssociation, createdAt, what}`, `what` `title` or `description`; no note text (see "Edits of the title and description") |
 | `nameWithOwner`, `url`, `defaultBranchRef` | `path_with_namespace` (which may have more than two parts, in a nested group), `web_url`, `{name: default_branch or ""}` |
 
 A comment carries **no `includesCreatedEdit`** key, so `find-implementation-work.sh` asks
@@ -750,6 +752,8 @@ zero-width space makes it something else. It counts when:
   edited one;
 - no comment by such a user that starts with `withdraw`, in any case, is as new or newer;
 - the issue was not closed at or after it;
+- nobody below Developer changed the issue's title or description at or after the plan comment (see
+  "Edits of the title and description");
 - neither the plan comment nor a covered decision comment was edited at or after it. A withdrawal or
   a short approval attempt (below) posted after the plan and before the approval is a decision comment
   for this: edited at or after the approval, or with an edit time that cannot be read, it is listed in
@@ -769,6 +773,7 @@ and author, and `approved_at_history` lists all of them. The label reasons (`app
 | `approval-comment-unreadable` | `null` | the newest approval's edit time cannot be read |
 | `approval-comment-edited` | `false` | the newest approval was edited |
 | `closed-after-approval` and the plan and decision edit reasons | as on GitHub | measured from the approval comment's time |
+| `issue-edited-untrusted` | `false` | a title or description edit by someone below Developer is as new as the plan comment, or newer |
 | `build-not-supported` | `false` | everything above passed |
 
 Under a label reason the comments are not judged: `approved_at` and `approved_by` are `null`, and the
@@ -797,7 +802,7 @@ decision comment, and editing it into a withdrawal leaves the approval standing.
 | Edit the approval comment so that it still reads as one | it no longer counts, and no older one does |
 | Remove the label | a pause: a trusted user may put it back, and somebody who may edit labels could by a rename |
 | A newer plan is posted | the old approval names another comment and no longer counts |
-| Approve the same plan again | post the line again. It covers the comments made before it |
+| Approve the same plan again | post the line again. It covers the comments made before it, and does not clear an untrusted edit of the title or description: that needs a new plan |
 
 **What the rule does not stop.** The harness's own account is normally trusted: `issue comment`
 refuses an approval text, but a session that calls `glab` itself, or a GitLab Duo session posting
@@ -806,6 +811,40 @@ can delete a withdrawal, and one who edits a comment and then loses the account 
 All of these could approve anyway. Roles are read at the time of the check, as everywhere in this
 backend; `find-implementation-work.sh --issue` reads them without the role cache. The GitLab behaviour
 behind this rule was read from its schema and source, not measured live.
+
+**Edits of the title and description.** A user below Developer, whose role reads `NONE` here, may be
+able to rewrite a trusted person's issue (not measured live). The backend's `contentEdits` reads each
+change from the issue's system notes, the same read as its comments. A note counts when its text,
+lower-cased, after whitespace and one optional `<p>`, starts `changed title from ` (title), or
+`changed the description`, `marked the checklist item ` or `marked the task ` (description). The
+checklist texts count because GitLab writes no separate note for other text changed in the same edit.
+GraphQL's `lastEditedBy` is not used: it names only the last editor, and not for the title.
+
+- **Which edits count:** those by someone who is not `OWNER`, `MEMBER` or `COLLABORATOR` when the
+  check runs. A trusted person's edit never counts, the harness's own `issue block` included.
+- **Before approval:** `find-planning-work.sh` lists them in `untrusted_edits`, and the planner puts a
+  notice in the plan comment, where the maintainer approves. They block nothing.
+- **After the plan:** one that is as new as the plan comment, or newer (its own second included), reads
+  `issue-edited-untrusted`, before or after the approval. `approval.approved_at` plays no part, so
+  only a new plan clears it. `find-implementation-work.sh` lists every untrusted edit in the entry's
+  `untrusted_edits`, whatever the verdict.
+- **Unreadable:** a note with a time that cannot be read, or a failed notes or member read, fails the
+  verb. `find-implementation-work.sh` then skips the issue in a batch and gives no entry for
+  `--issue`, which the implementer treats as unknown. `find-planning-work.sh` counts a candidate in
+  `counts.fetch_failures`, but one unreadable issue among those needing a first plan fails that whole
+  query (`counts.initial_query_unavailable`).
+
+The limits:
+
+- **None of this was measured live.** The note texts come from GitLab's source at 16.0 and 19.7. A
+  note worded differently would go unseen, which fails open. The live suite's probes E1 to E3 must
+  pass before `gitlab` is added to `BUILD_BACKENDS`.
+- A harmless edit, a fixed typo or a ticked box, voids the plan as much as any other.
+- Roles are read at the time of the check, not of the edit.
+- What happens to the notes of an issue moved or cloned from another project was not looked at.
+- The planner's notice is read just before the comment is posted, so an edit in the seconds between
+  is not in it. The next planning run reports it.
+- On GitHub an edit of an issue's title or body is not detected.
 
 **Change fields.** `change list` and `change view` accept these fifteen and no other (exit 2):
 
@@ -915,8 +954,8 @@ have GitLab-specific code; several callers still name `gh` in what they print.
 
 | Caller | Behaviour |
 |---|---|
-| `find-planning-work.sh` | works; it reports `counts.labels_unproven: true`, so the planner auto-approves nothing, and under `--carry-over` lists an untrusted addition of `plan-approved` in `untrusted_approval_labels`. An approval or a short approval attempt is not revision feedback, and an attempt that approves nothing gets a `warn:` line |
-| `find-implementation-work.sh` | reads the approval from a comment (see "Approving a plan") and adds `uncounted_approvals` and its count. No plan is covered yet: an approval that passes every check ends `build-not-supported` |
+| `find-planning-work.sh` | works; it reports `counts.labels_unproven: true`, so the planner auto-approves nothing, and under `--carry-over` lists an untrusted addition of `plan-approved` in `untrusted_approval_labels`. An approval or a short approval attempt is not revision feedback, and an attempt that approves nothing gets a `warn:` line. It lists untrusted title and description edits in `untrusted_edits`, with `counts.untrusted_edits` and a `warn:` line each |
+| `find-implementation-work.sh` | reads the approval from a comment (see "Approving a plan") and adds `uncounted_approvals` and `untrusted_edits` and their counts. A plan with an untrusted edit of the title or description since it was posted reads `issue-edited-untrusted`. No plan is covered yet: an approval that passes every check ends `build-not-supported` |
 | `harness-status.sh` | works: the issue buckets, with each ready issue whose `covers_plan` is `false` in `waiting_on_human.approvals_not_counted`, with its reason, in place of `ready_to_implement`; a role cache for the run, and the open `claude/*` merge requests with `ci` `passing`, `failing`, `pending` or `none`. Each open merge request costs one read, plus its pipeline list when it has no head pipeline. A merge request that cannot be read (one whose pipelines the user may not view included) fails the whole list: `prs_query_unavailable` and `degraded: true` |
 | `harness-stop.sh` | works through `issue list --direct`; it still requires `gh` on the PATH and reports `stop=unknown`, which halts, without it; its `clear=` line names `gh` |
 | `merge-floor.sh` | exits 2 without `gh` on the PATH; with it, reads the merge request and its checks and holds: `fail=binding` in the harness's mode (it names the implementation script's reason, `build-not-supported` for a good approval), `fail=author` with `--dependabot`. It can never pass |
@@ -972,6 +1011,10 @@ of its own and reads `blockedBy` back. It also runs these probes:
 | A4 | a comment `approve <plan comment url>` reads back byte for byte |
 | A5 | the same with a `/label` line below stores only the approval and adds the label |
 | A6 | on an issue of its own, `find-implementation-work.sh` reads `build-not-supported` for an approval, and `approval-comment-missing` once the comment is deleted |
+| E1 | on an issue of its own, a label change lists no edit, and a raw description change is listed at once with the token user's role |
+| E2 | a raw title change is listed |
+| E3 | a raw change that ticks a checkbox and edits other text is listed as a description change |
+| E4 | the system note of an edit cannot be deleted, and the edit stays listed |
 
 A1 to A6 post their approval comments with raw API calls, because `issue comment` refuses them. A6
 makes the label `plan-approved` when the project has none, and then tries to delete it.
@@ -980,6 +1023,10 @@ makes the label `plan-approved` when the project has none, and then tries to del
 link", post `approve ` and the pasted link, once from the plain text editor and once from the rich
 text editor, and read the stored body back with `issue view`. A stored form that is not the plain
 line is reported as `not-exact`.
+
+**E5 is not scripted and needs a person with a second account:** a Planner or a Reporter edits the
+title and the description of an issue in the page, and `issue view <n> --json contentEdits` must then
+show `NONE` for both. E1 to E3 must pass before `gitlab` is added to `BUILD_BACKENDS`.
 
 B2 and B3 need a person: with `TBF_LIVE_GITLAB_PAGE_EDIT=1` the suite names the issue by its title and
 waits for Enter; without it, or with nothing on standard input, it says they were not run. When the

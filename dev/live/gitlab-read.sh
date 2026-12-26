@@ -46,6 +46,18 @@
 # Another stored form is reported as a near miss by find-implementation-work.sh, and then belongs in
 # the accepted lines.
 #
+# Probes E1 to E4 (#735) have NOT been run either: no result of them is recorded anywhere. They try
+# the system notes that the backend's contentEdits is built from, on an issue of its own, changed
+# with raw calls. E1: a label change lists nothing, and a description change is listed at once, with
+# the role of the token's user. E2: a title change is listed. E3: a change that ticks a checkbox and
+# edits other text is listed as a description change. E4: the system note of an edit cannot be
+# deleted, and the edit stays listed. E1 to E3 must pass before `gitlab` is added to BUILD_BACKENDS
+# in bin/find-implementation-work.sh.
+#
+# E5 is not scripted and has NOT been run: it needs a person with a second account. A Planner or a
+# Reporter edits the title and the description of an issue in the page, and
+# `bash bin/forge.sh issue view <n> --json contentEdits` must then show NONE for both.
+#
 # The merge request pipeline probe prints the head pipeline's kind as one of branch, merge-request,
 # merged-result, none or other; at 42ca009 it printed merge-request. Merged results pipelines are a
 # Premium feature, so a Free instance can only show branch, merge-request or none, and the merged
@@ -640,6 +652,63 @@ approval_gate() {
   gate_reads "$n" approval-comment-missing
 }
 check probe-a6-approval-gate "an approval did not read build-not-supported, or still counted after its comment was deleted: do not merge" approval_gate
+
+# E1 to E4: the record of a title or description change (#735), on an issue of its own, changed with
+# raw calls. E5 needs a person in the page (see the header).
+edits_issue=""
+unseen="an edit would go unnoticed, so do not let GitLab build"
+# edits — contentEdits of that issue, into $work/view.
+edits() {
+  bash "$forge" issue view "$edits_issue" --json contentEdits >"$work/view"
+}
+# count_edits WHAT — how many of the entries last read change WHAT.
+count_edits() {
+  jq -r --arg w "$1" '[.contentEdits[] | select(.what == $w)] | length' "$work/view" | tr -d '\r'
+}
+# put_issue JSON — a raw change of that issue.
+put_issue() {
+  send PUT "projects/$enc/issues/$edits_issue" "$1"
+}
+# A label change is no edit. A description change shows at once, with no wait, with the role of the
+# token's user.
+edit_description() {
+  put_issue "$(jq -n -c --arg l "$label_w" '{add_labels: $l}')" || return 1
+  edits && holds "$work/view" '.contentEdits == []' || return 1
+  put_issue '{"description":"- [ ] a step\n\nchanged text"}' || return 1
+  edits && holds "$work/view" '(.contentEdits | length) == 1 and (.contentEdits[0]
+    | .what == "description" and (.authorAssociation | . == "OWNER" or . == "MEMBER" or . == "COLLABORATOR"))'
+}
+edit_title() {
+  put_issue "$(jq -n -c --arg t "$run_label edits renamed" '{title: $t}')" || return 1
+  edits && [ "$(count_edits title)" = "1" ]
+}
+edit_checklist() {
+  local before
+  edits || return 1
+  before="$(count_edits description)"
+  put_issue '{"description":"- [x] a step\n\nchanged text again"}' || return 1
+  edits && [ "$(count_edits description)" -gt "$before" ]
+}
+# The server refuses to delete the record of an edit.
+edit_kept() {
+  local before id
+  get "projects/$enc/issues/$edits_issue/notes?per_page=100" "$work/notes" || return 1
+  id="$(jq -r '[.[] | select(.system == true and (.body | ascii_downcase | contains("changed the description")))][0].id // empty' "$work/notes" | tr -d '\r')"
+  [ -n "$id" ] && edits || return 1
+  before="$(jq -r '.contentEdits | length' "$work/view" | tr -d '\r')"
+  ! glab api "projects/$enc/issues/$edits_issue/notes/$id" --method DELETE </dev/null >"$work/put" || return 1
+  edits && [ "$(jq -r '.contentEdits | length' "$work/view" | tr -d '\r')" = "$before" ]
+}
+printf -- '- [ ] a step\n\nsome text\n' >"$work/body"
+if created edits "$work/body"; then
+  edits_issue="$new_issue"
+  check probe-e1-description-edit "a label change read as an edit, or a description change was not listed with the token user's role: $unseen" edit_description
+  check probe-e2-title-edit "a title change was not listed: $unseen" edit_title
+  check probe-e3-checklist-edit "a change that ticks a box and edits other text was not listed: $unseen" edit_checklist
+  check probe-e4-note-kept "the record of an edit could be deleted, or was no longer listed" edit_kept
+else
+  failed probes-e "the issue for the edit probes could not be made"
+fi
 
 # B1 to B4: the blocked-by line in an issue body.
 blocked=""
