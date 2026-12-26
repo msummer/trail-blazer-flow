@@ -55,11 +55,28 @@ If in doubt, full auto does not apply: run the normal cycle and report
 
 ## Scope
 
-- `milestone:<title>` is resolved once, after step 0's stop check, with
-  `forge.sh issue list --direct --milestone "<title>" --state open --limit 100 --json number --jq '.[].number'`.
-  `#<n>` tokens are digits only; anything else is not a scope.
-- A failed query, an empty result, or exactly 100 results (possibly truncated) stops the run with
-  a report; release the lock on the way out.
+- `milestone:<title>` is resolved once, after step 0's stop check (on the order route, after the
+  order is consumed), with this one query:
+
+  ```bash
+  forge.sh issue list --direct --milestone "<title>" --state open --limit 100 --json number,labels --jq '.[] | "\(.number) \(if ([.labels[].name] | index("no-plan")) != null then "held" else "in" end)"'
+  ```
+
+  It prints `<n> in` or `<n> held` for each open issue of the milestone. The `in` numbers are the
+  scope. Print both lists straight away.
+- A `held` issue was on hold (`no-plan`) when the scope was resolved. It is out of scope for the
+  whole run, whatever its labels do later: no dispatch, approval, drain, build or merge under the
+  grant, also when it already has a plan, an approval or an open PR.
+- A `milestone:` run stops with a report, releasing the lock on the way out, on any of: a failed
+  query, a line of any other shape, no output, no `in` line (the report lists the held issues), or
+  exactly 100 lines, `in` and `held` together (possibly truncated).
+- Never run the query again in the same run. If the list is no longer in context, stop the run
+  instead of resolving it again.
+- `#<n>` tokens are digits only; anything else is not a scope. The hold rule does not apply to
+  them: a token names its issue on purpose, so a held issue is in scope. Discovery does not list it
+  for planning while it is held; if the hold is removed and a later discovery in this run lists it,
+  it can be planned. A held issue that already has an approved plan or an open PR is built or
+  merged under the same rules as any other in-scope issue.
 - The scope is frozen for the run: issues added later (follow-ups filed during the run included)
   are out, except the one fix-forward issue (see "Fix forward"). Print the resolved list in the
   report.
@@ -129,7 +146,8 @@ policy: a declared "Plan auto-approval policy" or "Merge autonomy policy" still 
 Follow `serial-train.md`'s Stop-check mapping, Phase A, Phase B, Queue policy and Update-branch
 fallback as written, with these differences.
 
-- **(a) Drain.** Phase A drains only PRs whose `claude/<n>-…` head branch has `<n>` in scope.
+- **(a) Drain.** Phase A drains only PRs whose `claude/<n>-…` head branch has `<n>` in scope. An
+  issue left out as held is out of scope, so its open PR is left open.
 - **(b) Waves.** Phase B runs the implementer's step 1 once and keeps only in-scope ready issues,
   in that order. Before the first wave, run `changelog-merge.sh --declared` once from the main
   checkout. On `changelog=declared`, the one repo-relative path on its `file=` line is ignored
@@ -260,7 +278,10 @@ own per-PR check.
 
 ## Report
 
-Step 5's report adds: the scope as typed and as resolved; the grant in effect, named as "Audit"
+Step 5's report adds: the scope as typed and as resolved; for a `milestone:` scope, one line
+`left out, on hold (no-plan) when the run started: #a #b`, or `none` after the colon; for a `#<n>`
+scope, each in-scope issue that no discovery bucket listed and that carries `no-plan` (read with
+`forge.sh issue view <n> --json state,labels`), as "on hold (`no-plan`)"; the grant in effect, named as "Audit"
 says (on the order route that includes the order's url, issuer and creation date, and the
 invocation's scope as typed beside the scope as ordered); each wave (its issues, parallel or
 sequential); the `--declared` result; each update-branch pair, a
@@ -286,7 +307,11 @@ post-merge CI watch), the normal Codex kickback budget, and one report line sayi
   the PR for the human.
 - A later-wave issue's plan was written before the earlier merges (the implementer's drift
   caveat applies).
-- Overlap with an out-of-scope open PR is not checked.
+- Keeping a held issue out is prompt-enforced. The query reads labels only when it is called, and
+  nothing mechanical holds a later stage to what it printed.
+- A held issue with a `plan-proposed` or `plan-approved` label is outside a `milestone:` scope, so
+  its plan can block auto-approval of an in-scope plan that overlaps it.
+- Overlap with an out-of-scope open PR, a held issue's included, is not checked.
 - Approval identity is the session's own account; only the audit comment and the journal tell a
   full-auto approval from a manual one. On the order route the run's account is still the
   owner's, and the order's issuer is a separate bot account.

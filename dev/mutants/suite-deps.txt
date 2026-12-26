@@ -37,7 +37,8 @@ dev/doctor-tests.sh         .claude-plugin/plugin.json
 # bin/forge.sh, and bin/find-planning-work.sh reaches the forge through it, so bin/forge.sh and
 # its backends (bin/forge-*.sh) are inputs too. Part 19 copies and runs bin/full-auto-order.sh
 # beside copies of bin/forge.sh and its GitHub backend. Its Part 20 runs the GitLab backend (claimed
-# by bin/forge-*.sh below) and the opt-in live suite under dev/live/.
+# by bin/forge-*.sh below) and the opt-in live suite under dev/live/. Its Part 20 also reads the
+# full-auto milestone scope query from skills/issue-cycle/references/full-auto.md and runs it.
 dev/planning-tests.sh       bin/find-planning-work.sh
 dev/planning-tests.sh       bin/full-auto-order.sh
 dev/planning-tests.sh       bin/forge.sh
@@ -52,6 +53,7 @@ dev/planning-tests.sh       bin/setup-labels.sh
 dev/planning-tests.sh       bin/governance-paths.sh
 dev/planning-tests.sh       templates/tracker/*
 dev/planning-tests.sh       dev/live/*
+dev/planning-tests.sh       skills/issue-cycle/references/full-auto.md
 
 # cleanup-tests.sh runs bin/cleanup-after-merge.sh, which reaches its stub gh through bin/forge.sh
 # and its GitHub backend.
