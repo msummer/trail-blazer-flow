@@ -666,8 +666,10 @@ generic subagents need:
     in the repository it was issued for. `scope:` is
     `milestone:<title>` (words of letters, digits, `. _ -` separated by single spaces, at most 100
     characters) or `#<n>` tokens separated by single spaces; it must equal the run's scope
-    byte for byte. The controller then launches a headless run whose invocation names both, for
-    example `run the cycle full-auto milestone:v3.9.0 order:812`.
+    byte for byte. A `milestone:` scope leaves out, for the whole run, the issues on hold (`no-plan`)
+    when it is resolved (see [workflow.md](workflow.md)'s "Full auto"). The controller then
+    launches a headless run whose invocation names both, for example
+    `run the cycle full-auto milestone:v3.9.0 order:812`.
 
     What the script checks before a run holds the grant (it stops at the first failure, and
     `full-auto.md` quotes its reason): the section, the order's author (not the run's own login,

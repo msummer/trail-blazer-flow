@@ -16,7 +16,9 @@
 # with the opt-in live suite dev/live/gitlab-read.sh, via Part 20 (a fake `glab` that behaves like
 # the server — see build_fake_glab below; other gl- cases run the discovery scripts,
 # bin/harness-status.sh (the owner of the role cache directory), bin/harness-stop.sh,
-# bin/merge-floor.sh, bin/cleanup-after-merge.sh and bin/tracker-sync.sh end to end on it) — not
+# bin/merge-floor.sh, bin/cleanup-after-merge.sh and bin/tracker-sync.sh end to end on it; the
+# gl-contract-scope cases run the full-auto milestone scope query of
+# skills/issue-cycle/references/full-auto.md on both backends) — not
 # this repo's own gate (that's dev/selfcheck.sh +
 # dev/selfcheck-tests.sh) and not the consumer doctor's harness (dev/doctor-tests.sh). Builds
 # throwaway fixture directories under mktemp, with a stub `gh` on PATH, and runs the REAL script(s)
@@ -19768,6 +19770,8 @@ case_fao_self_authored_plain_user() {
 # GitHub side answers from fixture JSON (build_contract_gh, build_contract_change_gh for the change
 # and CI verbs, build_contract_repo_gh for the label, milestone and protection verbs, and
 # build_contract_write_gh for the write verbs), so they pin the documented contract, not a live gh.
+# The gl-contract-scope cases run the milestone scope query they read from
+# skills/issue-cycle/references/full-auto.md.
 #
 # build_fake_glab DIR — an executable DIR/glab that accepts only
 # `api <path> --method GET [--paginate]` and the one write shape,
@@ -21560,6 +21564,105 @@ case_gl_contract_list() {
   gl_side="$(gl_normal "$gl_side")"
   planning_out="$(gl_normal "$planning_out")"
   gl_same "list"
+}
+
+# gl_scope_hosts DIR — the issues of one milestone for both hosts: reads a GitLab-shaped array on
+# stdin, puts every issue in milestone v3.9.0 and writes DIR/issues.json and, from it,
+# DIR/issue-list.json in GitHub's shape.
+gl_scope_hosts() {
+  local dir="$1"
+  jq -c 'map(.milestone = {title: "v3.9.0"})' > "$dir/issues.json"
+  jq -c 'map({number: .iid, labels: [.labels[] | {name: .}]})' "$dir/issues.json" > "$dir/issue-list.json"
+}
+
+# gl_scope_query DIR — reads the milestone scope query from full-auto.md, so the documented command
+# is what runs, and passes it to gl_contract for milestone v3.9.0. Exactly one line of the file may
+# start with the query's first words, and it may hold no dollar sign and no backtick. The shell's
+# own quoting splits the line.
+gl_scope_query() {
+  local dir="$1" doc="$root/skills/issue-cycle/references/full-auto.md" line
+  line="$(sed -n 's/^ *\(forge\.sh issue list --direct --milestone "<title>" .*\)$/\1/p' "$doc")"
+  case "$line" in
+    ""|*$'\n'*|*'$'*|*'`'*)
+      __ok=0; __why="${__why}full-auto.md holds no single plain scope query: $line\n"
+      return 1 ;;
+  esac
+  line="${line/<title>/v3.9.0}"
+  eval "set -- $line"
+  shift
+  gl_contract "$dir" "$@"
+}
+
+# gl-contract-scope-held — the scope query marks an issue held by the label no-plan alone, in any
+# position among its labels, and in otherwise. The GitLab document also holds a closed issue and an
+# issue of another milestone, which the query must leave out; the GitHub stub filters neither.
+# The second run, after the label is removed, shows only that the query reads labels when it is
+# called. Keeping a held issue out of a run is the run's own rule, which no case here reaches.
+# mutant:740-scope-held-ignored — every issue prints in.
+# mutant:740-scope-held-dropped — a held issue prints no line.
+# mutant:740-scope-first-label — only the first label is read.
+# mutant:740-scope-label-prefix — any label starting no-plan holds.
+# mutant:740-scope-state-all — closed issues are asked for too.
+case_gl_contract_scope_held() {
+  local dir; dir="$(mk_fixture gl-contract-scope-held)"
+  build_fake_glab "$dir"
+  build_contract_gh "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_issue 11 '[]' "$(gl_alice)")" \
+    "$(gl_issue 12 '["no-plan"]' "$(gl_alice)")" \
+    "$(gl_issue 13 '["plan-approved","no-plan"]' "$(gl_alice)")" \
+    "$(gl_issue 14 '["no-plan-x"]' "$(gl_alice)")" | gl_scope_hosts "$dir"
+  gl_set "$dir/issues.json" '. + [ .[0] + {iid: 15, state: "closed"}, .[0] + {iid: 16, milestone: {title: "v4.0.0"}} ]'
+  gl_scope_query "$dir" || return
+  gl_same "scope"
+  [ "$gl_side" = '11 in
+12 held
+13 held
+14 in' ] || { __ok=0; __why="${__why}scope: $gl_side\n"; }
+  gl_set "$dir/issues.json" 'map(if .iid == 12 then .labels = [] else . end)'
+  gl_set "$dir/issue-list.json" 'map(if .number == 12 then .labels = [] else . end)'
+  gl_scope_query "$dir" || return
+  gl_same "hold removed"
+  [ "$gl_side" = '11 in
+12 in
+13 held
+14 in' ] || { __ok=0; __why="${__why}hold removed: $gl_side\n"; }
+}
+
+# gl-contract-scope-all-held — a milestone whose open issues are all held prints held lines and
+# exits 0, so a run can tell it from a milestone with no open issue.
+case_gl_contract_scope_all_held() {
+  local dir; dir="$(mk_fixture gl-contract-scope-all-held)"
+  build_fake_glab "$dir"
+  build_contract_gh "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_issue 21 '["no-plan"]' "$(gl_alice)")" \
+    "$(gl_issue 22 '["no-plan"]' "$(gl_alice)")" | gl_scope_hosts "$dir"
+  gl_scope_query "$dir" || return
+  gl_same "scope"
+  [ "$gl_side" = '21 held
+22 held' ] || { __ok=0; __why="${__why}scope: $gl_side\n"; }
+}
+
+# gl-contract-scope-cut — the query's limit counts held and in lines together: of 101 open issues,
+# most of them held, it prints 100 lines, so the run sees a list that may be cut. GitLab's backend
+# applies the limit. The GitHub stub ignores --limit, so its document holds the first 100 only.
+# mutant:740-scope-limit — a smaller limit cuts the GitLab answer short.
+case_gl_contract_scope_cut() {
+  local dir n expected=""; dir="$(mk_fixture gl-contract-scope-cut)"
+  build_fake_glab "$dir"
+  build_contract_gh "$dir"
+  gl_team "$dir"
+  gl_issue 1 '[]' "$(gl_alice)" \
+    | jq -c '. as $i | [ range(1; 102) as $n | $i + {iid: $n, labels: (if $n <= 90 then ["no-plan"] else [] end)} ]' \
+    | gl_scope_hosts "$dir"
+  gl_set "$dir/issue-list.json" '.[0:100]'
+  gl_scope_query "$dir" || return
+  gl_same "scope"
+  for ((n = 1; n <= 100; n++)); do
+    if [ "$n" -le 90 ]; then expected="$expected$n held"$'\n'; else expected="$expected$n in"$'\n'; fi
+  done
+  [ "$gl_side" = "${expected%$'\n'}" ] || { __ok=0; __why="${__why}scope: $gl_side\n"; }
 }
 
 # gl-contract-view — the same for `issue view`.
@@ -26803,6 +26906,9 @@ cases=(
   "gl-contract-auth|case_gl_contract_auth|#720: auth check: the same exit statuses on both backends"
   "gl-contract-info|case_gl_contract_info|#720: repo info: the same shape on both backends"
   "gl-contract-list|case_gl_contract_list|#720: issue list: the same keys and values on both backends"
+  "gl-contract-scope-held|case_gl_contract_scope_held|#740: the full-auto scope query marks held issues, and reads labels when called"
+  "gl-contract-scope-all-held|case_gl_contract_scope_all_held|#740: the full-auto scope query on a milestone of held issues only"
+  "gl-contract-scope-cut|case_gl_contract_scope_cut|#740: the full-auto scope query's limit counts held and in lines together"
   "gl-contract-view|case_gl_contract_view|#720: issue view: the same keys and values on both backends"
   "gl-contract-authors|case_gl_contract_authors|#720: issue authors: the same lines on both backends"
   "gl-contract-events|case_gl_contract_events|#720: issue label-events: the same lines on both backends"

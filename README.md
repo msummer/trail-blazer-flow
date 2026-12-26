@@ -496,7 +496,9 @@ work), and extra **Governance paths**. See
 To push one milestone or a short list of issues through without turning on standing autonomy, say
 `run v3.6.0 full auto`, or invoke `/trail-blazer-flow:issue-cycle full-auto milestone:v3.6.0` or
 `full-auto #12 #15`. Your typed invocation is a grant for that run and that scope only (a
-controller can order a run too, see "From a controller" below):
+controller can order a run too, see "From a controller" below). A milestone run leaves out the
+issues on hold (`no-plan`) when it starts, even if a hold is removed while it runs; naming an
+issue by number puts it in scope even when it is held:
 
 - **Plans** for the named issues are written in parallel and approved without waiting for you,
   under the same hard floor. Plans that overlap each other, but none outside the scope (a declared
