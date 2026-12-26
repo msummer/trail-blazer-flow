@@ -706,7 +706,7 @@ check-harness.sh
 It lists what the new version needs that your repo is missing. Fix what it flags and you're done.
 
 <details>
-<summary>Per-version migration notes (v1.9.0 → v3.10.0)</summary>
+<summary>Per-version migration notes (v1.9.0 → v3.11.0)</summary>
 
 For older history, see `CHANGELOG.md`'s archive (the "README.md: per-repo migration notes, v1.9.0
 to v2.7.7" subsection).
@@ -863,6 +863,8 @@ back). A broader deny such as `Bash(gh pr:*)` or `Bash(gh:*)` no longer blocks m
 itself after this upgrade, so if you rely on one, add `"Bash(forge.sh change merge:*)"` to
 `permissions.deny`. On Codex, re-run `bin/codex-setup.sh`. Then run `check-harness.sh`: it names
 each missing `forge.sh` entry and prints the forge backend and what chose it.
+
+**v3.10.0 → v3.11.0**: nothing to re-copy.
 
 </details>
 
