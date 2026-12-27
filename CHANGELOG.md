@@ -18,6 +18,8 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #762: CI's mutant driver jobs get higher time limits on ubuntu and macOS, so a full run stays
+  well under them. No consumer step.
 - #763: `push-guard` gives no opinion for a command that as a whole only writes literal text (a `cat` or
   `tee` heredoc with a quoted delimiter, or one quoted `echo`/`printf` literal, to stdout or a text file),
   even when the text spells a push. No consumer step.
