@@ -497,6 +497,17 @@ run_driver() {
   driver_rc=$?
 }
 
+# run_driver_split DIR [ARGS...] — like run_driver, but sets $driver_out from stdout alone and
+# $driver_err from stderr alone.
+driver_err=""
+run_driver_split() {
+  local dir="$1"
+  shift
+  driver_out="$(MUTANT_DRIVER_REGISTRY_DIR="$dir/mutants" bash "$dir/dev/mutant-driver.sh" "$@" 2>"$dir/driver.err")"
+  driver_rc=$?
+  driver_err="$(cat "$dir/driver.err")"
+}
+
 # ---------------------------------------------------------------------------------------------
 __ok=1
 __why=""
@@ -511,6 +522,21 @@ expect_not_out() {
 }
 expect_rc() {
   [ "$driver_rc" -eq "$1" ] || { __ok=0; __why="${__why}rc: expected $1, got $driver_rc\n"; }
+}
+# expect_reg_errors LINE... — $driver_err is exactly the registry-failure header plus each LINE,
+# indented two spaces, in the order given. No LINE at all, or an empty one, is a harness bug.
+expect_reg_errors() {
+  if [ "$#" -eq 0 ]; then
+    needle_required expect_reg_errors ""
+    return 0
+  fi
+  local want="mutant-driver: registry validation failed:" line
+  for line in "$@"; do
+    needle_required expect_reg_errors "$line" || return 0
+    want="$want
+  $line"
+  done
+  [ "$driver_err" = "$want" ] || { __ok=0; __why="${__why}stderr was:\n$driver_err\nexpected:\n$want\n"; }
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -1028,11 +1054,11 @@ EOF
 }
 
 # ---------------------------------------------------------------------------------------------
-# Sixteen registry-validation cases — one per validation rule in dev/mutant-driver.sh's
-# load_registry_file, so every add_err message has a fixture that trips ONLY that rule (never one
-# a different rule would already catch). Each fixture uses a suite that touches a sentinel file
-# (outside the fixture root) so a case can prove no suite ever ran once the registry itself is
-# rejected.
+# Registry-validation cases for dev/mutant-driver.sh's load_registry_file. A rejecting case
+# asserts the whole of stderr, so no other rule's message can stand in for, or hide beside, the one
+# under test; reg-multiline-values, reg-order and reg-all-files break more than one rule on purpose.
+# Each rejecting case below uses a suite that touches a sentinel file (outside the fixture root), so
+# it can prove no suite ever ran once the registry itself was rejected; reg-one-pass does too.
 
 write_sentinel_fixture() {
   local dir="$1" sentinel="$2"
@@ -1056,6 +1082,9 @@ assert_registry_rejected() {
   fi
 }
 
+# mutant:drv-nameshape — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-nameshape. Replaces the name-shape add_err with a no-op, so a name
+# outside the pattern loads.
 case_reg_bad_name() {
   local dir; dir="$(fresh_driver_root reg-bad-name)"
   local sentinel="$tmpbase/sentinel-bad-name"
@@ -1068,12 +1097,14 @@ case_reg_bad_name() {
    "expect_fail":["case-beta"]}
 ]}
 EOF
-  run_driver "$dir" --serial
+  run_driver_split "$dir" --serial
   assert_registry_rejected "$sentinel"
-  expect_out "does not match ^[A-Za-z0-9][A-Za-z0-9-]*\$"
-  expect_not_out "duplicate mutant name"
+  expect_reg_errors "$dir/mutants/reg.json[0]: name '-bad name!' does not match ^[A-Za-z0-9][A-Za-z0-9-]*\$"
 }
 
+# mutant:drv-dupname — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-dupname. Makes the seen-name test never true, so two records of one
+# name both load, in one file or across files (reg-duplicate-across-files).
 case_reg_duplicate_name() {
   local dir; dir="$(fresh_driver_root reg-duplicate-name)"
   local sentinel="$tmpbase/sentinel-dup-name"
@@ -1089,19 +1120,14 @@ case_reg_duplicate_name() {
    "expect_fail":["case-gamma"]}
 ]}
 EOF
-  run_driver "$dir" --serial
+  run_driver_split "$dir" --serial
   assert_registry_rejected "$sentinel"
-  expect_out "duplicate mutant name"
-  expect_not_out "does not match ^[A-Za-z0-9][A-Za-z0-9-]*\$"
+  expect_reg_errors "$dir/mutants/reg.json[1]: duplicate mutant name 'dup-one'"
 }
 
 # These two targets are chosen so they RESOLVE to a file that exists (once the shell/filesystem
-# collapses the leading "//" or the "dev/../dev" hop), so the separate "does not exist" check
-# (driver:205) can never be the one rejecting them — only the absolute-path check (driver:200) or
-# the ".." check (driver:203) can. A target that also fails to exist (e.g. /etc/passwd or
-# ../outside.sh, this suite's own prior fixtures) leaves both cases unable to discriminate their
-# own named check from the exists check: deleting either `add_err` line alone would still be
-# caught by the exists check, so the case would stay green regardless (#359 kickback round 2).
+# collapses the leading "//" or the "dev/../dev" hop), so the separate target-exists check can never
+# be the one rejecting them — only the absolute-path check or the ".." check can.
 #
 # mutant:drv-abs — recorded in dev/mutants/mutant-driver-tests.json; run bash dev/mutant-driver.sh.
 # Widens the driver's own absolute-target case pattern so it never matches, so an absolute target
@@ -1118,10 +1144,9 @@ case_reg_absolute_target() {
    "expect_fail":["case-beta"]}
 ]}
 EOF
-  run_driver "$dir" --serial
+  run_driver_split "$dir" --serial
   assert_registry_rejected "$sentinel"
-  expect_out "must not be absolute"
-  expect_not_out "does not exist"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-abs): target '/dev/fixture-suite.sh' must not be absolute"
 }
 
 # mutant:drv-dotdot — recorded in dev/mutants/mutant-driver-tests.json; run
@@ -1140,22 +1165,17 @@ case_reg_dotdot_target() {
    "expect_fail":["case-beta"]}
 ]}
 EOF
-  run_driver "$dir" --serial
+  run_driver_split "$dir" --serial
   assert_registry_rejected "$sentinel"
-  expect_out "must not contain '..'"
-  expect_not_out "does not exist"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-dotdot): target 'dev/../dev/fixture-suite.sh' must not contain '..'"
 }
 
 # mutant:drv-suiteshape — recorded in dev/mutants/mutant-driver-tests.json; run
-# bash dev/mutant-driver.sh. Disables the driver's own suite-path shape check (the
-# ^dev/....\.sh$ regex) so an out-of-shape suite path that happens to resolve to a real file
-# would wrongly pass registry validation instead of FAILing with "does not match".
+# bash dev/mutant-driver.sh drv-suiteshape. Disables the suite-path shape check, so an out-of-shape
+# suite path that resolves to a real file loads.
 #
-# The suite file this fixture points at MUST exist on disk (a copy of the sentinel-touching
-# suite, placed outside dev/) so only the shape check — never the separate "does not exist"
-# check — can be the one rejecting this record (#359 kickback: a suite path that also fails to
-# exist leaves both checks unable to discriminate, so deleting either add_err line alone would
-# still be caught by the other, and the case would stay green regardless).
+# The suite file this fixture points at MUST exist on disk (a copy of the sentinel-touching suite,
+# placed outside dev/), so only the shape check, never the suite-exists check, can reject it.
 case_reg_bad_suite_path() {
   local dir; dir="$(fresh_driver_root reg-bad-suite-path)"
   local sentinel="$tmpbase/sentinel-bad-suite"
@@ -1177,12 +1197,13 @@ EOF
    "expect_fail":["case-beta"]}
 ]}
 EOF
-  run_driver "$dir" --serial
+  run_driver_split "$dir" --serial
   assert_registry_rejected "$sentinel"
-  expect_out "does not match"
-  expect_not_out "does not exist"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-badsuite): suite 'scripts/fixture-suite.sh' does not match ^dev/[A-Za-z0-9._-]+\\.sh\$"
 }
 
+# mutant:drv-editsempty — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-editsempty. Drops the zero-length clause of the edits check.
 case_reg_empty_edits() {
   local dir; dir="$(fresh_driver_root reg-empty-edits)"
   local sentinel="$tmpbase/sentinel-empty-edits"
@@ -1195,12 +1216,13 @@ case_reg_empty_edits() {
    "expect_fail":["case-beta"]}
 ]}
 EOF
-  run_driver "$dir" --serial
+  run_driver_split "$dir" --serial
   assert_registry_rejected "$sentinel"
-  expect_out "edits must be a non-empty array"
-  expect_not_out "expect_fail must be a non-empty array"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-noedits): edits must be a non-empty array"
 }
 
+# mutant:drv-expectempty — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-expectempty. Drops the zero-length clause of the expect_fail check.
 case_reg_empty_expect_fail() {
   local dir; dir="$(fresh_driver_root reg-empty-expect-fail)"
   local sentinel="$tmpbase/sentinel-empty-expect"
@@ -1213,16 +1235,14 @@ case_reg_empty_expect_fail() {
    "expect_fail":[]}
 ]}
 EOF
-  run_driver "$dir" --serial
+  run_driver_split "$dir" --serial
   assert_registry_rejected "$sentinel"
-  expect_out "expect_fail must be a non-empty array"
-  expect_not_out "edits must be a non-empty array"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-noexpect): expect_fail must be a non-empty array"
 }
 
 # mutant:drv-toplevel — recorded in dev/mutants/mutant-driver-tests.json; run
-# bash dev/mutant-driver.sh. Replaces the driver's own top-level-shape jq predicate with a literal
-# "true" so the guard never trips, so a registry file whose top level isn't {"mutants": [...]}
-# would wrongly pass registry validation instead of FAILing with "top-level shape must be".
+# bash dev/mutant-driver.sh drv-toplevel. Drops the "mutants is an array" clause of the shape test,
+# so a file whose "mutants" is an object is read as a registry.
 case_reg_bad_top_level() {
   local dir; dir="$(fresh_driver_root reg-bad-top-level)"
   local sentinel="$tmpbase/sentinel-bad-top-level"
@@ -1231,15 +1251,13 @@ case_reg_bad_top_level() {
   write_registry "$dir" <<'EOF'
 {"mutants": {}}
 EOF
-  run_driver "$dir" --serial
+  run_driver_split "$dir" --serial
   assert_registry_rejected "$sentinel"
-  expect_out "top-level shape must be"
+  expect_reg_errors "$dir/mutants/reg.json: top-level shape must be {\"mutants\": [...]}"
 }
 
 # mutant:drv-recobj — recorded in dev/mutants/mutant-driver-tests.json; run
-# bash dev/mutant-driver.sh. Widens the driver's own record-is-an-object guard to "if false" so it
-# never trips, so a non-object array element would wrongly pass registry validation instead of
-# FAILing with "record is not an object".
+# bash dev/mutant-driver.sh drv-recobj. Makes the record-is-an-object branch never trip.
 case_reg_record_not_object() {
   local dir; dir="$(fresh_driver_root reg-record-not-object)"
   local sentinel="$tmpbase/sentinel-record-not-object"
@@ -1248,15 +1266,14 @@ case_reg_record_not_object() {
   write_registry "$dir" <<'EOF'
 {"mutants": ["not-an-object"]}
 EOF
-  run_driver "$dir" --serial
+  run_driver_split "$dir" --serial
   assert_registry_rejected "$sentinel"
-  expect_out "record is not an object"
+  expect_reg_errors "$dir/mutants/reg.json[0]: record is not an object"
 }
 
 # mutant:drv-keys — recorded in dev/mutants/mutant-driver-tests.json; run
-# bash dev/mutant-driver.sh. Widens the driver's own exact-keys guard to "if false" so it never
-# trips, so a record carrying an extra key would wrongly pass registry validation instead of
-# FAILing with "must have exactly the keys".
+# bash dev/mutant-driver.sh drv-keys. Makes the exact-keys branch never trip, so a record carrying
+# an extra key loads.
 case_reg_bad_keys() {
   local dir; dir="$(fresh_driver_root reg-bad-keys)"
   local sentinel="$tmpbase/sentinel-bad-keys"
@@ -1270,15 +1287,14 @@ case_reg_bad_keys() {
    "extra":"nope"}
 ]}
 EOF
-  run_driver "$dir" --serial
+  run_driver_split "$dir" --serial
   assert_registry_rejected "$sentinel"
-  expect_out "must have exactly the keys"
+  expect_reg_errors "$dir/mutants/reg.json[0]: record must have exactly the keys name, target, suite, filter, edits, expect_fail"
 }
 
 # mutant:drv-targettype — recorded in dev/mutants/mutant-driver-tests.json; run
-# bash dev/mutant-driver.sh. Widens the driver's own target-missing/not-a-string guard to "if
-# false" so it never trips, so a null target would wrongly pass registry validation instead of
-# FAILing with "target is missing or not a string".
+# bash dev/mutant-driver.sh drv-targettype. Makes the target-missing guard never trip. The fixture
+# holds a JSON null and the string "null"; both are rejected.
 case_reg_target_not_string() {
   local dir; dir="$(fresh_driver_root reg-target-not-string)"
   local sentinel="$tmpbase/sentinel-target-not-string"
@@ -1288,19 +1304,21 @@ case_reg_target_not_string() {
 {"mutants":[
   {"name":"m-targetnull","target":null,"suite":"dev/fixture-suite.sh","filter":"",
    "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]},
+  {"name":"m-targettext","target":"null","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
    "expect_fail":["case-beta"]}
 ]}
 EOF
-  run_driver "$dir" --serial
+  run_driver_split "$dir" --serial
   assert_registry_rejected "$sentinel"
-  expect_out "target is missing or not a string"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-targetnull): target is missing or not a string" \
+    "$dir/mutants/reg.json[1] (m-targettext): target is missing or not a string"
 }
 
 # mutant:drv-targetexists — recorded in dev/mutants/mutant-driver-tests.json; run
-# bash dev/mutant-driver.sh. Replaces the driver's own target-exists guard's "[ -f ... ] ||" with
-# "true ||" so it never trips, so a repo-relative target that does not exist would wrongly pass
-# registry validation instead of FAILing with "does not exist". This target is neither absolute
-# nor ".."-carrying, so only the exists check (driver:205) can be the one rejecting it.
+# bash dev/mutant-driver.sh drv-targetexists. Makes the target-exists guard never trip. This target
+# is neither absolute nor ".."-carrying, so only the exists check can reject it.
 case_reg_missing_target() {
   local dir; dir="$(fresh_driver_root reg-missing-target)"
   local sentinel="$tmpbase/sentinel-missing-target"
@@ -1313,9 +1331,9 @@ case_reg_missing_target() {
    "expect_fail":["case-beta"]}
 ]}
 EOF
-  run_driver "$dir" --serial
+  run_driver_split "$dir" --serial
   assert_registry_rejected "$sentinel"
-  expect_out "does not exist"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-missingtarget): target 'dev/does-not-exist.sh' does not exist"
 }
 
 # mutant:drv-suiteexists — recorded in dev/mutants/mutant-driver-tests.json; run
@@ -1334,15 +1352,14 @@ case_reg_suite_missing() {
    "expect_fail":["case-beta"]}
 ]}
 EOF
-  run_driver "$dir" --serial
+  run_driver_split "$dir" --serial
   assert_registry_rejected "$sentinel"
-  expect_out "suite 'dev/does-not-exist-suite.sh' does not exist"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-suitemissing): suite 'dev/does-not-exist-suite.sh' does not exist"
 }
 
 # mutant:drv-filtertype — recorded in dev/mutants/mutant-driver-tests.json; run
-# bash dev/mutant-driver.sh. Widens the driver's own filter-is-a-string guard to "if false" so it
-# never trips, so a numeric filter would wrongly pass registry validation instead of FAILing with
-# "filter must be a string".
+# bash dev/mutant-driver.sh drv-filtertype. Makes the filter-is-a-string test never trip, so a
+# numeric filter loads.
 case_reg_bad_filter_type() {
   local dir; dir="$(fresh_driver_root reg-bad-filter-type)"
   local sentinel="$tmpbase/sentinel-bad-filter-type"
@@ -1355,15 +1372,14 @@ case_reg_bad_filter_type() {
    "expect_fail":["case-beta"]}
 ]}
 EOF
-  run_driver "$dir" --serial
+  run_driver_split "$dir" --serial
   assert_registry_rejected "$sentinel"
-  expect_out "filter must be a string"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-filtertype): filter must be a string"
 }
 
-# mutant:drv-fromtype — recorded in dev/mutants/mutant-driver-tests.json; run
-# bash dev/mutant-driver.sh. Widens the driver's own from-is-a-non-empty-string guard to "if false"
-# so it never trips, so an empty "from" would wrongly pass registry validation instead of FAILing
-# with "must be a non-empty string".
+# mutant:drv-fromempty — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-fromempty. Drops the empty-string clause of the "from" check, so an
+# empty "from" loads.
 case_reg_empty_from() {
   local dir; dir="$(fresh_driver_root reg-empty-from)"
   local sentinel="$tmpbase/sentinel-empty-from"
@@ -1376,15 +1392,15 @@ case_reg_empty_from() {
    "expect_fail":["case-beta"]}
 ]}
 EOF
-  run_driver "$dir" --serial
+  run_driver_split "$dir" --serial
   assert_registry_rejected "$sentinel"
-  expect_out "must be a non-empty string"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-emptyfrom): edits[0].from must be a non-empty string"
 }
 
 # mutant:drv-fromto — recorded in dev/mutants/mutant-driver-tests.json; run
-# bash dev/mutant-driver.sh. Widens the driver's own from-differs-from-to guard to "elif false" so
-# it never trips, so an edit whose "from" equals its "to" would wrongly pass registry validation
-# instead of FAILing with "must differ from".
+# bash dev/mutant-driver.sh drv-fromto. Makes the from-equals-to test never true. The edits are
+# identical strings, the string "5" against the number 5, and a pair differing only by a trailing
+# newline, once on each side.
 case_reg_from_equals_to() {
   local dir; dir="$(fresh_driver_root reg-from-equals-to)"
   local sentinel="$tmpbase/sentinel-from-equals-to"
@@ -1393,13 +1409,421 @@ case_reg_from_equals_to() {
   write_registry "$dir" <<'EOF'
 {"mutants":[
   {"name":"m-fromequalsto","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
-   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"on\""}],
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"on\""},
+            {"from":"5","to":5},
+            {"from":"TAG_BETA\n","to":"TAG_BETA"},
+            {"from":"TAG_GAMMA","to":"TAG_GAMMA\n"}],
+   "expect_fail":["case-beta"]}
+]}
+EOF
+  run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-fromequalsto): edits[0].from must differ from edits[0].to" \
+    "$dir/mutants/reg.json[0] (m-fromequalsto): edits[1].from must differ from edits[1].to" \
+    "$dir/mutants/reg.json[0] (m-fromequalsto): edits[2].from must differ from edits[2].to" \
+    "$dir/mutants/reg.json[0] (m-fromequalsto): edits[3].from must differ from edits[3].to"
+}
+
+# mutant:drv-namewhole — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-namewhole. Matches the name a line at a time, so a two-line name is
+# no longer refused for its shape.
+# mutant:drv-decode — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-decode. Skips undoing enc, so the messages show the encoded values
+# (a doubled backslash, "\n" for a newline) and a filter holding a backslash reaches the suite
+# doubled (reg-accept-values).
+case_reg_multiline_values() {
+  local dir; dir="$(fresh_driver_root reg-multiline-values)"
+  local sentinel="$tmpbase/sentinel-reg-multiline-values"
+  rm -f "$sentinel"
+  write_sentinel_fixture "$dir" "$sentinel"
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":"m-a\nm-b","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]},
+  {"name":"m-a\\b","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]},
+  {"name":"m-suite2","target":"lib.sh","suite":"dev/fixture-suite.sh\nx","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]}
+]}
+EOF
+  local nl=$'\n'
+  run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/reg.json[0]: name 'm-a${nl}m-b' does not match ^[A-Za-z0-9][A-Za-z0-9-]*\$" \
+    "$dir/mutants/reg.json[1]: name 'm-a\\b' does not match ^[A-Za-z0-9][A-Za-z0-9-]*\$" \
+    "$dir/mutants/reg.json[2] (m-suite2): suite 'dev/fixture-suite.sh${nl}x' does not match ^dev/[A-Za-z0-9._-]+\\.sh\$"
+}
+
+# The second file read repeats a name the first one holds; the message names the later file.
+case_reg_duplicate_across_files() {
+  local dir; dir="$(fresh_driver_root reg-duplicate-across-files)"
+  local sentinel="$tmpbase/sentinel-reg-duplicate-across-files"
+  rm -f "$sentinel"
+  write_sentinel_fixture "$dir" "$sentinel"
+  write_named_registry "$dir" "a.json" <<'EOF'
+{"mutants":[
+  {"name":"dup-two","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]}
+]}
+EOF
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":"dup-two","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]}
+]}
+EOF
+  run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/reg.json[0]: duplicate mutant name 'dup-two'"
+}
+
+# mutant:drv-targetempty — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-targetempty. Drops the empty-target clause, so an empty target is
+# reported as a file that does not exist instead.
+case_reg_empty_target() {
+  local dir; dir="$(fresh_driver_root reg-empty-target)"
+  local sentinel="$tmpbase/sentinel-reg-empty-target"
+  rm -f "$sentinel"
+  write_sentinel_fixture "$dir" "$sentinel"
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":"m-emptytarget","target":"","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]}
+]}
+EOF
+  run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-emptytarget): target is missing or not a string"
+}
+
+# mutant:drv-keysmissing — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-keysmissing. Rejects only surplus keys, so a record missing
+# "filter" passes the keys test.
+case_reg_missing_key() {
+  local dir; dir="$(fresh_driver_root reg-missing-key)"
+  local sentinel="$tmpbase/sentinel-reg-missing-key"
+  rm -f "$sentinel"
+  write_sentinel_fixture "$dir" "$sentinel"
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":"m-nofilter","target":"lib.sh","suite":"dev/fixture-suite.sh",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]}
+]}
+EOF
+  run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/reg.json[0]: record must have exactly the keys name, target, suite, filter, edits, expect_fail"
+}
+
+# mutant:drv-onedoc — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-onedoc. Accepts any number of JSON documents, so the first one of
+# two is loaded and the rest are dropped.
+case_reg_two_documents() {
+  local dir; dir="$(fresh_driver_root reg-two-documents)"
+  local sentinel="$tmpbase/sentinel-reg-two-documents"
+  rm -f "$sentinel"
+  write_sentinel_fixture "$dir" "$sentinel"
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":"m-first","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]}
+]}
+{"mutants":[
+  {"name":"m-second","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]}
+]}
+EOF
+  run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/reg.json: top-level shape must be {\"mutants\": [...]}"
+}
+
+# mutant:drv-emptyout — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-emptyout. Drops the no-output clause of the shape check, so a file
+# jq cannot parse is reported as a read that stopped early instead.
+case_reg_unparsable() {
+  local dir; dir="$(fresh_driver_root reg-unparsable)"
+  local sentinel="$tmpbase/sentinel-reg-unparsable"
+  rm -f "$sentinel"
+  write_sentinel_fixture "$dir" "$sentinel"
+  write_registry "$dir" <<'EOF'
+{"mutants": [
+EOF
+  run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/reg.json: top-level shape must be {\"mutants\": [...]}"
+}
+
+# mutant:drv-editstype — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-editstype. Drops the is-an-array clause of the edits check.
+case_reg_edits_not_array() {
+  local dir; dir="$(fresh_driver_root reg-edits-not-array)"
+  local sentinel="$tmpbase/sentinel-reg-edits-not-array"
+  rm -f "$sentinel"
+  write_sentinel_fixture "$dir" "$sentinel"
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":"m-editsobject","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""},
+   "expect_fail":["case-beta"]}
+]}
+EOF
+  run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-editsobject): edits must be a non-empty array"
+}
+
+# mutant:drv-expecttype — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-expecttype. Drops the is-an-array clause of the expect_fail check.
+case_reg_expect_not_array() {
+  local dir; dir="$(fresh_driver_root reg-expect-not-array)"
+  local sentinel="$tmpbase/sentinel-reg-expect-not-array"
+  rm -f "$sentinel"
+  write_sentinel_fixture "$dir" "$sentinel"
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":"m-expectstring","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":"case-beta"}
+]}
+EOF
+  run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-expectstring): expect_fail must be a non-empty array"
+}
+
+# mutant:drv-fromtype — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-fromtype. Drops the is-a-string clause of the "from" check.
+# mutant:drv-editobj — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-editobj. Drops the non-object-edit guard, so the string element
+# makes jq stop before the record's problem tokens.
+case_reg_from_not_string() {
+  local dir; dir="$(fresh_driver_root reg-from-not-string)"
+  local sentinel="$tmpbase/sentinel-reg-from-not-string"
+  rm -f "$sentinel"
+  write_sentinel_fixture "$dir" "$sentinel"
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":"m-fromshape","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":5,"to":"x"},{"from":null,"to":"x"},{"from":false,"to":"x"},{"to":"x"},"str"],
+   "expect_fail":["case-beta"]}
+]}
+EOF
+  run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-fromshape): edits[0].from must be a non-empty string" \
+    "$dir/mutants/reg.json[0] (m-fromshape): edits[1].from must be a non-empty string" \
+    "$dir/mutants/reg.json[0] (m-fromshape): edits[2].from must be a non-empty string" \
+    "$dir/mutants/reg.json[0] (m-fromshape): edits[3].from must be a non-empty string" \
+    "$dir/mutants/reg.json[0] (m-fromshape): edits[4].from must be a non-empty string"
+}
+
+# mutant:drv-fromchomp — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-fromchomp. Tests "from" for emptiness without stripping its trailing
+# newlines, so a newline-only "from" loads.
+# mutant:drv-chompnul — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-chompnul. Stops chomp dropping NUL characters, so a "from" holding
+# only a NUL (the second edit) is no longer refused.
+case_reg_newline_from() {
+  local dir; dir="$(fresh_driver_root reg-newline-from)"
+  local sentinel="$tmpbase/sentinel-reg-newline-from"
+  rm -f "$sentinel"
+  write_sentinel_fixture "$dir" "$sentinel"
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":"m-newlinefrom","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"\n\n","to":"x"},{"from":"\u0000","to":"x"}],
+   "expect_fail":["case-beta"]}
+]}
+EOF
+  run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/reg.json[0] (m-newlinefrom): edits[0].from must be a non-empty string" \
+    "$dir/mutants/reg.json[0] (m-newlinefrom): edits[1].from must be a non-empty string"
+}
+
+# A non-object, a record with the wrong keys, then one record breaking every other rule it can at
+# once: the messages come out in the order the checks run, each under its own record index.
+case_reg_order() {
+  local dir; dir="$(fresh_driver_root reg-order)"
+  local sentinel="$tmpbase/sentinel-reg-order"
+  rm -f "$sentinel"
+  write_sentinel_fixture "$dir" "$sentinel"
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  "not-an-object",
+  {"name":"m-keys"},
+  {"name":"bad name","target":"/no/../such","suite":"bad-suite","filter":5,
+   "edits":[{"from":"","to":"x"},{"from":"a","to":"a"}],
+   "expect_fail":[]}
+]}
+EOF
+  run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/reg.json[0]: record is not an object" \
+    "$dir/mutants/reg.json[1]: record must have exactly the keys name, target, suite, filter, edits, expect_fail" \
+    "$dir/mutants/reg.json[2]: name 'bad name' does not match ^[A-Za-z0-9][A-Za-z0-9-]*\$" \
+    "$dir/mutants/reg.json[2] (bad name): target '/no/../such' must not be absolute" \
+    "$dir/mutants/reg.json[2] (bad name): target '/no/../such' must not contain '..'" \
+    "$dir/mutants/reg.json[2] (bad name): target '/no/../such' does not exist" \
+    "$dir/mutants/reg.json[2] (bad name): suite 'bad-suite' does not match ^dev/[A-Za-z0-9._-]+\\.sh\$" \
+    "$dir/mutants/reg.json[2] (bad name): filter must be a string" \
+    "$dir/mutants/reg.json[2] (bad name): edits[0].from must be a non-empty string" \
+    "$dir/mutants/reg.json[2] (bad name): edits[1].from must differ from edits[1].to" \
+    "$dir/mutants/reg.json[2] (bad name): expect_fail must be a non-empty array"
+}
+
+# Three bad registry files: every file's errors are listed, in file order, and a file that fails
+# the shape test does not stop the later ones.
+case_reg_all_files() {
+  local dir; dir="$(fresh_driver_root reg-all-files)"
+  local sentinel="$tmpbase/sentinel-reg-all-files"
+  rm -f "$sentinel"
+  write_sentinel_fixture "$dir" "$sentinel"
+  write_named_registry "$dir" "a.json" <<'EOF'
+[]
+EOF
+  write_named_registry "$dir" "b.json" <<'EOF'
+{"mutants":[
+  {"name":"bad name","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]}
+]}
+EOF
+  write_registry "$dir" <<'EOF'
+{"mutants": ["not-an-object"]}
+EOF
+  run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/a.json: top-level shape must be {\"mutants\": [...]}" \
+    "$dir/mutants/b.json[0]: name 'bad name' does not match ^[A-Za-z0-9][A-Za-z0-9-]*\$" \
+    "$dir/mutants/reg.json[0]: record is not an object"
+}
+
+# A stub jq runs the real one, then for reg.json drops the last output line or, on the second run,
+# keeps only the first, and exits non-zero. Each must be one "stopped" error: no shorter registry
+# loads, and the fields of a cut record are never checked.
+# mutant:drv-truncated — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-truncated. Drops the end-line check.
+case_reg_jq_stops_early() {
+  local dir; dir="$(fresh_driver_root reg-jq-stops-early)"
+  local sentinel="$tmpbase/sentinel-reg-jq-stops-early"
+  rm -f "$sentinel"
+  write_sentinel_fixture "$dir" "$sentinel"
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":"m-one","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]},
+  {"name":"m-two","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]}
+]}
+EOF
+  local real_jq; real_jq="$(command -v jq)"
+  mkdir -p "$dir/stub"
+  cat > "$dir/stub/jq" <<EOF
+#!/usr/bin/env bash
+for last; do :; done
+case "\$last" in
+  */reg.json)
+    if [ -e "$dir/first-line-only" ]; then "$real_jq" "\$@" | sed -n '1p'; else "$real_jq" "\$@" | sed '\$d'; fi
+    exit 5 ;;
+esac
+exec "$real_jq" "\$@"
+EOF
+  chmod +x "$dir/stub/jq"
+  PATH="$dir/stub:$PATH" run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/reg.json: registry read stopped before the last record"
+  : > "$dir/first-line-only"
+  PATH="$dir/stub:$PATH" run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/reg.json: registry read stopped before the last record"
+}
+
+# mutant:drv-onepass — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-onepass. Adds a second jq call per registry file.
+case_reg_one_pass() {
+  local dir; dir="$(fresh_driver_root reg-one-pass)"
+  local sentinel="$tmpbase/sentinel-reg-one-pass"
+  rm -f "$sentinel"
+  write_sentinel_fixture "$dir" "$sentinel"
+  write_named_registry "$dir" "b.json" <<'EOF'
+{"mutants":[
+  {"name":"m-one","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]},
+  {"name":"m-two","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]}
+]}
+EOF
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":"m-three","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]},
+  "not-an-object"
+]}
+EOF
+  local real_jq; real_jq="$(command -v jq)"
+  mkdir -p "$dir/stub"
+  cat > "$dir/stub/jq" <<EOF
+#!/usr/bin/env bash
+echo call >> "$dir/jq-calls"
+exec "$real_jq" "\$@"
+EOF
+  chmod +x "$dir/stub/jq"
+  PATH="$dir/stub:$PATH" run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  local calls; calls="$(grep -c call "$dir/jq-calls")"
+  [ "$calls" = "2" ] || { __ok=0; __why="${__why}jq ran $calls times for two registry files, expected 2\n"; }
+}
+
+# Values the loader accepts: a number as name, trailing newlines on name, target, suite and filter,
+# a filter holding a backslash, "from" and "to" that both end in a newline, and the string "null" as
+# "from" with no "to".
+# mutant:drv-tonull — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-tonull. Compares a missing "to" as the text "null", so the last
+# record is refused.
+case_reg_accept_values() {
+  local dir; dir="$(fresh_driver_root reg-accept-values)"
+  write_generic_fixture "$dir"
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":7,"target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]},
+  {"name":"m-nl\n","target":"lib.sh\n","suite":"dev/fixture-suite.sh\n","filter":"\n",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]},
+  {"name":"m-slash","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"x\\y",
+   "edits":[{"from":"TAG_BETA=\"on\"","to":"TAG_BETA=\"off\""}],
+   "expect_fail":["case-beta"]},
+  {"name":"m-ends","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_BETA=\"on\"\n","to":"TAG_BETA=\"off\"\n"}],
+   "expect_fail":["case-beta"]},
+  {"name":"m-null","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"null"}],
    "expect_fail":["case-beta"]}
 ]}
 EOF
   run_driver "$dir" --serial
-  assert_registry_rejected "$sentinel"
-  expect_out "must differ from"
+  expect_out "PASS 7 3 case-beta"
+  expect_out "PASS m-nl 3 case-beta"
+  expect_out 'PASS baseline:dev/fixture-suite.sh:x\y 0 -'
+  expect_out "PASS m-ends 3 case-beta"
+  expect_out " m-null "
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -1869,13 +2293,25 @@ case_empty_needle_guard() {
   fi
   saved_why="$saved_why$__why"
   __ok=1; __why=""
+  expect_reg_errors ""
+  if [ "$__ok" -ne 0 ]; then
+    saved_ok=0
+  fi
+  saved_why="$saved_why$__why"
+  __ok=1; __why=""
+  expect_reg_errors
+  if [ "$__ok" -ne 0 ]; then
+    saved_ok=0
+  fi
+  saved_why="$saved_why$__why"
+  __ok=1; __why=""
   if [ "$saved_ok" -eq 0 ]; then
     __ok=0
     __why="empty-needle guard never fired\n"
   else
     case "$saved_why" in
-      *"expect_out: empty needle"*"expect_not_out: empty needle"*) : ;;
-      *) __ok=0; __why="empty-needle guard did not name both helpers: '$saved_why'\n" ;;
+      *"expect_out: empty needle"*"expect_not_out: empty needle"*"expect_reg_errors: empty needle"*"expect_reg_errors: empty needle"*) : ;;
+      *) __ok=0; __why="empty-needle guard did not name every helper call: '$saved_why'\n" ;;
     esac
   fi
 }
@@ -1926,12 +2362,12 @@ driver_baseline_count() {
 # mutant:drv-shard-group — recorded in dev/mutants/mutant-driver-tests.json; run
 # bash dev/mutant-driver.sh shard-. Never matches a record to an existing unit, so every record is
 # its own unit and group 1's three records land apart: at three and six shards the baseline count
-# is one more than expected, and six shards leave no shard empty. shard-balance's exact membership
-# fails too.
+# is one more than expected, and six shards leave no shard empty. The exact membership that
+# shard-balance and shard-interleaved assert fails too.
 # mutant:drv-shard-cap — recorded in dev/mutants/mutant-driver-tests.json; run
 # bash dev/mutant-driver.sh shard-. Deletes the driver's own unit cap, so group 1 stays whole: at
-# two, three and six shards its baseline runs once instead of twice, and shard-balance's exact
-# membership fails too.
+# two, three and six shards its baseline runs once instead of twice, and the exact membership that
+# shard-balance and shard-interleaved assert fails too.
 case_shard_partition() {
   local dir; dir="$(fresh_driver_root shard-partition)"
   write_shard_fixture "$dir"
@@ -1969,6 +2405,10 @@ case_shard_partition() {
 # bash dev/mutant-driver.sh shard-. Replaces the driver's least-loaded unit pick with a
 # round-robin over units: the units then alternate shards whatever each shard already holds, so
 # m-s1 lands in shard 2 instead of shard 1, and m-b1 and m-c1 in shard 1.
+# mutant:drv-shard-keysuite — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-shard-keysuite. Leaves the suite out of the group key, so m-s1 joins
+# the unit m-a3 opened on another suite (shard-after-selection, whose two records share a filter,
+# fails too).
 case_shard_balance() {
   local dir; dir="$(fresh_driver_root shard-balance)"
   write_shard_fixture "$dir"
@@ -1980,6 +2420,33 @@ case_shard_balance() {
   expect_rc 0
   expect_out "== mutant-driver: shard 2/2: 3 of 6 records =="
   [ "$(driver_mutant_names | tr '\n' ' ')" = "m-a3 m-b1 m-c1 " ] || { __ok=0; __why="${__why}shard 2/2 members are not exactly m-a3 m-b1 m-c1\n"; }
+}
+
+# Two (suite, filter) pairs on one suite, interleaved, one of them filling more than two units: a
+# record must join its own pair's newest unit. Asserts names and shard lines only, never verdicts.
+# mutant:drv-shard-newest — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-shard-newest. Remembers only a pair's first unit, so once that is
+# full every later record of the pair opens a unit of its own.
+# mutant:drv-shard-keyfilter — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-shard-keyfilter. Leaves the filter out of the group key, so the two
+# pairs are cut into units together.
+case_shard_interleaved() {
+  local dir; dir="$(fresh_driver_root shard-interleaved)"
+  write_generic_fixture "$dir"
+  local name filt sep="" records=""
+  for name in m-x1 m-y1 m-x2 m-x3 m-y2 m-x4 m-x5; do
+    filt=""
+    case "$name" in m-y*) filt="case-beta" ;; esac
+    records="$records$sep{\"name\":\"$name\",\"target\":\"lib.sh\",\"suite\":\"dev/fixture-suite.sh\",\"filter\":\"$filt\",\"edits\":[{\"from\":\"TAG_BETA=\\\"on\\\"\",\"to\":\"TAG_BETA=\\\"off\\\"\"}],\"expect_fail\":[\"case-beta\"]}"
+    sep=","
+  done
+  write_registry "$dir" <<<"{\"mutants\":[$records]}"
+  run_driver "$dir" --serial --shard 1/2
+  expect_out "== mutant-driver: shard 1/2: 4 of 7 records =="
+  [ "$(driver_mutant_names | tr '\n' ' ')" = "m-x1 m-x2 m-x3 m-x4 " ] || { __ok=0; __why="${__why}shard 1/2 members are not exactly m-x1 to m-x4\n"; }
+  run_driver "$dir" --serial --shard 2/2
+  expect_out "== mutant-driver: shard 2/2: 3 of 7 records =="
+  [ "$(driver_mutant_names | tr '\n' ' ')" = "m-x5 m-y1 m-y2 " ] || { __ok=0; __why="${__why}shard 2/2 members are not exactly m-x5 m-y1 m-y2\n"; }
 }
 
 # mutant:drv-shard-range — recorded in dev/mutants/mutant-driver-tests.json; run
@@ -2221,22 +2688,37 @@ cases=(
   "suite-no-summary|case_suite_no_summary|a suite run with no '== summary: ...' footer: FAIL reason no-summary (kills drv-total)"
   "suite-forge-env|case_suite_forge_env|a suite run through the driver sees HARNESS_FORGE=github even when the driver's own environment leaves it unset (kills drv-forge)"
   "total-mismatch|case_total_mismatch|a suite footer whose own pass+fail disagrees with its case-line count: FAIL reason total-mismatch"
-  "reg-bad-name|case_reg_bad_name|a name violating ^[A-Za-z0-9][A-Za-z0-9-]*\$: exit 2, no suite ever ran"
-  "reg-duplicate-name|case_reg_duplicate_name|two records sharing one name: exit 2, no suite ever ran"
-  "reg-absolute-target|case_reg_absolute_target|an absolute target path: exit 2, no suite ever ran"
-  "reg-dotdot-target|case_reg_dotdot_target|a target path containing '..': exit 2, no suite ever ran"
+  "reg-bad-name|case_reg_bad_name|a name violating ^[A-Za-z0-9][A-Za-z0-9-]*\$: exit 2, no suite ever ran (kills drv-nameshape)"
+  "reg-duplicate-name|case_reg_duplicate_name|two records sharing one name: exit 2, no suite ever ran (kills drv-dupname)"
+  "reg-absolute-target|case_reg_absolute_target|an absolute target path: exit 2, no suite ever ran (kills drv-abs)"
+  "reg-dotdot-target|case_reg_dotdot_target|a target path containing '..': exit 2, no suite ever ran (kills drv-dotdot)"
   "reg-bad-suite-path|case_reg_bad_suite_path|a suite path outside dev/ that resolves to a real file: exit 2, no suite ever ran (kills drv-suiteshape)"
-  "reg-empty-edits|case_reg_empty_edits|an empty edits array: exit 2, no suite ever ran"
-  "reg-empty-expect-fail|case_reg_empty_expect_fail|an empty expect_fail array: exit 2, no suite ever ran"
+  "reg-empty-edits|case_reg_empty_edits|an empty edits array: exit 2, no suite ever ran (kills drv-editsempty)"
+  "reg-empty-expect-fail|case_reg_empty_expect_fail|an empty expect_fail array: exit 2, no suite ever ran (kills drv-expectempty)"
   "reg-bad-top-level|case_reg_bad_top_level|a top level that isn't {\"mutants\": [...]}: exit 2, no suite ever ran (kills drv-toplevel)"
   "reg-record-not-object|case_reg_record_not_object|a mutants[] element that isn't an object: exit 2, no suite ever ran (kills drv-recobj)"
   "reg-bad-keys|case_reg_bad_keys|a record with an extra key: exit 2, no suite ever ran (kills drv-keys)"
-  "reg-target-not-string|case_reg_target_not_string|a null target: exit 2, no suite ever ran (kills drv-targettype)"
+  "reg-target-not-string|case_reg_target_not_string|a null target, JSON or text: exit 2, no suite ever ran (kills drv-targettype)"
   "reg-missing-target|case_reg_missing_target|a repo-relative, non-absolute, '..'-free target that does not exist: exit 2, no suite ever ran (kills drv-targetexists)"
   "reg-suite-missing|case_reg_suite_missing|a suite path matching the dev/....sh shape that names no real file: exit 2, no suite ever ran (kills drv-suiteexists)"
   "reg-bad-filter-type|case_reg_bad_filter_type|a numeric filter: exit 2, no suite ever ran (kills drv-filtertype)"
-  "reg-empty-from|case_reg_empty_from|an edit with an empty 'from': exit 2, no suite ever ran (kills drv-fromtype)"
-  "reg-from-equals-to|case_reg_from_equals_to|an edit whose 'from' equals its 'to': exit 2, no suite ever ran (kills drv-fromto)"
+  "reg-empty-from|case_reg_empty_from|an edit with an empty 'from': exit 2, no suite ever ran (kills drv-fromempty)"
+  "reg-from-equals-to|case_reg_from_equals_to|edits whose 'from' equals 'to' as compared: exit 2, no suite ever ran (kills drv-fromto)"
+  "reg-multiline-values|case_reg_multiline_values|a two-line name, a name holding a backslash and a two-line suite: the whole value must match, and each message shows the value as written (kills drv-namewhole, drv-decode)"
+  "reg-duplicate-across-files|case_reg_duplicate_across_files|one name in two registry files: exit 2, no suite ever ran (kills drv-dupname)"
+  "reg-empty-target|case_reg_empty_target|an empty target: exit 2, no suite ever ran (kills drv-targetempty)"
+  "reg-missing-key|case_reg_missing_key|a record missing a key: exit 2, no suite ever ran (kills drv-keysmissing)"
+  "reg-two-documents|case_reg_two_documents|a file holding two JSON documents: exit 2, no suite ever ran (kills drv-onedoc)"
+  "reg-unparsable|case_reg_unparsable|a file jq cannot parse: exit 2, no suite ever ran (kills drv-emptyout)"
+  "reg-edits-not-array|case_reg_edits_not_array|edits as an object: exit 2, no suite ever ran (kills drv-editstype)"
+  "reg-expect-not-array|case_reg_expect_not_array|expect_fail as a string: exit 2, no suite ever ran (kills drv-expecttype)"
+  "reg-from-not-string|case_reg_from_not_string|a number, null, false or missing 'from', and an edit that is not an object: exit 2, no suite ever ran (kills drv-fromtype, drv-editobj)"
+  "reg-newline-from|case_reg_newline_from|a 'from' of only newlines, or only a NUL, counts as empty: exit 2, no suite ever ran (kills drv-fromchomp, drv-chompnul)"
+  "reg-order|case_reg_order|records breaking several rules report every message in check order; a non-object or wrong-keys record stops only itself"
+  "reg-all-files|case_reg_all_files|errors from several registry files are all listed, in file order"
+  "reg-jq-stops-early|case_reg_jq_stops_early|a jq run whose output ends early: one 'read stopped' error, exit 2, never a shorter registry (kills drv-truncated)"
+  "reg-one-pass|case_reg_one_pass|jq runs once per registry file (kills drv-onepass)"
+  "reg-accept-values|case_reg_accept_values|accepted values: a number as name, trailing newlines, a backslash in a filter, newline-ending 'from' and 'to', and the text 'null' as 'from' with no 'to' (kills drv-tonull)"
   "sel-target|case_sel_target|a changed path equal to a record's own target selects it (kills drv-sel-target)"
   "sel-suite|case_sel_suite|a changed path equal to a record's own suite selects it (kills drv-sel-suite)"
   "sel-registry|case_sel_registry|a changed path equal to a record's own registry file selects it (kills drv-sel-registry)"
@@ -2261,9 +2743,10 @@ cases=(
   "jobs-line|case_jobs_line|the first stdout line's job count: -j 3, --serial, MUTANT_DRIVER_JOBS=4, MUTANT_DRIVER_JOBS with -j/--serial together (-j/--serial wins), and an invalid -j value (exit 2)"
   "footer-format|case_footer_format|the exact '== summary: N pass, M fail ==' footer wording"
   "unsorted-set-order|case_unsorted_set_order|the printed <set> is true LC_ALL=C-sorted, not merely the suite's own print order (kills drv-unsorted)"
-  "empty-needle-guard|case_empty_needle_guard|expect_out/expect_not_out with an empty needle fail the CASE, not the driver, and name themselves"
+  "empty-needle-guard|case_empty_needle_guard|expect_out/expect_not_out with an empty needle, and expect_reg_errors with an empty or no line, fail the CASE, not the driver, and name themselves"
   "shard-partition|case_shard_partition|for n in 1, 2, 3, 6 the shards' mutant lines hold every record exactly once; a group over the unit cap of 2 costs one baseline where one shard holds both its units and one in each shard otherwise; an excess shard runs nothing and exits 0 (kills drv-shard-group, drv-shard-cap)"
-  "shard-balance|case_shard_balance|a group is cut into units of at most 2 records and each unit goes to the shard with the fewest records so far, ties to the lowest index: exact membership a round-robin would fail (kills drv-shard-greedy, drv-shard-cap)"
+  "shard-balance|case_shard_balance|a group is cut into units of at most 2 records and each unit goes to the shard with the fewest records so far, ties to the lowest index: exact membership a round-robin would fail (kills drv-shard-greedy, drv-shard-cap, drv-shard-keysuite)"
+  "shard-interleaved|case_shard_interleaved|interleaved records of two pairs: each joins its own pair's newest unit, by exact shard membership (kills drv-shard-newest, drv-shard-keyfilter)"
   "shard-bad-spec|case_shard_bad_spec|a malformed or out-of-range spec, flag or env form, exits 2 with usage before any suite runs (kills drv-shard-range)"
   "shard-after-selection|case_shard_after_selection|the shard partitions the set left after change-based selection, not the whole registry (kills drv-shard-presel)"
   "shard-unset-unchanged|case_shard_unset_unchanged|no spec, or an empty MUTANT_DRIVER_SHARD: no shard line and every record runs (kills drv-shard-default)"

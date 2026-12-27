@@ -22,6 +22,9 @@ GitLab support now covers planning, building, merging and starting a project, an
 On every host, a change to `.gitlab-ci.yml` or `.gitlab/` now waits for a person. The consumer steps
 are in the README's migration note from v3.11.0 to v4.0.0.
 
+- #767: the mutant driver loads each registry file with one `jq` pass, so a run no longer waits on
+  per-record processes. It now rejects a multi-line `name` or `suite`, a file holding two JSON
+  documents and a read that stops early. No consumer step.
 - #726: a GitLab setup guide, `docs/reference/gitlab.md`, which takes over the consumer and token
   sections of `forge.md`; a README "Running on GitLab" section and the 4.0.0 migration note; and a run
   sheet for two end-to-end runs, `dev/live/gitlab-end-to-end.md`. No run yet. No consumer step.
