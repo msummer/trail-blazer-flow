@@ -41,8 +41,10 @@ The first non-zero exit from any call in this pass (`issue block` or the resume 
 rejecting the flag, a permission error and an API error. Do not retry, and do not substitute a raw
 API call or any other mechanism. The prose in the bodies stays. Print exactly one line to the user
 naming the links not recorded, with the `gh issue edit <n> --add-blocked-by <m>` command for each
-for the user to run after upgrading the GitHub CLI, or to add in the GitHub UI. Then carry on to
-the doctor: a missing link never aborts the kickoff.
+for the user to run after upgrading the GitHub CLI, or to add in the GitHub UI. On GitLab, print
+instead, for each issue `<n>` with a missing link, the line `Harness-blocked-by: <m>[,<m>...]` for the
+user to put in that issue's description. Then carry on to the doctor: a missing link never aborts the
+kickoff.
 
 ## Codex
 

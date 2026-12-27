@@ -7,7 +7,7 @@
 ## Starting a new project ("start a new project" / "I want to build …")
 
 The `project-kickoff` skill is the **greenfield on-ramp** — the front door for a project that
-doesn't exist yet. The rest of the harness consumes GitHub issues and reads `CLAUDE.md`; kickoff
+doesn't exist yet. The rest of the harness consumes issues and reads `CLAUDE.md`; kickoff
 produces the first of each. The main session (no subagents):
 1. **Interviews** the user — document-first if they have a PRD/notes/link (ingest it, ask only
    about gaps), a fuller interview if they don't. Adaptive depth, batched recommendation-first
@@ -15,11 +15,12 @@ produces the first of each. The main session (no subagents):
    feeling like an interrogation. Open points are tagged BLOCKING / ADVISORY / DEFERRED.
 2. **Synthesizes** an opinionated brief, architecture/stack (with rationale and rejected
    alternatives), methodology, and a proposed issue backlog — presented for a **single approval**.
-3. On approval, **connects GitHub** (creates or selects the repo, installs labels, lays down the
-   thin `.claude/settings.json`), then emits the artifacts: `docs/PROJECT-BRIEF.md`, a drafted
+3. On approval, **connects the code host**, GitHub or GitLab (creates or selects the repo,
+   installs labels, lays down the thin `.claude/settings.json`), then emits the artifacts: `docs/PROJECT-BRIEF.md`, a drafted
    `CLAUDE.md`, and the **issue backlog whose first item is a walking skeleton** (project
    skeleton + verification setup — the thing that later makes the baseline green), its
-   dependencies recorded as native GitHub issue dependencies.
+   dependencies recorded as native issue dependencies on GitHub, and as a line in the issue
+   body on GitLab (experimental).
 4. **Hands off:** plan+implement the skeleton issue first → run `harness-setup` to record the
    green baseline (which can't exist until there's code) → `issue-planner` on the rest.
 

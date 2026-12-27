@@ -3064,7 +3064,8 @@
       ],
       "expect_fail": [
         "forge-reject-part2",
-        "forge-reject-part5"
+        "forge-reject-part5",
+        "forge-reject-part6-ci-repo"
       ]
     },
     {
@@ -9366,8 +9367,8 @@
       "filter": "forge-reject-part6-ci-repo",
       "edits": [
         {
-          "from": "valid_name \"$3\" || valid_slug \"$3\" || usage_err",
-          "to": "true || usage_err"
+          "from": "valid_name \"$3\" || valid_slug \"$3\" || {",
+          "to": "true || {"
         }
       ],
       "expect_fail": [
@@ -21810,6 +21811,110 @@
       "filter": "suite-shards",
       "edits": [{"from": "($1 - 1) % shard_n + 1", "to": "$1 % shard_n"}],
       "expect_fail": ["suite-shards"]
+    },
+    {
+      "name": "725-create-host-unchecked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-repo-create-refused",
+      "edits": [{"from": "  jq -e --arg host \"$expected_host\" \"$JQ_DEFS\"'(.web_url | urlhost) == $host' <<<\"$user\" >/dev/null 2>&1 || wrong_host\n", "to": ""}],
+      "expect_fail": ["gl-repo-create-refused"]
+    },
+    {
+      "name": "725-create-origin-accepted",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-repo-create-refused",
+      "edits": [{"from": "! git remote get-url origin >/dev/null 2>&1 || fail", "to": "true || fail"}],
+      "expect_fail": ["gl-repo-create-refused"]
+    },
+    {
+      "name": "725-create-full-path-unchecked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-repo-create-refused",
+      "edits": [{"from": " and (.full_path | ascii_downcase) == ($want | ascii_downcase)", "to": ""}],
+      "expect_fail": ["gl-repo-create-refused"]
+    },
+    {
+      "name": "725-create-visibility-unchecked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-repo-create-answers",
+      "edits": [{"from": " and .visibility == $visibility' \\\n", "to": "' \\\n"}],
+      "expect_fail": ["gl-repo-create-answers"]
+    },
+    {
+      "name": "725-create-no-merge-method",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-repo-create",
+      "edits": [{"from": "merge_method: \"ff\", ", "to": ""}],
+      "expect_fail": ["gl-repo-create"]
+    },
+    {
+      "name": "725-create-no-squash",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-repo-create",
+      "edits": [{"from": "squash_option: \"default_on\", ", "to": ""}],
+      "expect_fail": ["gl-repo-create"]
+    },
+    {
+      "name": "725-create-no-autoclose",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-repo-create",
+      "edits": [{"from": ", autoclose_referenced_issues: true}", "to": "}"}],
+      "expect_fail": ["gl-repo-create"]
+    },
+    {
+      "name": "725-create-origin-after-bad-answer",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-repo-create-answers",
+      "edits": [{"from": "|| fail \"GitLab created $made at $web, not the $visibility project '$want' that was asked for: origin was not set\"", "to": "|| { git remote add origin \"$web.git\"; fail \"GitLab created $made at $web, not the $visibility project '$want' that was asked for: origin was not set\"; }"}],
+      "expect_fail": ["gl-repo-create-answers"]
+    },
+    {
+      "name": "725-create-post-repeated",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-repo-create-answers",
+      "edits": [{"from": "answer=\"$(api_write POST \"projects\" \"$payload\")\"", "to": "answer=\"$(api_write POST \"projects\" \"$payload\" || api_write POST \"projects\" \"$payload\")\""}],
+      "expect_fail": ["gl-repo-create-answers"]
+    },
+    {
+      "name": "725-nested-for-github",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [{"from": "nested_refusal=\"$bad_name\"; }", "to": ":; }"}],
+      "expect_fail": ["forge-reject-part6-ci-repo"]
+    },
+    {
+      "name": "725-list-host-unchecked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-repo-list",
+      "edits": [{"from": "  check_hosts \"$all\"\n  jq -e 'all(.[]; (.path_with_namespace", "to": "  jq -e 'all(.[]; (.path_with_namespace"}],
+      "expect_fail": ["gl-repo-list"]
+    },
+    {
+      "name": "725-contract-list",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-repo",
+      "edits": [{"from": "\"\\(.path_with_namespace | printable)\\t\\(.web_url | printable)\"", "to": "\"\\(.web_url | printable)\\t\\(.path_with_namespace | printable)\""}],
+      "expect_fail": ["gl-contract-repo"]
+    },
+    {
+      "name": "725-kickoff-no-origin",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-kickoff",
+      "edits": [{"from": "  git remote add origin \"$web.git\" || fail \"the project was created at $web, but origin could not be set to $web.git\"\n", "to": ""}],
+      "expect_fail": ["gl-kickoff"]
     }
   ]
 }

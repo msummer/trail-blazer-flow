@@ -62,9 +62,9 @@
 # answered here too, after that choice, with no backend run: how a session writes a reference to
 # that issue or change on this host (`#<n>`; a change on GitLab is `!<n>`).
 #
-# An <owner/name> is two parts. `repo protection`, `milestone list` and the `snapshot` verbs that
-# take one also accept three or more (a project in a nested GitLab group); with any backend but
-# gitlab that is refused after the backend choice, as a usage error.
+# An <owner/name> is two parts. `repo create`, `repo protection`, `milestone list` and the
+# `snapshot` verbs that take one also accept three or more (a project in a nested GitLab group);
+# with any backend but gitlab that is refused after the backend choice, as a usage error.
 #
 # `change merge` also reads the Claude Code settings files and refuses (exit 5, the backend not
 # run) while one of them denies merging, or when it cannot tell — see refuse_denied_merge below.
@@ -582,7 +582,9 @@ case "$group" in
         case "$3" in
           -*) usage_err "repo create: '$3' starts with a dash" ;;
         esac
-        valid_name "$3" || valid_slug "$3" || usage_err "repo create: '$3' is not a repository name or an owner/name slug"
+        # A nested path is a project in a nested GitLab group: its refusal is kept, as take_project's is.
+        bad_name="repo create: '$3' is not a repository name or an owner/name slug"
+        valid_name "$3" || valid_slug "$3" || { valid_nested "$3" || usage_err "$bad_name"; nested_refusal="$bad_name"; }
         case "$4" in
           --private|--public|--internal) ;;
           *) usage_err "repo create: '$4' is not --private, --public or --internal" ;;

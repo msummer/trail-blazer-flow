@@ -12,7 +12,7 @@
 # except the GraphQL query of `issue comment-updated`, a POST with the query and its variable as JSON
 # on stdin. A write (below, "Writes") is one JSON request on stdin. The only files this script itself
 # writes are the role cache's; the git commands of `change update-branch` add objects to the
-# repository and move remote-tracking refs. The whole answer is built before it is printed, and a
+# repository and move remote-tracking refs, and `repo create` adds the `origin` remote. The whole answer is built before it is printed, and a
 # call that cannot be read fails the whole verb with nothing on stdout. `glab`'s own stderr passes
 # through; the body of a failed call is never printed.
 #
@@ -24,6 +24,22 @@
 #                                ciConfigPath are merge_method, squash_option,
 #                                autoclose_referenced_issues, only_allow_merge_if_pipeline_succeeds
 #                                and ci_config_path, each null when GitLab does not return it
+#   repo create NAME V           V is --private, --public or --internal; NAME a name, owner/name or a
+#                                nested path. Refused unless the directory is in a git repository with
+#                                no `origin` and one of GITLAB_HOST, GITLAB_URI and GITLAB_URL is set
+#                                (no default host). GET user, whose web_url must be on that host; with
+#                                an owner, GET namespaces/<owner, URL-encoded>, whose full_path must be
+#                                the owner asked for (ignoring case), because GitLab reads an owner of
+#                                digits as an id; then one POST projects {name, path, visibility,
+#                                merge_method: ff, squash_option: default_on,
+#                                autoclose_referenced_issues: true, and namespace_id with an owner}.
+#                                The answer must have the path and visibility asked for, on that host;
+#                                then `git remote add origin <web_url>.git` and print web_url. A merge
+#                                setting the answer does not confirm is a stderr line, exit 0.
+#   repo list                    needs no `origin` either: GET user, as above, then GET
+#                                projects?membership=true&order_by=created_at&sort=desc&per_page=30,
+#                                one page. Prints "<path_with_namespace><TAB><web_url>" per project,
+#                                every one on the expected host.
 #   repo protection P B          GET projects/:id, whose path must be P (ignoring case), then
 #                                projects/:id/protected_branches?per_page=100, paged (below)
 #   label list --json F [--limit N] [--jq J]
@@ -159,13 +175,15 @@
 # Writes: exactly `api <path> --method POST|PUT --header 'Content-Type: application/json'
 # --input -`, the JSON on stdin, so no title, body or description is an argument of glab. Before any
 # write, a read of the issue, the project or the merge request has shown a web_url on the expected
-# host. No write is retried. (The GraphQL query has the same request shape and writes nothing.) A
+# host; `repo create`, which has no project yet, reads the signed-in user for it. No write is
+# retried. (The GraphQL query has the same request shape and writes nothing.) A
 # label that does not exist fails `issue label-add` and `issue create` before the write, because
 # GitLab would create it. The answer is checked before success is reported, so a request the server
 # accepts while dropping a label, a milestone, the blocked-by line, the close, a merge, or a merge
 # request's description or branches still fails the verb. When the POST of `issue comment`, `issue
-# create` or `change create` fails, or its answer cannot be read, the verb says the write may have
-# been made: look before repeating it. `change merge` reads the merge request again instead (above).
+# create`, `change create` or `repo create` fails, or its answer cannot be read, the verb says the
+# write may have been made: look before repeating it. `change merge` reads the merge request again
+# instead (above).
 #
 # Text for a description or a note goes through safe_text: every carriage return is deleted and one
 # space is put before each line that starts with `/`, so quoted text cannot run as a GitLab quick
@@ -299,8 +317,8 @@
 # `ci runs` and `ci run-log` it costs one more read, of projects/:id, whose web_url is checked.
 # `label list`, `milestone list`, `repo protection`, `issue create`, `label ensure` and `change
 # create` read that project on every call, `change edit`, `change update-branch` and `change merge`
-# read their merge request (`change update-branch` the project too), and the other writes read their
-# issue. `issue label-events`, and the diffs,
+# read their merge request (`change update-branch` the project too), `repo create` and `repo list`
+# read the signed-in user, and the other writes read their issue. `issue label-events`, and the diffs,
 # pipelines and commit read after a checked merge request, are not checked.
 #
 # --jq J runs `jq -rc` over the answer, a null result printing an empty line.
@@ -311,12 +329,14 @@
 # branch is needed, the project has no default branch, `change update-branch` found the merge request
 # not open, from another project, from the default branch or moved, found a conflict, or did not see
 # its push shown, `change merge` did not merge (not open, moved, not mergeable, or a PUT that left it
-# unmerged or unreadable), or `change checks --text` or `--watch` saw a failed or canceled check;
+# unmerged or unreadable), `repo create` found no git repository or an `origin` already, got another
+# namespace, lost or could not read its POST, got another path or visibility back, or could not set
+# `origin`, or `change checks --text` or `--watch` saw a failed or canceled check;
 # 2 a usage error, an unsupported field, a verb not implemented, an approval text given to `issue
 # comment`, or a number `issue block` does not take; 6 a verb or merge method not supported on this
 # backend; 8 `change checks --text` with a check pending; 127 `auth check` without glab.
-# Requires: glab (signed in to the project's host), jq, and git for the origin remote and the current
-# branch; git 2.38 or newer, with push access to origin, and tr for `change update-branch`; sleep for
+# Requires: glab (signed in to the project's host), jq, and git for the origin remote, the current
+# branch and `repo create`; git 2.38 or newer, with push access to origin, and tr for `change update-branch`; sleep for
 # --watch, that verb and `change merge`; mktemp, ls, mv and rm when a cache directory is set.
 set -uo pipefail
 export LC_ALL=C
@@ -1484,6 +1504,80 @@ auth_check() {
   echo "gitlab: signed in"
 }
 
+# signed_in_user: GET user, which must name a user and show a web_url on the expected host. It is
+# the read that proves the host where there is no project to read. Prints it. Call need_host first.
+signed_in_user() {
+  local user
+  user="$(api_one "user")" || exit 1
+  jq -e --arg host "$expected_host" "$JQ_DEFS"'(.web_url | urlhost) == $host' <<<"$user" >/dev/null 2>&1 || wrong_host
+  jq -e '(.username | type) == "string" and .username != ""' <<<"$user" >/dev/null 2>&1 \
+    || fail "the signed-in user has no username"
+  printf '%s\n' "$user"
+}
+
+repo_create() {
+  # forge.sh has checked the arguments: a name, an owner/name or a nested path, then the visibility.
+  local path="$1" visibility="${2#--}" owner="" name user want encoded space ns="null" payload answer web made unsure
+  name="${path##*/}"
+  [ "$name" = "$path" ] || owner="${path%/*}"
+  git rev-parse --git-dir >/dev/null 2>&1 \
+    || fail "this directory is not in a git repository, so nothing was created: run git init first"
+  ! git remote get-url origin >/dev/null 2>&1 || fail "origin is already set, so nothing was created"
+  # With no origin, only GITLAB_HOST, GITLAB_URI or GITLAB_URL can name the host.
+  need_host
+  user="$(signed_in_user)" || exit 1
+  if [ -n "$owner" ]; then
+    encoded="$(jq -rn --arg t "$owner" '$t | @uri' | tr -d '\r')" || fail "could not encode the namespace"
+    space="$(api_one "namespaces/$encoded")" || exit 1
+    # The full path is compared too, because GitLab reads an owner of digits as an id.
+    ns="$(jq -c --arg want "$owner" "$JQ_DEFS"'
+      if (.id | posint) and (.full_path | type) == "string" and (.full_path | ascii_downcase) == ($want | ascii_downcase)
+      then (.id | floor) else error("namespace") end' <<<"$space" 2>/dev/null | tr -d '\r')" \
+      || fail "GitLab did not answer with the namespace '$owner', so nothing was created"
+    want="$path"
+  else
+    want="$(jq -r '.username' <<<"$user" | tr -d '\r')/$name" || fail "could not read the username"
+  fi
+  payload="$(jq -n -c --arg name "$name" --arg visibility "$visibility" --argjson ns "$ns" '
+    {name: $name, path: $name, visibility: $visibility,
+     merge_method: "ff", squash_option: "default_on", autoclose_referenced_issues: true}
+    + (if $ns == null then {} else {namespace_id: $ns} end)')" || fail "could not build the project"
+
+  unsure="the project '$want' may have been created, so look for it before repeating: origin was not set"
+  answer="$(api_write POST "projects" "$payload")" || fail "POST projects failed or its answer is unreadable: $unsure"
+  jq -e '(.path_with_namespace | type) == "string" and (.web_url | type) == "string" and (.visibility | type) == "string"' \
+    <<<"$answer" >/dev/null 2>&1 || fail "GitLab's answer to POST projects is unreadable: $unsure"
+  jq -e --arg host "$expected_host" "$JQ_DEFS"'(.web_url | urlhost) == $host' <<<"$answer" >/dev/null 2>&1 \
+    || fail "GitLab's answer to POST projects has a web_url that is not on the expected host: $unsure"
+  web="$(jq -r "$CHANGE_DEFS"'.web_url | printable' <<<"$answer" | tr -d '\r')" || fail "could not read the url: $unsure"
+  web="${web%/}"
+  made="$(jq -r "$CHANGE_DEFS"'"\(.path_with_namespace | printable) (\(.visibility | printable))"' <<<"$answer" | tr -d '\r')" \
+    || fail "could not read the answer: $unsure"
+  jq -e --arg want "$want" --arg visibility "$visibility" \
+    '(.path_with_namespace | ascii_downcase) == ($want | ascii_downcase) and .visibility == $visibility' \
+    <<<"$answer" >/dev/null 2>&1 \
+    || fail "GitLab created $made at $web, not the $visibility project '$want' that was asked for: origin was not set"
+  jq -e '.merge_method == "ff" and .squash_option == "default_on" and .autoclose_referenced_issues == true' \
+    <<<"$answer" >/dev/null 2>&1 \
+    || echo "forge-gitlab.sh: the project was created, but GitLab did not confirm every merge setting (fast-forward merges, squash, auto-close): check-harness.sh names the ones to change" >&2
+  git remote add origin "$web.git" || fail "the project was created at $web, but origin could not be set to $web.git"
+  printf '%s\n' "$web"
+}
+
+# repo list: the projects the signed-in user is a member of, newest first, one page.
+repo_list() {
+  local all lines
+  need_host
+  signed_in_user >/dev/null
+  all="$(api_page "projects?membership=true&order_by=created_at&sort=desc&per_page=30")" || exit 1
+  check_hosts "$all"
+  jq -e 'all(.[]; (.path_with_namespace | type) == "string")' <<<"$all" >/dev/null 2>&1 \
+    || fail "GitLab returned a project this backend cannot read"
+  lines="$(jq -r "$CHANGE_DEFS"'.[] | "\(.path_with_namespace | printable)\t\(.web_url | printable)"' <<<"$all" | tr -d '\r')" \
+    || fail "could not build the project list"
+  [ -z "$lines" ] || printf '%s\n' "$lines"
+}
+
 # need_labels NAMES: every one of the comma-separated NAMES is a label of the project or of a parent
 # group, or the verb fails naming the first that is not. GitLab would create it without a word.
 need_labels() {
@@ -1935,6 +2029,7 @@ case "$group $verb" in
   "issue create"|"issue comment"|"issue label-add"|"issue label-remove"|"issue close"|"label ensure") ;;
   "issue block") ;;
   "change create"|"change edit"|"change update-branch"|"change merge") ;;
+  "repo create"|"repo list") ;;
   *) die "'$group $verb' is not implemented for GitLab yet (#684)" ;;
 esac
 shift 2
@@ -1972,4 +2067,6 @@ case "$group $verb" in
   "change edit") change_edit "$@" ;;
   "change update-branch") change_update_branch "$@" ;;
   "change merge") change_merge "$@" ;;
+  "repo create") repo_create "$@" ;;
+  "repo list") repo_list "$@" ;;
 esac
