@@ -845,8 +845,9 @@ p_4_9_orphan_step() {
 }
 p_4_9_one_job_only() { edit "$1/.github/workflows/selfcheck.yml" '$d'; }
 # p_4_9_split_job_dropped — drops the driver's own run step from inside the split job only, so
-# the selfcheck-macos-driver+selfcheck-macos group loses its one dev/mutant-driver.sh coverage
-# (mutant-driver.sh stays covered on ubuntu, so the set bijection alone would not catch this).
+# the selfcheck-macos group (selfcheck-macos and the jobs folded into it) loses its one
+# dev/mutant-driver.sh coverage (mutant-driver.sh stays covered on ubuntu, so the set bijection
+# alone would not catch this).
 p_4_9_split_job_dropped() {
   local f="$1/.github/workflows/selfcheck.yml"
   awk '
@@ -1243,7 +1244,7 @@ cases=(
   "4.6|4.6|p_4_6|drop a label bin/setup-labels.sh creates from the doctor's required list"
   "4.9-missing-step|4.9|p_4_9_missing_step|drop the 'bash dev/doctor-tests.sh' run step from the workflow"
   "4.9-orphan-step|4.9|p_4_9_orphan_step|add a CI run step for a nonexistent dev/nonexistent.sh"
-  "4.9-uneven-jobs|4.9|p_4_9_one_job_only|delete the workflow's last line (the macOS suites job's dev/mutant-driver-tests.sh step, #359), leaving that script covered on ubuntu only"
+  "4.9-uneven-jobs|4.9|p_4_9_one_job_only|delete the workflow's last line (the selfcheck-macos job's dev/mutant-driver-tests.sh step, #359), leaving that script covered on ubuntu only"
   "4.9-split-job-dropped|4.9|p_4_9_split_job_dropped|drop dev/mutant-driver.sh's run step from the selfcheck-macos-driver job only, leaving it uncovered in that job's group"
   "4.9-ubuntu-split-job-dropped|4.9|p_4_9_ubuntu_split_job_dropped|drop dev/mutant-driver.sh's run step from the selfcheck-driver job only, leaving the selfcheck group without driver coverage"
   "4.9-cross-job-move|4.9|p_4_9_cross_job_move|move the doctor-tests.sh run step from selfcheck-suites into selfcheck-macos-driver: total count unchanged, per-group coverage broken"

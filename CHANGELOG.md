@@ -18,6 +18,8 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #753: CI's macOS suites now run as three jobs, and the mutant driver runs in eight shards per
+  platform, cutting each `(suite, filter)` group into units of at most 2 records. No consumer step.
 - #725: skills and agents no longer assume GitHub in their wording, and write a merge request as `!<n>`
   on GitLab. No consumer step beyond updating the plugin; on Codex, re-run `bin/codex-setup.sh`
   (`agents/*.md` changed).

@@ -852,15 +852,15 @@ fi
 # losing coverage elsewhere (see #58) — still fails, and a script MOVED from one group's job into
 # another group's job also fails (a total-count check alone would miss that). split_jobs is the
 # one declared exception: a job that carries only PART of another job's group (a driver-only job,
-# #471, #526, or a part job of the selfcheck check, #728) is folded into that job's group instead of
-# forming its own — a legitimate exception needs an explicit entry here, not a silent gap. In the
-# selfcheck group, every job that runs one of these steps must also be named in the selfcheck job's
-# one-line `needs: [...]`, or its script would not be part of the check a pull request waits for;
-# mutant-driver.sh's step is the one exemption, because it never runs on a pull request. A
-# parsed-job-count cross-check against the `runs-on:` line count keeps the job-key parser itself
-# from passing vacuously (a re-indented `jobs:` block that yields zero parsed jobs must still
-# fail, not silently produce zero empty groups). Report all failure modes separately, like 2.4
-# (closes #63).
+# #471, #526, a part job of the selfcheck check, #728, or of the macOS suite run, #753) is folded
+# into that job's group instead of forming its own — a legitimate exception needs an explicit entry
+# here, not a silent gap. In the selfcheck group, every job that runs one of these steps must also
+# be named in the selfcheck job's one-line `needs: [...]`, or its script would not be part of the
+# check a pull request waits for; mutant-driver.sh's step is the one exemption, because it never
+# runs on a pull request. A parsed-job-count cross-check against the `runs-on:` line count keeps the
+# job-key parser itself from passing vacuously (a re-indented `jobs:` block that yields zero parsed
+# jobs must still fail, not silently produce zero empty groups). Report all failure modes
+# separately, like 2.4 (closes #63).
 wf="$root/.github/workflows/selfcheck.yml"
 if [ ! -f "$wf" ]; then
   bad "4.9 .github/workflows/selfcheck.yml not found"
@@ -872,10 +872,11 @@ else
   job_count="$(grep -cE '^[[:space:]]+runs-on:' "$wf")"
   # split_jobs — space-separated "<job>=<partner>" pairs. <job>'s steps are folded into
   # <partner>'s coverage group instead of forming a group of their own. selfcheck-macos-driver
-  # (#471) carries only the driver step split out of selfcheck-macos; selfcheck-driver (#526) and
-  # the three part jobs (#728) carry the steps of the selfcheck group, whose selfcheck job runs none
-  # itself. Each group must still cover every dev/*.sh script exactly once.
-  split_jobs="selfcheck-macos-driver=selfcheck-macos selfcheck-driver=selfcheck selfcheck-suites=selfcheck selfcheck-gate-tests=selfcheck selfcheck-planning=selfcheck"
+  # (#471), selfcheck-macos-gate-tests and selfcheck-macos-planning (#753) carry the steps split out
+  # of selfcheck-macos; selfcheck-driver (#526) and the three part jobs (#728) carry the steps of the
+  # selfcheck group, whose selfcheck job runs none itself. Each group must still cover every
+  # dev/*.sh script exactly once.
+  split_jobs="selfcheck-macos-driver=selfcheck-macos selfcheck-macos-gate-tests=selfcheck-macos selfcheck-macos-planning=selfcheck-macos selfcheck-driver=selfcheck selfcheck-suites=selfcheck selfcheck-gate-tests=selfcheck selfcheck-planning=selfcheck"
   wf9_pairs="$(awk -v decl="$split_jobs" '
     BEGIN {
       npairs = split(decl, pairlist, " ")

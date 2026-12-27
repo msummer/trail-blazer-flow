@@ -44,10 +44,12 @@
 #
 #   Sharding: a shard spec partitions whatever set the run would otherwise run — after the
 #   name-filter, any skip-self and any change-based selection. The set is grouped by (suite,
-#   filter) pair, the same pairs that get one baseline each, in order of first appearance; each
-#   whole group goes to the shard with the fewest records so far (ties to the lowest index), so a
-#   baseline is never run by two shards and every record lands in exactly one shard. A shard left
-#   with no record prints the zero-record footer and exits 0.
+#   filter) pair, the same pairs that get one baseline each, in order of first appearance, and a
+#   group is cut into units of at most 2 records. Each unit goes to the shard with the fewest
+#   records so far (ties to the lowest index), so every record lands in exactly one shard. Units of
+#   one group in one shard share a baseline; units of one group in different shards each cost that
+#   baseline again, once per shard. A shard left with no record prints the zero-record footer and
+#   exits 0.
 #
 # What this does: reads every dev/mutants/*.json registry file (or the directory named by
 # MUTANT_DRIVER_REGISTRY_DIR, default dev/mutants — the override a fixture harness uses to point
@@ -173,8 +175,9 @@ usage: dev/mutant-driver.sh [-j <n>|--serial] [--changed-from <file>] [--shard <
                     select only the registry records a change can affect, from a file of
                     repo-relative changed paths (one per line; blank lines ignored; a trailing
                     \r is stripped). Wins over MUTANT_DRIVER_SINCE.
-  --shard <i>/<n>   run only slice i of n (whole (suite, filter) groups, balanced by record
-                    count); MUTANT_DRIVER_SHARD is the env form; the flag wins
+  --shard <i>/<n>   run only slice i of n ((suite, filter) groups cut into units of at most 2
+                    records, balanced by record count); MUTANT_DRIVER_SHARD is the env form;
+                    the flag wins
   name-filter       run only the registry records whose name contains this substring
 
 With no name-filter, runs every selected registry record (every record left after any skip-self,
@@ -607,16 +610,22 @@ fi
 # ---------------------------------------------------------------------------------------------
 # Sharding. With no shard spec this block is a no-op. Otherwise it partitions the set left after
 # the name filter, any skip-self and any change-based selection: records are grouped by (suite,
-# filter) pair in order of first appearance, and each whole group goes to the shard with the
-# fewest records so far (strict < keeps ties on the lowest index). Indexed arrays only — bash 3.2
-# has no declare -A.
+# filter) pair in order of first appearance, a unit that already holds shard_group_cap records
+# stops matching (so the pair's next record opens a new unit), and each unit goes to the shard with
+# the fewest records so far (strict < keeps ties on the lowest index). Indexed arrays only — bash
+# 3.2 has no declare -A.
+#
+# shard_group_cap — the most records one unit holds. A slow group kept whole decides its shard's
+# length, and record count does not show that a group is slow. The cost: a split group's baseline
+# runs once in each shard that holds a piece of it.
+shard_group_cap=2
 if [ -n "$shard_n" ]; then
   sh_gsuite=(); sh_gfilter=(); sh_gcount=(); sh_rgroup=()
   for sh_pos in "${!sel[@]}"; do
     sh_ridx="${sel[$sh_pos]}"
     sh_found=-1
     for sh_g in "${!sh_gsuite[@]}"; do
-      if [ "${sh_gsuite[$sh_g]}" = "${rec_suite[$sh_ridx]}" ] && [ "${sh_gfilter[$sh_g]}" = "${rec_filter[$sh_ridx]}" ]; then
+      if [ "${sh_gsuite[$sh_g]}" = "${rec_suite[$sh_ridx]}" ] && [ "${sh_gfilter[$sh_g]}" = "${rec_filter[$sh_ridx]}" ] && [ "${sh_gcount[$sh_g]}" -lt "$shard_group_cap" ]; then
         sh_found="$sh_g"
         break
       fi
