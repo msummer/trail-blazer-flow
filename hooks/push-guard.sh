@@ -11,7 +11,9 @@
 # a Bash command that one of the rules below denies; a deny prints exactly one reason line to stderr and exits
 # 2, stdout empty. With no opinion the normal permission flow applies (a prompt, or a matching deny rule in
 # templates/repo-settings.json, which always wins over this hook). No opinion also for plan mode, a missing
-# jq, malformed stdin, another tool, an absent command, and a command whose raw stdin never names git.
+# jq, malformed stdin, another tool, an absent command, and a command whose raw stdin never names git. Since
+# #763 also no opinion for a command at or under the size cap that as a WHOLE only writes literal text, one of
+# the two shapes at literal_text().
 # Denies, one class per line; the mechanism of each is described at its code (see "Rule index" below):
 #   - a push whose resolved DESTINATION is the default branch, or one of the unconditional fallback members
 #     main and master (PUSH_DEFAULT_BRANCH_FALLBACK, pinned against the settings template by gate 4.40(a)(b)),
@@ -48,7 +50,7 @@
 # Rule index. #292, #433, #439, #448, #449, #518, #537 and #572 are described at emit_segment() and
 # the tokenizer helpers above it; #517 at dest_word() and evaluate_segment(); the #448 alias lookup at
 # emit_segment() and alias_deny(); #494 at the post-loop Codex block; the include and line budgets at
-# cfg_parse_file(); the cross-segment fallback at the driver loop.
+# cfg_parse_file(); the cross-segment fallback at the driver loop; the #763 pre-pass at literal_text().
 #
 # Repo resolution (reads only, NEVER executes anything). The SESSION checkout is resolved from the stdin
 # `cwd` field (degrades to $PWD when absent) by walking up at most 64 parent directories for `<dir>/.git`: a
@@ -83,7 +85,8 @@
 # Containment of the other reads. The command string supplies exactly one class of path, the -C value above,
 # fed to resolve_repo() with MAX_DEPTH 1 (so it never reaches dirname's argv or any process argv), to `grep`
 # only as data through a here-string (never a piped writer, gate 1.7), and to `[ -f ]` / `[ -d ]` builtins;
-# it is never eval'd or opened for writing. An include target taken from the CONTENT of a config file already
+# it is never eval'd or opened for writing (literal_text() reads a redirect or tee target as a string inside awk
+# and never opens it). An include target taken from the CONTENT of a config file already
 # read is resolved by parameter expansion only (`~/` against $HOME, an absolute path as is, anything else joined
 # onto the including file's directory with ${path%/*}; never dirname, cd or realpath) and fed only to a
 # `[ -f ]`-guarded read redirect, so it can only be opened for reading. Content parsed from an included file
@@ -153,7 +156,8 @@
 # for review: at most `max(push_budget, T_prefix(L)) +
 # U_max`. T_prefix is the pre-tokenizer prefix the deadline cannot sample around: `cat`, the fast-path
 # glob and the three jq extractions of the raw stdin (linear in the stdin, not bounded by the cap), then, for a
-# command at or under the cap, the cwd jq, the awk joiner (#556) and the awk tokenizer (CR strip included). The
+# command at or under the cap, the literal-text pre-pass's awk (#763, one pass, only for a command starting with
+# cat, tee, echo or printf), the cwd jq, the awk joiner (#556) and the awk tokenizer (CR strip included). The
 # tokenizer reads the command and then each run of lines a trailing backslash joins, up to twice the command,
 # and is bounded by the cap, not claimed linear; its output is streamed, and a push word longer than tok_max is
 # rewritten so no bash-side split runs on one. U_max is the
@@ -194,6 +198,9 @@ PATH_ERE='^([A-Za-z]:/|/|\.\./)([A-Za-z0-9._ +-]+/)*[A-Za-z0-9._+-]+-wt-[0-9]+/?
 PUSH_OPTS_WITH_VALUE="-o --push-option --repo --receive-pack --exec"
 PUSH_ALL_REFS_OPTS="--all --mirror"
 PUSH_DENY_STEM="trail-blazer-flow push guard:"
+# PUSH_TEXT_SUFFIXES (#763): the only suffixes literal_text() accepts for a file the command writes. Scripts,
+# hooks, config files and suffixless names are left out on purpose, so writing a push into one stays judged.
+PUSH_TEXT_SUFFIXES="md markdown txt log"
 # System config candidates (#304/#305), governed by $GIT_CONFIG_NOSYSTEM; see the candidate loop in
 # resolve_repo(). The Apple CLT file sits INSIDE that guard too (verified live: NOSYSTEM drops its scope).
 PUSH_SYSTEM_CONFIG_PATHS="/etc/gitconfig /opt/homebrew/etc/gitconfig /usr/local/etc/gitconfig"
@@ -315,6 +322,114 @@ deny_too_large() {
   exit 2
 }
 
+# literal_text COMMAND (#763): the literal-text pre-pass. Succeeds only when COMMAND, as a WHOLE, is one of two
+# shapes that write text and run nothing else; the caller then exits with no opinion.
+#   Shape H, one heredoc: `cat <<'W'`; `cat > FILE <<'W'`; `cat <<'W' > FILE` (both also with >>);
+#     `tee FILE <<'W'`; `tee -a FILE <<'W'`. W is a plain word in matching quotes, nothing else is on the opener
+#     line, and the first later line exactly equal to W is the last line.
+#   Shape Q, one line: `echo ARG`, `printf ARG` or `printf '%s\n' ARG`, optionally followed by `> FILE` or
+#     `>> FILE`. ARG is one '...' string, or one "..." string with no $ and no backtick, not starting with a dash.
+# FILE is an unquoted path of [A-Za-z0-9_.-] components, none starting with a dot, ending in a
+# PUSH_TEXT_SUFFIXES suffix. A carriage return anywhere disqualifies the command, and so does a tab or other
+# control character in the words around W or ARG (plain() in the awk). Whole-command only, because
+# any second command could run the text just written. The shapes are read by position, never by modelling the
+# shell, so anything not recognised goes to the scan unchanged; the answer is the one token `literal`, printed
+# only after all input was read, so an awk that stops early exempts nothing. This pre-pass is this hook's own:
+# agent-boundary.sh has no twin of it.
+literal_text() {
+  local out
+  out="$( { printf '%s\n' "$1" | awk -v suffixes="$PUSH_TEXT_SUFFIXES" '
+BEGIN {
+  sq = sprintf("%c", 39)
+  cr = sprintf("%c", 13)
+  nsfx = split(suffixes, sfx, " ")
+}
+# The path is split before its characters are checked, so no bracket needs an escaped slash: busybox awk reads the
+# backslash of such an escape as a member, and the shell drops a backslash from the path it opens.
+function text_file(f,   n, part, i) {
+  if (f == "") return 0
+  n = split(f, part, "/")
+  for (i = 1; i <= n; i++) {
+    if (part[i] !~ /^[A-Za-z0-9_.-]*$/) return 0
+    if (substr(part[i], 1, 1) == ".") return 0
+  }
+  for (i = 1; i <= nsfx; i++) if (substr(f, length(f) - length(sfx[i])) == "." sfx[i]) return 1
+  return 0
+}
+# No control character, the tab included, in the words around the literal: awks differ on which of them split()
+# takes for blanks (a form feed, say), and the shell takes none but the tab for one.
+function plain(s) { return s ~ /^[^\001-\037\177]*$/ }
+# one output redirect to a text file, and nothing after the file name
+function one_redirect(s,   n, w) {
+  if (!plain(s)) return 0
+  n = split(s, w, " ")
+  return (n == 2 && (w[1] == ">" || w[1] == ">>") && text_file(w[2]) && substr(s, length(s) - length(w[2]) + 1) == w[2])
+}
+# the words before the heredoc operator: "bare" (cat alone), "target" (a text file is already named) or ""
+function head_form(head,   n, w) {
+  if (!plain(head)) return ""
+  n = split(head, w, " ")
+  if (n == 1 && w[1] == "cat") return "bare"
+  if (n == 3 && w[1] == "cat" && (w[2] == ">" || w[2] == ">>") && text_file(w[3])) return "target"
+  if (n == 2 && w[1] == "tee" && text_file(w[2])) return "target"
+  if (n == 3 && w[1] == "tee" && w[2] == "-a" && text_file(w[3])) return "target"
+  return ""
+}
+# line 1 of Shape H; sets word to the delimiter
+function heredoc_opener(line,   p, rest, q, e, tail, form) {
+  p = index(line, "<<")
+  if (p == 0) return 0
+  form = head_form(substr(line, 1, p - 1))
+  if (form == "") return 0
+  rest = substr(line, p + 2)
+  sub(/^ +/, "", rest)
+  q = substr(rest, 1, 1)
+  if (q == sq || q == "\"") rest = substr(rest, 2); else return 0
+  e = index(rest, q)
+  if (e == 0) return 0
+  word = substr(rest, 1, e - 1)
+  if (word !~ /^[A-Za-z_][A-Za-z0-9_]*$/) return 0
+  tail = substr(rest, e + 1)
+  if (tail != "" && !(form == "bare" && one_redirect(tail))) return 0
+  return 1
+}
+# Shape Q
+function quoted_literal(line,   rest, fmt, q, e, arg, tail) {
+  if (substr(line, 1, 5) == "echo ") rest = substr(line, 6)
+  else if (substr(line, 1, 7) == "printf ") {
+    rest = substr(line, 8)
+    fmt = sq "%s\\n" sq " "
+    if (substr(rest, 1, length(fmt)) == fmt) rest = substr(rest, length(fmt) + 1)
+  }
+  else return 0
+  q = substr(rest, 1, 1)
+  if (q != sq && q != "\"") return 0
+  rest = substr(rest, 2)
+  e = index(rest, q)
+  if (e == 0) return 0
+  arg = substr(rest, 1, e - 1)
+  tail = substr(rest, e + 1)
+  if (substr(arg, 1, 1) == "-") return 0
+  if (q == "\"" && index(arg, "$")) return 0
+  if (q == "\"" && index(arg, "`")) return 0
+  return (tail == "" || one_redirect(tail))
+}
+{ if (index($0, cr)) has_cr = 1 }
+NR == 1 { first = $0; heredoc = heredoc_opener($0); next }
+heredoc {
+  if (closed) extra = 1
+  else if (($0 "") == (word "")) closed = 1
+}
+END {
+  ok = 0
+  if (heredoc) ok = closed && !extra
+  else if (NR == 1) ok = quoted_literal(first)
+  if (ok && !has_cr) print "literal"
+}
+'; } 2>/dev/null )"
+  [ "$out" = "literal" ]
+}
+
 # check_deadline (#435): called as the first statement of every loop whose trip count grows with the command or
 # a config file's content (the sampling rule is in the header). Kept on one line so a mutant that neuters its
 # body has a single, unique `from` to target.
@@ -358,6 +473,12 @@ pg_bytes "$cmd"
 
 [ -n "$cmd" ] || exit 0
 
+# #763: a command that only writes literal text exits here (literal_text() above). The case keeps every other
+# command from paying for the extra process.
+case "$cmd" in
+  'cat '*|'tee '*|'echo '*|'printf '*) if literal_text "$cmd"; then exit 0; fi ;;
+esac
+
 # cwd is a documented PreToolUse stdin field; its absence is not an exit. Repo resolution falls back to $PWD
 # and, ultimately, to the unconditional PUSH_DEFAULT_BRANCH_FALLBACK deny set.
 cwd="$(printf '%s' "$input" | jq -r '.cwd? // empty' 2>/dev/null)"
@@ -380,7 +501,7 @@ cwd="$(printf '%s' "$input" | jq -r '.cwd? // empty' 2>/dev/null)"
 # physical lines, so a base deny is never lost, and it strips CRs, removes each trailing backslash and
 # concatenates, quote-blind and heredoc-blind, without counting backslash parity. A heredoc or quoted body whose
 # continued lines spell a push is therefore a deliberate over-block, the same false-positive class
-# agent-boundary.sh documents.
+# agent-boundary.sh documents, unless literal_text() took the whole command first.
 scan_out="$( { printf '%s\n' "$cmd"; { printf '%s\n' "$cmd" | awk 'BEGIN { cr = sprintf("%c", 13) } { gsub(cr, ""); if (substr($0, length($0)) == "\\") { printf "%s", substr($0, 1, length($0) - 1); c = 1 } else if (c) { print; c = 0 } } END { if (c) printf "\n" }'; } 2>/dev/null; } | awk -v prefix_words="$PREFIX_WORDS" -v gopts="$GIT_GLOBAL_OPTS_WITH_VALUE" -v repoopts="$GIT_REPO_OPTS" -v repoenv="$GIT_REPO_ENV_VARS" -v dirwords="$PUSH_DIR_CHANGE_WORDS" -v exportwords="$PUSH_EXPORT_WORDS" -v cmdcfgopts="$GIT_CMDCFG_OPTS" -v cmdcfgenv="$GIT_CMDCFG_ENV_VARS" -v cmdcfgpfx="$GIT_CMDCFG_ENV_PREFIXES" -v relocenv="$GIT_CFG_RELOC_ENV_VARS" -v vpwords="$PREFIX_VALUE_WORDS" -v ipwords="$PREFIX_INTERP_WORDS" -v ipvopts="$INTERP_VALUE_OPTS" '
 BEGIN {
   sq = sprintf("%c", 39)

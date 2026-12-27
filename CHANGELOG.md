@@ -25,6 +25,11 @@ are in the README's migration note from v3.11.0 to v4.0.0.
 - #726: a GitLab setup guide, `docs/reference/gitlab.md`, which takes over the consumer and token
   sections of `forge.md`; a README "Running on GitLab" section and the 4.0.0 migration note; and a run
   sheet for two end-to-end runs, `dev/live/gitlab-end-to-end.md`. No run yet. No consumer step.
+- #762: CI's mutant driver jobs get higher time limits on ubuntu and macOS, so a full run stays
+  well under them. No consumer step.
+- #763: `push-guard` gives no opinion for a command that as a whole only writes literal text (a `cat` or
+  `tee` heredoc with a quoted delimiter, or one quoted `echo`/`printf` literal, to stdout or a text file),
+  even when the text spells a push. No consumer step.
 - #725: `docs/reference/forge.md` says what a GitLab consumer adds and which token permissions the
   harness needs (from GitLab's documentation, not run live). The opt-in live suite gains
   `TBF_LIVE_GITLAB_VERB_TOKEN` and `TBF_LIVE_GITLAB_CREATE`. No consumer step.

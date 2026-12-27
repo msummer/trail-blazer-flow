@@ -5770,6 +5770,509 @@
       "expect_fail": [
         "ab-forge-deny-lost"
       ]
+    },
+    {
+      "name": "763-pg-lit-off",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "if literal_text \"$cmd\"; then exit 0; fi",
+          "to": "if literal_text \"$cmd\"; then :; fi"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-noop-at-cap",
+        "push-lit-noop-heredoc",
+        "push-lit-noop-quoted"
+      ]
+    },
+    {
+      "name": "763-pg-lit-head",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "  if (form == \"\") return 0",
+          "to": "  if (form == \"\") form = \"bare\""
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-opener",
+        "push-lit-deny-target"
+      ]
+    },
+    {
+      "name": "763-pg-lit-tail",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "  if (tail != \"\" && !(form == \"bare\" && one_redirect(tail))) return 0",
+          "to": "  if (0) return 0"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-opener",
+        "push-lit-deny-target"
+      ]
+    },
+    {
+      "name": "763-pg-lit-head-cat-count",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "  if (n == 3 && w[1] == \"cat\" && (w[2] == \">\" || w[2] == \">>\") && text_file(w[3])) return \"target\"",
+          "to": "  if (w[1] == \"cat\" && (w[2] == \">\" || w[2] == \">>\") && text_file(w[3])) return \"target\""
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-opener"
+      ]
+    },
+    {
+      "name": "763-pg-lit-head-tee-count",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "  if (n == 2 && w[1] == \"tee\" && text_file(w[2])) return \"target\"",
+          "to": "  if (w[1] == \"tee\" && text_file(w[2])) return \"target\""
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-opener"
+      ]
+    },
+    {
+      "name": "763-pg-lit-head-tee-a-count",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "  if (n == 3 && w[1] == \"tee\" && w[2] == \"-a\" && text_file(w[3])) return \"target\"",
+          "to": "  if (w[1] == \"tee\" && w[2] == \"-a\" && text_file(w[3])) return \"target\""
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-opener"
+      ]
+    },
+    {
+      "name": "763-pg-lit-head-cat-op",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "  if (n == 3 && w[1] == \"cat\" && (w[2] == \">\" || w[2] == \">>\") && text_file(w[3])) return \"target\"",
+          "to": "  if (n == 3 && w[1] == \"cat\" && text_file(w[3])) return \"target\""
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-opener"
+      ]
+    },
+    {
+      "name": "763-pg-lit-dash",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "  sub(/^ +/, \"\", rest)",
+          "to": "  sub(/^-? */, \"\", rest)"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-word"
+      ]
+    },
+    {
+      "name": "763-pg-lit-unquoted",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "rest = substr(rest, 2); else return 0",
+          "to": "rest = substr(rest, 2); else { q = \"\\n\"; rest = rest q }"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-word"
+      ]
+    },
+    {
+      "name": "763-pg-lit-word",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "if (word !~ /^[A-Za-z_][A-Za-z0-9_]*$/) return 0",
+          "to": "if (0) return 0"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-word"
+      ]
+    },
+    {
+      "name": "763-pg-lit-after-end",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "if (closed) extra = 1",
+          "to": "if (0) extra = 1"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-end"
+      ]
+    },
+    {
+      "name": "763-pg-lit-no-end",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "ok = closed && !extra",
+          "to": "ok = !extra"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-end"
+      ]
+    },
+    {
+      "name": "763-pg-lit-suffix",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "if (substr(f, length(f) - length(sfx[i])) == \".\" sfx[i]) return 1",
+          "to": "if (1) return 1"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-target"
+      ]
+    },
+    {
+      "name": "763-pg-lit-path-chars",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "if (part[i] !~ /^[A-Za-z0-9_.-]*$/) return 0",
+          "to": "if (0) return 0"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-target"
+      ]
+    },
+    {
+      "name": "763-pg-lit-dot",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "if (substr(part[i], 1, 1) == \".\") return 0",
+          "to": "if (0) return 0"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-target"
+      ]
+    },
+    {
+      "name": "763-pg-lit-dot-first-only",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "if (substr(part[i], 1, 1) == \".\") return 0",
+          "to": "if (substr(part[1], 1, 1) == \".\") return 0"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-target"
+      ]
+    },
+    {
+      "name": "763-pg-lit-cat-target",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "  if (n == 3 && w[1] == \"cat\" && (w[2] == \">\" || w[2] == \">>\") && text_file(w[3])) return \"target\"",
+          "to": "  if (n == 3 && w[1] == \"cat\" && (w[2] == \">\" || w[2] == \">>\")) return \"target\""
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-target"
+      ]
+    },
+    {
+      "name": "763-pg-lit-tee-target",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "  if (n == 2 && w[1] == \"tee\" && text_file(w[2])) return \"target\"",
+          "to": "  if (n == 2 && w[1] == \"tee\") return \"target\""
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-opener",
+        "push-lit-deny-target"
+      ]
+    },
+    {
+      "name": "763-pg-lit-tee-a-target",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "  if (n == 3 && w[1] == \"tee\" && w[2] == \"-a\" && text_file(w[3])) return \"target\"",
+          "to": "  if (n == 3 && w[1] == \"tee\" && w[2] == \"-a\") return \"target\""
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-target"
+      ]
+    },
+    {
+      "name": "763-pg-lit-tee-a-flag",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "  if (n == 3 && w[1] == \"tee\" && w[2] == \"-a\" && text_file(w[3])) return \"target\"",
+          "to": "  if (n == 3 && w[1] == \"tee\" && text_file(w[3])) return \"target\""
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-target"
+      ]
+    },
+    {
+      "name": "763-pg-lit-redirect-target",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "  return (n == 2 && (w[1] == \">\" || w[1] == \">>\") && text_file(w[2]) && substr(s, length(s) - length(w[2]) + 1) == w[2])",
+          "to": "  return (n == 2 && (w[1] == \">\" || w[1] == \">>\") && substr(s, length(s) - length(w[2]) + 1) == w[2])"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-target"
+      ]
+    },
+    {
+      "name": "763-pg-lit-cr",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "if (ok && !has_cr) print \"literal\"",
+          "to": "if (ok) print \"literal\""
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-cr"
+      ]
+    },
+    {
+      "name": "763-pg-lit-q-one-line",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "else if (NR == 1) ok = quoted_literal(first)",
+          "to": "else ok = quoted_literal(first)"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-quoted"
+      ]
+    },
+    {
+      "name": "763-pg-lit-q-tail",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "return (tail == \"\" || one_redirect(tail))",
+          "to": "return 1"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-printf",
+        "push-lit-deny-quoted",
+        "push-lit-deny-target"
+      ]
+    },
+    {
+      "name": "763-pg-lit-q-unquoted",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "if (q != sq && q != \"\\\"\") return 0",
+          "to": "if (0) return 0"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-quoted"
+      ]
+    },
+    {
+      "name": "763-pg-lit-q-dollar",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "if (q == \"\\\"\" && index(arg, \"$\")) return 0",
+          "to": "if (0) return 0"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-quoted"
+      ]
+    },
+    {
+      "name": "763-pg-lit-q-backtick",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "if (q == \"\\\"\" && index(arg, \"`\")) return 0",
+          "to": "if (0) return 0"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-quoted"
+      ]
+    },
+    {
+      "name": "763-pg-lit-q-dash",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "if (substr(arg, 1, 1) == \"-\") return 0",
+          "to": "if (0) return 0"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-quoted"
+      ]
+    },
+    {
+      "name": "763-pg-lit-redirect-count",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "  return (n == 2 && (w[1] == \">\" || w[1] == \">>\") && text_file(w[2]) && substr(s, length(s) - length(w[2]) + 1) == w[2])",
+          "to": "  return ((w[1] == \">\" || w[1] == \">>\") && text_file(w[2]) && substr(s, length(s) - length(w[2]) + 1) == w[2])"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-quoted"
+      ]
+    },
+    {
+      "name": "763-pg-lit-redirect-op",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "  return (n == 2 && (w[1] == \">\" || w[1] == \">>\") && text_file(w[2]) && substr(s, length(s) - length(w[2]) + 1) == w[2])",
+          "to": "  return (n == 2 && text_file(w[2]) && substr(s, length(s) - length(w[2]) + 1) == w[2])"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-quoted"
+      ]
+    },
+    {
+      "name": "763-pg-lit-printf-format",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "if (substr(rest, 1, length(fmt)) == fmt) rest = substr(rest, length(fmt) + 1)",
+          "to": "if (substr(rest, 1, length(fmt)) == fmt) rest = substr(rest, length(fmt) + 1); else if (index(rest, sq \" \" sq)) rest = substr(rest, index(rest, sq \" \" sq) + 2)"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-printf"
+      ]
+    },
+    {
+      "name": "763-pg-lit-any-output",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "[ \"$out\" = \"literal\" ]",
+          "to": "[ -n \"$out\" ]"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-awkabort"
+      ]
+    },
+    {
+      "name": "763-pg-lit-plain-words",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-lit-",
+      "edits": [
+        {
+          "from": "function plain(s) { return s ~",
+          "to": "function plain(s) { return 1 || s ~"
+        }
+      ],
+      "expect_fail": [
+        "push-lit-deny-opener",
+        "push-lit-deny-quoted"
+      ]
     }
   ]
 }
