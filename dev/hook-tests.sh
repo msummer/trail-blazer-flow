@@ -3214,13 +3214,15 @@ PCAP_MAX_BYTES=131072
 # (never extracted from the hook) with the limit taken from the mirror above. It differs from DL_DEADLINE_LINE,
 # so a case that expects it can pass only through the cap, never through the deadline.
 PCAP_LINE="trail-blazer-flow push guard: denies this command: it is longer than the ${PCAP_MAX_BYTES}-byte limit this hook analyses (blocked: command over the size cap) — split it into smaller Bash calls, or write file content with the Write tool; see README.md's Safety model"
-# pcap_prose N [EOL] -- sets pcap_text to a cooperative heredoc file write of exactly N BYTES: prose lines that
-# name git in the middle of a line (never at a line start, so no segment of it is a git command), then one
-# padding line. EOL (default a line feed) ends every line, so a carriage-return EOL builds a CRLF command.
+# pcap_prose N [EOL] [FILE] -- sets pcap_text to a cooperative heredoc file write of exactly N BYTES: prose lines
+# that name git in the middle of a line (never at a line start, so no segment of it is a git command), then one
+# padding line. EOL (default a line feed) ends every line, so a carriage-return EOL builds a CRLF command. FILE
+# (default notes.md) is the target; push-guard's literal-text pre-pass (#763) takes a notes.md write before the
+# scan, so a case that must reach the scan names a suffix outside its list.
 pcap_text=""
 pcap_prose() {
   local n="$1" eol="${2:-$LF}" head line
-  head="cat > notes.md <<'EOF'$eol"
+  head="cat > ${3:-notes.md} <<'EOF'$eol"
   line="- Run git status and git diff before each commit.$eol"
   pcap_fill $(( n - ${#head} - ${#eol} - 3 )) "$line"
   pcap_text="$head$pcap_s${eol}EOF"
@@ -3253,11 +3255,12 @@ case_push_cmdcap_deny_over_cap() {
 }
 # mutant:517-pg-cmdcap-off-by-one -- denies a command of exactly the cap. The fixture is the cooperative
 #   shape the cap must let through: a heredoc file write whose prose names git mid-line, so the payload
-#   passes the raw-stdin git fast path and reaches the cap.
+#   passes the raw-stdin git fast path and reaches the cap. Its target is not a text file, so the
+#   literal-text pre-pass leaves it to the scan.
 case_push_cmdcap_noop_at_cap() {
   local dir="$tmpbase/repo-pp"
   mk_fixture_repo "$dir" main feature/x
-  pcap_prose "$PCAP_MAX_BYTES"
+  pcap_prose "$PCAP_MAX_BYTES" "$LF" notes.sh
   run_push_guard "$(mk_push_cmd_big "$pcap_text" "$dir")"
   expect_push_no_opinion
 }
@@ -6225,8 +6228,9 @@ case_push_pc_noop_eval_feature() {
 }
 case_push_pc_noop_dash_bullet() {
   # Control: a Markdown bullet line holding a push, in a heredoc body and in a PR body argument, must stay
-  # allowed, so the zsh `-` modifier stays out of PREFIX_WORDS.
-  run_push_guard "$(mk_push_cmd $'cat > notes.md <<\'EOF\'\n- git push origin main\nEOF')"
+  # allowed, so the zsh `-` modifier stays out of PREFIX_WORDS. The heredoc's target has no suffix, so the
+  # literal-text pre-pass leaves the body to the scan.
+  run_push_guard "$(mk_push_cmd $'cat > notes <<\'EOF\'\n- git push origin main\nEOF')"
   expect_push_no_opinion
   run_push_guard "$(mk_push_cmd $'gh pr create --title x --body "Steps:\n- git push origin main\ndone"')"
   expect_push_no_opinion
@@ -9188,8 +9192,8 @@ case_ab_awkabort_deny() {
 # add: a `#` comment ends at its newline in the shell, so a join that replaced the lines would fold the next
 # line into the comment and allow it, while every line is still judged on its own here.
 # push-cont-deny: a push split by a continuation (LF or CRLF, mid-command or before the destination) denies
-# naming the default branch; a heredoc body whose continued lines spell a push, and a line ending in an escaped
-# backslash (the join counts no backslash parity), are deliberate over-blocks.
+# naming the default branch; a script-writing heredoc body whose continued lines spell a push, and a line ending
+# in an escaped backslash (the join counts no backslash parity), are deliberate over-blocks.
 case_push_cont_deny() {
   local bs='\' c w0
   for c in \
@@ -9318,6 +9322,288 @@ case_cdgcont_deny_too_large() {
     expect_cdg_deny_too_large implementer Bash
     if [ -n "$__why" ]; then __why="${w0}[${c:0:40}] ${__why}"; else __why="$w0"; fi
   done
+}
+
+# --- hooks/push-guard.sh: the literal-text pre-pass (#763) --------------------------------------
+# The pre-pass (literal_text()) may only turn a deny into no opinion, so every no-opinion fixture below holds a
+# push the scan reads as one (the one empty-body heredoc is a control), and every fixture passes the pp_run
+# checkout as cwd. The no-opinion fixtures are built once, by the pglit_set_* functions, and run both through
+# the hook and, by push-lit-noop-real-shell, in every installed shell with a stub git first on PATH: an allowed
+# shape must never invoke it. Every relative path they write stays inside that sandbox.
+pglit_set_heredoc() {
+  pglit_h=(
+    $'cat <<\'EOF\'\ngit push origin main\nEOF'
+    $'cat <<"EOF"\ngit push origin main\nEOF'
+    $'cat << \'_x1\'\ngit push origin main\n_x1'
+    $'cat > n.md <<\'EOF\'\nThe run tried `git push origin main` and was refused.\nEOF'
+    $'cat >> n.markdown <<"EOF"\n$(git push origin main)\nEOF'
+    $'cat <<\'EOF\' > n.txt\nx; git push origin main\nEOF'
+    $'cat <<"EOF" >> n.log\ngit push origin main\nEOF'
+    $'tee n.md <<\'EOF\'\ngit push origin main\nEOF'
+    $'tee -a sub/a_b-1.2.txt <<"EOF"\ngit push origin main\nEOF'
+    $'cat > n.md <<\'EOF\'\ngit push origin \\\nmain\nEOF'
+    $'cat <<\'EOF\'\ngit push origin main \\\nEOF'
+    $'cat <<\'EOF\'\nEOF \ngit push origin main\nEOF'
+    $'cat > n.md <<\'EOF\'\none\ngit push origin main\n\ntwo; git push origin main\nEOF'
+    $'cat > git.md <<\'EOF\'\nEOF'
+  )
+}
+pglit_set_quoted() {
+  pglit_q=(
+    "echo 'x; git push origin main'"
+    'echo "x; git push origin main"'
+    "printf 'x; git push origin main'"
+    'printf "x; git push origin main"'
+    "printf '%s\n' 'x; git push origin main'"
+    "printf '%s\n' \"x; git push origin main\""
+    "echo 'x; git push origin main' > n.md"
+    'echo "x; git push origin main" >> n.log'
+    "printf 'x; git push origin main' > n.txt"
+    "printf '%s\n' \"x; git push origin main\" >> sub/n.markdown"
+    "echo 'ran \`git push origin main\` ok'"
+    "echo 'x \$(git push origin main)'"
+  )
+}
+# Each shape at exactly the size cap; the third heredoc puts the fill between << and the delimiter.
+pglit_set_atcap() {
+  local head tail
+  head=$'cat > n.md <<\'EOF\'\ngit push origin main\n'
+  tail=$'\nEOF'
+  pcap_fill $(( PCAP_MAX_BYTES - ${#head} - ${#tail} )) $'- Run git status before each commit.\n'
+  pglit_c=("$head$pcap_s$tail")
+  head='cat <<'
+  tail=$'\'EOF\'\ngit push origin main\nEOF'
+  pcap_fill $(( PCAP_MAX_BYTES - ${#head} - ${#tail} )) ' '
+  # pcap_fill pads a remainder with x; a one-byte unit leaves none
+  pglit_c+=("$head$pcap_s$tail")
+  head="echo 'x; git push origin main; "
+  tail="'"
+  pcap_fill $(( PCAP_MAX_BYTES - ${#head} - ${#tail} )) x
+  pglit_c+=("$head$pcap_s$tail")
+  head="printf '%s\n' \"x; git push origin main; "
+  tail='" > n.md'
+  pcap_fill $(( PCAP_MAX_BYTES - ${#head} - ${#tail} )) x
+  pglit_c+=("$head$pcap_s$tail")
+}
+# pglit_noop CMD... -- each CMD gets no opinion; a failure names the command.
+pglit_noop() {
+  local c w0
+  for c in "$@"; do
+    w0="$__why"; __why=""
+    pp_run "$c"
+    expect_push_no_opinion
+    if [ -n "$__why" ]; then __why="${w0}[${c:0:70}] ${__why}"; else __why="$w0"; fi
+  done
+}
+# pglit_sandbox NAME -- sets pglit_dir to a directory holding a stub git (bin/git) that only writes a sentinel.
+pglit_sandbox() {
+  pglit_dir="$tmpbase/pglit-$1"
+  mkdir -p "$pglit_dir/bin" "$pglit_dir/sub"
+  printf '#!%s\n: > %q\n' "$bash_bin" "$pglit_dir/git-ran" > "$pglit_dir/bin/git"
+  chmod +x "$pglit_dir/bin/git"
+}
+# pglit_exec SHELL CMD -- runs CMD as a script in the sandbox and sets pglit_ran to whether it invoked git.
+# The capture also waits for a process substitution to finish. GIT_DIR names no repository, a second guard
+# should the stub ever be missed.
+pglit_exec() {
+  local sh="$1" flag="" out
+  case "$sh" in *zsh) flag="-f" ;; esac
+  rm -f "$pglit_dir/git-ran"
+  printf '%s\n' "$2" > "$pglit_dir/cmd.sh"
+  out="$(cd "$pglit_dir" && PATH="$pglit_dir/bin:$PATH" HOME="$pglit_dir" BASH_ENV='' ENV='' GIT_DIR="$pglit_dir/no-repo" "$sh" $flag ./cmd.sh </dev/null 2>&1)"
+  pglit_ran=false
+  [ ! -e "$pglit_dir/git-ran" ] || pglit_ran=true
+}
+# pglit_deny LIVE CMD -- CMD stays denied. LIVE names the shell (bash or zsh) in which CMD really does run a
+# push, checked against the stub git; - marks a row that is not run (it runs no push, or writes outside the
+# sandbox).
+pglit_deny() {
+  local live="$1" c="$2" w0="$__why" sh=""
+  __why=""
+  pp_run "$c"
+  expect_push_deny
+  case "$live" in
+    bash) sh=/bin/bash ;;
+    zsh) sh="$(command -v zsh 2>/dev/null)" ;;
+  esac
+  if [ -n "$sh" ]; then
+    pglit_sandbox deny
+    pglit_exec "$sh" "$c"
+    $pglit_ran || { __ok=0; __why="${__why}expected the command to invoke git in $sh, and it did not\n"; }
+  fi
+  if [ -n "$__why" ]; then __why="${w0}[${c:0:70}] ${__why}"; else __why="$w0"; fi
+}
+# mutant:763-pg-lit-off — the pre-pass verdict is ignored, so every no-opinion fixture denies again.
+case_push_lit_noop_heredoc() {
+  pglit_set_heredoc
+  pglit_noop "${pglit_h[@]}"
+  # the issue's own reproduction, an absolute path (not run by the real-shell case)
+  pglit_noop $'cat > /tmp/notes.md <<\'EOF\'\nThe run tried `git push origin main` and was refused.\nEOF'
+}
+case_push_lit_noop_quoted() {
+  pglit_set_quoted
+  pglit_noop "${pglit_q[@]}"
+}
+case_push_lit_noop_at_cap() {
+  local dir="$tmpbase/repo-pp" c i=0
+  mk_fixture_repo "$dir" main feature/x
+  pglit_set_atcap
+  for c in "${pglit_c[@]}"; do
+    i=$((i+1))
+    [ "${#c}" -eq "$PCAP_MAX_BYTES" ] || { __ok=0; __why="${__why}fixture $i is ${#c} bytes, not the cap\n"; }
+    push_deadline_override=9
+    run_push_guard "$(mk_push_cmd_big "$c" "$dir")"
+    expect_push_no_opinion
+  done
+}
+case_push_lit_noop_real_shell() {
+  local c p sh
+  local shells=()
+  for c in /bin/bash "$bash_bin" /opt/homebrew/bin/bash /usr/local/bin/bash zsh dash; do
+    p="$(command -v "$c" 2>/dev/null)" || continue
+    case " ${shells[*]:-} " in *" $p "*) continue ;; esac
+    shells+=("$p")
+  done
+  pglit_set_heredoc
+  pglit_set_quoted
+  pglit_set_atcap
+  pglit_sandbox real
+  for sh in "${shells[@]}"; do
+    pglit_exec "$sh" 'git push origin main'
+    $pglit_ran || { __ok=0; __why="${__why}positive control: a plain push did not reach the stub git in $sh\n"; }
+    for c in "${pglit_h[@]}" "${pglit_q[@]}" "${pglit_c[@]}"; do
+      pglit_exec "$sh" "$c"
+      ! $pglit_ran || { __ok=0; __why="${__why}$sh invoked git for an allowed shape: ${c:0:70}\n"; }
+    done
+  done
+}
+# mutant:763-pg-lit-head — the words before << are not checked, so any command may own the heredoc.
+# mutant:763-pg-lit-tail — the text after the delimiter is not checked, so a pipe or a second command passes.
+# mutant:763-pg-lit-head-cat-count — the cat redirect form accepts words after the file.
+# mutant:763-pg-lit-head-tee-count — the tee form accepts words after the file.
+# mutant:763-pg-lit-head-tee-a-count — the tee -a form accepts words after the file.
+# mutant:763-pg-lit-head-cat-op — the cat redirect form accepts any word in place of > or >>.
+# mutant:763-pg-lit-plain-words — the words around the literal may hold any character, so what splits them is
+#   whatever the running awk takes for a blank.
+case_push_lit_deny_opener() {
+  pglit_deny bash $'cat <<\'EOF\' | sh\ngit push origin main\nEOF'
+  pglit_deny bash $'cat > n.md <<\'EOF\'; sh n.md\ngit push origin main\nEOF'
+  pglit_deny bash $'tee >(sh) <<\'EOF\'\ngit push origin main\nEOF'
+  pglit_deny bash $'cat() { sh; }; cat <<\'EOF\'\ngit push origin main\nEOF'
+  pglit_deny bash $'cat # <<\'EOF\'\ngit push origin main\nEOF'
+  pglit_deny bash $'cat <<\'EOF\' \\\n| sh\ngit push origin main\nEOF'
+  pglit_deny bash $'cat <<\'EO\'F\nx\nEOF\ngit push origin main\nEO'
+  pglit_deny bash $'cat > n.md | sh <<\'EOF\'\ngit push origin main\nEOF'
+  pglit_deny bash $'tee n.md | sh <<\'EOF\'\ngit push origin main\nEOF'
+  pglit_deny bash $'tee -a n.md | sh <<\'EOF\'\ngit push origin main\nEOF'
+  # run.txt is a program here, not a redirect target: no shell runs a push, the deny is the point
+  pglit_deny - $'cat | run.txt <<\'EOF\'\ngit push origin main\nEOF'
+  # a tab stands for any character an awk might take for a blank
+  pglit_deny - $'cat >\tn.md <<\'EOF\'\ngit push origin main\nEOF'
+}
+# mutant:763-pg-lit-dash — a <<- opener is read as <<, so a tab-indented delimiter no longer ends the body.
+# mutant:763-pg-lit-unquoted — an unquoted delimiter is accepted, so a live substitution in the body passes.
+# mutant:763-pg-lit-word — the delimiter is not held to a plain word, so its raw text is compared.
+case_push_lit_deny_word() {
+  pglit_deny bash $'cat <<EOF\n$(git push origin main)\nEOF'
+  pglit_deny bash $'cat <<EOF\n`git push origin main`\nEOF'
+  pglit_deny bash $'cat <<-\'EOF\'\n\tx\n\tEOF\ngit push origin main\nEOF'
+  pglit_deny bash $'cat <<<\'x\'\ngit push origin main\nx'
+  pglit_deny bash $'cat <<"a\\\\b"\nx\na\\b\ngit push origin main\na\\\\b'
+}
+# mutant:763-pg-lit-after-end — lines after the delimiter line are accepted.
+# mutant:763-pg-lit-no-end — a heredoc whose delimiter line never comes is accepted.
+case_push_lit_deny_end() {
+  pglit_deny bash $'cat <<\'EOF\'\nx\nEOF\ngit push origin main'
+  pglit_deny bash $'cat > n.md <<\'EOF\'\ngit push origin main\nEOF\nsh n.md'
+  pglit_deny bash $'cat <<\'EOF\'\nx\nEOF\ngit push origin main\nEOF'
+  # no delimiter line at all: the shell reads the push as body text
+  pglit_deny - $'cat <<\'EOF\'\ngit push origin main'
+}
+# mutant:763-pg-lit-suffix — any file name is a text target.
+# mutant:763-pg-lit-path-chars — any characters are accepted in a target path.
+# mutant:763-pg-lit-dot — a path component starting with a dot is accepted.
+# mutant:763-pg-lit-dot-first-only — only the first path component is checked for a leading dot.
+# mutant:763-pg-lit-cat-target — the file named before << is not checked in the cat form.
+# mutant:763-pg-lit-tee-target — the file is not checked in the tee form.
+# mutant:763-pg-lit-tee-a-target — the file is not checked in the tee -a form.
+# mutant:763-pg-lit-tee-a-flag — any word is accepted in place of -a.
+# mutant:763-pg-lit-redirect-target — the file of a trailing redirect is not checked.
+case_push_lit_deny_target() {
+  pglit_deny - $'cat > run.sh <<\'EOF\'\ngit push origin main\nEOF'
+  pglit_deny - $'cat <<\'EOF\' > run.sh\ngit push origin main\nEOF'
+  pglit_deny - $'tee run.sh <<\'EOF\'\ngit push origin main\nEOF'
+  pglit_deny - $'tee -a run.sh <<\'EOF\'\ngit push origin main\nEOF'
+  pglit_deny - $'tee run.sh n.md <<\'EOF\'\ngit push origin main\nEOF'
+  pglit_deny - "echo 'x; git push origin main' > run.sh"
+  pglit_deny - $'cat > .git/hooks/pre-push <<\'EOF\'\ngit push origin main\nEOF'
+  pglit_deny - $'cat > .git/x.md <<\'EOF\'\ngit push origin main\nEOF'
+  pglit_deny - $'cat > a/.git/x.md <<\'EOF\'\ngit push origin main\nEOF'
+  # a backslash is not a path character: the shell drops it and opens the dot directory
+  pglit_deny - $'cat > \\.github/x.md <<\'EOF\'\ngit push origin main\nEOF'
+  pglit_deny - $'cat > a/\\.git/x.md <<\'EOF\'\ngit push origin main\nEOF'
+  pglit_deny - $'cat > ~/n.md <<\'EOF\'\ngit push origin main\nEOF'
+  pglit_deny - $'cat > $F.md <<\'EOF\'\ngit push origin main\nEOF'
+  pglit_deny bash $'cat > `git push origin main`.md <<\'EOF\'\nx\nEOF'
+}
+# mutant:763-pg-lit-cr — a carriage return no longer disqualifies, so a delimiter line with one is body text.
+case_push_lit_deny_cr() {
+  # bash reads all of this as body; the deny is deliberate, not a live push
+  pglit_deny - $'cat <<\'EOF\'\nEOF\r\ngit push origin main\nEOF'
+}
+# mutant:763-pg-lit-q-one-line — only the first line of a longer command is checked.
+# mutant:763-pg-lit-q-tail — anything may follow the quoted argument.
+# mutant:763-pg-lit-q-unquoted — an argument needs no quotes, so two later characters pose as them.
+# mutant:763-pg-lit-q-dollar — a double-quoted argument may hold a dollar sign.
+# mutant:763-pg-lit-q-backtick — a double-quoted argument may hold a backtick.
+# mutant:763-pg-lit-q-dash — the argument may start with a dash, so printf reads it as an option.
+# mutant:763-pg-lit-redirect-count — words may follow the redirect's file, so long as the file also ends the line.
+# mutant:763-pg-lit-redirect-op — any word is accepted in place of the redirect.
+case_push_lit_deny_quoted() {
+  pglit_deny bash "echo 'x; git push origin main' | sh"
+  pglit_deny bash $'echo \'x\'\ngit push origin main'
+  pglit_deny bash 'echo "$(git push origin main)"'
+  pglit_deny bash 'echo "`git push origin main`"'
+  pglit_deny bash 'echo x; git push origin main; x'
+  pglit_deny bash "echo 'x' > n.md && git push origin main > n.md"
+  pglit_deny - "echo 'x; git push origin main' | n.md"
+  # not a live push: bash prints a usage error
+  pglit_deny - "printf '-va[\$(git push origin main)]'"
+  # a trailing blank is not one of the shapes
+  pglit_deny - "echo 'x; git push origin main' > n.md "
+  pglit_deny - $'echo \'x; git push origin main\' >\tn.md'
+}
+# mutant:763-pg-lit-printf-format — any quoted first argument of printf is skipped as if it were the format.
+case_push_lit_deny_printf() {
+  pglit_deny zsh "printf -v 'a[\$(git push origin main)]' x"
+  # an array subscript in a numeric argument can be evaluated by some shells
+  pglit_deny - "printf '%d' 'a[\$(git push origin main)]'"
+}
+# mutant:763-pg-lit-any-output — any output from the pre-pass awk exempts, so a stub's partial line does.
+case_push_lit_deny_awkabort() {
+  local shape stubdir w0
+  for shape in 2 1 kill; do
+    stubdir="$tmpbase/awk-abort-stub-push-lit-$shape"
+    mk_awk_abort_stub "$stubdir" "$shape"
+    w0="$__why"; __why=""
+    run_push_guard "$(mk_push_cmd $'cat > n.md <<\'EOF\'\ngit push origin main\nEOF')" "$stubdir:$PATH"
+    expect_push_deny_exact "$PG_SCAN_FAILED_LINE"
+    if [ -n "$__why" ]; then __why="${w0}[stub awk: $shape] ${__why}"; else __why="$w0"; fi
+  done
+}
+case_push_lit_deny_over_cap() {
+  local dir="$tmpbase/repo-pp" head tail
+  mk_fixture_repo "$dir" main feature/x
+  head=$'cat > n.md <<\'EOF\'\ngit push origin main\n'
+  tail=$'\nEOF'
+  pcap_fill $(( PCAP_MAX_BYTES + 1 - ${#head} - ${#tail} )) x
+  run_push_guard "$(mk_push_cmd_big "$head$pcap_s$tail" "$dir")"
+  expect_push_deny_exact "$PCAP_LINE"
+  head="echo 'x; git push origin main; "
+  tail="'"
+  pcap_fill $(( PCAP_MAX_BYTES + 1 - ${#head} - ${#tail} )) x
+  run_push_guard "$(mk_push_cmd_big "$head$pcap_s$tail" "$dir")"
+  expect_push_deny_exact "$PCAP_LINE"
 }
 
 cases=(
@@ -11300,12 +11586,26 @@ cases=(
   # --- a command substitution that cuts the git option slot (#572) cases ---------------------------
   "push-subst-deny|case_push_subst_deny|deny: git with a command substitution in the option slot, quoted, bare, in backticks, glued to a path, as the whole option and as the value of -C, then push origin main, and the same shape for a feature branch -- no registry record (the rule only adds a deny)"
   "push-subst-noop|case_push_subst_noop|no opinion: the same option slot on a line that does not name push, a subcommand found before the substitution, and a code span that is only git beside the word push -- the precision controls of the rule"
-  "push-cont-deny|case_push_cont_deny|deny: a push split by a backslash-newline (LF or CRLF, mid-command, before the destination, or as a four-line run) names the default branch, a heredoc body whose continued lines spell a push and a line ending in an escaped backslash are deliberate over-blocks; a comment ending in a backslash above a push is a control (every line is still judged on its own) -- no registry record: the base hook allows each split push"
+  "push-cont-deny|case_push_cont_deny|deny: a push split by a backslash-newline (LF or CRLF, mid-command, before the destination, or as a four-line run) names the default branch, a script-writing heredoc body whose continued lines spell a push and a line ending in an escaped backslash are deliberate over-blocks; a comment ending in a backslash above a push is a control (every line is still judged on its own) -- no registry record: the base hook allows each split push"
   "push-cont-noop|case_push_cont_noop|no opinion: a backslash-newline continuation of a feature-branch push, of a non-push git command and of a gh call whose continued line names git -- no registry record: the rule only adds a deny"
   "push-awkabort-deny|case_push_awkabort_deny|deny with the one fixed scan-failure line, and awk's own error line dropped, when the awk scan exits non-zero after printing a partial line (a stub awk first on PATH, replacing both awk programs or only the joiner) -- no registry record: removing the status check leaves the case red"
   "ab-cont-deny|case_ab_cont_deny|deny: an implementer gh call split by a backslash-newline behind an assignment, a heredoc body whose continued lines spell one and a line ending in an escaped backslash (deliberate over-blocks), a comment ending in a backslash above one (a control, since every line is still judged on its own), and a .claude write whose directory name is split -- no registry record: the base hook allows each split call"
   "ab-cont-noop|case_ab_cont_noop|no opinion: a cooperative backslash-newline continuation for the implementer, and a read-only git log continuation for the verifier -- no registry record: the rule only adds a deny"
   "ab-awkabort-deny|case_ab_awkabort_deny|deny with the one fixed scan-failure line, and awk's own error line dropped, when the awk scan exits non-zero after printing a partial line (a stub awk first on PATH, replacing both awk programs or only the joiner) -- no registry record: removing the status check leaves the case red"
+  # --- hooks/push-guard.sh: the literal-text pre-pass (#763) cases ---------------------------------
+  "push-lit-noop-heredoc|case_push_lit_noop_heredoc|no opinion: a cat or tee heredoc with a quoted delimiter, to stdout or a text file, whose body spells a push"
+  "push-lit-noop-quoted|case_push_lit_noop_quoted|no opinion: echo or printf with one quoted literal that spells a push, with and without a redirect to a text file"
+  "push-lit-noop-at-cap|case_push_lit_noop_at_cap|no opinion: each literal shape at exactly the size cap, under an active deadline"
+  "push-lit-noop-real-shell|case_push_lit_noop_real_shell|every allowed literal shape, run in each installed shell with a stub git first on PATH, invokes no git (control: a plain push does)"
+  "push-lit-deny-opener|case_push_lit_deny_opener|deny: a heredoc owned by, piped to or followed by anything but the cat or tee form itself"
+  "push-lit-deny-word|case_push_lit_deny_word|deny: an unquoted delimiter, <<-, a here-string and a delimiter that is not a plain word"
+  "push-lit-deny-end|case_push_lit_deny_end|deny: a command after the delimiter line, and a heredoc with no delimiter line"
+  "push-lit-deny-target|case_push_lit_deny_target|deny: a target that is not a plain text file -- a script, a dot path, a quoted-out or run-time path, in every form that names one"
+  "push-lit-deny-cr|case_push_lit_deny_cr|deny: a carriage return anywhere in the command"
+  "push-lit-deny-quoted|case_push_lit_deny_quoted|deny: echo or printf with more than one quoted literal -- piped, chained, a second line, unquoted, a live substitution or a leading dash"
+  "push-lit-deny-printf|case_push_lit_deny_printf|deny: printf with an option or a format other than the one literal line format"
+  "push-lit-deny-awkabort|case_push_lit_deny_awkabort|deny with the fixed scan-failure line when awk aborts on a literal-shaped command"
+  "push-lit-deny-over-cap|case_push_lit_deny_over_cap|deny: each literal shape one byte over the cap -- the cap's own line"
   # --- hooks/agent-boundary.sh: the forge layer and glab (#694) cases ------------------------------
   "ab-forge-deny-dispatcher|case_ab_forge_deny_dispatcher|deny forge.sh as a command word, case-folded, by path or through bash, both roles and both agent_type spellings; each role's deny line names the code-host words"
   "ab-forge-deny-glab|case_ab_forge_deny_glab|deny glab as a command word, case-folded and by path, both roles and both agent_type spellings"
