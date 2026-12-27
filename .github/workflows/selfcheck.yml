@@ -220,12 +220,13 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     # Ceiling per the headroom rule in selfcheck-suites above.
-    # Basis (PROJECTION): slowest shard about 600 s; the rule asks for at least 15, and 25 is set.
+    # Basis (PROJECTION): slowest of three shards about 700 s (a two-shard run took 1659 s in all,
+    # 1006 s in its slowest shard); the rule asks for at least 20, and 25 is set.
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Same PATH pin as selfcheck-macos below — see that job's comment for why /bin comes first.

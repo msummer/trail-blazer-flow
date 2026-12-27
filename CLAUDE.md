@@ -41,7 +41,7 @@ commands, one after another), `selfcheck-gate-tests` (`dev/selfcheck-tests.sh`, 
 and `selfcheck-planning` (`dev/planning-tests.sh`, a four-shard matrix) (#728);
 the macOS suite jobs, on `macos-latest`: `selfcheck-macos` (seven commands),
 `selfcheck-macos-gate-tests` (`dev/selfcheck-tests.sh`, a two-shard matrix) and
-`selfcheck-macos-planning` (`dev/planning-tests.sh`, a two-shard matrix) (#753), which prepend `/bin`
+`selfcheck-macos-planning` (`dev/planning-tests.sh`, a three-shard matrix) (#753), which prepend `/bin`
 to `PATH` so the same commands run under Apple's bash 3.2 instead of a newer bash, and which since
 #365 and #581 run only nightly and on manual dispatch — never on a pull request or a push to
 `main`, because the maintainer's own local run already happens under bash 3.2, so a BSD-only
