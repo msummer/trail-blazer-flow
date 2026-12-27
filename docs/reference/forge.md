@@ -420,6 +420,9 @@ number of comments `issue list --json comments` returns per issue are `gh`'s own
 
 ## The GitLab mapping
 
+To set up a project on GitLab, and for what a token needs, see the setup guide,
+[gitlab.md](gitlab.md). This section is the mapping behind it.
+
 GitLab support is **experimental** (#684). `bin/forge-gitlab.sh` implements `auth check`,
 `repo info`, `repo protection`, `issue list`, `issue view`, `issue authors`, `issue label-events`,
 `issue comment-updated`, `label list`, `milestone list`, `change list`, `change view`,
@@ -1142,89 +1145,9 @@ Neither `TBF_LIVE_GITLAB_VERB_TOKEN` nor the new project case has been run again
 `merge-request`. Merged results pipelines are a Premium feature, so a Free instance can show only
 `branch`, `merge-request` or `none`, and the merged results rule above stays unmeasured.
 
-## What a GitLab consumer adds
-
-GitLab support is experimental, and these steps have not been run as a consumer setup on a real
-GitLab project. On top of the README's setup, a GitLab project needs:
-
-- **A sign-in for `glab`** on the project's host: `glab auth login`, or `GITLAB_TOKEN` together
-  with `GITLAB_HOST` in the session's environment. See "The token" for what a token needs.
-- **A `## Forge` section** in `CLAUDE.md` holding `host: gitlab`, when the `origin` host is not
-  `gitlab.com` (a self-managed instance). See "Backend choice".
-- **`gh` on the PATH, still.** Without it `merge-floor.sh` exits 2 and `harness-stop.sh` reports
-  `stop=unknown`, which halts a run. Both only check that it is there.
-- **The project settings the doctor checks:** the merge method is "Fast-forward merge", squashing is
-  not "Do not allow", "Auto-close referenced issues on default branch" is on (off is a warning), and
-  there is a CI file when "Pipelines must succeed" is on. The doctor's checks are tabled under "The
-  GitLab mapping".
-
-What stays the same:
-
-- **`templates/repo-settings.json`** needs no `glab` entry. Of the scripts in `bin/`, only
-  `forge-gitlab.sh` runs `glab`, and only `forge.sh` runs that backend, so the
-  `Bash(forge.sh …)` entries are the ones that apply. `glab auth login` is yours to type.
-- **The agent boundary** (`hooks/agent-boundary.sh`) keeps denying `glab` as a command word to the
-  implementer and verifier subagents.
-- **A token goes in no file of the repository, no log, no issue and no merge request.**
-
-## The token
-
-A fine-grained access token names its permissions one by one. The permission names and versions here
-are from GitLab's documentation, read 2026-12-26, and **have not been run live**: no token holding
-only these has been tried against a GitLab. Which call needs which permission is our own reading of
-`bin/forge-gitlab.sh` and its callers, an inference in every row.
-
-Fine-grained tokens are beta in GitLab 18.10 and generally available in 19.2. On an older instance,
-use a legacy token with the `api` scope. That `api` is enough is our inference from the scope
-descriptions.
-
-**(a) For the cycle:**
-
-| Permission | What uses it |
-|---|---|
-| User: Read | `auth check`, and the comment's author that `issue comment-updated` reads. Without it that verb fails on purpose, because an edit could be hidden |
-| Project: Read | `projects/:id`: `repo info`, `repo protection` and the host and path checks |
-| Member: Read | the role of an author or of a label event's user |
-| Work Item: Read, Create, Update | Read: `issue list`, `issue view`, `issue authors`, `issue label-events`. Create: `issue create`. Update: `issue label-add`, `issue label-remove`, `issue block`, `issue close` |
-| Label: Read, Create, Update | Read: `label list`, and the check that a label exists. Create and Update: `label ensure`, which only `setup-labels.sh` runs |
-| Merge Request: Read, Create, Update, Merge | Read: `change list`, `change view`, `change checks`. Create: `change create`. Update: `change edit`. Merge: `change merge` |
-| Pipeline: Read | `ci runs` and the pipelines of a merge request |
-| Job: Read | the jobs of a pipeline, and the traces `ci run-log` prints |
-| Commit: Read | the commit of a merged results pipeline |
-| Protected Branch: Read | `repo protection` |
-| Note: Read (GraphQL) | the query of `issue comment-updated` |
-| Code: Download, Push | `git fetch` and `git push`, `change update-branch` included, when git signs in with this token |
-
-`Repository: Read` is not needed, because no verb reads a repository file through the API.
-
-Two kinds of call have no permission of their own in this list:
-
-- **Notes and events over REST.** `issue view` reads comments, edit records and state events, `issue
-  label-events` reads label events, and `issue comment` posts a note. The one note permission listed
-  is the GraphQL one. We assume the `Work Item` permissions cover these calls.
-- **Milestones.** `milestone list` (run by `tracker-sync.sh`) and `issue create --milestone` (full
-  auto's fix-forward issue under a milestone scope) read `projects/:id/milestones`. This list names
-  no permission for that read, so whether such a token may make it is not known.
-
-**(b) Project kickoff adds:**
-
-| Permission | What uses it |
-|---|---|
-| Project: Create (User) | `repo create` |
-| Project: Read (User) | `repo list` |
-| Namespace: Read (User) | `repo create` with a group in the name |
-
-A token limited to named projects cannot name one that does not exist yet, so kickoff with a
-fine-grained token needs one that covers the whole group or namespace (not verified), or an ordinary
-`glab` sign-in.
-
-**Testing these tables** takes two runs of the live suite (`dev/live/gitlab-read.sh`, described under
-"The GitLab mapping"), each with `TBF_LIVE_GITLAB_VERB_TOKEN` holding the token under test: one
-holding (a), with `TBF_LIVE_GITLAB_MERGE=1`, and one holding (a) and (b), with
-`TBF_LIVE_GITLAB_CREATE=1`. A pass would still leave some rows untested: the suite creates its project
-under a bare name, so it reads no namespace; it makes no milestone call; a Free instance has no merged
-results commit to read; a job trace is read only for a failed job; and `repo protection` runs only
-when the default branch has a rule of its own name.
+**The end-to-end runs.** The live suite does not run a harness cycle. A maintainer's two end-to-end
+runs do, and their run sheet is
+[dev/live/gitlab-end-to-end.md](../../dev/live/gitlab-end-to-end.md).
 
 ## Permissions
 

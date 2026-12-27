@@ -27,6 +27,7 @@ tokens, or GitHub Actions.
 - [Labels at a glance](#labels-at-a-glance)
 - [Safety model](#safety-model)
 - [Running on Codex](#running-on-codex)
+- [Running on GitLab](#running-on-gitlab)
 - [Updating](#updating)
 - [Troubleshooting](#troubleshooting)
 - [Reference documentation](#reference-documentation)
@@ -84,14 +85,9 @@ Anything specific to your project lives in your repo:
   Git Bash or WSL (see [Windows](#windows)).
 - A GitHub repository where you can add labels and open PRs. The kickoff flow creates one for you
   if you're starting from scratch.
-- **GitLab support is experimental**: the plugin can plan, build and merge on a GitLab project
-  (through `glab api` and `git`; `gh` must still be on the PATH). Approving a plan there takes a
-  comment as well as the label, and no plan is auto-approved (see
-  [forge.md](docs/reference/forge.md#the-gitlab-mapping)). On a local GitLab 19.7.0 (Free), the live
-  suite's open-to-merged case passed at commit `3a3a818`: one merge request went from open to merged
-  and its issue was closed. A whole harness cycle on a real GitLab project has not been run, and no
-  other version or edition has been tried. What a GitLab project adds, and the token it needs, are in
-  [forge.md](docs/reference/forge.md#what-a-gitlab-consumer-adds).
+- **GitLab support is experimental.** A GitLab project also needs `glab`, GitLab's command line
+  tool, and there `gh` must be on the PATH but needs no sign-in; see
+  [Running on GitLab](#running-on-gitlab).
 
 ---
 
@@ -127,7 +123,7 @@ merges.
    alternatives it rejected), a methodology, and a first issue backlog. Give feedback until you're
    happy, then say *"Looks good — go ahead."*
 3. **Let it set things up.** It creates or selects the repo on GitHub or
-   [GitLab](docs/reference/forge.md#the-gitlab-mapping) (experimental), installs the labels, and
+   [GitLab](#running-on-gitlab) (experimental), installs the labels, and
    writes `.claude/settings.json`, `docs/PROJECT-BRIEF.md`, a drafted `CLAUDE.md`, and the
    issues, recording which issue blocks which (on GitHub as issue dependencies). Issue #1 is the
    walking skeleton. Kickoff never commits on its own, so review the files
@@ -563,7 +559,7 @@ item, including every hard floor, are in
 | 11 | `Tracker` | Optional | The URL of the repo's live tracker page and optional `section:` lines naming repo files to project onto it, `label-state:` lines mapping labels to display states, and optional `cycle-note: on` and `narrative: on` lines, read by the `tracker` skill ([tracker.md](docs/reference/tracker.md)) |
 | 12 | `Append-only changelog` | Optional | The changelog file and section that only ever grows, so a full-auto run can build issues that share it in parallel and settle its merge conflict mechanically ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
 | 13 | `Post-merge CI` | Optional | The workflows the serial merge train (Autonomous mode or full auto) waits for after each merge, and how long, so a red that only post-merge CI shows stops the run (full auto fixes it forward once). Needs the `Bash(forge.sh ci runs:*)` grant ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
-| 14 | `Forge` | Optional | `host: github` (or `gitlab`), for a repo whose `origin` host is not github.com or gitlab.com (GitHub Enterprise, a self-managed GitLab, an SSH host alias), read by `bin/forge.sh`. GitLab support is experimental: it plans, builds and merges, and a whole cycle has not been run on a real GitLab project ([forge.md](docs/reference/forge.md#the-gitlab-mapping)) |
+| 14 | `Forge` | Optional | `host: github` (or `gitlab`), for a repo whose `origin` host is not github.com or gitlab.com (GitHub Enterprise, a self-managed GitLab, an SSH host alias), read by `bin/forge.sh`. GitLab support is experimental; see [Running on GitLab](#running-on-gitlab) |
 | 15 | `Full auto orders` | Optional | The GitHub App bot logins (`issuer: <slug>[bot]`) whose order issue can start a headless full-auto run for one scope, and how old an order may be (`max-age-hours:`), read by `bin/full-auto-order.sh` ([claude-md-contract.md](docs/reference/claude-md-contract.md)). Needs the `Bash(full-auto-order.sh consume:*)` grant |
 
 Example policy sections:
@@ -678,6 +674,36 @@ The recipe, in the same order the gate used:
 
 ---
 
+## Running on GitLab
+
+**Status: experimental.** On a local GitLab 19.7.0 (Free), the live suite took one merge request from
+open to merged at commit `3a3a818`. A whole harness cycle on a real GitLab project has not been run.
+Full setup, the project settings, the token and the known limits are in
+[docs/reference/gitlab.md](docs/reference/gitlab.md).
+
+The recipe, for GitLab.com or a self-managed instance:
+
+1. Install `glab`, `jq` and `git` 2.38 or newer. Keep `gh` on the PATH; it needs no sign-in.
+2. Sign in: `glab auth login --hostname <host>`.
+3. For an existing project on a host other than `gitlab.com`, add a `## Forge` section to
+   `CLAUDE.md` ([the guide](docs/reference/gitlab.md#4-name-the-host-in-claudemd), step 4).
+4. For a new project, follow [Path A](#path-a--start-a-brand-new-project). For an existing one, set
+   fast-forward merges, allow squashing and turn on auto-close, then follow
+   [Path B](#path-b--add-the-harness-to-an-existing-repo).
+5. To approve a plan, add `plan-approved` and post a comment that holds only
+   `approve <link to the plan comment>`.
+
+**Supported / not supported / not verified**, in short (the table is in
+[docs/reference/gitlab.md](docs/reference/gitlab.md#what-is-supported)):
+
+- **Supported (experimental):** planning, building, verifying, opening a merge request, squash
+  merging, post-merge cleanup, kickoff.
+- **Not supported:** live tracker; Codex with GitLab; plan auto-approval, in any mode; full-auto
+  orders; merging bot-authored (Dependabot-style) requests (never; the merge floor holds them).
+- **Not verified:** versions other than 19.7.0, other editions (written for 16.0 and newer).
+
+---
+
 ## Updating
 
 **Getting updates.** The settings template registers the plugin with `"autoUpdate": true`, so
@@ -711,7 +737,7 @@ check-harness.sh
 It lists what the new version needs that your repo is missing. Fix what it flags and you're done.
 
 <details>
-<summary>Per-version migration notes (v1.9.0 → v3.11.0)</summary>
+<summary>Per-version migration notes (v1.9.0 → v4.0.0)</summary>
 
 For older history, see `CHANGELOG.md`'s archive (the "README.md: per-repo migration notes, v1.9.0
 to v2.7.7" subsection).
@@ -871,6 +897,8 @@ each missing `forge.sh` entry and prints the forge backend and what chose it.
 
 **v3.10.0 → v3.11.0**: nothing to re-copy.
 
+**v3.11.0 → v4.0.0**: nothing to re-copy. On Codex, re-run `bin/codex-setup.sh`.
+
 </details>
 
 **Rolling back.** The published `vX.Y.Z` tags are the known-good points (`git show
@@ -960,7 +988,9 @@ lives in [`docs/reference/`](docs/reference/README.md):
 - [The live tracker](docs/reference/tracker.md): the page, the "Tracker" section, hand-written
   sections, the narrative, and its limits
 - [The forge layer](docs/reference/forge.md): `bin/forge.sh`, its verbs, how the backend is
-  chosen, the GitHub mapping, and its permissions
+  chosen, the GitHub and GitLab mappings, and its permissions
+- [GitLab](docs/reference/gitlab.md): setting up a GitLab project, what is supported, the token, and
+  known limits
 - [Architecture](docs/reference/architecture.md): repo layout, model tiering, and distribution
 - [Codex compatibility](docs/reference/codex.md): running this plugin on the Codex CLI —
   `codex-setup.sh`, the rules file, contract loading, the support matrix, removing the Codex

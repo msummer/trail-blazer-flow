@@ -18,6 +18,13 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+GitLab support now covers planning, building, merging and starting a project, and is experimental.
+On every host, a change to `.gitlab-ci.yml` or `.gitlab/` now waits for a person. The consumer steps
+are in the README's migration note from v3.11.0 to v4.0.0.
+
+- #726: a GitLab setup guide, `docs/reference/gitlab.md`, which takes over the consumer and token
+  sections of `forge.md`; a README "Running on GitLab" section and the 4.0.0 migration note; and a run
+  sheet for two end-to-end runs, `dev/live/gitlab-end-to-end.md`. No run yet. No consumer step.
 - #762: CI's mutant driver jobs get higher time limits on ubuntu and macOS, so a full run stays
   well under them. No consumer step.
 - #763: `push-guard` gives no opinion for a command that as a whole only writes literal text (a `cat` or
