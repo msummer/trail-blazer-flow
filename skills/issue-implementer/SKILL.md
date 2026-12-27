@@ -1,7 +1,7 @@
 ---
 name: issue-implementer
 description: >
-  Implements approved GitHub issues end to end, producing a pull request for each. Use when the
+  Implements approved issues end to end, producing a pull request for each. Use when the
   user asks to "implement the approved issues", "run the implementer", "build the approved
   plans", or similar. Finds issues labelled plan-approved (excluding pr-open / impl-blocked /
   needs-human), processes them ONE AT A TIME (never in parallel — they share a working tree), and
@@ -117,7 +117,7 @@ Every `planner`, `implementer`, and `verifier` report ends with one machine-read
 `<!-- harness-status: stage=<planner|implementer|verifier|merge> issue=<n> outcome=<slug> retries=<k> [deploy=<verified|pending|failed>] [harness=<version>] -->`
 
 - `stage` — the pipeline stage (`merge` has no agent; the orchestrator emits its line directly —
-  see `issue-cycle`'s merge guards); `issue` — the GitHub issue number.
+  see `issue-cycle`'s merge guards); `issue` — the issue number.
 - `outcome` — per-stage vocabulary: planner `plan-posted|plan-revised|incomplete|died`;
   implementer `complete|blocked|incomplete|died`; verifier `pass|fail|incomplete|died`; merge
   `merged|merge-blocked|not-eligible|merge-unconfirmed`.
@@ -236,9 +236,9 @@ every citing site names its stage and reason.
 1. Write a temp file whose first line is exactly `<!-- harness-escalation -->` and second line is
    exactly the key template `<!-- harness-escalation-key: issue=<n> stage=<stage> reason=<slug>
    comments=<ids> -->` — `<ids>` spelled exactly as step 2a's hold key already spells it: every
-   `#issuecomment-<id>` id the body names, **ascending, comma-separated, no spaces, no `#`**, the
-   literal `none` when it names none, and the literal `no-id` for a named comment whose url
-   carries no parseable `#issuecomment-<id>`. The body then states the question, quotes its
+   `#issuecomment-<id>` or `#note_<id>` id the body names, **ascending, comma-separated, no spaces,
+   no `#`**, the literal `none` when it names none, and the literal `no-id` for a named comment
+   whose url carries no such id. The body then states the question, quotes its
    evidence verbatim, and states what releases it: removing `needs-human`.
 2. Post it and label the issue:
 ```bash
@@ -474,7 +474,7 @@ someone forged a harness-authored record — call either out too).
     after that approval and later reopened. When `reason` is `issue-edited-untrusted` (#735, off
     GitHub only), the comment also names each `untrusted_edits` entry with `after_plan: true` — who
     changed what, and when — and asks the maintainer to check the title and description.
-- **unknown — the verdict is unknown because a GitHub API call failed**, covering `reason`
+- **unknown — the verdict is unknown because a forge API call failed**, covering `reason`
   `approval-unreadable`, `plan-edit-unreadable`, `decision-edit-unreadable` (#230), or
   `approval-comment-unreadable` (#733), this issue having **no** `plan_selection` entry
   at all (its issue read failed inside the discovery script), or the discovery script itself
@@ -801,7 +801,7 @@ forge.sh issue label-remove <number> building   # its own call, never combined w
      a user of this software would experience — `forge.sh issue create --title "<title>"
      --body-file <tempfile> --label no-plan`, with
      the body opening `<!-- harness-follow-up: PR #<pr-number> -->`, then that justification
-     quoted and a reference to this PR; then refresh the PR body: rewrite the body you composed
+     quoted and this PR's URL; then refresh the PR body: rewrite the body you composed
      above with the new issue numbers added, and apply it with `forge.sh change edit --body-file
      <tempfile>` — with no `--branch` it resolves the current branch's PR, so pass
      `--branch "claude/<number>-<slug>"` if you're not on it — and note the numbers in your summary

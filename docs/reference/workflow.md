@@ -163,7 +163,7 @@ The `issue-implementer` skill, for each `plan-approved` issue (sequential by def
    comment selected: the newest counted `plan-approved` labeling event must not be earlier than that
    comment; if it demonstrably doesn't (e.g. the plan was revised after approval), the issue is **not dispatched**:
    `plan-approved` is removed and a revision-triggering comment posted, naming why. If the verdict
-   is merely **unknown** instead — a GitHub API call failed — the issue is re-checked once (a
+   is merely **unknown** instead — a forge API call failed — the issue is re-checked once (a
    `sleep 30` wait, then one more lookup, #223) before the verdict is concluded; still unknown
    after that retry, the issue is still not dispatched,
    but nothing destructive happens: no label is removed, no revision-triggering comment is posted;

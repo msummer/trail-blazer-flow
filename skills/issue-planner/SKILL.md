@@ -1,7 +1,7 @@
 ---
 name: issue-planner
 description: >
-  Generates and revises implementation plans for open GitHub issues in this repo. Use when
+  Generates and revises implementation plans for open issues in this repo. Use when
   the user asks to "plan the issues", "run the planner", "draft plans for new issues", or
   similar. Finds open issues that need an initial plan (no plan-* label) or a revision (a
   plan-proposed issue with maintainer feedback comments posted after the latest plan), dispatches a
@@ -11,9 +11,9 @@ description: >
 
 # Issue Planner
 
-This skill turns GitHub issues into review-ready implementation plans. It is the **planning**
+This skill turns issues into review-ready implementation plans. It is the **planning**
 half of the workflow; implementation is a separate, later step. You (the main session) act as
-the orchestrator: you handle all GitHub I/O, and you delegate the actual plan-writing to the
+the orchestrator: you handle all forge I/O, and you delegate the actual plan-writing to the
 `planner` subagent (the plugin's `agents/planner.md`), one dispatch per issue.
 
 ## The label state machine
@@ -65,8 +65,8 @@ trusted plan yet) is never silently dropped — `find-planning-work.sh` reports 
 `untrusted_comments` bucket, and step 1 surfaces that bucket to the human.
 
 The same trust boundary now also covers **who opened the issue**, not just who commented on it.
-`find-planning-work.sh` captures every issue's author association too (read from GitHub's REST
-issues endpoint), and marks it `trusted_author: false` when the author isn't a maintainer (or
+`find-planning-work.sh` captures every issue's author association too (read from the forge),
+and marks it `trusted_author: false` when the author isn't a maintainer (or
 when the lookup failed — fail-closed, see step 1). This does NOT gate planning — a
 non-maintainer-authored issue is still planned; it is reported in `untrusted_issue_authors` (step
 1 and step 7) and its plan can never be auto-approved (step 6b's hard floor).
@@ -345,8 +345,9 @@ numbers or vanished functions. When you find one:
 - **`plan-proposed` and stale** → post a normal comment **carrying no marker at all,
   deliberately** naming the merged PRs and the affected files, e.g. *"Staleness note: PRs #12 and
   #14 merged after this plan and changed `api/routes.py`, which this plan's Affected areas
-  names. Revising."* — then treat the issue as needing a revision **in this same run** (the
-  comment is the feedback; dispatch per step 3). It stays unmarked because it *is* that revision's
+  names. Revising."* (on GitLab write `!12`, because `#12` names an issue there) — then treat the
+  issue as needing a revision **in this same run** (the comment is the feedback; dispatch per
+  step 3). It stays unmarked because it *is* that revision's
   feedback, and because it is also the only signal that re-triggers the revision on a later run if
   this dispatch dies before finishing — marking it with `<!-- harness-audit -->` would hide it
   from both.
@@ -475,7 +476,7 @@ step 7, if that comment is gone or the fetched `labels` already carry `plan-appr
 judge every hard-floor clause above against that plan now — staleness via step 4, overlap against
 every other pending plan (as the overlap clause reads under a grant), labels from this fetch, `trusted_author` from the item; an earlier-run
 `RESOLVED (orchestrator-proposed):` decision counts exactly like a this-run one. Pass: approve and
-audit below, binding to `plan_url`, and say it is a carry-over. Fail: write nothing to GitHub and
+audit below, binding to `plan_url`, and say it is a carry-over. Fail: write nothing to the forge and
 report the failing clause in step 7; the next run re-evaluates it.
 
 **Policy conditions:** whatever the CLAUDE.md section states — typically a max size (e.g. "S
@@ -617,7 +618,7 @@ harness-lock.sh release <run-id>
   "Foreground dispatch"); each runs in its own context. Keep each subagent's prompt scoped to its
   one issue.
 - **The subagent writes the plan; you do all `forge.sh` calls.** The subagent is read-only and cannot
-  post to GitHub.
+  post to the forge.
 - **`plan-approved` is set by the human — or by step 6's policy path, never otherwise.** No
   CLAUDE.md policy section, no "Autonomy mode" `mode: autonomous` and no full-auto grant ⇒ no
   auto-approval, full stop. The hard floor is not negotiable, and
