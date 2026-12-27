@@ -110,7 +110,7 @@ Then pick your path.
 
 ### Path A — Start a brand-new project
 
-Use this path for an empty or nearly empty directory. You don't need a GitHub repo yet.
+Use this path for an empty or nearly empty directory. You don't need a repo on the code host yet.
 
 **Why the order matters:** the harness measures every change against a green test baseline, and
 a project with no code can't have one yet. So the first issue is always a **walking skeleton**:
@@ -125,9 +125,10 @@ merges.
 2. **Review the proposal.** It shows you a project brief, an architecture and stack (with the
    alternatives it rejected), a methodology, and a first issue backlog. Give feedback until you're
    happy, then say *"Looks good — go ahead."*
-3. **Let it set things up.** It creates or selects the GitHub repo, installs the labels, and
+3. **Let it set things up.** It creates or selects the repo on GitHub or
+   [GitLab](docs/reference/forge.md#the-gitlab-mapping) (experimental), installs the labels, and
    writes `.claude/settings.json`, `docs/PROJECT-BRIEF.md`, a drafted `CLAUDE.md`, and the
-   issues, recording which issue blocks which as GitHub issue dependencies. Issue #1 is the
+   issues, recording which issue blocks which (on GitHub as issue dependencies). Issue #1 is the
    walking skeleton. Kickoff never commits on its own, so review the files
    and then say:
    > "Commit and push the setup files."

@@ -19,7 +19,8 @@
 │   └── verifier.md               # plan-conformance reviewer (Opus 5.6); fresh context; restores anything it mutates; read-only git only, no gh, glab or forge.sh, mechanically enforced
 ├── skills/
 │   ├── project-kickoff/SKILL.md  # greenfield on-ramp: interview → brief + CLAUDE.md + repo + backlog
-│   ├── project-kickoff/references/dependencies.md  # recording the backlog's dependencies as native GitHub links (read on demand)
+│   ├── project-kickoff/references/dependencies.md  # recording the backlog's dependencies: native links on GitHub, a body line on GitLab (read on demand)
+│   ├── project-kickoff/references/gitlab.md  # kickoff on GitLab (read on demand)
 │   ├── harness-setup/SKILL.md    # one-time repo onboarding: doctor + CLAUDE.md audit + baseline
 │   ├── issue-planner/SKILL.md    # orchestrates planning (answers → revision → policy auto-approval)
 │   ├── issue-implementer/SKILL.md # orchestrates implementation → verification → PR (+ CI fix)
@@ -37,7 +38,7 @@
 │   ├── find-planning-work.sh
 │   ├── forge.sh                   # the forge layer's dispatcher: validates a verb, chooses the backend, runs it (ADR 0003, #689) — see forge.md
 │   ├── forge-github.sh            # the GitHub backend, run only by forge.sh from its own directory; never granted or gated by itself (#689)
-│   ├── forge-gitlab.sh            # the GitLab backend (experimental): read verbs, the issue and label write verbs, and merge request create, edit, update-branch and merge, through `glab api` (and `git` for update-branch), run only by forge.sh; never granted or gated by itself (#720, #721, #723, #724)
+│   ├── forge-gitlab.sh            # the GitLab backend (experimental): read verbs, repo create and list, the issue and label write verbs, and merge request create, edit, update-branch and merge, through `glab api` (and `git` for update-branch), run only by forge.sh; never granted or gated by itself (#720, #721, #723, #724)
 │   ├── setup-labels.sh            # creates the workflow labels (run once per repo)
 │   ├── find-implementation-work.sh
 │   ├── harness-status.sh          # who acts next: harness queues vs. items waiting on the human

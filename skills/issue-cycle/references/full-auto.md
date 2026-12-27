@@ -162,7 +162,9 @@ fallback as written, with these differences.
   a time, plus Phase B's post-merge rules; then the next wave starts.
 - **(c) Behind an open PR.** At each wave's start, an issue whose Affected areas overlap those of
   an in-scope issue with an open, unmerged PR — less rule (b)'s declared changelog file — is not
-  dispatched this run; report "waits behind PR #<x>".
+  dispatched this run; report "waits behind PR #<x>". On GitLab a change is `!<n>`, not
+  `#<n>`: write it so after "PR" here and in the issue title, audit line and report line of "Fix
+  forward" below. The hidden markers keep `PR #<n>`.
 - **(d) Once.** Each in-scope issue is dispatched in at most one wave per run.
 - **(e) Stops.** A train-stopping event starts no further wave. A merge-halting event follows the
   Queue policy: later waves still run, and rule (c) applies.

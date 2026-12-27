@@ -3,7 +3,7 @@
 - **Status:** Accepted, 2026-12-20; amended 2026-12-23 (#694, decisions 2 and 6; #695, decisions 1
   and 2), 2026-12-24 (#720, decisions 3, 4 and 7), 2026-12-25 (#721, decision 7; #722, decisions
   4 and 7; #723, decisions 4 and 7; #733, decisions 4 and 7) and 2026-12-26 (#723, decisions 4 and
-  7; #724, decisions 4 and 7; #735, decisions 4 and 7). Choices marked *pending probe* are settled by a live probe on a GitLab project and recorded by
+  7; #724, decisions 4 and 7; #735, decisions 4 and 7; #725, decisions 4 and 7). Choices marked *pending probe* are settled by a live probe on a GitLab project and recorded by
   amending this ADR.
 - **Verified against:** `main` at `b3a9599` (v3.8.1); `gh` call sites counted call by call and
   checked by a second pass; GitLab's public documentation (docs.gitlab.com, fetched 2026-12-20,
@@ -846,3 +846,24 @@ is not recorded.
   approval stands, so what is built lacks it. Only its author or a Maintainer can do that, the run
   lists the comment as `edited`, and deleting it has the same effect unseen. Closing this would let a
   harmless edit of an old approval void the plan.
+
+## Amendment 2026-12-26: a project is created and listed on GitLab (#725)
+
+Kickoff needs `repo create` and `repo list`, and the GitLab backend now has both. What differs from
+the GitHub path:
+
+- **The host must be named.** Before an `origin` remote exists, nothing says which GitLab is meant, so
+  `GITLAB_HOST`, `GITLAB_URI` or `GITLAB_URL` is required, `gitlab.com` included. There is no default.
+  The signed-in user's `web_url` must be on that host before anything is written: it is the read that
+  proves the host, since there is no project to read yet.
+- **`origin` is `<web_url>.git`**, over HTTPS, so that its host is the one that was checked.
+- **Three settings are set at creation:** `merge_method: ff`, `squash_option: default_on` and
+  `autoclose_referenced_issues: true`, so that a new project passes the doctor. "Pipelines must
+  succeed" is left off, because a new project has no CI file.
+- **A nested path** (`group/subgroup/name`) is accepted by `repo create` on GitLab only.
+- **The output is the backend's own:** `repo create` prints the project's `web_url`, and `repo list`
+  one line per project, the path, a tab and the `web_url`.
+
+Neither verb has been run against a live GitLab, and GitLab's documentation does not list the fields
+the project `POST` answers with. So an answer without the path, the visibility and a `web_url` on the
+expected host fails the verb, saying the project may have been created.

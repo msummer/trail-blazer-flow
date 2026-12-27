@@ -15113,8 +15113,9 @@ forge_claude() {
 }
 
 # forge_run DIR CWD HF ARGS... — runs forge.sh (or the copy named by $forge_script_override) from
-# CWD with DIR first on PATH. HF is `unset` (HARNESS_FORGE absent) or `set:<value>` (HARNESS_FORGE
-# exported with that value, empty included). Leaves $planning_out/$planning_err/$planning_rc.
+# CWD with DIR first on PATH and the GITLAB_HOST, GITLAB_URI and GITLAB_URL variables unset. HF is
+# `unset` (HARNESS_FORGE absent) or `set:<value>` (HARNESS_FORGE exported with that value, empty
+# included). Leaves $planning_out/$planning_err/$planning_rc.
 # CLAUDE_CONFIG_DIR is unset and HOME is the fixture's, so the developer's own settings never reach
 # `change merge`'s settings check; a case sets $forge_config_dir (exported as CLAUDE_CONFIG_DIR),
 # $forge_config_empty (CLAUDE_CONFIG_DIR exported empty), $forge_no_home (HOME unset) or
@@ -15131,7 +15132,7 @@ forge_run() {
   mkdir -p "$dir/home"
   (
     cd "$cwd" || exit 97
-    unset HARNESS_FORGE CLAUDE_CONFIG_DIR
+    unset HARNESS_FORGE CLAUDE_CONFIG_DIR GITLAB_HOST GITLAB_URI GITLAB_URL
     case "$hf" in
       set:*) export HARNESS_FORGE="${hf#set:}" ;;
     esac
@@ -17175,8 +17176,8 @@ case_forge_repo_list_argv() {
 # forge-host-choice (#694) — --host names the backend over every other rung: a HARNESS_FORGE value
 # (the other host, or a bad one), a `## Forge` section and a gitlab origin, and no origin or
 # repository at all. `--host gitlab` reaches the GitLab backend even when HARNESS_FORGE says github:
-# `auth check` makes its one glab call and no gh call, and `repo create` and `repo list`, which that
-# backend does not implement, exit 2 with no CLI call.
+# `auth check` makes its one glab call, `repo list` reaches glab, and `repo create` is refused by
+# that backend because `origin` exists, none of them calling gh.
 # mutant:694-forge-host-ignored — --host is consumed and then not used.
 # mutant:694-forge-host-after-env — HARNESS_FORGE is tried before --host.
 case_forge_host_choice() {
@@ -17201,12 +17202,17 @@ case_forge_host_choice() {
   expect_rc 0
   gl_log "$dir" '<api><user><--method><GET>'
   rm -f "$dir/.glab-calls"
-  forge_run "$dir" "$dir" "set:github" repo create demo --private --host gitlab
-  expect_rc 2
-  forge_run "$dir" "$dir" "set:github" repo list --host gitlab
-  expect_rc 2
+  printf '{"id":1,"username":"alice","web_url":"https://gitlab.com/alice"}\n' > "$dir/user.json"
+  forge_run "$dir" "$repo" "set:github" repo list --host gitlab
+  expect_rc 0
+  gl_log "$dir" '<api><user><--method><GET>
+<api><projects?membership=true&order_by=created_at&sort=desc&per_page=30><--method><GET>'
+  rm -f "$dir/.glab-calls"
+  forge_run "$dir" "$repo" "set:github" repo create demo --private --host gitlab
+  expect_rc 1
+  expect_err "forge-gitlab.sh: origin is already set, so nothing was created"
   if [ -e "$dir/.argv-calls" ]; then __ok=0; __why="${__why}--host gitlab: gh was called\n"; fi
-  if [ -e "$dir/.glab-calls" ]; then __ok=0; __why="${__why}--host gitlab: glab was called for an unimplemented verb\n"; fi
+  if [ -e "$dir/.glab-calls" ]; then __ok=0; __why="${__why}--host gitlab: glab was called although origin exists\n"; fi
 }
 
 # forge-reject-part6-issue (#694) — every shape the issue additions do not accept exits 2 from
@@ -17431,6 +17437,7 @@ case_forge_reject_part6_change() {
 # mutant:694-forge-host-value — any --host value is accepted.
 # mutant:694-forge-auth-host-verb — `auth whoami` takes --host too.
 # mutant:694-forge-auth-host-flag — --host is not required by name after `auth check`.
+# mutant:725-nested-for-github — a nested path given to `repo create` reaches the GitHub backend.
 case_forge_reject_part6_ci_repo() {
   local dir long s; dir="$(mk_fixture forge-reject-part6-ci-repo)"
   s="$forge_sha40"
@@ -17466,6 +17473,9 @@ case_forge_reject_part6_ci_repo() {
   forge_reject "$dir" repo create -o/demo --private --host github
   forge_reject "$dir" repo create 'a b' --private --host github
   forge_reject "$dir" repo create -demo --private --host github
+  forge_reject "$dir" repo create a/b/c --private --host github
+  expect_err "forge.sh: repo create: 'a/b/c' is not a repository name or an owner/name slug"
+  forge_reject "$dir" repo create a/./c --private --host gitlab
   forge_reject "$dir" repo create demo --secret --host github
   forge_reject "$dir" repo create demo --private --on github
   forge_reject "$dir" repo create demo --private --host bitbucket
@@ -19869,8 +19879,9 @@ case_fao_self_authored_plain_user() {
 # driver sets for every suite run). Cases named gl-contract- run a verb on both backends: the
 # GitHub side answers from fixture JSON (build_contract_gh, build_contract_change_gh for the change
 # and CI verbs, build_contract_repo_gh for the label, milestone and protection verbs,
-# build_contract_write_gh for the issue and label write verbs, and build_contract_change_write_gh for
-# the change write verbs), so they pin the documented contract, not a live gh.
+# build_contract_write_gh for the issue and label write verbs, build_contract_change_write_gh for
+# the change write verbs, and gl-contract-repo's own stub for repo create and repo list), so they pin
+# the documented contract, not a live gh.
 # The gl-contract-scope cases run the milestone scope query they read from
 # skills/issue-cycle/references/full-auto.md.
 #
@@ -19926,6 +19937,13 @@ case_fao_self_authored_plain_user() {
 # drops an entry with is_project_label false, as GitLab drops a parent group's label),
 # milestones.json (state applied) and protected.json (the protected branches).
 #
+# For `repo create` and `repo list` it serves projects.json (the signed-in user's projects, in the
+# file's order) and namespaces/<URL-encoded full path or id>, from namespaces.json: a value of digits
+# is read as an id, as the server reads it, and a path is matched without regard to case. A POST to
+# projects refuses a path projects.json holds already, stores the server's default for each setting
+# the body does not send, puts the project on the host of user.json's web_url, appends it to
+# projects.json and writes it to project.json.
+#
 # A write is also logged to DIR/.glab-writes, one "<method> <path> <JSON, keys sorted>" line, and
 # changes the fixtures as the server would: a POST makes an issue, a note (notes-<iid>.json), a merge
 # request (changes.json; 409 while one is open for the source branch) or a label; a PUT changes an
@@ -19949,7 +19967,7 @@ case_fao_self_authored_plain_user() {
 # PUT), DIR/eat-line (a blocked-by line is cut from stored text),
 # DIR/drop-metadata (labels, milestone and state_event are silently ignored), DIR/work-items (a new
 # issue's web_url has the work_items form), and, with <site> one of issues, issue, notes, note,
-# changes, change, merge, labels, label: DIR/reject-<METHOD>-<site> (nothing is written), DIR/raw-<METHOD>-<site> (written,
+# changes, change, merge, labels, label, projects: DIR/reject-<METHOD>-<site> (nothing is written), DIR/raw-<METHOD>-<site> (written,
 # the answer is the file's bytes) and DIR/lost-<METHOD>-<site> (written, then the call fails with no
 # answer). DIR/no-commands, DIR/loose-commands (an indented command runs too), DIR/eat-markers (HTML
 # comments are cut from stored text), DIR/no-label-create (a label an add names is not made),
@@ -19972,7 +19990,8 @@ case_fao_self_authored_plain_user() {
 # DIR/reject-members-id-<n> fails only a member call that names user id <n>, with HTTP 500.
 # DIR/ignore-filters and DIR/ignore-user-ids make it ignore those filters. A call to <site> (user,
 # project, issues, issue, notes, state-events, label-events, members, changes, change, diffs,
-# change-pipelines, pipelines, jobs, trace, commit, labels, milestones, protected) fails when
+# change-pipelines, pipelines, jobs, trace, commit, labels, milestones, protected, projects,
+# namespace) fails when
 # DIR/reject-<site> or reject-<site>-once exists: the file's text is the HTTP status (`network`
 # for no response at all), the body goes to stdout, a message to stderr, exit 1. DIR/raw-<site>
 # replaces the answer with the file's bytes. DIR/partial-<site> makes the call print a valid answer
@@ -20050,6 +20069,8 @@ case "$route" in
   projects/:id/labels/*) site=label ;;
   projects/:id/milestones) site=milestones ;;
   projects/:id/protected_branches) site=protected ;;
+  projects) site=projects ;;
+  namespaces/*) site=namespace; iid="${route#namespaces/}" ;;
   *) site=unknown ;;
 esac
 refuse() {
@@ -20474,6 +20495,27 @@ if [ -n "$write" ]; then
       held req "$json"
       save "$d/labels.json" "$(jq -c --arg id "$id" --slurpfile req "$d/.held-req" 'map(if (.id | tostring) == $id then . + ($req[0] | {color, description}) else . end)' "$d/labels.json")"
       answer="$(jq -c --arg id "$id" '.[] | select((.id | tostring) == $id)' "$d/labels.json")" ;;
+    "POST projects")
+      ns="$(jq -r '.namespace_id // ""' <<<"$json" | tr -d '\r')"
+      if [ -n "$ns" ]; then
+        full="$(jq -r --arg id "$ns" '.[] | select((.id | tostring) == $id) | .full_path' "$d/namespaces.json" | tr -d '\r')"
+        [ -n "$full" ] || refuse 400
+      else
+        full="$(jq -r '.username' "$d/user.json" | tr -d '\r')"
+      fi
+      full="$full/$(jq -r '.path' <<<"$json" | tr -d '\r')"
+      ! jq -e --arg p "$full" 'any(.[]; (.path_with_namespace | ascii_downcase) == ($p | ascii_downcase))' >/dev/null <<<"$(read_list "$d/projects.json")" || refuse 400
+      tick
+      answer="$(jq -c --argjson id "$((700 + seq))" --arg full "$full" --slurpfile u "$d/user.json" '
+        ($u[0].web_url | capture("^(?<base>https?://[^/]+)").base) as $base
+        | {id: $id, path_with_namespace: $full, web_url: "\($base)/\($full)", default_branch: null,
+           visibility: (.visibility // "private"), merge_method: (.merge_method // "merge"),
+           squash_option: (.squash_option // "default_off"),
+           autoclose_referenced_issues: (if .autoclose_referenced_issues == null then true else .autoclose_referenced_issues end),
+           only_allow_merge_if_pipeline_succeeds: false}' <<<"$json")"
+      held answer "$answer"
+      save "$d/projects.json" "$(jq -c --slurpfile n "$d/.held-answer" '. + $n' <<<"$(read_list "$d/projects.json")")"
+      save "$d/project.json" "$answer" ;;
     *) refuse 404 ;;
   esac
   if [ -f "$d/raw-$write-$site" ]; then cat "$d/raw-$write-$site"; exit 0; fi
@@ -20556,7 +20598,16 @@ case "$site" in
     [ -f "$d/trace-$iid.txt" ] || refuse 404
     cat "$d/trace-$iid.txt"
     answered ;;
-  issues|members|changes|pipelines|labels|milestones|protected) file="$d/$site.json" ;;
+  namespace)
+    case "$iid" in
+      *[!0-9]*) want="$(printf '%b' "${iid//\%/\\x}")"; by=full_path ;;
+      *) want="$iid"; by=id ;;
+    esac
+    out="$(jq -c --arg want "$want" --arg by "$by" '.[] | select((.[$by] | tostring | ascii_downcase) == ($want | ascii_downcase))' "$d/namespaces.json" 2>/dev/null)"
+    [ -n "$out" ] || refuse 404
+    printf '%s\n' "$out"
+    answered ;;
+  issues|members|changes|pipelines|labels|milestones|protected|projects) file="$d/$site.json" ;;
   notes|state-events|label-events|diffs|change-pipelines|jobs) file="$d/$site-$iid.json" ;;
   *) refuse 404 ;;
 esac
@@ -21709,9 +21760,7 @@ case_gl_unsupported_verbs() {
   for row in \
     "issue provenance 7" \
     "issue body-edited 7" \
-    "auth whoami" \
-    "repo create demo --private --host gitlab" \
-    "repo list --host gitlab"; do
+    "auth whoami"; do
     # shellcheck disable=SC2086
     gl "$dir" $row
     gl_no_out 2 "$row"
@@ -28601,6 +28650,398 @@ case_gl_live_edits() {
 }
 
 # ---------------------------------------------------------------------------------------------
+# Part 20, project kickoff on GitLab (#725): `repo create` and `repo list`, on a self-managed host
+# whose name says nothing. A repository for `repo create` is made fresh, with no origin.
+
+gl_new_host="git.example.test"
+gl_user_get="<api><user><--method><GET>"
+gl_project_post="<api><projects>$gl_post_tail"
+gl_projects_get="<api><projects?membership=true&order_by=created_at&sort=desc&per_page=30><--method><GET>"
+
+# gl_create_fixture DIR — the fake glab with the signed-in user alice, the group acme (id 20) and
+# its subgroup acme/tools (id 21).
+gl_create_fixture() {
+  local dir="$1"
+  build_gl_fixture "$dir"
+  printf '{"id":1,"username":"alice","web_url":"https://%s/alice"}\n' "$gl_new_host" > "$dir/user.json"
+  printf '[{"id":20,"full_path":"acme"},{"id":21,"full_path":"acme/tools"}]\n' > "$dir/namespaces.json"
+}
+
+# gl_create DIR CWD NAME VISIBILITY — `repo create` with --host gitlab from CWD with GITLAB_HOST
+# set; the call and write logs start empty.
+gl_create() {
+  local dir="$1" cwd="$2"
+  shift 2
+  gl_reset "$dir"
+  gl_repo="$cwd"
+  gl_host="$gl_new_host"
+  gl "$dir" repo create "$@" --host gitlab
+  gl_repo=""
+  gl_host=""
+}
+
+# gl_expect_origin DIR REPO URL NAME — REPO's origin is URL, or, with URL empty, there is none.
+gl_expect_origin() {
+  local actual
+  actual="$(forge_git "$1" -C "$2" remote get-url origin 2>/dev/null)"
+  [ "$actual" = "$3" ] || { __ok=0; __why="${__why}$4: origin '$actual', expected '$3'\n"; }
+}
+
+# gl_stderr EXPECTED NAME — stderr is exactly EXPECTED.
+gl_stderr() {
+  [ "$planning_err" = "$1" ] || { __ok=0; __why="${__why}$2: stderr: expected '$1', got '$planning_err'\n"; }
+}
+
+# gl-repo-create — the calls, the body, the one line printed and the origin set, for a bare name, a
+# group, a group named in another case and a nested group, and with each of the three host variables.
+# mutant:725-create-no-merge-method — the body does not ask for fast-forward merges.
+# mutant:725-create-no-squash — the body does not send the squash setting.
+# mutant:725-create-no-autoclose — the body does not send the auto-close setting.
+case_gl_repo_create() {
+  local dir repo row asked flag made ns owner calls body var i=0; dir="$(mk_fixture gl-repo-create)"
+  gl_create_fixture "$dir"
+  for row in \
+    "demo|--private|alice/demo||" \
+    "pub|--public|alice/pub||" \
+    "acme/tool|--internal|acme/tool|20|acme" \
+    "ACME/upper|--private|acme/upper|20|ACME" \
+    "acme/tools/deep|--public|acme/tools/deep|21|acme%2Ftools"; do
+    IFS='|' read -r asked flag made ns owner <<<"$row"
+    i=$((i + 1))
+    repo="$(forge_mk_repo "$dir" "work$i")"
+    gl_create "$dir" "$repo" "$asked" "$flag"
+    gl_is "$asked" 0 "https://$gl_new_host/$made"
+    gl_stderr '' "$asked"
+    calls="$gl_user_get"
+    [ -z "$owner" ] || calls="$calls
+<api><namespaces/$owner><--method><GET>"
+    gl_log "$dir" "$calls
+$gl_project_post"
+    body='{"autoclose_referenced_issues":true,"merge_method":"ff","name":"'"${asked##*/}"'"'
+    [ -z "$ns" ] || body="$body"',"namespace_id":'"$ns"
+    body="$body"',"path":"'"${asked##*/}"'","squash_option":"default_on","visibility":"'"${flag#--}"'"}'
+    gl_writes "$dir" "POST projects $body"
+    gl_expect_origin "$dir" "$repo" "https://$gl_new_host/$made.git" "$asked"
+  done
+  for var in uri url; do
+    repo="$(forge_mk_repo "$dir" "work-$var")"
+    gl_reset "$dir"
+    gl_repo="$repo"
+    if [ "$var" = "uri" ]; then gl_uri="$gl_new_host"; else gl_url="https://$gl_new_host"; fi
+    gl "$dir" repo create "from-$var" --private --host gitlab
+    gl_repo="" gl_uri="" gl_url=""
+    gl_is "GITLAB_$var" 0 "https://$gl_new_host/alice/from-$var"
+    gl_expect_origin "$dir" "$repo" "https://$gl_new_host/alice/from-$var.git" "GITLAB_$var"
+  done
+}
+
+# gl_refused DIR NAME PATH STDERR CALLS — `repo create PATH` in a new repository exits 1 saying
+# STDERR, makes exactly CALLS, writes nothing and sets no origin.
+gl_refused() {
+  local dir="$1" label="$2" repo
+  repo="$(forge_mk_repo "$dir" "$label")"
+  gl_create "$dir" "$repo" "$3" --private
+  gl_no_out 1 "$label"
+  expect_err "$4"
+  gl_log "$dir" "$5"
+  gl_no_writes "$dir" "$label"
+  gl_expect_origin "$dir" "$repo" "" "$label"
+}
+
+# gl-repo-create-refused — each refusal before the POST, one broken condition a row: with no
+# repository, an origin or no host variable there is no call at all; then the user, the host its
+# web_url shows, the username, and the namespace, an owner of digits read as an id included.
+# mutant:725-create-host-unchecked — the user's web_url is not compared with the expected host.
+# mutant:725-create-origin-accepted — an origin that exists is not looked for.
+# mutant:725-create-full-path-unchecked — the namespace's full_path is not compared with the owner.
+case_gl_repo_create_refused() {
+  local dir repo ns_get host_needle; dir="$(mk_fixture gl-repo-create-refused)"
+  gl_create_fixture "$dir"
+  cp "$dir/user.json" "$dir/user.good"
+  mkdir -p "$dir/plain"
+  gl_create "$dir" "$dir/plain" demo --private
+  gl_no_out 1 "no repository"
+  expect_err "this directory is not in a git repository, so nothing was created"
+  gl_no_calls "$dir"
+  repo="$(forge_mk_repo "$dir" has-origin "https://$gl_new_host/alice/old.git")"
+  gl_create "$dir" "$repo" demo --private
+  gl_no_out 1 "origin set"
+  expect_err "origin is already set, so nothing was created"
+  gl_no_calls "$dir"
+  gl_expect_origin "$dir" "$repo" "https://$gl_new_host/alice/old.git" "origin set"
+  repo="$(forge_mk_repo "$dir" no-host)"
+  gl_reset "$dir"
+  gl_repo="$repo"
+  gl "$dir" repo create demo --private --host gitlab
+  gl_repo=""
+  gl_no_out 1 "no host variable"
+  expect_err "set GITLAB_HOST to the project's host"
+  gl_no_calls "$dir"
+
+  host_needle="web_url is not on the expected GitLab host"
+  printf '500\n' > "$dir/reject-user"
+  gl_refused "$dir" user-fails demo "GET user failed" "$gl_user_get"
+  rm -f "$dir/reject-user"
+  printf '{"id":1,"username":"alice"}\n' > "$dir/user.json"
+  gl_refused "$dir" no-web-url demo "$host_needle" "$gl_user_get"
+  printf '{"id":1,"username":"alice","web_url":"https://gitlab.com/alice"}\n' > "$dir/user.json"
+  gl_refused "$dir" other-host demo "$host_needle" "$gl_user_get"
+  printf '{"id":1,"web_url":"https://%s/alice"}\n' "$gl_new_host" > "$dir/user.json"
+  gl_refused "$dir" no-username demo "the signed-in user has no username" "$gl_user_get"
+  cp "$dir/user.good" "$dir/user.json"
+
+  ns_get="$gl_user_get
+<api><namespaces/acme><--method><GET>"
+  printf '403\n' > "$dir/reject-namespace"
+  gl_refused "$dir" namespace-unreadable acme/demo "GET namespaces/acme failed" "$ns_get"
+  rm -f "$dir/reject-namespace"
+  printf '{"id":20,"full_path":"other"}\n' > "$dir/raw-namespace"
+  gl_refused "$dir" namespace-other acme/demo "did not answer with the namespace 'acme'" "$ns_get"
+  printf '{"id":0,"full_path":"acme"}\n' > "$dir/raw-namespace"
+  gl_refused "$dir" namespace-no-id acme/demo "did not answer with the namespace 'acme'" "$ns_get"
+  rm -f "$dir/raw-namespace"
+  gl_refused "$dir" namespace-digits 20/demo "did not answer with the namespace '20'" "$gl_user_get
+<api><namespaces/20><--method><GET>"
+}
+
+# gl_made DIR NAME — `repo create demo` in a new repository NAME, with no project there before; the
+# repository is left in $gl_made_repo.
+gl_made_repo=""
+gl_made() {
+  gl_made_repo="$(forge_mk_repo "$1" "$2")"
+  rm -f "$1/projects.json"
+  gl_create "$1" "$gl_made_repo" demo --private
+}
+
+# gl_project_answer PATH VISIBILITY WEB_URL [SETTINGS] — a POST projects answer; SETTINGS are the merge
+# settings' members, all three as asked for when absent.
+gl_project_answer() {
+  local settings="${4-,\"merge_method\":\"ff\",\"squash_option\":\"default_on\",\"autoclose_referenced_issues\":true}"
+  printf '{"id":31,"path_with_namespace":"%s","visibility":"%s","web_url":"%s"%s}\n' "$1" "$2" "$3" "$settings"
+}
+
+# gl-repo-create-answers — after the POST: a failed, lost or unreadable answer says the project may
+# have been created, another path or visibility names the project, neither sets an origin, and the
+# POST is sent once. An answer that does not confirm a merge setting is one note and exit 0.
+# mutant:725-create-visibility-unchecked — the answer's visibility is not compared.
+# mutant:725-create-origin-after-bad-answer — origin is set before a wrong project is refused.
+# mutant:725-create-post-repeated — a failed POST is sent again.
+case_gl_repo_create_answers() {
+  local dir url marker row unsure note i=0; dir="$(mk_fixture gl-repo-create-answers)"
+  gl_create_fixture "$dir"
+  url="https://$gl_new_host/alice/demo"
+  unsure="the project 'alice/demo' may have been created, so look for it before repeating: origin was not set"
+  for row in reject lost not-json no-object no-fields other-host; do
+    case "$row" in
+      reject) marker="reject-POST-projects"; printf '500\n' > "$dir/$marker" ;;
+      lost) marker="lost-POST-projects"; : > "$dir/$marker" ;;
+      *) marker="raw-POST-projects" ;;
+    esac
+    case "$row" in
+      not-json) printf 'Created\n' > "$dir/$marker" ;;
+      no-object) printf '[]\n' > "$dir/$marker" ;;
+      no-fields) printf '{"message":"ok"}\n' > "$dir/$marker" ;;
+      other-host) gl_project_answer alice/demo private https://gitlab.com/alice/demo > "$dir/$marker" ;;
+    esac
+    gl_made "$dir" "$row"
+    gl_no_out 1 "$row"
+    expect_err "$unsure"
+    [ "$(grep -c '^POST ' "$dir/.glab-writes" 2>/dev/null)" = "1" ] || { __ok=0; __why="${__why}$row: not exactly one POST\n"; }
+    gl_expect_origin "$dir" "$gl_made_repo" "" "$row"
+    rm -f "$dir/$marker"
+  done
+
+  gl_project_answer alice/demo1 private "${url}1" > "$dir/raw-POST-projects"
+  gl_made "$dir" other-path
+  gl_no_out 1 "other path"
+  expect_err "GitLab created alice/demo1 (private) at ${url}1, not the private project 'alice/demo' that was asked for: origin was not set"
+  gl_expect_origin "$dir" "$gl_made_repo" "" "other path"
+  gl_project_answer alice/demo public "$url" > "$dir/raw-POST-projects"
+  gl_made "$dir" other-visibility
+  gl_no_out 1 "other visibility"
+  expect_err "GitLab created alice/demo (public) at $url, not the private project 'alice/demo' that was asked for: origin was not set"
+  gl_expect_origin "$dir" "$gl_made_repo" "" "other visibility"
+
+  note="forge-gitlab.sh: the project was created, but GitLab did not confirm every merge setting (fast-forward merges, squash, auto-close): check-harness.sh names the ones to change"
+  for row in \
+    ',"squash_option":"default_on","autoclose_referenced_issues":true' \
+    ',"merge_method":"ff","squash_option":"default_off","autoclose_referenced_issues":true' \
+    ',"merge_method":"ff","squash_option":"default_on","autoclose_referenced_issues":false' \
+    ''; do
+    i=$((i + 1))
+    gl_project_answer alice/demo private "$url" "$row" > "$dir/raw-POST-projects"
+    gl_made "$dir" "settings-$i"
+    gl_is "settings$row" 0 "$url"
+    gl_stderr "$note" "settings$row"
+    gl_expect_origin "$dir" "$gl_made_repo" "$url.git" "settings$row"
+  done
+
+  gl_project_answer alice/demo private "$url/" > "$dir/raw-POST-projects"
+  gl_made "$dir" trailing-slash
+  gl_is "trailing slash" 0 "$url"
+  gl_expect_origin "$dir" "$gl_made_repo" "$url.git" "trailing slash"
+  rm -f "$dir/raw-POST-projects" "$dir/projects.json"
+
+  gl_made_repo="$(forge_mk_repo "$dir" locked)"
+  : > "$gl_made_repo/.git/config.lock"
+  gl_create "$dir" "$gl_made_repo" demo --private
+  gl_no_out 1 "origin cannot be set"
+  expect_err "the project was created at $url, but origin could not be set to $url.git"
+  gl_expect_origin "$dir" "$gl_made_repo" "" "origin cannot be set"
+}
+
+# gl-repo-list — one page of the signed-in user's projects in the server's order, a line each of
+# path, a tab and web_url, from a directory that is no repository; a project or user on another
+# host, a failed call or an unreadable project prints nothing.
+# mutant:725-list-host-unchecked — the listed projects' hosts are not compared.
+case_gl_repo_list() {
+  local dir list row; dir="$(mk_fixture gl-repo-list)"
+  gl_create_fixture "$dir"
+  mkdir -p "$dir/plain"
+  list="$gl_user_get
+$gl_projects_get"
+  gl_listed() {
+    gl_reset "$dir"
+    gl_repo="$dir/plain"
+    gl_host="$gl_new_host"
+    gl "$dir" repo list --host gitlab
+    gl_repo=""
+    gl_host=""
+  }
+  jq -n -c --arg base "https://$gl_new_host" \
+    '["acme/zeta", "alice/al\tpha", "acme/tools/mid"] | map({path_with_namespace: ., web_url: "\($base)/\(gsub("\t"; ""))"})' > "$dir/projects.json"
+  gl_listed
+  gl_is "list" 0 "acme/zeta	https://$gl_new_host/acme/zeta
+alice/al?pha	https://$gl_new_host/alice/alpha
+acme/tools/mid	https://$gl_new_host/acme/tools/mid"
+  gl_log "$dir" "$list"
+
+  jq -n -c --arg base "https://$gl_new_host" \
+    '[ range(31) | {path_with_namespace: "alice/p\(.)", web_url: "\($base)/alice/p\(.)"} ]' > "$dir/projects.json"
+  gl_listed
+  expect_rc 0
+  [ "$(wc -l < "$dir/.stdout" | tr -d ' ')" = "30" ] || { __ok=0; __why="${__why}one page: $(wc -l < "$dir/.stdout") lines\n"; }
+
+  printf '[{"path_with_namespace":"alice/a","web_url":"https://%s/alice/a"},{"path_with_namespace":"alice/b","web_url":"https://gitlab.com/alice/b"}]\n' "$gl_new_host" > "$dir/projects.json"
+  gl_listed
+  gl_no_out 1 "a project on another host"
+  expect_err "web_url is not on the expected GitLab host"
+
+  printf '[{"web_url":"https://%s/alice/a"}]\n' "$gl_new_host" > "$dir/projects.json"
+  gl_listed
+  gl_no_out 1 "a project with no path"
+  expect_err "GitLab returned a project this backend cannot read"
+
+  printf '[]\n' > "$dir/projects.json"
+  gl_listed
+  gl_is "empty" 0 ''
+  gl_stderr '' "empty"
+  [ ! -s "$dir/.stdout" ] || { __ok=0; __why="${__why}empty: something was printed\n"; }
+  gl_log "$dir" "$list"
+
+  printf '500\n' > "$dir/reject-projects"
+  gl_listed
+  gl_no_out 1 "failed list"
+  rm -f "$dir/reject-projects"
+  for row in '500' ''; do
+    if [ -n "$row" ]; then
+      printf '%s\n' "$row" > "$dir/reject-user"
+    else
+      rm -f "$dir/reject-user"
+      printf '{"id":1,"username":"alice","web_url":"https://gitlab.com/alice"}\n' > "$dir/user.json"
+    fi
+    gl_listed
+    gl_no_out 1 "user ${row:-on another host}"
+    gl_log "$dir" "$gl_user_get"
+  done
+
+  gl_reset "$dir"
+  gl_repo="$dir/plain"
+  gl "$dir" repo list --host gitlab
+  gl_repo=""
+  gl_no_out 1 "no host"
+  expect_err "set GITLAB_HOST to the project's host"
+  gl_no_calls "$dir"
+}
+
+# gl-contract-repo — `repo create` and `repo list` exit 0 on both backends, create prints one url
+# line, and a listing line's first tab field is the project's path.
+# mutant:725-contract-list — GitLab's line starts with the url.
+case_gl_contract_repo() {
+  local dir repo host line; dir="$(mk_fixture gl-contract-repo)"
+  gl_create_fixture "$dir"
+  cat > "$dir/gh" <<EOF
+#!$bash_bin
+case "\$1 \$2" in
+  "repo create") echo "https://github.com/alice/demo" ;;
+  "repo list") printf 'alice/demo\t\tprivate\t2026-01-01T00:00:00Z\n' ;;
+  *) exit 1 ;;
+esac
+EOF
+  chmod +x "$dir/gh"
+  repo="$(forge_mk_repo "$dir" work)"
+  gl_repo="$repo"
+  gl_host="$gl_new_host"
+  for host in gitlab github; do
+    gl "$dir" repo create demo --private --host "$host"
+    expect_rc 0
+    [[ "$planning_out" =~ ^https://[^[:space:]]+/alice/demo$ ]] \
+      || { __ok=0; __why="${__why}$host create: not one url line: $planning_out ($planning_err)\n"; }
+    gl "$dir" repo list --host "$host"
+    expect_rc 0
+    line="${planning_out%%$'\n'*}"
+    [ "${line%%$'\t'*}" = "alice/demo" ] || { __ok=0; __why="${__why}$host list: $line\n"; }
+  done
+  gl_repo=""
+  gl_host=""
+}
+
+# gl-kickoff — the dry run of project kickoff, in the order of
+# skills/project-kickoff/references/gitlab.md: the project is created; label setup writes nothing
+# until CLAUDE.md names the host, then creates each label once; two issues are filed and one blocked
+# by the other. gh is never called.
+# mutant:725-kickoff-no-origin — the project is created and origin is not set.
+case_gl_kickoff() {
+  local dir repo n; dir="$(mk_fixture gl-kickoff)"
+  gl_create_fixture "$dir"
+  repo="$(forge_mk_repo "$dir" work)"
+  gl_repo="$repo"
+  gl_host="$gl_new_host"
+  gl "$dir" auth check --host gitlab
+  expect_rc 0
+  gl "$dir" repo create demo --private --host gitlab
+  gl_is "create" 0 "https://$gl_new_host/alice/demo"
+  gl_host=""
+  gl_expect_origin "$dir" "$repo" "https://$gl_new_host/alice/demo.git" "create"
+
+  gl_reset "$dir"
+  gl_run "$dir" "$root/bin/setup-labels.sh"
+  [ "$planning_rc" -ne 0 ] || { __ok=0; __why="${__why}label setup passed with no Forge section\n"; }
+  gl_no_writes "$dir" "before the Forge section"
+
+  forge_claude "$repo" $'## Forge\n\n```\nhost: gitlab\n```'
+  gl_run "$dir" "$root/bin/setup-labels.sh"
+  expect_rc 0
+  n="$(grep -c '^create_or_update "' "$root/bin/setup-labels.sh")"
+  [ "$(grep -c '^POST projects/:id/labels ' "$dir/.glab-writes")" = "$n" ] || { __ok=0; __why="${__why}not one POST a label ($planning_err)\n"; }
+  gl_stored "$dir" labels.json '(length == $n) and (map(.name) | unique | length) == $n' "each label once" --argjson n "$n"
+
+  gl "$dir" repo info --json nameWithOwner,url,defaultBranchRef
+  expect_rc 0
+  expect_jq '.' "{\"nameWithOwner\":\"alice/demo\",\"url\":\"https://$gl_new_host/alice/demo\",\"defaultBranchRef\":{\"name\":\"\"}}"
+  gl "$dir" issue create --title 'Walking skeleton' --body 'first'
+  gl_is "first issue" 0 "https://$gl_new_host/alice/demo/-/issues/1"
+  gl "$dir" issue create --title 'Second' --body 'second'
+  gl_is "second issue" 0 "https://$gl_new_host/alice/demo/-/issues/2"
+  gl "$dir" issue block 2 1
+  gl_is "block" 0 ''
+  gl "$dir" issue view 2 --json blockedBy --jq '.blockedBy.nodes[].number'
+  gl_is "the blocker reads back" 0 '1'
+  gl_repo=""
+  [ ! -e "$dir/.gh-calls" ] || { __ok=0; __why="${__why}gh was called\n"; }
+}
+
+# ---------------------------------------------------------------------------------------------
 # name|fn|desc
 cases=(
   "untrusted-comment-no-revision|case_untrusted_no_revision|NONE comment after the plan: no revision, reported in untrusted_comments"
@@ -29404,6 +29845,12 @@ cases=(
   "gl-edits-planning|case_gl_edits_planning|#735: planning discovery lists untrusted changes and moves no issue"
   "gl-edits-notice|case_gl_edits_notice|#735: the planner skill's notice command, run as written"
   "gl-live-edits|case_gl_live_edits|#735: the live suite's edit probes fail on a server that behaves otherwise"
+  "gl-repo-create|case_gl_repo_create|#725: repo create: the calls, the body, the url line and origin"
+  "gl-repo-create-refused|case_gl_repo_create_refused|#725: repo create refuses before the POST, one broken condition a row"
+  "gl-repo-create-answers|case_gl_repo_create_answers|#725: a failed or odd POST answer sets no origin; an unconfirmed merge setting is a note"
+  "gl-repo-list|case_gl_repo_list|#725: repo list: one page, a path, a tab and a url a line"
+  "gl-contract-repo|case_gl_contract_repo|#725: repo create and repo list on both backends"
+  "gl-kickoff|case_gl_kickoff|#725: the dry run of project kickoff on a self-managed host"
 )
 
 # MEASURED MUTANTS (#275/#281) — #281 replaced #275's exclusion-based $planC test

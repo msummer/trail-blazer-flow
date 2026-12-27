@@ -6,7 +6,7 @@ description: >
   project", or says "I want to build ..." in an empty or near-empty repo. Interviews the user
   to capture the vision (document-first if they have one, a fuller interview if they don't),
   helps them settle on scope, architecture, and methodology, then emits the artifacts the rest
-  of the harness consumes: a project brief, a drafted CLAUDE.md, a connected GitHub repo, and
+  of the harness consumes: a project brief, a drafted CLAUDE.md, a connected repo, and
   an initial issue backlog whose first item is a walking skeleton. Greenfield only — for an
   existing codebase use harness-setup. Never writes feature code; never commits without approval.
 ---
@@ -14,7 +14,7 @@ description: >
 # Project Kickoff
 
 This is the **front door** for a project that does not exist yet. The rest of the harness eats
-**GitHub issues** and reads **CLAUDE.md**; this skill is what produces the first of each. It
+**issues** and reads **CLAUDE.md**; this skill is what produces the first of each. It
 turns a person with an idea into a connected repo with a drafted `CLAUDE.md`, a project brief,
 and a small, well-scoped issue backlog — at which point `issue-planner` → `issue-implementer`
 takes over. In the harness's terms, this skill **blazes the trail** the other skills then follow.
@@ -28,13 +28,15 @@ user wants help *settling* on an approach, not a stenographer.
 "`project-kickoff` on Codex" (relative to this SKILL.md's directory) — the maintainer's
 normal-terminal setup comes first — and apply it throughout.
 
+**On GitLab** (interview area 6): read `references/gitlab.md` next to this SKILL.md as soon as you know the host, before asking area 8.
+
 ## What this skill produces (the definition of done)
 
 1. A **Project Brief** at `docs/PROJECT-BRIEF.md` — vision, users, scope, non-goals, key
    decisions **with their rationale** (ADR-style, so the *why* survives context compaction).
 2. A **drafted `CLAUDE.md`** — conventions, architecture, and the verification commands that
    will define "done" (often aspirational until the skeleton exists — see the scaffold issue).
-3. A **connected GitHub repo** — created or selected with the user, labels installed, a thin
+3. A **connected repo** — created or selected with the user, labels installed, a thin
    `.claude/settings.json` laid down from the plugin template.
 4. An **initial issue backlog** — a focused, vertically-sliced set whose **first issue is a
    walking skeleton** (project skeleton + the verification setup that makes the baseline green).
@@ -58,7 +60,7 @@ baseline — there is no buildable code yet (see "Handoff").
   settle before issues can be written), ADVISORY (a stated default the user can accept), or
   DEFERRED (a real choice that belongs to a future issue, not kickoff). Keeps kickoff short.
 - **One review gate.** Synthesize, then present the brief + proposed architecture + the issue
-  list for a **single approval**. Iterate until approved. Create nothing on GitHub before then.
+  list for a **single approval**. Iterate until approved. Create nothing on the code host before then.
 
 ## Procedure
 
@@ -96,7 +98,7 @@ dozens of turns.
 5. **Non-functional needs** — expected scale, performance, security/privacy/compliance,
    availability — only those that actually shape the architecture.
 6. **Tech context & preferences** — preferred language/stack/framework (or "you choose");
-   systems to integrate with; data to store; **hosting/deployment target**.
+   systems to integrate with; data to store; **hosting/deployment target**; **code host**.
 7. **Constraints** — timeline/milestones, team size & experience, budget, licensing.
 8. **Methodology expectations** — how work should proceed: issue granularity, testing
    expectations, CI, what "done" means. (Feeds CLAUDE.md's verification section.) Include the
@@ -127,9 +129,9 @@ Present all of it together and ask for approval. Iterate on feedback. **Do not c
 or any issues until the user approves.** Surface any remaining BLOCKING items explicitly — they
 must be resolved here, because the backlog is written against these decisions.
 
-### 4. Connect GitHub
+### 4. Connect the code host
 
-Once the brief is approved, get the project onto GitHub:
+Once the brief is approved, get the project onto its code host (the commands here are GitHub's):
 
 ```bash
 forge.sh auth check --host github   # if not authenticated, ask the user to run:  ! gh auth login
@@ -179,7 +181,7 @@ user to review and commit; **never commit or push without explicit approval**):
      beats a 40-issue waterfall; later work can be filed as the project takes shape.
    - Leave them **unlabelled** (`issue-planner` picks up anything without a `plan-*` label).
      Note any cross-issue dependencies in the issue bodies, then, once every issue exists,
-     record each as a native GitHub dependency (the tracker reads only those): follow
+     record each as a dependency (on GitHub a native link, all the tracker reads): follow
      `references/dependencies.md` next to this SKILL.md; a failed link never stops the kickoff.
 
 Then run the doctor to confirm the mechanics:
@@ -211,12 +213,12 @@ drafted (pending the user's commit), and the backlog is filed — ready for plan
 - **Greenfield only.** If a real codebase already exists, redirect to `harness-setup`.
 - **Never write feature code.** Kickoff produces understanding, decisions, and issues — not
   implementation. The walking skeleton is built later, through the normal pipeline.
-- **One human gate before GitHub.** Nothing is created on GitHub (repo, issues) until the user
+- **One human gate before the code host.** Nothing is created there (repo, issues) until the user
   approves the synthesized brief, architecture, and backlog.
 - **Never commit or push without explicit approval.** Project-owned files (`CLAUDE.md`,
   `docs/PROJECT-BRIEF.md`, `.claude/settings.json`) are left in the working tree for the user to
   review and commit. Repo *creation* and *issue* creation (with its dependency links) are the
-  user-approved GitHub actions.
+  user-approved actions on the code host.
 - **Nothing project-specific goes into the toolset files** (this skill, the agents, the plugin).
   Everything you learn about the project lands in `CLAUDE.md`, `docs/PROJECT-BRIEF.md`, or the
   issues — the same boundary every other skill respects.

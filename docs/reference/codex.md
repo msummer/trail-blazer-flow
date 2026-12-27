@@ -1006,7 +1006,7 @@ Matches the skill's own "0. Codex only" step:
 ### `project-kickoff` on Codex
 
 Keyed to the skill's own numbered steps; every other rule in `skills/project-kickoff/SKILL.md`
-still applies.
+still applies. This path is GitHub only: kickoff on GitLab with Codex is not supported.
 
 1. **Before the session** (maintainer, normal terminal, in the new project directory), in this
    order: `git init` if the directory isn't a repo yet — `codex-setup.sh` refuses outside a git
