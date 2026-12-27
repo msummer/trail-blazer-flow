@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #725: `docs/reference/forge.md` says what a GitLab consumer adds and which token permissions the
+  harness needs (from GitLab's documentation, not run live). The opt-in live suite gains
+  `TBF_LIVE_GITLAB_VERB_TOKEN` and `TBF_LIVE_GITLAB_CREATE`. No consumer step.
 - #753: CI's macOS suites now run as three jobs, and the mutant driver runs in eight shards per
   platform, cutting each `(suite, filter)` group into units of at most 2 records. No consumer step.
 - #725: skills and agents no longer assume GitHub in their wording, and write a merge request as `!<n>`

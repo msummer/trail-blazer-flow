@@ -604,13 +604,13 @@ generic subagents need:
     a report.
 14. **Forge** (optional) — a section titled exactly "Forge" at any heading depth, whose first
     fenced block holds one `host: github` (or `host: gitlab`) line naming the code forge this repo
-    lives on, for a repo whose `origin` host `forge.sh` does not recognise (GitHub Enterprise, an
-    SSH host alias). `host:` appears exactly once; blank lines and `#` comment lines are allowed,
-    and a heading inside another section's fenced block is not a heading. Any other line (an
-    unknown key), a block with no `host:` line, two `host:` lines, a host that is neither name, or
-    a heading with no fenced block makes the section malformed (`unknown-key`, `no-host`,
-    `multiple-hosts`, `bad-host` or `no-fence`), which stops every forge call with exit 3 and never
-    falls through to the `origin` host. No section means the `origin` host decides, and the
+    lives on, for a repo whose `origin` host `forge.sh` does not recognise (GitHub Enterprise, a
+    self-managed GitLab, an SSH host alias). `host:` appears exactly once; blank lines and `#`
+    comment lines are allowed, and a heading inside another section's fenced block is not a
+    heading. Any other line (an unknown key), a block with no `host:` line, two `host:` lines, a
+    host that is neither name, or a heading with no fenced block makes the section malformed
+    (`unknown-key`, `no-host`, `multiple-hosts`, `bad-host` or `no-fence`), which stops every
+    forge call with exit 3 and never falls through to the `origin` host. No section means the `origin` host decides, and the
     `HARNESS_FORGE` environment variable, when set to `github` or `gitlab`, wins over both. It is
     read by `bin/forge.sh` only (see [forge.md](forge.md)); the doctor reaches it through
     `forge.sh backend`, so a malformed section or an unrecognised `origin` host is a doctor

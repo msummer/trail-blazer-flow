@@ -90,7 +90,8 @@ Anything specific to your project lives in your repo:
   [forge.md](docs/reference/forge.md#the-gitlab-mapping)). On a local GitLab 19.7.0 (Free), the live
   suite's open-to-merged case passed at commit `3a3a818`: one merge request went from open to merged
   and its issue was closed. A whole harness cycle on a real GitLab project has not been run, and no
-  other version or edition has been tried.
+  other version or edition has been tried. What a GitLab project adds, and the token it needs, are in
+  [forge.md](docs/reference/forge.md#what-a-gitlab-consumer-adds).
 
 ---
 
@@ -562,7 +563,7 @@ item, including every hard floor, are in
 | 11 | `Tracker` | Optional | The URL of the repo's live tracker page and optional `section:` lines naming repo files to project onto it, `label-state:` lines mapping labels to display states, and optional `cycle-note: on` and `narrative: on` lines, read by the `tracker` skill ([tracker.md](docs/reference/tracker.md)) |
 | 12 | `Append-only changelog` | Optional | The changelog file and section that only ever grows, so a full-auto run can build issues that share it in parallel and settle its merge conflict mechanically ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
 | 13 | `Post-merge CI` | Optional | The workflows the serial merge train (Autonomous mode or full auto) waits for after each merge, and how long, so a red that only post-merge CI shows stops the run (full auto fixes it forward once). Needs the `Bash(forge.sh ci runs:*)` grant ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
-| 14 | `Forge` | Optional | `host: github` (or `gitlab`), for a repo whose `origin` host is not github.com or gitlab.com (GitHub Enterprise, an SSH host alias), read by `bin/forge.sh`. GitLab support is experimental: it plans, builds and merges, and a whole cycle has not been run on a real GitLab project ([forge.md](docs/reference/forge.md#the-gitlab-mapping)) |
+| 14 | `Forge` | Optional | `host: github` (or `gitlab`), for a repo whose `origin` host is not github.com or gitlab.com (GitHub Enterprise, a self-managed GitLab, an SSH host alias), read by `bin/forge.sh`. GitLab support is experimental: it plans, builds and merges, and a whole cycle has not been run on a real GitLab project ([forge.md](docs/reference/forge.md#the-gitlab-mapping)) |
 | 15 | `Full auto orders` | Optional | The GitHub App bot logins (`issuer: <slug>[bot]`) whose order issue can start a headless full-auto run for one scope, and how old an order may be (`max-age-hours:`), read by `bin/full-auto-order.sh` ([claude-md-contract.md](docs/reference/claude-md-contract.md)). Needs the `Bash(full-auto-order.sh consume:*)` grant |
 
 Example policy sections:
