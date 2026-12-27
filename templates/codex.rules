@@ -78,6 +78,8 @@ prefix_rule(pattern = ["forge.sh", "repo", "list"], decision = "allow", justific
 host_executable(name = "forge.sh", paths = ["@PLUGIN_BIN@/forge.sh"])
 prefix_rule(pattern = ["harness-lock.sh"], decision = "allow", justification = "harness script gated by host_executable below")
 host_executable(name = "harness-lock.sh", paths = ["@PLUGIN_BIN@/harness-lock.sh"])
+prefix_rule(pattern = ["harness-scratch.sh"], decision = "allow", justification = "harness script gated by host_executable below")
+host_executable(name = "harness-scratch.sh", paths = ["@PLUGIN_BIN@/harness-scratch.sh"])
 prefix_rule(pattern = ["harness-status.sh"], decision = "allow", justification = "harness script gated by host_executable below")
 host_executable(name = "harness-status.sh", paths = ["@PLUGIN_BIN@/harness-status.sh"])
 prefix_rule(pattern = ["harness-stop.sh"], decision = "allow", justification = "harness script gated by host_executable below")

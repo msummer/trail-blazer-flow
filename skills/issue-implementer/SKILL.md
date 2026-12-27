@@ -283,6 +283,34 @@ trail instead). Honest limit: escalating itself needs `issue comment`/`issue lab
 either of those is what's denied instead, there is no durable record to post; the stop is
 summary-only that run.
 
+### Scratch root (#742)
+
+A run's throwaway copies of the repo (mutation probes, your own checks) go under one scratch root
+and nowhere else. The run that holds the lock makes it, right after `acquire`; a sub-skill that
+`issue-cycle` runs calls neither `start` nor `end`:
+```bash
+harness-scratch.sh start <run-id>
+```
+Give it a 10-minute timeout: it also removes this checkout's expired kept roots. Its last line is
+`scratch=<path>`; copy the path literally. If the call times out, run it once more. On any other
+failure or a denial, put one line in the summary and go on with `none`.
+
+**Every implementer and verifier dispatch** (retries, kickbacks, resume relaunches and CI fixes
+included) carries the line `Scratch root: <path>` or `Scratch root: none`. Your own copies follow
+the same rule.
+
+**Clean end:** the run reached its final report, took no STOP or abort path (journaled or not; a
+standalone `nothing-to-do` counts as clean), and no stage ended `died`, `incomplete` or with the
+retry ladder exhausted. A blocked, escalated, held or red-CI issue is still a clean end. On a
+clean end only, run this just before the final report and put its line in the report:
+```bash
+harness-scratch.sh end <run-id>
+```
+Otherwise do not call it: the root is kept, and the report names its path. A headless session that
+dies calls nothing, so its root is kept too. The `removed`, `kept` and failure lines of either call
+go in the summary; none of them stops the run. A later run's `start` removes a kept root more than
+3 days after its last use (`docs/reference/safety-model.md` "Scratch root").
+
 ## Procedure
 
 ### 0. Pre-flight (once, before any issue)
@@ -305,6 +333,9 @@ here (standalone), release it on every STOP/abort path too (a dirty-tree stop, a
 retry ladder, `status: died`, a stop-switch stop) — not only at step 3's normal close — because the recorded pid is
 the harness session, which outlives the run; a lock left unreleased blocks this checkout's
 very next invocation until a human runs `release --force`.
+
+**Scratch root**, standalone only, once `acquire` exits 0: `harness-scratch.sh start <run-id>`
+("Scratch root" above).
 
 **Harness version** — always run, regardless of who acquired the lock above: unlike `acquire`,
 this is read-only and idempotent, so a composed run under `issue-cycle` re-runs it here rather
@@ -387,7 +418,8 @@ plan_selection: [...], counts: {...} }`. `plan_selection` has already done the t
 plan/comment selection (#176) and the plan-binding approval check (#174): one entry per ready
 issue it could fetch, `{number, plan, trusted_post_plan, untrusted_post_plan, approval,
 binding_line, untrusted_approval_labels}`. This batch run only tells you which issues are ready (**report them to the user**,
-number + title — if empty, say so and stop (standalone only: journal `reason=nothing-to-do`),
+number + title — if empty, say so and stop (standalone only: journal `reason=nothing-to-do`,
+`end` the scratch root, release the lock),
 naming `counts.ready_query_unavailable: true` if set: that means the ready query failed closed this
 run (#284) — a degraded run, not an empty queue); step 2a re-runs the script itself, fresh, per issue,
 immediately before dispatch, since the approval binding must reflect the freshest label/plan
@@ -565,8 +597,8 @@ c. **Dispatch the `implementer` subagent** (Claude Code: Task tool; Codex: `spaw
      your report."*
    - the instruction *"Implement this approved plan on the current branch following your process
      and constraints. Return your report."*
-   - the dispatch attempt number ("Dispatch attempt: `<k>`", starting at 1) and "Harness version:
-     `<version>`" (step 0's printed value).
+   - the dispatch attempt number ("Dispatch attempt: `<k>`", starting at 1), "Harness version:
+     `<version>`" (step 0's printed value) and the `Scratch root:` line ("Scratch root" above).
    If a BLOCKING question has no answer anywhere in the thread, do NOT dispatch — escalate per
    "Durable escalation" above (stage `2c`, reason `blocking-question-unanswered`), quoting the
    unanswered question as the evidence, then move to the next issue (step 2g). If the dispatch
@@ -596,7 +628,7 @@ e. **Dispatch the `verifier` subagent** (Claude Code: Task tool; Codex: `spawn_a
    mechanical checks can't provide, retried per the "Resilient dispatch" ladder if the dispatch
    itself fails. Its prompt must contain: the issue, the full approved plan (Acceptance criteria
    + Verified facts + `RESOLVED:` decisions), the implementer's report, the dispatch attempt
-   number, "Harness version: `<version>`" (step 0's printed value),
+   number, "Harness version: `<version>`" (step 0's printed value), the `Scratch root:` line,
    `git diff <default-branch>...HEAD --stat` (three-dot, from the merge base; non-empty
    because of step 2c's checkpoint), the reserve match (`reserve-paths.sh`'s stdout, verbatim; it
    reads CLAUDE.md's `## Autonomy reserve` section at the merge base) plus the plan's "Reserve
@@ -932,6 +964,9 @@ The remedy for either class: repost the feedback without the quoted marker line.
 **Report every durable escalation (#309).** For every issue any site above escalated this run,
 report: issue number, stage, reason, the comment URL, and that the issue is now excluded from
 discovery (`ready`/`needs_initial_plan`/`needs_revision`) until a human removes `needs-human`.
+
+**Before this report**, standalone only, on a clean end: `harness-scratch.sh end <run-id>`, with
+its line in the report ("Scratch root" above).
 
 **Release the lock — the literal last action of this step, after the report above** — but only
 when you acquired it yourself at step 0 (standalone run; `issue-cycle` releases its own at its

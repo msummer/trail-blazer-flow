@@ -43,8 +43,10 @@
 # each settings file's `permissions.defaultMode` value (a validated bare word only — never an
 # allow/deny entry from any of the three files), the verification baseline
 # (.claude/BASELINE.md, machine-local — an abbreviated recorded commit SHA of 7+ hex characters
-# is accepted as a prefix), whether the template's branch-scoped deny entries actually cover this
-# repo's default branch, whether any of the three settings files disables all hooks (silently
+# is accepted as a prefix), the scratch roots bin/harness-scratch.sh has recorded for this checkout
+# (#742, on both providers — run by a FIXED path via its read-only `status` mode: their number and
+# total size, a WARN above SCRATCH_WARN_GB or when a size cannot be read), whether the template's
+# branch-scoped deny entries actually cover this repo's default branch, whether any of the three settings files disables all hooks (silently
 # disabling the plugin's `git -C` guard hook, and every other hook), whether
 # `.claude/settings.json` still carries legacy `Bash(git -C * <sub> *)` allow entries the guard
 # hook now supersedes (#150 — Claude Code 2.1.246+ warns about these at startup), the installed
@@ -80,10 +82,10 @@
 # --check drift (#408), a bounded codex app-server hooks/list exchange that only ever REPORTS
 # hook trust (auto-trusting would defeat Codex's own review gate — it never writes trust state),
 # a manual-merge report (merge autonomy does not exist on Codex), and the same Autonomy reserve
-# validator the Claude doctor runs (#627; governance paths stay Claude-only). The shared baseline and
-# branch-protection checks below still run afterward, unchanged except that no protection found —
-# neither a classic protection document nor any qualifying ruleset rule for the branch — is a FAIL
-# rather than a WARN on Codex. See docs/reference/codex.md's
+# validator the Claude doctor runs (#627; governance paths stay Claude-only). The shared baseline,
+# scratch-root and branch-protection checks below still run afterward, unchanged except that no
+# protection found — neither a classic protection document nor any qualifying ruleset rule for the
+# branch — is a FAIL rather than a WARN on Codex. See docs/reference/codex.md's
 # "The doctor on Codex" section for the fix for each FAIL.
 #
 # The test-suite-ratchet check never executes, evals, or shells out to anything read from
@@ -621,11 +623,13 @@ fi
 # same reason — every top-level literal a fixture or a mutant might anchor on lives in one place —
 # even though both are consumed only inside the Codex block below, well before branch protection
 # runs; a plain top-level assignment is visible to everything that runs after it, so the physical
-# distance to branch protection's own use of the WARN stems is not a problem.
+# distance to branch protection's own use of the WARN stems is not a problem. SCRATCH_WARN_GB
+# (#742) is the total size of the recorded scratch roots above which the doctor WARNs.
 PROTECTION_STRICT_WARN_STEM="branch protection: up-to-date branches are not required"
 PROTECTION_CHECKS_WARN_STEM="branch protection: zero required status check contexts"
 CODEX_MIN_VERSION="0.156.1"
 CODEX_HOOKS_LIST_WAIT=15
+SCRATCH_WARN_GB=10
 
 # reserve_check AUTO — validates the optional "Autonomy reserve" section (README item 7) that the
 # implementer orchestrator hands to bin/reserve-paths.sh before every verifier dispatch, on both
@@ -1731,6 +1735,38 @@ if [ -f "$baseline" ]; then
   fi
 else
   wrn "no verification baseline (.claude/BASELINE.md) — run the harness-setup skill to record one; implementation runs compare against it"
+fi
+
+# --- scratch roots (#742) -------------------------------------------------------
+# bin/harness-scratch.sh's read-only `status` mode, run by a FIXED path (the bin/harness-version.sh
+# precedent), on both providers: one line per recorded root, `roots=<n> total-kb=<n>` last. WARN,
+# never FAIL: a total above SCRATCH_WARN_GB, a root whose size reads `unknown`, or a status that
+# cannot be run or parsed.
+scratch_script="$script_dir/harness-scratch.sh"
+scratch_out=""; scratch_last=""
+scratch_total_re='^roots=([0-9]+) total-kb=([0-9]+)$'
+if [ -x "$scratch_script" ] && scratch_out="$("$scratch_script" status 2>/dev/null)"; then
+  scratch_last="$(printf '%s\n' "$scratch_out" | tail -n 1)"
+fi
+if [[ "$scratch_last" =~ $scratch_total_re ]]; then
+  scratch_n="${BASH_REMATCH[1]}"; scratch_kb="${BASH_REMATCH[2]}"
+  scratch_paths=""; scratch_unknown=0
+  while IFS= read -r scratch_line; do
+    case "$scratch_line" in "root run-id="*) ;; *) continue ;; esac
+    scratch_paths="$scratch_paths${scratch_paths:+, }${scratch_line#* path=}"
+    case "$scratch_line" in *" size-kb=unknown path="*) scratch_unknown=$((scratch_unknown + 1)) ;; esac
+  done <<<"$scratch_out"
+  if [ "$scratch_kb" -gt $((SCRATCH_WARN_GB * 1048576)) ]; then
+    wrn "scratch roots: $scratch_n root(s) hold $((scratch_kb / 1024)) MB, over the $SCRATCH_WARN_GB GB warning limit — the first run here to start more than 3 days after a root's last use removes it, unless one of its checks refuses; delete one by hand sooner only when no run is using it: $scratch_paths"
+  elif [ "$scratch_unknown" -gt 0 ]; then
+    wrn "scratch roots: could not read the size of $scratch_unknown of $scratch_n root(s) (harness-scratch.sh status shows which): $scratch_paths"
+  elif [ "$scratch_n" -eq 0 ]; then
+    ok "scratch roots: none"
+  else
+    ok "scratch roots: $scratch_n root(s), $((scratch_kb / 1024)) MB in total"
+  fi
+else
+  wrn "scratch roots: size could not be read — expected $scratch_script status to end in 'roots=<n> total-kb=<n>' (run it directly for the diagnostic)"
 fi
 
 # --- branch protection ----------------------------------------------------------

@@ -141,6 +141,9 @@ too, not only at step 7's normal close — the recorded pid is the harness sessi
 outlives the run; a lock left unreleased blocks this checkout's very next invocation until a
 human runs `release --force`.
 
+**Scratch root**, standalone only, once `acquire` exits 0: `harness-scratch.sh start <run-id>`,
+per `issue-implementer`'s "Scratch root (#742)" subsection, which also defines a clean end.
+
 **Harness version** — always run, regardless of who acquired the lock above: unlike `acquire`,
 this is read-only and idempotent, so a composed run under `issue-cycle` re-runs it here rather
 than inheriting its value.
@@ -227,7 +230,8 @@ the author-association case above. If
 `needs_initial_plan`, `needs_revision` and (under `--carry-over`) `awaiting_approval` are all
 empty, say so and stop (empty
 `untrusted_comments`/`untrusted_issue_authors` buckets need no separate stop condition — report
-them as empty and continue, or as part of the same "nothing to do" message).
+them as empty and continue, or as part of the same "nothing to do" message). That stop is a clean
+end: standalone, run `harness-scratch.sh end <run-id>` before the report, then release the lock.
 
 ### 2. For each issue needing an INITIAL plan
 
@@ -600,6 +604,9 @@ is nothing durable to show for it. Report each stall or escalation: the issue, i
 reason, `prior_stalls + 1`, and either "stalled, will retry" or the escalation comment URL plus
 "excluded from discovery until a human removes `needs-human`". At most one stall record or
 escalation comment per stalled issue per run.
+
+**Before this report**, standalone only, on a clean end: `harness-scratch.sh end <run-id>`, with
+its line in the report (`issue-implementer`'s "Scratch root (#742)").
 
 **Release the lock — the literal last action of this step, after the report above** — but only
 when you acquired it yourself at step 0 (standalone run; `issue-cycle` releases its own at its

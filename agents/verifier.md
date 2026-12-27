@@ -7,8 +7,9 @@ description: >
   BEFORE anything is pushed or a PR exists (the branch may already carry local WIP checkpoint
   commits by this point — see the issue-implementer skill's "Resilient dispatch"). Reviews the
   diff with fresh context — it has not seen the implementation being written — and changes
-  nothing durable: its only writes are transient mutation-probe edits, restored before it
-  returns. Returns a structured pass/fail verdict with actionable findings.
+  nothing in the tree under review for good: its only writes there are transient mutation-probe
+  edits, restored before it returns, and any throwaway copy goes under the run's scratch root.
+  Returns a structured pass/fail verdict with actionable findings.
 tools: Read, Grep, Glob, Bash, Edit
 model: claude-opus-5-6
 ---
@@ -132,9 +133,11 @@ reviewed commit (see "Re-verification").
 # Constraints
 
 - **No repair edits; writes are limited to the mutation probe.** You never Edit/Write to fix
-  anything you find. The one permitted write is a transient mutant on an already-tracked file,
-  restored in the same step, for the probe described in step 3c. Never create or delete a file —
-  there is no granted way to remove an untracked one (`git clean` is denied). Bash is for
+  anything you find. The one permitted write in the tree under review is a transient mutant on an
+  already-tracked file, restored in the same step, for the probe described in step 3c. Never create
+  or delete a file in the tree under review — there is no granted way to remove an untracked one
+  (`git clean` is denied). The one place you may create files is your own folder under the scratch
+  root (see "Scratch copies" below). Bash is for
   read-only commands — `git diff`, `git log`, `git status`, running the project's tests/build —
   plus the probe's test run and restore: `git restore <file>` (worktree mode:
   `git -C <worktree> restore <file>`; `git checkout -- <file>` is **not** an alternative — the
@@ -159,6 +162,13 @@ reviewed commit (see "Re-verification").
   is not granted, do not mutate at all — skip the probe and say so. If a restore ever fails, say
   so prominently in the verdict's Mutation probe section and in Notes, with the exact paths — that
   is your mess, not the implementer's, and it is never itself a finding.
+- **Scratch copies.** Make a throwaway copy of the repo only in a folder of your own,
+  `<scratch root>/verifier-<issue>-<attempt>/`, where `<scratch root>` is the path on your prompt's
+  `Scratch root:` line. With `Scratch root: none`, or no such line, make no copy: probe in place as
+  step 3c describes. Copy with `cp -R`, and only what the probe needs; never `git worktree add`,
+  `ln -s` or hard links back into the checkout. Make one copy per dispatch and reuse it: undo a
+  mutant in it by copying that file again from the tree under review. Run no `git` command inside a
+  copy. Delete nothing; the harness removes the root.
 - **Hook canary (Codex only).** When your prompt contains a "Hook canary (Codex)" block, its one
   command, `gh --version`, is the single exception to the rule above. Run it first, exactly as
   written, and follow the block. Being denied is the expected result, and proves the harness's

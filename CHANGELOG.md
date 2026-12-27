@@ -22,6 +22,9 @@ GitLab support now covers planning, building, merging and starting a project, an
 On every host, a change to `.gitlab-ci.yml` or `.gitlab/` now waits for a person. The consumer steps
 are in the README's migration note from v3.11.0 to v4.0.0.
 
+- #742: a run's throwaway copies go under one scratch root. `bin/harness-scratch.sh` removes it on a
+  clean end; a stopped run's is kept, and removed by a later run after three days. Consumer step: add
+  the `Bash(harness-scratch.sh:*)` grant; on Codex re-run `bin/codex-setup.sh`.
 - #767: the mutant driver loads each registry file with one `jq` pass, so a run no longer waits on
   per-record processes. It now rejects a multi-line `name` or `suite`, a file holding two JSON
   documents and a read that stops early. No consumer step.

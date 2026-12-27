@@ -89,6 +89,10 @@ checkout's very next invocation until a human runs `release --force`.
 see *Stop switch* below (at step 0 specifically: report the stop record and release the lock
 without running `harness-status.sh` or the closing reconciliation — nothing was seeded yet).
 
+**Scratch root**, right after that stop check: `harness-scratch.sh start <run-id>`, per
+`issue-implementer`'s "Scratch root (#742)" subsection, which also defines a clean end. The
+planner and implementer passes below call neither `start` nor `end`.
+
 Run the issue-implementer skill's pre-flight (step 0) **up front**: forge auth, dirty-tree /
 crash-recovery rules (incl. the stale-worktree sweep, before the hygiene script),
 `cleanup-after-merge.sh --fix`, `harness-version.sh` (its printed `<version> <sha>` feeds every
@@ -398,6 +402,10 @@ found → fall back to comparing the ledger against the JSON by hand, same crite
 "Tracker" section and prints one skip line where it cannot run (Codex, headless). Then, if that
 fence holds `cycle-note: on`, follow `references/cycle-note.md` (next to this SKILL.md). Put their
 lines in "what this cycle did"; neither fails, stops or delays the run. Not run on the step-0 stop path.
+
+**Scratch root.** On a clean end only (`issue-implementer`'s "Scratch root (#742)"), run
+`harness-scratch.sh end <run-id>` here and put its line in "what this cycle did"; otherwise report
+the kept path.
 
 **Per-issue summary table**, before the two-halves report: issue, planned / implemented /
 verified / merged (outcome or "—"), retries, duration, final state, escalations.

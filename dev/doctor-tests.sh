@@ -467,6 +467,8 @@ mk_repo() {
   chmod +x "$dir/bin/governance-paths.sh"
   cp "$root/bin/reserve-paths.sh" "$dir/bin/reserve-paths.sh"
   chmod +x "$dir/bin/reserve-paths.sh"
+  cp "$root/bin/harness-scratch.sh" "$dir/bin/harness-scratch.sh"
+  chmod +x "$dir/bin/harness-scratch.sh"
   cp "$root/bin/forge.sh" "$dir/bin/forge.sh"
   chmod +x "$dir/bin/forge.sh"
   cp "$root/bin/forge-github.sh" "$dir/bin/forge-github.sh"
@@ -6452,7 +6454,7 @@ case_codex_setup_rules_gated() {
   hx_names="$(grep -oE '^host_executable\(name = "[a-z-]+\.sh"' "$rules" \
     | sed -E 's/^host_executable\(name = "([a-z-]+\.sh)"/\1/' | sort -u)"
   want_names="$(printf '%s\n' changelog-merge.sh check-decision-record.sh check-harness.sh cleanup-after-merge.sh \
-    find-implementation-work.sh find-planning-work.sh forge.sh harness-lock.sh \
+    find-implementation-work.sh find-planning-work.sh forge.sh harness-lock.sh harness-scratch.sh \
     harness-status.sh harness-stop.sh merge-floor.sh reconcile-ledger.sh setup-labels.sh tracker-sync.sh | sort -u)"
   [ "$sh_names" = "$want_names" ] || { __ok=0; __why="${__why}allow-rule .sh names != the listed scripts\ngot:\n$sh_names\n"; }
   [ "$hx_names" = "$want_names" ] || { __ok=0; __why="${__why}host_executable names != the listed scripts\ngot:\n$hx_names\n"; }
@@ -11062,6 +11064,96 @@ case_template_forge_merge_denied() {
     || { __ok=0; __why="${__why}the forbidden rule is missing from the Codex rules template\n"; }
 }
 
+# scratch-roots-* (#742) — the doctor's scratch-root report, on both providers. The sibling
+# bin/harness-scratch.sh is run by a fixed path, so a case that needs a given total replaces the
+# fixture's own copy with a stub; scratch-roots-none and -unknown run the real script.
+# scratch_stub PLUGIN_DIR RC [LINE...] — replace PLUGIN_DIR/bin/harness-scratch.sh with a stub that
+# prints each LINE and exits RC.
+scratch_stub() {
+  local f="$1/bin/harness-scratch.sh" rc="$2" line
+  shift 2
+  {
+    printf '#!%s\n' "$bash_bin"
+    for line in "$@"; do printf "printf '%%s\\\\n' '%s'\n" "$line"; done
+    printf 'exit %s\n' "$rc"
+  } > "$f"
+  chmod +x "$f"
+}
+
+# mutant:742-doctor-section-dropped — the doctor never runs the scratch script.
+case_scratch_roots_none() {
+  local dir; dir="$(mk_repo scratch-roots-none base verbatim)"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "PASS  scratch roots: none"
+}
+
+# mutant:742-doctor-warn-at-limit — a total equal to the limit is reported as over it.
+case_scratch_roots_within() {
+  local dir; dir="$(mk_repo scratch-roots-within base verbatim)"
+  scratch_stub "$dir" 0 "root run-id=a size-kb=10485759 path=/x/one" "root run-id=b size-kb=1 path=/x/two" \
+    "roots=2 total-kb=10485760"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "PASS  scratch roots: 2 root(s), 10240 MB in total"
+  expect_absent "WARN  scratch roots"
+}
+
+# mutant:742-doctor-limit-raised — the warning limit is far above 10 GB.
+# mutant:742-doctor-paths-dropped — the over-limit warning names no path.
+case_scratch_roots_over() {
+  local dir; dir="$(mk_repo scratch-roots-over base verbatim)"
+  scratch_stub "$dir" 0 "root run-id=a size-kb=10485760 path=/x/one two" "root run-id=b size-kb=1 path=/x/three" \
+    "roots=2 total-kb=10485761"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "WARN  scratch roots: 2 root(s) hold 10240 MB, over the 10 GB warning limit"
+  expect "more than 3 days after"
+  expect "/x/one two, /x/three"
+  expect_absent "PASS  scratch roots"
+}
+
+# mutant:742-doctor-unknown-ignored — a root whose size cannot be read passes.
+case_scratch_roots_unknown() {
+  local dir id="run-20260101T000000Z-111"; dir="$(mk_repo scratch-roots-unknown base verbatim)"
+  mkdir -p "$dir/.git/trail-blazer/scratch"
+  printf 'not a record\n' > "$dir/.git/trail-blazer/scratch/$id"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "WARN  scratch roots: could not read the size of 1 of 1 root(s)"
+  expect_absent "PASS  scratch roots"
+}
+
+# mutant:742-doctor-unreadable-pass — a missing, failing or unparseable status passes.
+case_scratch_roots_missing() {
+  local dir variant
+  for variant in missing failing garbled; do
+    dir="$(mk_repo "scratch-roots-$variant" base verbatim)"
+    case "$variant" in
+      missing) rm "$dir/bin/harness-scratch.sh" ;;
+      failing) scratch_stub "$dir" 2 "roots=0 total-kb=0" ;;
+      garbled) scratch_stub "$dir" 0 "roots=0 total-kb=unknown" ;;
+    esac
+    run_doctor "$dir" "$stub_gh_dir:$PATH"
+    expect_rc 0
+    expect "WARN  scratch roots: size could not be read"
+    expect_absent "PASS  scratch roots"
+  done
+}
+
+# mutant:742-doctor-claude-only — the scratch section is skipped under --provider codex.
+case_scratch_roots_codex() {
+  mk_cx_doctor cx-doctor-scratch-roots
+  local cxstub="$tmpbase/cx-doctor-scratch-roots-stub"
+  mkdir -p "$cxstub"
+  build_stub_codex "$cxstub" reply "codex-cli 0.157.1"
+  mk_hooks_reply "$cxstub" "$cx_plugin" "$cx_top" trusted
+  scratch_stub "$cx_plugin" 0 "root run-id=a size-kb=10485761 path=/x/one" "roots=1 total-kb=10485761"
+  run_doctor_at "$cx_plugin" "$cx_repo" "$cxstub:$stub_gh_dir:$PATH" --provider codex
+  expect_rc 0
+  expect "WARN  scratch roots: 1 root(s) hold 10240 MB"
+}
+
 # name|fn|desc
 cases=(
   "settings-missing|case_settings_missing|settings block: file missing"
@@ -11130,6 +11222,12 @@ cases=(
   "baseline-behind|case_baseline_behind|verification baseline: 7-hex-char recorded value that does NOT prefix the remote tip -> still behind"
   "baseline-too-short|case_baseline_too_short|verification baseline: recorded value under 7 hex characters -> malformed WARN, not recorded, not behind"
   "hooks-disabled|case_hooks_disabled|disableAllHooks: true in settings.local.json -> WARN naming the file, the guard-hook consequence, and the agent-boundary hook's silent-absence consequence"
+  "scratch-roots-none|case_scratch_roots_none|#742: no recorded scratch root -> PASS"
+  "scratch-roots-within|case_scratch_roots_within|#742: a total of exactly 10 GB -> PASS with the count and size"
+  "scratch-roots-over|case_scratch_roots_over|#742: a total above 10 GB -> WARN naming the paths and the 3-day rule, never a FAIL"
+  "scratch-roots-unknown|case_scratch_roots_unknown|#742: a root whose size cannot be read -> WARN"
+  "scratch-roots-missing|case_scratch_roots_missing|#742: the script missing, failing or printing no total -> WARN, never a FAIL"
+  "scratch-roots-codex|case_scratch_roots_codex|#742: --provider codex reports scratch roots too"
   "stale-c-allows|case_stale_c_allows|legacy Bash(git -C * ...) allow entries still present -> WARN naming them and the guard hook that supersedes them"
   "version-report|case_version_report|harness version: bin/harness-version.sh's printed line reported verbatim as a PASS"
   "version-unresolvable|case_version_unresolvable|harness version: no .claude-plugin/plugin.json -> WARN, never FAIL"

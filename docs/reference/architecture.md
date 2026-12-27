@@ -44,6 +44,7 @@
 │   ├── harness-status.sh          # who acts next: harness queues vs. items waiting on the human
 │   ├── reconcile-ledger.sh        # reconciles a cycle's dispatch ledger against live state
 │   ├── harness-lock.sh            # single-flight lock: at most one active cycle per checkout
+│   ├── harness-scratch.sh         # one marked scratch root per run for throwaway copies, removed on a clean end and, for a kept one, by a later run after three days (#742)
 │   ├── harness-version.sh         # prints the installed plugin's "<version> <sha>", one line
 │   ├── harness-stop.sh            # read-only maintainer stop switch: GitHub label or local file (#310)
 │   ├── governance-paths.sh        # merge floor's governance-path classifier + doctor's --check validator + tracker's --paths display read (#331)
@@ -69,7 +70,7 @@
 │   ├── hook-tests.sh             # fixture-based negative-test harness for all five hooks/*.sh scripts, including Codex-shaped payload fixtures (#407) (not run by the gate)
 │   ├── cleanup-tests.sh          # fixture-based negative-test harness for bin/cleanup-after-merge.sh (not run by the gate)
 │   ├── planning-tests.sh         # fixture-based negative-test harness for bin/find-planning-work.sh, bin/find-implementation-work.sh, bin/harness-status.sh, bin/merge-floor.sh, bin/tracker-sync.sh AND the forge layer, bin/forge.sh, bin/forge-github.sh and bin/forge-gitlab.sh, plus the refusals of dev/live/gitlab-read.sh (not run by the gate)
-│   ├── lock-tests.sh             # fixture-based negative-test harness for bin/harness-lock.sh (not run by the gate)
+│   ├── lock-tests.sh             # fixture-based negative-test harness for bin/harness-lock.sh and bin/harness-scratch.sh (not run by the gate)
 │   ├── stop-tests.sh             # fixture-based negative-test harness for bin/harness-stop.sh (not run by the gate)
 │   ├── mutant-driver.sh          # checked-in mutant driver: applies dev/mutants/*.json's recorded edits to a scratch copy and re-runs each record's suite (#359)
 │   ├── mutant-driver-tests.sh    # the driver's own negative-test harness, over synthetic targets/suites (not run by the gate)
