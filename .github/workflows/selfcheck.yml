@@ -111,9 +111,9 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     # Per-shard ceiling, per the headroom rule in selfcheck-suites above.
-    # Basis: slowest shard 1565 s (dispatch run 52045722565);
-    # the rule asks for at least 40, and 40 is set.
-    timeout-minutes: 40
+    # Basis: slowest shard 1607 s (push run 52059590953, a full run);
+    # the rule asks for at least 45, and 50 is set.
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -155,9 +155,9 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule != '17 6 * * 1-6')
     runs-on: macos-latest
     # Per-shard ceiling, per the headroom rule in selfcheck-suites above.
-    # Basis: slowest shard 3053 s (dispatch run 52045722565);
-    # the rule asks for at least 80, and 90 is set.
-    timeout-minutes: 90
+    # Basis: slowest shard 3232 s (dispatch run 52050730107);
+    # the rule asks for at least 85, and 100 is set.
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
