@@ -303,7 +303,24 @@ Stage 1, the layer, tracked in #684:
 Related: #698 (#713), which refuses `#`, `%` and `{` in a branch name that goes into an API path,
 and #705 (#710), which added the layer's consumer steps to the v3.9.0 migration note.
 
-Parts 1 to 5 shipped in v3.9.0. Stage 2 (GitLab) is filed as #720 to #726.
+Parts 1 to 5 shipped in v3.9.0, and parts 6 and 7 in v3.10.0.
+
+Stage 2, GitLab, also tracked in #684:
+
+| Part | Issue | Pull requests | Release | What it did |
+|---|---|---|---|---|
+| 1 | #720 | #727, #729 | v3.11.0 | The read and plan path: the GitLab read verbs |
+| 2 | #721 | #730, #731 | v3.11.0 | Changes, CI, labels, protection and the doctor's checks |
+| 3 | #722 | #732 | v3.11.0 | Who added an approval label |
+| 4 | #723 | #736, #743 | v3.11.0 | The issue and label write verbs, and the blocked-by line |
+| | #733 | #738, #739 | v3.11.0 | Related: a comment approves a plan |
+| | #735 | #749 | not yet released | Related: an edit of an issue's title or description by someone below Developer voids an older plan |
+| 5 | #724 | #745, #751, #754 | not yet released | The merge request verbs, the merge and the build path |
+| 6 | #725 | #758, #759, #764 | not yet released | A new project on GitLab, host-neutral wording, consumer instructions and token permissions |
+| 7 | #726 | the pull request that fills in this section | not yet released | The setup guide, the run sheet and the release notes |
+
+Neither end-to-end run of decision 8 has happened yet, so GitLab support stays marked experimental.
+The run sheet is `dev/live/gitlab-end-to-end.md`.
 
 ## Amendment 2026-12-23: the skills' move onto the layer (#694)
 

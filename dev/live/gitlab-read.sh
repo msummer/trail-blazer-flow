@@ -36,7 +36,7 @@
 # With TBF_LIVE_GITLAB_VERB_TOKEN set, the verbs (and the harness scripts the suite runs, which run
 # verbs) use that token, and the suite's raw calls keep TBF_LIVE_GITLAB_TOKEN, apart from the one
 # that reads the verb token's user: both tokens must be of one user, which is checked before anything
-# is written. It is how the permissions in docs/reference/forge.md ("The token") can be tested: a
+# is written. It is how the permissions in docs/reference/gitlab.md ("The token") can be tested: a
 # token with those alone could not do the suite's own set-up. It has NOT been run with such a token.
 #
 # Result of the open-to-merged case (#724), at commit 3a3a818 on a local GitLab 19.7.0 (Free): a
