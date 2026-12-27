@@ -21915,6 +21915,351 @@
       "filter": "gl-kickoff",
       "edits": [{"from": "  git remote add origin \"$web.git\" || fail \"the project was created at $web, but origin could not be set to $web.git\"\n", "to": ""}],
       "expect_fail": ["gl-kickoff"]
+    },
+    {
+      "name": "725-live-verb-ignored",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-verb-token",
+      "edits": [
+        {
+          "from": "  forge=\"$work/forge-verbs\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-verb-token"
+      ]
+    },
+    {
+      "name": "725-live-verb-gate",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-verb-token",
+      "edits": [
+        {
+          "from": "as_verbs bash \"$repo_root/bin/find-implementation-work.sh\"",
+          "to": "bash \"$repo_root/bin/find-implementation-work.sh\""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-verb-token"
+      ]
+    },
+    {
+      "name": "725-live-verb-user",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-verb-token",
+      "edits": [
+        {
+          "from": "[ -n \"$me\" ] && holds \"$work/verb-user\" --arg me \"$me\" '(.id | tostring) == $me'",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-verb-token"
+      ]
+    },
+    {
+      "name": "725-live-verb-continue",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-verb-token",
+      "edits": [
+        {
+          "from": "nothing was written\"\n    finish\n",
+          "to": "nothing was written\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-verb-token"
+      ]
+    },
+    {
+      "name": "725-live-verb-embedded",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-verb-token",
+      "edits": [
+        {
+          "from": "printf 'GITLAB_TOKEN=\"$TBF_LIVE_GITLAB_VERB_TOKEN\" exec bash %q \"$@\"\\n' \"$forge\"",
+          "to": "printf 'GITLAB_TOKEN=%q exec bash %q \"$@\"\\n' \"$verb_token\" \"$forge\""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-verb-token"
+      ]
+    },
+    {
+      "name": "725-live-verb-read-back",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-verb-token",
+      "edits": [
+        {
+          "from": "env.TBF_LIVE_GITLAB_TOKEN, env.TBF_LIVE_GITLAB_VERB_TOKEN]",
+          "to": "env.TBF_LIVE_GITLAB_TOKEN]"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-verb-token"
+      ]
+    },
+    {
+      "name": "725-live-create-gate",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-create",
+      "edits": [
+        {
+          "from": "if [ \"${TBF_LIVE_GITLAB_CREATE:-}\" = \"1\" ]; then",
+          "to": "if true; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-create"
+      ]
+    },
+    {
+      "name": "725-live-create-path",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-create",
+      "edits": [
+        {
+          "from": " and (.path_with_namespace | endswith($end))",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-create"
+      ]
+    },
+    {
+      "name": "725-live-create-trap",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-create",
+      "edits": [
+        {
+          "from": "remove_seeded; remove_project; rm -rf \"$work\"' EXIT",
+          "to": "remove_seeded; rm -rf \"$work\"' EXIT"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-create"
+      ]
+    },
+    {
+      "name": "725-live-create-finish",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-create",
+      "edits": [
+        {
+          "from": "  remove_seeded\n  remove_project\n",
+          "to": "  remove_seeded\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-create"
+      ]
+    },
+    {
+      "name": "725-live-create-noname",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-create",
+      "edits": [
+        {
+          "from": "  if [ -z \"$new_owner\" ]; then",
+          "to": "  if false; then"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-create"
+      ]
+    },
+    {
+      "name": "725-live-create-attempt",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-create",
+      "edits": [
+        {
+          "from": "      check create-list \"forge.sh repo list did not list the new project\" create_list\n    fi\n",
+          "to": "      check create-list \"forge.sh repo list did not list the new project\" create_list\n    else\n      new_name=\"\"\n    fi\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-create"
+      ]
+    },
+    {
+      "name": "725-live-create-delete-note",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-create",
+      "edits": [
+        {
+          "from": "|| say \"  note  cleanup: the project $new_name could not be deleted; delete it by hand\" ;;",
+          "to": "|| true ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-create"
+      ]
+    },
+    {
+      "name": "725-live-create-origin",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-create",
+      "edits": [
+        {
+          "from": "[ \"$(git remote get-url origin)\" = \"$(cat \"$work/made-url\").git\" ]",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-create"
+      ]
+    },
+    {
+      "name": "725-live-create-method",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-create",
+      "edits": [
+        {
+          "from": "'.mergeMethod == \"ff\" and .squashOption",
+          "to": "'.squashOption"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-create"
+      ]
+    },
+    {
+      "name": "725-live-create-squash",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-create",
+      "edits": [
+        {
+          "from": " and .squashOption == \"default_on\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-create"
+      ]
+    },
+    {
+      "name": "725-live-create-autoclose",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-create",
+      "edits": [
+        {
+          "from": " and .autocloseIssues == true'",
+          "to": "'"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-create"
+      ]
+    },
+    {
+      "name": "725-live-create-labels",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-create",
+      "edits": [
+        {
+          "from": "holds \"$work/labels\" 'any(.[]; .name == \"harness-stop\")'",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-create"
+      ]
+    },
+    {
+      "name": "725-live-create-labels-token",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-create",
+      "edits": [
+        {
+          "from": "as_verbs bash \"$repo_root/bin/setup-labels.sh\"",
+          "to": "bash \"$repo_root/bin/setup-labels.sh\""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-create"
+      ]
+    },
+    {
+      "name": "725-live-create-list",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-create",
+      "edits": [
+        {
+          "from": "grep -qxF -- \"$new_owner/$new_name\" \"$work/made-paths\"",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-create"
+      ]
+    },
+    {
+      "name": "725-live-verb-stands-in",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-not-run",
+      "edits": [
+        {
+          "from": "token=\"${TBF_LIVE_GITLAB_TOKEN:-}\"\nverb_token",
+          "to": "token=\"${TBF_LIVE_GITLAB_TOKEN:-${TBF_LIVE_GITLAB_VERB_TOKEN:-}}\"\nverb_token"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-not-run"
+      ]
+    },
+    {
+      "name": "725-live-verb-raw",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-verb-token",
+      "edits": [
+        {
+          "from": "export GITLAB_HOST=\"$host\" GITLAB_TOKEN=\"$token\"",
+          "to": "export GITLAB_HOST=\"$host\" GITLAB_TOKEN=\"${verb_token:-$token}\""
+        }
+      ],
+      "expect_fail": [
+        "gl-live-verb-token"
+      ]
+    },
+    {
+      "name": "725-live-create-visibility",
+      "target": "dev/live/gitlab-read.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-live-create",
+      "edits": [
+        {
+          "from": "repo create \"$new_name\" --private",
+          "to": "repo create \"$new_name\" --internal"
+        }
+      ],
+      "expect_fail": [
+        "gl-live-create"
+      ]
     }
   ]
 }

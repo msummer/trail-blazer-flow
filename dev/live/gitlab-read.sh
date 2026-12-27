@@ -24,9 +24,24 @@
 # suite's own git config. A merge request the token may not delete stays, merged. Without the
 # variable it prints that the case was not run.
 #
-# Result of that case (#724), at commit 3a3a818 on a local GitLab 19.7.0 (Free): a first run stopped
-# at two preconditions, the merge commit method and "Pipelines must succeed", and attempted no
-# merge. With both settings changed on the test project, every check passed: merge-method-ff,
+# With TBF_LIVE_GITLAB_CREATE=1 it also creates a private project <run label>-new with `repo create`,
+# from a second scratch repository with no origin, in the token user's own namespace. It checks that
+# origin is that project's address, that the three merge settings are set, that setup-labels.sh makes
+# labels there and that `repo list` lists it. It then deletes that project and no other: it reads the
+# project back by its own path and deletes by the id of an answer whose path ends in /<run label>-new.
+# When it cannot read it back, or the delete fails, it prints a note with the project's name. GitLab
+# may delay a deletion. Without the variable it prints that the case was not run. This case has NOT
+# been run against a real GitLab.
+#
+# With TBF_LIVE_GITLAB_VERB_TOKEN set, the verbs (and the harness scripts the suite runs, which run
+# verbs) use that token, and the suite's raw calls keep TBF_LIVE_GITLAB_TOKEN, apart from the one
+# that reads the verb token's user: both tokens must be of one user, which is checked before anything
+# is written. It is how the permissions in docs/reference/forge.md ("The token") can be tested: a
+# token with those alone could not do the suite's own set-up. It has NOT been run with such a token.
+#
+# Result of the open-to-merged case (#724), at commit 3a3a818 on a local GitLab 19.7.0 (Free): a
+# first run stopped at two preconditions, the merge commit method and "Pipelines must succeed", and
+# attempted no merge. With both settings changed on the test project, every check passed: merge-method-ff,
 # merge-squash-allowed, merge-autoclose-on, merge-no-required-pipeline, merge-issue, merge-branch,
 # merge-change-create, merge-change-edit, merge-default-commit, merge-update-branch,
 # merge-stale-head-refused, merge-raw-stale-sha (the server's answer names 409),
@@ -90,17 +105,20 @@
 #   TBF_LIVE_GITLAB_TOKEN=<token> TBF_LIVE_GITLAB_CONFIRM=<group/project> \
 #     bash dev/live/gitlab-read.sh
 # TBF_LIVE_GITLAB_CONFIRM must equal TBF_LIVE_GITLAB_PROJECT. TBF_LIVE_GITLAB_PROTOCOL is https
-# (the default) or http. The token needs the `api` scope and at least the Developer role on the
-# project. TBF_LIVE_GITLAB_MERGE=1 runs the open-to-merged case above.
+# (the default) or http. TBF_LIVE_GITLAB_TOKEN, which makes the raw calls, needs the `api` scope and
+# at least the Developer role on the project. Optional: TBF_LIVE_GITLAB_VERB_TOKEN (the verbs' token,
+# of the same user), TBF_LIVE_GITLAB_MERGE=1 (the open-to-merged case above),
+# TBF_LIVE_GITLAB_CREATE=1 (the new project case above) and TBF_LIVE_GITLAB_PAGE_EDIT=1 (B2 and B3).
 #
 # Exit 0: every check passed. 1: a check failed. 2: not run (a variable unset or unusable, CI set,
 # or a tool missing). A run that did nothing never exits 0.
 #
-# No value of the host, project or token variable is printed: after the checks on the variables,
+# No value of the host, project or token variables is printed: after the checks on the variables,
 # every command's output goes to files in a private temporary directory. The terminal gets only
-# check names, PASS or FAIL, fixed reasons, notes, requests to the person and, when the blocked-by
-# line is not kept, the lines of the suite's own test issue, without any line that holds the host,
-# the project or the token. The token travels in the environment, never on a command line.
+# check names, PASS or FAIL, fixed reasons, notes (one can name the project the suite generated),
+# requests to the person and, when the blocked-by line is not kept, the lines of the suite's own test
+# issue, without any line that holds the host, the project or a token. Each token travels in the
+# environment, never on a command line.
 set -uo pipefail
 export LC_ALL=C
 
@@ -112,6 +130,7 @@ not_run() {
 host="${TBF_LIVE_GITLAB_HOST:-}"
 project="${TBF_LIVE_GITLAB_PROJECT:-}"
 token="${TBF_LIVE_GITLAB_TOKEN:-}"
+verb_token="${TBF_LIVE_GITLAB_VERB_TOKEN:-}"
 confirm="${TBF_LIVE_GITLAB_CONFIRM:-}"
 protocol="${TBF_LIVE_GITLAB_PROTOCOL:-https}"
 
@@ -228,13 +247,32 @@ remove_merge_case() {
   fi
   merge_branch=""
 }
-trap 'remove_merge_case; remove_change; remove_seeded; rm -rf "$work"' EXIT
+new_name=""
+new_owner=""
+# remove_project — deletes the project this run asked `repo create` for, and only that one: it is
+# read back by its own path, and deleted by the id of an answer whose path ends in /<that name>.
+remove_project() {
+  local path id=""
+  [ -n "$new_name" ] || return 0
+  path="$(jq -rn --arg p "$new_owner/$new_name" '$p | @uri' | tr -d '\r')"
+  if get "projects/$path" "$work/made-project"; then
+    id="$(jq -r --arg end "/$new_name" 'select((.path_with_namespace | type) == "string" and (.path_with_namespace | endswith($end))) | .id | numbers | floor' "$work/made-project" | tr -d '\r')" || id=""
+  fi
+  case "$id" in
+    ""|*[!0-9]*) say "  note  cleanup: the project $new_name was not read back, so nothing was deleted; delete it if it exists" ;;
+    *) glab api "projects/$id" --method DELETE </dev/null >"$work/cleanup" 2>&1 \
+         || say "  note  cleanup: the project $new_name could not be deleted; delete it by hand" ;;
+  esac
+  new_name=""
+}
+trap 'remove_merge_case; remove_change; remove_seeded; remove_project; rm -rf "$work"' EXIT
 trap 'exit 1' INT TERM
 
 finish() {
   remove_merge_case
   remove_change
   remove_seeded
+  remove_project
   if [ "$fails" -eq 0 ]; then
     say "gitlab live suite: every check passed"
     exit 0
@@ -253,6 +291,17 @@ unset GITLAB_URI GITLAB_URL OAUTH_TOKEN GLAB_DEBUG_HTTP CLAUDE_CONFIG_DIR
 git init -q "$work/repo" && git -C "$work/repo" remote add origin "$protocol://$host/$project.git" \
   || { failed setup "could not create the scratch repository"; finish; }
 cd "$work/repo" || { failed setup "could not enter the scratch repository"; finish; }
+# With TBF_LIVE_GITLAB_VERB_TOKEN the verbs run through a wrapper that takes that token from the
+# environment, so it is in no file and on no command line, and names forge.sh by its full path.
+if [ -n "$verb_token" ]; then
+  printf 'GITLAB_TOKEN="$TBF_LIVE_GITLAB_VERB_TOKEN" exec bash %q "$@"\n' "$forge" >"$work/forge-verbs" \
+    || { failed setup "could not write the wrapper for the verbs"; finish; }
+  forge="$work/forge-verbs"
+fi
+# as_verbs CMD... — CMD, a script that runs forge.sh itself, with the verbs' token.
+as_verbs() {
+  GITLAB_TOKEN="${verb_token:-$token}" "$@"
+}
 enc="$(jq -rn --arg p "$project" '$p | @uri')" || { failed setup "could not encode the project path"; finish; }
 
 # get PATH OUTFILE [--paginate] — one GET.
@@ -302,6 +351,20 @@ user_ids_filter() {
   [ -n "$me" ] && holds "$work/me" --arg me "$me" 'length == 1 and (.[0].id | tostring) == $me'
 }
 check assumption-user-ids "members/all did not filter by user_ids[]" user_ids_filter
+
+# The checks compare what the verbs report with what the raw calls made, so one user must hold both.
+same_user() {
+  GITLAB_TOKEN="$verb_token" glab api user --method GET </dev/null >"$work/verb-user" \
+    && [ -n "$me" ] && holds "$work/verb-user" --arg me "$me" '(.id | tostring) == $me'
+}
+if [ -n "$verb_token" ]; then
+  if same_user; then
+    passed verb-token-user
+  else
+    failed verb-token-user "the two tokens are not of one user, or a user could not be read; nothing was written"
+    finish
+  fi
+fi
 
 run_label="tbf-live-$$-$(date +%s)"
 note_body="$(printf '<!-- planner-plan -->\nlive check \303\251\n\n<!-- harness-audit -->')"
@@ -665,7 +728,7 @@ fi
 # A6: the approval rule itself, read by find-implementation-work.sh, on an issue of its own.
 # gate_reads NUMBER REASON — the reason it gives for the issue.
 gate_reads() {
-  bash "$repo_root/bin/find-implementation-work.sh" --issue "$1" >"$work/impl" \
+  as_verbs bash "$repo_root/bin/find-implementation-work.sh" --issue "$1" >"$work/impl" \
     && holds "$work/impl" --arg r "$2" '.plan_selection[0].approval.reason == $r'
 }
 approval_gate() {
@@ -769,12 +832,13 @@ line_kept() {
   raw_issue "$blocked" && has_line
 }
 # read_back NAME — the description last read from the test issue, one quoted line each. A line that
-# holds the host (with or without its port), the project or the token is not printed.
+# holds the host (with or without its port), the project or a token is not printed.
 read_back() {
   local line
   jq -r '
-    [env.TBF_LIVE_GITLAB_HOST, (env.TBF_LIVE_GITLAB_HOST | split(":")[0]),
-     env.TBF_LIVE_GITLAB_PROJECT, env.TBF_LIVE_GITLAB_TOKEN] as $hidden
+    ([env.TBF_LIVE_GITLAB_HOST, (env.TBF_LIVE_GITLAB_HOST | split(":")[0]),
+      env.TBF_LIVE_GITLAB_PROJECT, env.TBF_LIVE_GITLAB_TOKEN, env.TBF_LIVE_GITLAB_VERB_TOKEN]
+     | map(select(. != null and . != ""))) as $hidden
     | (.description // "") | split("\n")[] | select(length > 0) | ascii_downcase as $low
     | if any($hidden[]; . as $v | $low | contains($v | ascii_downcase))
       then "(a line holding a variable\u0027s value, not printed)" else tojson end' "$work/raw" \
@@ -1110,6 +1174,52 @@ if [ "${TBF_LIVE_GITLAB_MERGE:-}" = "1" ]; then
   merge_case
 else
   say "  note  open-to-merged case not run: set TBF_LIVE_GITLAB_MERGE=1; it leaves commits on the default branch"
+fi
+
+# --- a project of its own, only with TBF_LIVE_GITLAB_CREATE=1 -------------------------------------
+
+create_repo() {
+  bash "$forge" repo create "$new_name" --private --host gitlab >"$work/made-url"
+}
+create_origin() {
+  [ "$(git remote get-url origin)" = "$(cat "$work/made-url").git" ]
+}
+create_settings() {
+  bash "$forge" repo info --json mergeMethod,squashOption,autocloseIssues >"$work/made-settings" \
+    && holds "$work/made-settings" '.mergeMethod == "ff" and .squashOption == "default_on" and .autocloseIssues == true'
+}
+create_labels() {
+  as_verbs bash "$repo_root/bin/setup-labels.sh" \
+    && bash "$forge" label list --json name --limit 1000 >"$work/labels" \
+    && holds "$work/labels" 'any(.[]; .name == "harness-stop")'
+}
+create_list() {
+  bash "$forge" repo list --host gitlab >"$work/made-list" \
+    && cut -f1 "$work/made-list" >"$work/made-paths" \
+    && grep -qxF -- "$new_owner/$new_name" "$work/made-paths"
+}
+create_case() {
+  mkdir -p "$work/newrepo" && git init -q "$work/newrepo" && cd "$work/newrepo" \
+    || { failed create-scratch "could not make the second scratch repository"; return 0; }
+  new_owner="$(jq -r '.username | strings' "$work/user" | tr -d '\r')"
+  if [ -z "$new_owner" ]; then
+    failed create-repo "the token user's name could not be read, so nothing was created"
+  else
+    # Set before the call: a POST whose answer is lost may still have made the project.
+    new_name="$run_label-new"
+    if step create-repo "forge.sh repo create did not create the project" create_repo; then
+      check create-origin "origin is not the new project's address" create_origin
+      check create-settings "the new project does not have the three merge settings" create_settings
+      check create-labels "setup-labels.sh did not make the labels on the new project" create_labels
+      check create-list "forge.sh repo list did not list the new project" create_list
+    fi
+  fi
+  cd "$work/repo" || failed setup "could not return to the scratch repository"
+}
+if [ "${TBF_LIVE_GITLAB_CREATE:-}" = "1" ]; then
+  create_case
+else
+  say "  note  create case not run: set TBF_LIVE_GITLAB_CREATE=1; it creates a private project and deletes it"
 fi
 
 finish
