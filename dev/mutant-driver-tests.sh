@@ -1889,6 +1889,8 @@ case_empty_needle_guard() {
 #   m-b1              fixture-suite, filter case-beta     (group 2)
 #   m-s1              step-suite,    filter ""            (group 3)
 #   m-c1              fixture-suite, filter case-gamma    (group 4)
+# Group 1 is one record over the driver's unit cap of 2, so sharding sees five units:
+# {m-a1, m-a2}, {m-a3}, {m-b1}, {m-s1}, {m-c1}.
 write_shard_fixture() {
   local dir="$1"
   write_generic_fixture "$dir"
@@ -1922,15 +1924,20 @@ driver_baseline_count() {
 }
 
 # mutant:drv-shard-group — recorded in dev/mutants/mutant-driver-tests.json; run
-# bash dev/mutant-driver.sh shard-. Assigns each record to a shard by its own position instead of
-# by its (suite, filter) group, so one group's records straddle two shards: the baseline count
-# across shards then exceeds the group count and the shards' unions stop being a clean partition.
+# bash dev/mutant-driver.sh shard-. Never matches a record to an existing unit, so every record is
+# its own unit and group 1's three records land apart: at three and six shards the baseline count
+# is one more than expected, and six shards leave no shard empty. shard-balance's exact membership
+# fails too.
+# mutant:drv-shard-cap — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh shard-. Deletes the driver's own unit cap, so group 1 stays whole: at
+# two, three and six shards its baseline runs once instead of twice, and shard-balance's exact
+# membership fails too.
 case_shard_partition() {
   local dir; dir="$(fresh_driver_root shard-partition)"
   write_shard_fixture "$dir"
   local want; want="$(jq -r '.mutants[].name' "$dir/mutants/reg.json" | LC_ALL=C sort)"
-  local n i got bases
-  for n in 1 2 3 5; do
+  local n i got bases want_bases
+  for n in 1 2 3 6; do
     got=""; bases=0
     for i in $(seq 1 "$n"); do
       run_driver "$dir" --serial --shard "$i/$n"
@@ -1938,8 +1945,8 @@ case_shard_partition() {
       got="${got}$(driver_mutant_names)
 "
       bases=$((bases + $(driver_baseline_count)))
-      if [ "$n" -eq 5 ] && [ "$i" -eq 5 ]; then
-        expect_out "shard 5/5: 0 of 6 records"
+      if [ "$n" -eq 6 ] && [ "$i" -eq 6 ]; then
+        expect_out "shard 6/6: 0 of 6 records"
         expect_out "== summary: 0 pass, 0 fail =="
         expect_not_out "baseline:"
       fi
@@ -1948,27 +1955,31 @@ case_shard_partition() {
     if [ "$got" != "$want" ]; then
       __ok=0; __why="${__why}n=$n: union of shards is not the registry record set exactly once\n"
     fi
-    if [ "$bases" -ne 4 ]; then
-      __ok=0; __why="${__why}n=$n: baselines across shards were $bases, expected 4 (a group was split or repeated)\n"
+    # One shard holds both pieces of group 1, which share a baseline; with more shards the two
+    # pieces land apart and that baseline runs in each.
+    want_bases=5
+    [ "$n" -ne 1 ] || want_bases=4
+    if [ "$bases" -ne "$want_bases" ]; then
+      __ok=0; __why="${__why}n=$n: baselines across shards were $bases, expected $want_bases\n"
     fi
   done
 }
 
 # mutant:drv-shard-greedy — recorded in dev/mutants/mutant-driver-tests.json; run
-# bash dev/mutant-driver.sh shard-. Replaces the driver's least-loaded group pick with a
-# round-robin over groups: the lone-record groups then alternate shards instead of piling onto the
-# shard that has fewer records, so m-s1 lands in shard 1 instead of shard 2.
+# bash dev/mutant-driver.sh shard-. Replaces the driver's least-loaded unit pick with a
+# round-robin over units: the units then alternate shards whatever each shard already holds, so
+# m-s1 lands in shard 2 instead of shard 1, and m-b1 and m-c1 in shard 1.
 case_shard_balance() {
   local dir; dir="$(fresh_driver_root shard-balance)"
   write_shard_fixture "$dir"
   run_driver "$dir" --serial --shard 1/2
   expect_rc 0
   expect_out "== mutant-driver: shard 1/2: 3 of 6 records =="
-  [ "$(driver_mutant_names | tr '\n' ' ')" = "m-a1 m-a2 m-a3 " ] || { __ok=0; __why="${__why}shard 1/2 members are not exactly m-a1 m-a2 m-a3\n"; }
+  [ "$(driver_mutant_names | tr '\n' ' ')" = "m-a1 m-a2 m-s1 " ] || { __ok=0; __why="${__why}shard 1/2 members are not exactly m-a1 m-a2 m-s1\n"; }
   run_driver "$dir" --serial --shard 2/2
   expect_rc 0
   expect_out "== mutant-driver: shard 2/2: 3 of 6 records =="
-  [ "$(driver_mutant_names | tr '\n' ' ')" = "m-b1 m-c1 m-s1 " ] || { __ok=0; __why="${__why}shard 2/2 members are not exactly m-b1 m-c1 m-s1\n"; }
+  [ "$(driver_mutant_names | tr '\n' ' ')" = "m-a3 m-b1 m-c1 " ] || { __ok=0; __why="${__why}shard 2/2 members are not exactly m-a3 m-b1 m-c1\n"; }
 }
 
 # mutant:drv-shard-range — recorded in dev/mutants/mutant-driver-tests.json; run
@@ -2251,8 +2262,8 @@ cases=(
   "footer-format|case_footer_format|the exact '== summary: N pass, M fail ==' footer wording"
   "unsorted-set-order|case_unsorted_set_order|the printed <set> is true LC_ALL=C-sorted, not merely the suite's own print order (kills drv-unsorted)"
   "empty-needle-guard|case_empty_needle_guard|expect_out/expect_not_out with an empty needle fail the CASE, not the driver, and name themselves"
-  "shard-partition|case_shard_partition|for n in 1, 2, 3, 5 the shards' mutant lines hold every record exactly once and no (suite, filter) group is split across shards; an excess shard runs nothing and exits 0 (kills drv-shard-group)"
-  "shard-balance|case_shard_balance|groups go to the shard with the fewest records so far, ties to the lowest index: exact membership a round-robin would fail (kills drv-shard-greedy)"
+  "shard-partition|case_shard_partition|for n in 1, 2, 3, 6 the shards' mutant lines hold every record exactly once; a group over the unit cap of 2 costs one baseline where one shard holds both its units and one in each shard otherwise; an excess shard runs nothing and exits 0 (kills drv-shard-group, drv-shard-cap)"
+  "shard-balance|case_shard_balance|a group is cut into units of at most 2 records and each unit goes to the shard with the fewest records so far, ties to the lowest index: exact membership a round-robin would fail (kills drv-shard-greedy, drv-shard-cap)"
   "shard-bad-spec|case_shard_bad_spec|a malformed or out-of-range spec, flag or env form, exits 2 with usage before any suite runs (kills drv-shard-range)"
   "shard-after-selection|case_shard_after_selection|the shard partitions the set left after change-based selection, not the whole registry (kills drv-shard-presel)"
   "shard-unset-unchanged|case_shard_unset_unchanged|no spec, or an empty MUTANT_DRIVER_SHARD: no shard line and every record runs (kills drv-shard-default)"

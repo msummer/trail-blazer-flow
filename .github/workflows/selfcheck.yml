@@ -6,10 +6,11 @@ on:
     branches: [main]
   schedule:
     # Nightly (UTC), as two entries that split the week at the same time of day, so every night
-    # has exactly one scheduled run: Monday-Saturday, then Sunday. The ubuntu jobs and
-    # selfcheck-macos run on either entry; selfcheck-macos-driver runs only on the Sunday entry
-    # (#581). That job's `if:` compares github.event.schedule against the Monday-Saturday cron
-    # string below, so the two copies of that string must stay byte-identical.
+    # has exactly one scheduled run: Monday-Saturday, then Sunday. The ubuntu jobs and the three
+    # macOS suite jobs (selfcheck-macos-gate-tests, selfcheck-macos-planning and selfcheck-macos)
+    # run on either entry; selfcheck-macos-driver runs only on the Sunday entry (#581). That job's
+    # `if:` compares github.event.schedule against the Monday-Saturday cron string below, so the
+    # two copies of that string must stay byte-identical.
     # The macOS jobs are never pull-request or push checks (#365, #581): the maintainer's local
     # run already happens under Apple's bash 3.2, so the nightly run catches a BSD-only
     # regression on main the next morning.
@@ -45,13 +46,13 @@ jobs:
     # parts and selfcheck-driver, so together they must run every dev/*.sh exactly once.
     # No part has an `if:`: they run on every event.
     runs-on: ubuntu-latest
-    # Headroom rule for the part jobs and selfcheck-macos: a ceiling is at least 1.5 times the
-    # slowest recent full run of the job's steps, rounded up to the next whole 5 minutes; a
-    # cancelled run counts as its completed steps plus an estimate for the unfinished ones. Re-apply
-    # the rule whenever any run passes 2/3 of the ceiling. Basis for the three parts: no run of the
-    # split jobs yet, so projections from the times these steps took while they shared one job — the
-    # longest part about 322 s, times 1.5 is about 483 s, so the rule asks for at least 10; 15 is set
-    # because these are projections.
+    # Headroom rule for every job but the gate: a ceiling is at least 1.5 times the slowest recent
+    # full run of the job's steps, rounded up to the next whole 5 minutes; a cancelled run counts
+    # as its completed steps plus an estimate for the unfinished ones. Re-apply the rule whenever
+    # any run passes 2/3 of the ceiling.
+    #
+    # Basis: slowest of the three parts 319 s (dispatch run 52045722565);
+    # the rule asks for at least 10, and 15 is set.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,20 +101,23 @@ jobs:
           PLANNING_TESTS_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
 
   selfcheck-driver:
-    # The mutant driver, kept out of the selfcheck parts (#526) and sharded four ways: each shard is
-    # a parallel job running a deterministic slice of whole (suite, filter) groups
-    # (dev/mutant-driver.sh --shard). Declared against selfcheck in dev/selfcheck.sh 4.9's
+    # The mutant driver, kept out of the selfcheck parts (#526) and sharded eight ways: each shard
+    # is a parallel job running a deterministic slice of the records (dev/mutant-driver.sh --shard,
+    # which cuts each (suite, filter) group into units of at most 2 records, so one slow group can
+    # be spread over shards). Declared against selfcheck in dev/selfcheck.sh 4.9's
     # split_jobs, so together with the three part jobs it must still run every dev/*.sh exactly once.
     # Post-merge, nightly and manual dispatch only — never a pull request, and not in selfcheck's
     # `needs:`, so the required `selfcheck` check is unaffected.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    # Per-shard ceiling.
-    timeout-minutes: 25
+    # Per-shard ceiling, per the headroom rule in selfcheck-suites above.
+    # Basis: slowest shard 1565 s (dispatch run 52045722565);
+    # the rule asks for at least 40, and 40 is set.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/4", "2/4", "3/4", "4/4"]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # Full history (#464): the driver step below diffs github.event.before..HEAD to select
@@ -134,27 +138,30 @@ jobs:
       - run: bash dev/mutant-driver.sh
         env:
           MUTANT_DRIVER_JOBS: 8
-          MUTANT_DRIVER_SHARD: ${{ matrix.shard }}
+          MUTANT_DRIVER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           MUTANT_DRIVER_SINCE: ${{ github.event_name == 'push' && github.event.before || '' }}
           MUTANT_DRIVER_SKIP_SELF: ${{ github.event_name == 'schedule' && '1' || '' }}
 
   selfcheck-macos-driver:
-    # The mutant driver's own bash-3.2 run, split out of selfcheck-macos (#471) so the two macOS
-    # jobs run in parallel instead of one runner absorbing both, and sharded four ways like
-    # selfcheck-driver above (#526). Post-merge, selfcheck-driver already runs the driver (#464:
+    # The mutant driver's own bash-3.2 run, split out of selfcheck-macos (#471) so it runs in
+    # parallel with the macOS suite jobs instead of one runner absorbing both, and sharded eight
+    # ways like selfcheck-driver above (#526). Post-merge, selfcheck-driver already runs the driver (#464:
     # only the records the pushed range can affect), so this job runs only on the weekly (Sunday)
     # schedule entry and on manual dispatch (#581). Declared against its partner in
-    # dev/selfcheck.sh 4.9's split_jobs, so together with selfcheck-macos it must still run every
-    # dev/*.sh exactly once. Must NOT be the file's last job — see selfcheck-macos's own comment
+    # dev/selfcheck.sh 4.9's split_jobs, as are selfcheck-macos-gate-tests and
+    # selfcheck-macos-planning, so together with those two and selfcheck-macos it must still run
+    # every dev/*.sh exactly once. Must NOT be the file's last job — see selfcheck-macos's own comment
     # below for why that job stays last.
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule != '17 6 * * 1-6')
     runs-on: macos-latest
-    # Per-shard ceiling.
-    timeout-minutes: 45
+    # Per-shard ceiling, per the headroom rule in selfcheck-suites above.
+    # Basis: slowest shard 3053 s (dispatch run 52045722565);
+    # the rule asks for at least 80, and 90 is set.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/4", "2/4", "3/4", "4/4"]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Same PATH pin as selfcheck-macos below — see that job's comment for why /bin comes first.
@@ -176,24 +183,85 @@ jobs:
       - run: bash dev/mutant-driver.sh
         env:
           MUTANT_DRIVER_JOBS: 4
-          MUTANT_DRIVER_SHARD: ${{ matrix.shard }}
+          MUTANT_DRIVER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           MUTANT_DRIVER_SKIP_SELF: ${{ github.event_name == 'schedule' && '1' || '' }}
 
-  selfcheck-macos:
-    # Nightly and manual dispatch only (#365, #581) — never a pull_request or push check. Keep
-    # this job LAST in the file: dev/selfcheck-tests.sh's 4.9-uneven-jobs case deletes the
-    # workflow's final line, which must therefore stay a `- run:` step line — the plain
-    # `dev/mutant-driver-tests.sh` run below, not the driver, which runs in the
-    # selfcheck-macos-driver job above (#471).
+  selfcheck-macos-gate-tests:
+    # A part of the macOS suite run: the gate's negative-test harness, split over a matrix through
+    # SELFCHECK_TESTS_SHARD the same way as selfcheck-gate-tests above. Declared against
+    # selfcheck-macos in dev/selfcheck.sh 4.9's split_jobs.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
-    # Ceiling per the headroom rule in selfcheck-suites' comment above (#539): slowest recent run 1506 s,
-    # times 1.5, is about 2259 s, so 40.
-    timeout-minutes: 40
+    # Ceiling per the headroom rule in selfcheck-suites above.
+    # Basis: slowest shard 671 s (dispatch run 52045722565);
+    # the rule asks for at least 20, and 20 is set.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Same PATH pin as selfcheck-macos below — see that job's comment for why /bin comes first.
+      - run: echo /bin >> "$GITHUB_PATH"
+      - name: pin check — fail loudly if this is not the bash 3.2 userland
+        run: |
+          command -v bash
+          bash --version | head -1
+          /bin/bash --version | head -1
+          bash --version | head -1 | grep -q 'version 3\.2' || {
+            echo "PATH bash is not 3.2 — this job would not be testing the BSD/3.2 userland"; exit 1; }
+      - run: bash dev/selfcheck-tests.sh
+        env:
+          SELFCHECK_TESTS_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  selfcheck-macos-planning:
+    # A part of the macOS suite run: the planning suite, split over a matrix through
+    # PLANNING_TESTS_SHARD the same way as selfcheck-planning above. Declared against
+    # selfcheck-macos in dev/selfcheck.sh 4.9's split_jobs. Add a matrix entry when a shard passes
+    # 2/3 of the ceiling.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    # Ceiling per the headroom rule in selfcheck-suites above.
+    # Basis: slowest shard 622 s (dispatch run 52050730107);
+    # the rule asks for at least 20, and 25 is set.
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Same PATH pin as selfcheck-macos below — see that job's comment for why /bin comes first.
+      - run: echo /bin >> "$GITHUB_PATH"
+      - name: pin check — fail loudly if this is not the bash 3.2 userland
+        run: |
+          command -v bash
+          bash --version | head -1
+          /bin/bash --version | head -1
+          bash --version | head -1 | grep -q 'version 3\.2' || {
+            echo "PATH bash is not 3.2 — this job would not be testing the BSD/3.2 userland"; exit 1; }
+      - run: bash dev/planning-tests.sh
+        env:
+          PLANNING_TESTS_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  selfcheck-macos:
+    # Nightly and manual dispatch only (#365, #581) — never a pull_request or push check. It runs
+    # every command of the macOS suite run except the two sharded suites, which run in the two jobs
+    # above, and the driver. Keep this job LAST in the file: dev/selfcheck-tests.sh's
+    # 4.9-uneven-jobs case deletes the workflow's final line, which must therefore stay a `- run:`
+    # step line — the plain `dev/mutant-driver-tests.sh` run below, not the driver, which runs in
+    # the selfcheck-macos-driver job above (#471).
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    # Ceiling per the headroom rule in selfcheck-suites above (#539).
+    # Basis: slowest run 594 s (dispatch run 52050730107);
+    # the rule asks for at least 15, and 20 is set.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Apple's /bin/bash is 3.2.57 (last GPLv2 bash). Put /bin first so bare `bash` — including
-      # the nested invocations inside both test harnesses — is that 3.2 shell, not a newer bash
+      # the nested invocations inside the test harnesses — is that 3.2 shell, not a newer bash
       # that may sit earlier in the image's PATH.
       - run: echo /bin >> "$GITHUB_PATH"
       - name: pin check — fail loudly if this is not the bash 3.2 userland
@@ -204,11 +272,9 @@ jobs:
           bash --version | head -1 | grep -q 'version 3\.2' || {
             echo "PATH bash is not 3.2 — this job would not be testing the BSD/3.2 userland"; exit 1; }
       - run: bash dev/selfcheck.sh
-      - run: bash dev/selfcheck-tests.sh
       - run: bash dev/doctor-tests.sh
       - run: bash dev/hook-tests.sh
       - run: bash dev/cleanup-tests.sh
-      - run: bash dev/planning-tests.sh
       - run: bash dev/lock-tests.sh
       - run: bash dev/stop-tests.sh
       - run: bash dev/mutant-driver-tests.sh

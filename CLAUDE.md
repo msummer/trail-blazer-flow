@@ -34,28 +34,31 @@ bash dev/selfcheck.sh
 
 It prints a `PASS`/`FAIL` line per assertion (grouped and labelled in its own output) and a
 `== summary: N pass, M fail ==` footer, and exits 0 iff nothing failed. The same command runs in
-CI (`.github/workflows/selfcheck.yml`, seven jobs — `selfcheck` on `ubuntu-latest`, the only
+CI (`.github/workflows/selfcheck.yml`, nine jobs — `selfcheck` on `ubuntu-latest`, the only
 required check on every pull request, a gate that runs no command itself and passes only when each
 of its three part jobs succeeded; the parts, on `ubuntu-latest`: `selfcheck-suites` (seven
 commands, one after another), `selfcheck-gate-tests` (`dev/selfcheck-tests.sh`, a two-shard matrix)
 and `selfcheck-planning` (`dev/planning-tests.sh`, a four-shard matrix) (#728);
-`selfcheck-macos` on `macos-latest`, which prepends `/bin`
+the macOS suite jobs, on `macos-latest`: `selfcheck-macos` (seven commands),
+`selfcheck-macos-gate-tests` (`dev/selfcheck-tests.sh`, a two-shard matrix) and
+`selfcheck-macos-planning` (`dev/planning-tests.sh`, a three-shard matrix) (#753), which prepend `/bin`
 to `PATH` so the same commands run under Apple's bash 3.2 instead of a newer bash, and which since
-#365 and #581 runs only nightly and on manual dispatch — never on a pull request or a push to
+#365 and #581 run only nightly and on manual dispatch — never on a pull request or a push to
 `main`, because the maintainer's own local run already happens under bash 3.2, so a BSD-only
-regression is caught on `main` within a day rather than holding every merge for that job's run
+regression is caught on `main` within a day rather than holding every merge for those jobs' run
 time; and `selfcheck-macos-driver`, also on `macos-latest` with the same `/bin` PATH pin, which
 runs only `bash dev/mutant-driver.sh`, only on the workflow's weekly (Sunday) `schedule` entry and
-on `workflow_dispatch`, in parallel with `selfcheck-macos` (the workflow's two `schedule` entries
-split the week at the same time of day, so each of the other scheduled jobs still runs once a night).
-The driver (#359) runs as a four-shard matrix on each platform (#526): the
+on `workflow_dispatch`, in parallel with the three macOS suite jobs (the workflow's two `schedule`
+entries split the week at the same time of day, so each of the other scheduled jobs still runs once
+a night).
+The driver (#359) runs as an eight-shard matrix on each platform (#526, #753): the
 ubuntu shards are the `selfcheck-driver` job, gated by `if: github.event_name != 'pull_request'`
 and on a push running only the records the pushed range can affect (#464), and the macOS shards
 are `selfcheck-macos-driver`; each shard's `timeout-minutes` is sized for its own slice of a
-*full* driver run. The three parts together run the other nine commands on every event, and
-`selfcheck-macos` runs the same nine and never the driver. So a pull request runs nine commands on `ubuntu` only
-(driver-tests still runs; the driver itself, and both macOS jobs entirely, never run on a pull
-request), a merge to `main` runs all ten on `ubuntu` and nothing on macOS, a Monday-to-Saturday
+*full* driver run. The three parts together run the other nine commands on every event, and the
+three macOS suite jobs together run the same nine and never the driver. So a pull request runs nine
+commands on `ubuntu` only (driver-tests still runs; the driver itself, and every macOS job entirely,
+never run on a pull request), a merge to `main` runs all ten on `ubuntu` and nothing on macOS, a Monday-to-Saturday
 nightly run runs ten on `ubuntu` and nine on macOS, and only the Sunday (weekly) run and a
 dispatch run run all ten on both platforms, the ten on each split across that platform's
 jobs; a red check means one of the commands that ran
@@ -64,7 +67,7 @@ included) — reproduce locally with `bash dev/selfcheck.sh`, `bash dev/selfchec
 `bash dev/hook-tests.sh`, `bash dev/cleanup-tests.sh`, `bash dev/planning-tests.sh`,
 `bash dev/lock-tests.sh`, `bash dev/stop-tests.sh`, `bash dev/mutant-driver.sh`, and
 `bash dev/mutant-driver-tests.sh` (on a
-Mac, prefix each with `PATH=/bin:$PATH` to match the macOS job's shell, e.g.
+Mac, prefix each with `PATH=/bin:$PATH` to match the macOS jobs' shell, e.g.
 `PATH=/bin:$PATH bash dev/selfcheck.sh`).
 There is no test suite and no build step: this repo is Markdown instruction files, Bash scripts,
 and JSON manifests. The gate prints what it checks — run it. A change existing checks can't catch
@@ -286,14 +289,16 @@ no mutant starts before its own baseline has finished — and prints results in
 declared order regardless of completion order, with its own `PASS <name> <total> <set>`/
 `FAIL <name> <total|-> <set|->` grammar and a `== summary: N pass, M fail ==` footer. Run it by
 hand before pushing any change to a registry `target`, a registry `suite`, or the registry itself
-— it runs in CI as four parallel shards in the `selfcheck-driver` (ubuntu) job, post-merge on
-`main`, nightly, and on manual dispatch, and as four more in its own parallel
+— it runs in CI as eight parallel shards in the `selfcheck-driver` (ubuntu) job, post-merge on
+`main`, nightly, and on manual dispatch, and as eight more in its own parallel
 `selfcheck-macos-driver` job (#471), weekly and on manual dispatch only; never on a pull
 request. Sharding (#526): `--shard <i>/<n>` (or `MUTANT_DRIVER_SHARD=<i>/<n>`; the flag wins)
 partitions whatever set the run would otherwise run — after the name filter, any skip-self (below)
-and any change-based selection — by giving each whole `(suite, filter)` group to the shard with the
-fewest records so far, so every record runs in exactly one shard and no baseline runs twice; a
-malformed spec exits 2 before any suite runs. Change-based selection (#464): a
+and any change-based selection — by cutting each `(suite, filter)` group into units of at most 2
+records and giving each unit to the shard with the fewest records so far, so every record runs in
+exactly one shard; units of one group in one shard share a baseline, and a group whose units land in
+different shards runs its baseline once in each (#753). A malformed spec exits 2 before any suite
+runs. Change-based selection (#464): a
 post-merge ubuntu run passes
 `MUTANT_DRIVER_SINCE=<the pushed range's base>` (a `--changed-from <file>` flag, reading
 repo-relative changed paths from a file, is also accepted and wins over the env var), and the
@@ -329,8 +334,8 @@ fixture tree is never touched, that a same-named decoy earlier on `PATH` is neve
 `MUTANT_DRIVER_FAULT=die:<name>`/`slow:<name>` self-tests (mirroring
 `dev/selfcheck-tests.sh`'s own), the rolling pool's refill and baseline gating, change-based
 selection (`--changed-from`, `MUTANT_DRIVER_SINCE`, `dev/mutants/suite-deps.txt` validation and
-matching, and each full-run fallback), sharding (the partition's union and balance, spec
-validation, its composition with selection, and its no-op default), the verdict (an exact match
+matching, and each full-run fallback), sharding (the partition's union and balance, the cap on a
+unit and the baselines a split group costs, spec validation, its composition with selection, and its no-op default), the verdict (an exact match
 and a non-empty strict subset of `expect_fail` pass, the latter with its `recorded` line; a
 survivor and a failing case outside `expect_fail` fail), `MUTANT_DRIVER_SKIP_SELF` (which records
 the skip drops and its count line, the exit 0 when nothing is left, its composition with the
@@ -396,8 +401,8 @@ This repo deliberately does **not** aim to pass `bin/check-harness.sh` — that 
   (macOS) and Git-Bash userlands — no GNU-only flags (`sed -i` without a suffix, `grep -P`,
   `readlink -f`, `mapfile`/`readarray`, `declare -A`). Enforced mechanically on `bin/*.sh`
   (assertion 1.4); `dev/*.sh` follows the same rule by convention, and is exercised under
-  BSD/bash 3.2 by the `selfcheck-macos` CI job (nightly and on dispatch, not per PR or
-  post-merge — #365, #581), and `dev/mutant-driver.sh` by the `selfcheck-macos-driver` shards
+  BSD/bash 3.2 by the macOS suite CI jobs (`selfcheck-macos` and its two parts; nightly and on
+  dispatch, not per PR or post-merge — #365, #581), and `dev/mutant-driver.sh` by the `selfcheck-macos-driver` shards
   (weekly and on dispatch).
 - **No writer piped into `grep`'s quiet mode** (a `-q`/`-c`/`-x` flag cluster containing `q`, or
   `--quiet`) in `bin/*.sh`, `dev/*.sh`, or `hooks/*.sh`: every script in these three directories

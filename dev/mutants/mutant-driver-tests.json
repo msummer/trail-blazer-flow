@@ -763,6 +763,22 @@
       ]
     },
     {
+      "name": "drv-shard-cap",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "shard-",
+      "edits": [
+        {
+          "from": " && [ \"${sh_gcount[$sh_g]}\" -lt \"$shard_group_cap\" ]; then",
+          "to": "; then"
+        }
+      ],
+      "expect_fail": [
+        "shard-balance",
+        "shard-partition"
+      ]
+    },
+    {
       "name": "drv-shard-greedy",
       "target": "dev/mutant-driver.sh",
       "suite": "dev/mutant-driver-tests.sh",
