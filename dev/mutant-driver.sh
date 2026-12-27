@@ -296,48 +296,94 @@ registry_dir="${MUTANT_DRIVER_REGISTRY_DIR:-$root/dev/mutants}"
 # Registry load + validation. Every violation is collected (not just the first) and reported
 # before any suite ever runs — see the header's own exit-2 contract.
 reg_errors=()
-rec_name=(); rec_target=(); rec_suite=(); rec_filter=(); rec_edits=(); rec_expect=(); rec_file=()
+rec_name=(); rec_target=(); rec_suite=(); rec_filter=(); rec_key=(); rec_edits=(); rec_expect=()
+rec_file=()
 
 add_err() { reg_errors+=("$1"); }
 
-# name_known NAME — true (rc 0) iff NAME already appears in rec_name[] (cross-file uniqueness).
-name_known() {
-  local want="$1" have
-  [ "${#rec_name[@]}" -gt 0 ] || return 1
-  for have in "${rec_name[@]}"; do
-    [ "$have" = "$want" ] && return 0
-  done
-  return 1
-}
+# reg_prog — the one jq program load_registry_file runs on a registry file, slurped (-s) so that a
+# file jq cannot parse prints nothing at all. It prints one field per line. A file that is not
+# exactly one document holding a "mutants" array prints "badshape" alone, or nothing when jq cannot
+# index its top level. Otherwise each record prints "notobj", "badkeys", or "rec" followed by the
+# name, target, suite, filter, group key, edits JSON, expect_fail JSON and problem tokens, and "end"
+# follows the last record. chomp drops NUL characters and trailing newlines, as a command
+# substitution would, from the name, target, suite and filter, and from "from" and "to" before they
+# are compared. enc keeps a value on one line by doubling each backslash and writing each newline as
+# \n. The group key is the character codes of the encoded (suite, filter) pair, so it is unique per
+# pair and safe inside a variable name.
+reg_prog='
+def chomp: split("\u0000") | join("") | until(endswith("\n") | not; .[:-1]);
+def enc: tostring | chomp | split("\\") | join("\\\\") | split("\n") | join("\\n");
+def problems:
+  [ (if (.filter | type) != "string" then "filter" else empty end),
+    (if (.edits | type) != "array" or (.edits | length) == 0 then "edits"
+     else .edits as $edits
+       | range($edits | length) as $i
+       | ($edits[$i] | if type == "object" then . else {} end) as $e
+       | $e.from as $from
+       | if ($from | type) != "string" or ($from | chomp) == "" then "from:\($i)"
+         elif ($from | chomp) == (($e.to // "") | tostring | chomp) then "same:\($i)"
+         else empty end
+     end),
+    (if (.expect_fail | type) != "array" or (.expect_fail | length) == 0 then "expect" else empty end)
+  ] | join(" ");
+if length == 1 and ((.[0].mutants | type) == "array") then
+  (.[0].mutants[]
+   | if type != "object" then "notobj"
+     elif keys != ["edits","expect_fail","filter","name","suite","target"] then "badkeys"
+     else "rec",
+       (.name | enc), (.target | enc), (.suite | enc), (.filter | enc),
+       ([(.suite | enc), (.filter | enc)] | join("\n") | explode | map(tostring) | join("_")),
+       (.edits | tojson), (.expect_fail | tojson),
+       problems
+     end),
+  "end"
+else "badshape" end
+'
 
+re_name='^[A-Za-z0-9][A-Za-z0-9-]*$'
+re_suite='^dev/[A-Za-z0-9._-]+\.sh$'
+
+# load_registry_file FILE — one jq pass (reg_prog), then builtins only per record. Appends every
+# violation through add_err and every record holding the six keys to the rec_* arrays.
 load_registry_file() {
-  local f="$1" n i rec name target suite filt keys_ok ne ei efrom eto etype
-  if ! jq -e 'type=="object" and has("mutants") and (.mutants|type=="array")' "$f" >/dev/null 2>&1; then
+  local f="$1" out kind i complete name target suite filt key edits expect probs prob seen v
+  out="$(jq -rs "$reg_prog" "$f" 2>/dev/null)"
+  if [ -z "$out" ] || [ "$out" = "badshape" ]; then
     add_err "$f: top-level shape must be {\"mutants\": [...]}"
     return
   fi
-  n="$(jq '.mutants | length' "$f")"
-  i=0
-  while [ "$i" -lt "$n" ]; do
-    rec="$(jq -c ".mutants[$i]" "$f")"
-    if [ "$(jq -r 'type' <<<"$rec")" != "object" ]; then
-      add_err "$f[$i]: record is not an object"
-      i=$((i+1)); continue
-    fi
-    keys_ok="$(jq -r '(keys_unsorted|sort) == ["edits","expect_fail","filter","name","suite","target"]' <<<"$rec")"
-    if [ "$keys_ok" != "true" ]; then
-      add_err "$f[$i]: record must have exactly the keys name, target, suite, filter, edits, expect_fail"
-      i=$((i+1)); continue
-    fi
-    name="$(jq -r '.name' <<<"$rec")"
-    target="$(jq -r '.target' <<<"$rec")"
-    suite="$(jq -r '.suite' <<<"$rec")"
-    filt="$(jq -r '.filter' <<<"$rec")"
+  i=-1
+  complete=0
+  while IFS= read -r kind; do
+    i=$((i+1))
+    case "$kind" in
+      end) complete=1; break ;;
+      notobj) add_err "$f[$i]: record is not an object"; continue ;;
+      badkeys) add_err "$f[$i]: record must have exactly the keys name, target, suite, filter, edits, expect_fail"; continue ;;
+      rec) ;;
+      *) break ;;
+    esac
+    IFS= read -r name && IFS= read -r target && IFS= read -r suite && IFS= read -r filt &&
+      IFS= read -r key && IFS= read -r edits && IFS= read -r expect && IFS= read -r probs || break
+    # Undo enc: only a value holding a backslash differs from its encoded form.
+    for v in name target suite filt; do
+      case "${!v}" in
+        *\\*) printf -v "$v" '%b' "${!v}" ;;
+      esac
+    done
 
-    if ! grep -qE '^[A-Za-z0-9][A-Za-z0-9-]*$' <<<"$name"; then
+    # A name that matched re_name holds no underscore, so mapping "-" to "_" gives each such name
+    # its own variable. A name that did not match never reaches the variable.
+    if [[ ! "$name" =~ $re_name ]]; then
       add_err "$f[$i]: name '$name' does not match ^[A-Za-z0-9][A-Za-z0-9-]*\$"
-    elif name_known "$name"; then
-      add_err "$f[$i]: duplicate mutant name '$name'"
+    else
+      seen="tbf_drv_name_${name//-/_}"
+      if [ -n "${!seen:-}" ]; then
+        add_err "$f[$i]: duplicate mutant name '$name'"
+      else
+        printf -v "$seen" '%s' 1
+      fi
     fi
 
     if [ -z "$target" ] || [ "$target" = "null" ]; then
@@ -352,48 +398,36 @@ load_registry_file() {
       [ -f "$root/$target" ] || add_err "$f[$i] ($name): target '$target' does not exist"
     fi
 
-    if ! grep -qE '^dev/[A-Za-z0-9._-]+\.sh$' <<<"$suite"; then
+    if [[ ! "$suite" =~ $re_suite ]]; then
       add_err "$f[$i] ($name): suite '$suite' does not match ^dev/[A-Za-z0-9._-]+\\.sh\$"
     elif [ ! -f "$root/$suite" ]; then
       add_err "$f[$i] ($name): suite '$suite' does not exist"
     fi
 
-    if [ "$(jq -r '.filter | type' <<<"$rec")" != "string" ]; then
-      add_err "$f[$i] ($name): filter must be a string"
-    fi
-
-    etype="$(jq -r '.edits | type' <<<"$rec")"
-    if [ "$etype" != "array" ] || [ "$(jq '.edits | length' <<<"$rec")" -eq 0 ]; then
-      add_err "$f[$i] ($name): edits must be a non-empty array"
-    else
-      ne="$(jq '.edits | length' <<<"$rec")"
-      ei=0
-      while [ "$ei" -lt "$ne" ]; do
-        efrom="$(jq -r ".edits[$ei].from // \"\"" <<<"$rec")"
-        eto="$(jq -r ".edits[$ei].to // \"\"" <<<"$rec")"
-        if [ "$(jq -r ".edits[$ei].from // \"\" | type" <<<"$rec")" != "string" ] || [ -z "$efrom" ]; then
-          add_err "$f[$i] ($name): edits[$ei].from must be a non-empty string"
-        elif [ "$efrom" = "$eto" ]; then
-          add_err "$f[$i] ($name): edits[$ei].from must differ from edits[$ei].to"
-        fi
-        ei=$((ei+1))
-      done
-    fi
-
-    etype="$(jq -r '.expect_fail | type' <<<"$rec")"
-    if [ "$etype" != "array" ] || [ "$(jq '.expect_fail | length' <<<"$rec")" -eq 0 ]; then
-      add_err "$f[$i] ($name): expect_fail must be a non-empty array"
-    fi
+    for prob in $probs; do
+      case "$prob" in
+        filter) add_err "$f[$i] ($name): filter must be a string" ;;
+        edits) add_err "$f[$i] ($name): edits must be a non-empty array" ;;
+        from:*) add_err "$f[$i] ($name): edits[${prob#from:}].from must be a non-empty string" ;;
+        same:*) add_err "$f[$i] ($name): edits[${prob#same:}].from must differ from edits[${prob#same:}].to" ;;
+        expect) add_err "$f[$i] ($name): expect_fail must be a non-empty array" ;;
+      esac
+    done
 
     rec_name+=("$name")
     rec_target+=("$target")
     rec_suite+=("$suite")
     rec_filter+=("$filt")
-    rec_edits+=("$(jq -c '.edits' <<<"$rec")")
-    rec_expect+=("$(jq -c '.expect_fail' <<<"$rec")")
+    rec_key+=("$key")
+    rec_edits+=("$edits")
+    rec_expect+=("$expect")
     rec_file+=("$f")
-    i=$((i+1))
-  done
+  done <<<"$out"
+  # "end" is the only proof that every record was read; a jq run that stopped early must never
+  # pass as a shorter registry.
+  if [ "$complete" -ne 1 ]; then
+    add_err "$f: registry read stopped before the last record"
+  fi
 }
 
 reg_files=()
@@ -610,31 +644,26 @@ fi
 # ---------------------------------------------------------------------------------------------
 # Sharding. With no shard spec this block is a no-op. Otherwise it partitions the set left after
 # the name filter, any skip-self and any change-based selection: records are grouped by (suite,
-# filter) pair in order of first appearance, a unit that already holds shard_group_cap records
-# stops matching (so the pair's next record opens a new unit), and each unit goes to the shard with
-# the fewest records so far (strict < keeps ties on the lowest index). Indexed arrays only — bash
-# 3.2 has no declare -A.
+# filter) pair in order of first appearance, and each record joins its pair's newest unit unless
+# there is none yet or that unit already holds shard_group_cap records, when it opens a new one. At
+# most one unit per pair is ever open and it is always the newest. Each unit goes to the shard with
+# the fewest records so far (strict < keeps ties on the lowest index). The newest unit of a pair is
+# held in the variable tbf_drv_unit_<rec_key> — bash 3.2 has no declare -A.
 #
 # shard_group_cap — the most records one unit holds. A slow group kept whole decides its shard's
 # length, and record count does not show that a group is slow. The cost: a split group's baseline
 # runs once in each shard that holds a piece of it.
 shard_group_cap=2
 if [ -n "$shard_n" ]; then
-  sh_gsuite=(); sh_gfilter=(); sh_gcount=(); sh_rgroup=()
+  sh_gcount=(); sh_rgroup=()
   for sh_pos in "${!sel[@]}"; do
     sh_ridx="${sel[$sh_pos]}"
-    sh_found=-1
-    for sh_g in "${!sh_gsuite[@]}"; do
-      if [ "${sh_gsuite[$sh_g]}" = "${rec_suite[$sh_ridx]}" ] && [ "${sh_gfilter[$sh_g]}" = "${rec_filter[$sh_ridx]}" ] && [ "${sh_gcount[$sh_g]}" -lt "$shard_group_cap" ]; then
-        sh_found="$sh_g"
-        break
-      fi
-    done
-    if [ "$sh_found" -lt 0 ]; then
-      sh_gsuite+=("${rec_suite[$sh_ridx]}")
-      sh_gfilter+=("${rec_filter[$sh_ridx]}")
+    sh_var="tbf_drv_unit_${rec_key[$sh_ridx]}"
+    sh_found="${!sh_var:-}"
+    if [ -z "$sh_found" ] || [ "${sh_gcount[$sh_found]}" -ge "$shard_group_cap" ]; then
+      sh_found="${#sh_gcount[@]}"
       sh_gcount+=(0)
-      sh_found=$(( ${#sh_gsuite[@]} - 1 ))
+      printf -v "$sh_var" '%s' "$sh_found"
     fi
     sh_gcount[$sh_found]=$(( ${sh_gcount[$sh_found]} + 1 ))
     sh_rgroup[$sh_pos]="$sh_found"
@@ -646,7 +675,7 @@ if [ -n "$shard_n" ]; then
     sh_k=$((sh_k+1))
   done
   sh_gshard=()
-  for sh_g in "${!sh_gsuite[@]}"; do
+  for sh_g in "${!sh_gcount[@]}"; do
     sh_best=1
     sh_k=2
     while [ "$sh_k" -le "$shard_n" ]; do

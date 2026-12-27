@@ -39,6 +39,7 @@
         "multi-edit-sequential",
         "pass-exact",
         "pool-refill",
+        "reg-accept-values",
         "sel-changed-from-crlf",
         "sel-dependency",
         "sel-driver",
@@ -182,7 +183,7 @@
       "name": "drv-abs",
       "target": "dev/mutant-driver.sh",
       "suite": "dev/mutant-driver-tests.sh",
-      "filter": "",
+      "filter": "reg-",
       "edits": [
         {
           "from": "        /*) add_err \"$f[$i] ($name): target '$target' must not be absolute\" ;;",
@@ -190,14 +191,15 @@
         }
       ],
       "expect_fail": [
-        "reg-absolute-target"
+        "reg-absolute-target",
+        "reg-order"
       ]
     },
     {
       "name": "drv-dotdot",
       "target": "dev/mutant-driver.sh",
       "suite": "dev/mutant-driver-tests.sh",
-      "filter": "",
+      "filter": "reg-",
       "edits": [
         {
           "from": "        *..*) add_err \"$f[$i] ($name): target '$target' must not contain '..'\" ;;",
@@ -205,18 +207,19 @@
         }
       ],
       "expect_fail": [
-        "reg-dotdot-target"
+        "reg-dotdot-target",
+        "reg-order"
       ]
     },
     {
       "name": "drv-toplevel",
       "target": "dev/mutant-driver.sh",
       "suite": "dev/mutant-driver-tests.sh",
-      "filter": "",
+      "filter": "reg-",
       "edits": [
         {
-          "from": "if ! jq -e 'type==\"object\" and has(\"mutants\") and (.mutants|type==\"array\")' \"$f\" >/dev/null 2>&1; then",
-          "to": "if ! true; then"
+          "from": "((.[0].mutants | type) == \"array\")",
+          "to": "true"
         }
       ],
       "expect_fail": [
@@ -227,14 +230,16 @@
       "name": "drv-recobj",
       "target": "dev/mutant-driver.sh",
       "suite": "dev/mutant-driver-tests.sh",
-      "filter": "",
+      "filter": "reg-",
       "edits": [
         {
-          "from": "if [ \"$(jq -r 'type' <<<\"$rec\")\" != \"object\" ]; then",
-          "to": "if false; then"
+          "from": "if type != \"object\" then \"notobj\"",
+          "to": "if false then \"notobj\""
         }
       ],
       "expect_fail": [
+        "reg-all-files",
+        "reg-order",
         "reg-record-not-object"
       ]
     },
@@ -242,22 +247,24 @@
       "name": "drv-keys",
       "target": "dev/mutant-driver.sh",
       "suite": "dev/mutant-driver-tests.sh",
-      "filter": "",
+      "filter": "reg-",
       "edits": [
         {
-          "from": "if [ \"$keys_ok\" != \"true\" ]; then",
-          "to": "if false; then"
+          "from": "elif keys != [\"edits\",\"expect_fail\",\"filter\",\"name\",\"suite\",\"target\"] then \"badkeys\"",
+          "to": "elif false then \"badkeys\""
         }
       ],
       "expect_fail": [
-        "reg-bad-keys"
+        "reg-bad-keys",
+        "reg-missing-key",
+        "reg-order"
       ]
     },
     {
       "name": "drv-targettype",
       "target": "dev/mutant-driver.sh",
       "suite": "dev/mutant-driver-tests.sh",
-      "filter": "",
+      "filter": "reg-",
       "edits": [
         {
           "from": "if [ -z \"$target\" ] || [ \"$target\" = \"null\" ]; then",
@@ -265,6 +272,7 @@
         }
       ],
       "expect_fail": [
+        "reg-empty-target",
         "reg-target-not-string"
       ]
     },
@@ -272,7 +280,7 @@
       "name": "drv-targetexists",
       "target": "dev/mutant-driver.sh",
       "suite": "dev/mutant-driver-tests.sh",
-      "filter": "",
+      "filter": "reg-",
       "edits": [
         {
           "from": "[ -f \"$root/$target\" ] || add_err \"$f[$i] ($name): target '$target' does not exist\"",
@@ -280,14 +288,15 @@
         }
       ],
       "expect_fail": [
-        "reg-missing-target"
+        "reg-missing-target",
+        "reg-order"
       ]
     },
     {
       "name": "drv-suiteexists",
       "target": "dev/mutant-driver.sh",
       "suite": "dev/mutant-driver-tests.sh",
-      "filter": "",
+      "filter": "reg-",
       "edits": [
         {
           "from": "elif [ ! -f \"$root/$suite\" ]; then",
@@ -302,60 +311,359 @@
       "name": "drv-filtertype",
       "target": "dev/mutant-driver.sh",
       "suite": "dev/mutant-driver-tests.sh",
-      "filter": "",
+      "filter": "reg-",
       "edits": [
         {
-          "from": "if [ \"$(jq -r '.filter | type' <<<\"$rec\")\" != \"string\" ]; then",
-          "to": "if false; then"
+          "from": "(.filter | type) != \"string\"",
+          "to": "false"
         }
       ],
       "expect_fail": [
-        "reg-bad-filter-type"
+        "reg-bad-filter-type",
+        "reg-order"
       ]
     },
     {
       "name": "drv-fromtype",
       "target": "dev/mutant-driver.sh",
       "suite": "dev/mutant-driver-tests.sh",
-      "filter": "",
+      "filter": "reg-",
       "edits": [
         {
-          "from": "if [ \"$(jq -r \".edits[$ei].from // \\\"\\\" | type\" <<<\"$rec\")\" != \"string\" ] || [ -z \"$efrom\" ]; then",
-          "to": "if false; then"
+          "from": "($from | type) != \"string\" or ",
+          "to": ""
         }
       ],
       "expect_fail": [
-        "reg-empty-from"
+        "reg-from-not-string"
       ]
     },
     {
       "name": "drv-fromto",
       "target": "dev/mutant-driver.sh",
       "suite": "dev/mutant-driver-tests.sh",
-      "filter": "",
+      "filter": "reg-",
       "edits": [
         {
-          "from": "elif [ \"$efrom\" = \"$eto\" ]; then",
-          "to": "elif false; then"
+          "from": "($from | chomp) == (($e.to // \"\") | tostring | chomp)",
+          "to": "false"
         }
       ],
       "expect_fail": [
-        "reg-from-equals-to"
+        "reg-from-equals-to",
+        "reg-order"
       ]
     },
     {
       "name": "drv-suiteshape",
       "target": "dev/mutant-driver.sh",
       "suite": "dev/mutant-driver-tests.sh",
-      "filter": "",
+      "filter": "reg-",
       "edits": [
         {
-          "from": "    if ! grep -qE '^dev/[A-Za-z0-9._-]+\\.sh$' <<<\"$suite\"; then",
+          "from": "    if [[ ! \"$suite\" =~ $re_suite ]]; then",
           "to": "    if false; then"
         }
       ],
       "expect_fail": [
-        "reg-bad-suite-path"
+        "reg-bad-suite-path",
+        "reg-multiline-values",
+        "reg-order"
+      ]
+    },
+    {
+      "name": "drv-nameshape",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "add_err \"$f[$i]: name '$name' does not match ^[A-Za-z0-9][A-Za-z0-9-]*\\$\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "reg-all-files",
+        "reg-bad-name",
+        "reg-multiline-values",
+        "reg-order"
+      ]
+    },
+    {
+      "name": "drv-namewhole",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "if [[ ! \"$name\" =~ $re_name ]]; then",
+          "to": "if ! grep -qE \"$re_name\" <<<\"$name\"; then"
+        }
+      ],
+      "expect_fail": [
+        "reg-multiline-values"
+      ]
+    },
+    {
+      "name": "drv-dupname",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "if [ -n \"${!seen:-}\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "reg-duplicate-across-files",
+        "reg-duplicate-name"
+      ]
+    },
+    {
+      "name": "drv-targetempty",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "[ -z \"$target\" ] || ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "reg-empty-target"
+      ]
+    },
+    {
+      "name": "drv-keysmissing",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "elif keys != [\"edits\",\"expect_fail\",\"filter\",\"name\",\"suite\",\"target\"] then \"badkeys\"",
+          "to": "elif (keys - [\"edits\",\"expect_fail\",\"filter\",\"name\",\"suite\",\"target\"]) != [] then \"badkeys\""
+        }
+      ],
+      "expect_fail": [
+        "reg-missing-key",
+        "reg-order"
+      ]
+    },
+    {
+      "name": "drv-editstype",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "(.edits | type) != \"array\" or ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "reg-edits-not-array"
+      ]
+    },
+    {
+      "name": "drv-editsempty",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": " or (.edits | length) == 0",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "reg-empty-edits"
+      ]
+    },
+    {
+      "name": "drv-editobj",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "if type == \"object\" then . else {} end",
+          "to": "."
+        }
+      ],
+      "expect_fail": [
+        "reg-from-not-string"
+      ]
+    },
+    {
+      "name": "drv-fromempty",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": " or ($from | chomp) == \"\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "reg-empty-from",
+        "reg-newline-from",
+        "reg-order"
+      ]
+    },
+    {
+      "name": "drv-fromchomp",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "($from | chomp) == \"\"",
+          "to": "$from == \"\""
+        }
+      ],
+      "expect_fail": [
+        "reg-newline-from"
+      ]
+    },
+    {
+      "name": "drv-chompnul",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "split(\"\\u0000\") | join(\"\") | ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "reg-newline-from"
+      ]
+    },
+    {
+      "name": "drv-tonull",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "($e.to // \"\")",
+          "to": "$e.to"
+        }
+      ],
+      "expect_fail": [
+        "reg-accept-values"
+      ]
+    },
+    {
+      "name": "drv-expecttype",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "(.expect_fail | type) != \"array\" or ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "reg-expect-not-array"
+      ]
+    },
+    {
+      "name": "drv-expectempty",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": " or (.expect_fail | length) == 0",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "reg-empty-expect-fail",
+        "reg-order"
+      ]
+    },
+    {
+      "name": "drv-onedoc",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "length == 1 and ",
+          "to": "length >= 1 and "
+        }
+      ],
+      "expect_fail": [
+        "reg-two-documents"
+      ]
+    },
+    {
+      "name": "drv-emptyout",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "[ -z \"$out\" ] || ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "reg-all-files",
+        "reg-unparsable"
+      ]
+    },
+    {
+      "name": "drv-truncated",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "if [ \"$complete\" -ne 1 ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "reg-jq-stops-early"
+      ]
+    },
+    {
+      "name": "drv-decode",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "printf -v \"$v\" '%b' \"${!v}\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "reg-accept-values",
+        "reg-multiline-values"
+      ]
+    },
+    {
+      "name": "drv-onepass",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "reg-",
+      "edits": [
+        {
+          "from": "  out=\"$(jq -rs \"$reg_prog\" \"$f\" 2>/dev/null)\"\n",
+          "to": "  out=\"$(jq -rs \"$reg_prog\" \"$f\" 2>/dev/null)\"\n  jq empty \"$f\" >/dev/null 2>&1\n"
+        }
+      ],
+      "expect_fail": [
+        "reg-one-pass"
       ]
     },
     {
@@ -753,12 +1061,13 @@
       "filter": "shard-",
       "edits": [
         {
-          "from": "        sh_found=\"$sh_g\"\n",
-          "to": "        sh_found=-1\n"
+          "from": "    if [ -z \"$sh_found\" ] ||",
+          "to": "    if true ||"
         }
       ],
       "expect_fail": [
         "shard-balance",
+        "shard-interleaved",
         "shard-partition"
       ]
     },
@@ -769,12 +1078,13 @@
       "filter": "shard-",
       "edits": [
         {
-          "from": " && [ \"${sh_gcount[$sh_g]}\" -lt \"$shard_group_cap\" ]; then",
+          "from": " || [ \"${sh_gcount[$sh_found]}\" -ge \"$shard_group_cap\" ]; then",
           "to": "; then"
         }
       ],
       "expect_fail": [
         "shard-balance",
+        "shard-interleaved",
         "shard-partition"
       ]
     },
@@ -855,6 +1165,52 @@
       ],
       "expect_fail": [
         "shard-unset-unchanged"
+      ]
+    },
+    {
+      "name": "drv-shard-newest",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "shard-",
+      "edits": [
+        {
+          "from": "printf -v \"$sh_var\" '%s' \"$sh_found\"",
+          "to": "[ -n \"${!sh_var:-}\" ] || printf -v \"$sh_var\" '%s' \"$sh_found\""
+        }
+      ],
+      "expect_fail": [
+        "shard-interleaved"
+      ]
+    },
+    {
+      "name": "drv-shard-keysuite",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "shard-",
+      "edits": [
+        {
+          "from": "([(.suite | enc), (.filter | enc)]",
+          "to": "([(.filter | enc)]"
+        }
+      ],
+      "expect_fail": [
+        "shard-after-selection",
+        "shard-balance"
+      ]
+    },
+    {
+      "name": "drv-shard-keyfilter",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "shard-",
+      "edits": [
+        {
+          "from": "([(.suite | enc), (.filter | enc)]",
+          "to": "([(.suite | enc)]"
+        }
+      ],
+      "expect_fail": [
+        "shard-interleaved"
       ]
     }
   ]
