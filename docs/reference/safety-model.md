@@ -928,7 +928,7 @@ removed and re-added `plan-approved` while the implementer worked — and the ru
 this run's fresh `binding_line`, never the one captured before dispatch, into the PR body; a
 `covers_plan: true` verdict naming a *different* plan comment is a real change of plan, not a
 re-approval, and still returns the issue to review exactly as before, with `plan-approved` removed;
-an **unknown** verdict — a GitHub API call failed, so a same-run outage is indistinguishable from
+an **unknown** verdict — a forge API call failed, so a same-run outage is indistinguishable from
 one that revoked nothing — first gets one bounded re-check at both checkpoints (`sleep 30`, then
 `find-implementation-work.sh --issue <n>` once more, #223) before the verdict is concluded; only a
 verdict still unknown after that retry holds

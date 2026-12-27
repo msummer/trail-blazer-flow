@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #725: skills and agents no longer assume GitHub in their wording, and write a merge request as `!<n>`
+  on GitLab. No consumer step beyond updating the plugin; on Codex, re-run `bin/codex-setup.sh`
+  (`agents/*.md` changed).
 - #725: project kickoff works on GitLab (experimental): `repo create` (nested groups too) and
   `repo list`, with `GITLAB_HOST` set. No consumer step.
 - #724: a plan approved on the experimental GitLab backend can now be built, and merged under the same

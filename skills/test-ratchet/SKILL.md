@@ -1,7 +1,7 @@
 ---
 name: test-ratchet
 description: >
-  Files coverage-increasing GitHub issues under the repo's CLAUDE.md "Test-suite ratchet
+  Files coverage-increasing issues under the repo's CLAUDE.md "Test-suite ratchet
   policy". Use when the user asks to "run the test ratchet", "propose coverage work", "find
   the untested code", or when the issue-cycle's ratchet pass invokes it. Runs the measurement
   command the policy names, picks the largest gaps that tests alone can close, and files up to

@@ -228,8 +228,9 @@ train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this.
 
 ### Report and limits
 
-- **Report.** One line per merge: `post-merge-ci: PR #<pr> <first 12 of oid> <state> <run urls>`,
-  and one for the pre-first-merge check: `post-merge-ci: base <first 12 of tip> <state> <run urls>`.
+- **Report.** One line per merge: `post-merge-ci: PR #<pr> <first 12 of oid> <state> <run urls>`
+  (`!<pr>`, not `#<pr>`, on GitLab), and one for the pre-first-merge check:
+  `post-merge-ci: base <first 12 of tip> <state> <run urls>`.
 - **Limits.** Classification is prompt-enforced. A declared workflow that does not run on every
   push to the default branch (path filters, skip-ci commits) leaves the result `pending` and
   stops the run. A flaky red is not re-run (no forge verb re-runs a CI run).
