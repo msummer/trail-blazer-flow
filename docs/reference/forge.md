@@ -1033,16 +1033,17 @@ the stop switch would take an empty answer from the wrong host for no stop issue
 label-events` carries no URL (its caller has read the issue in the same pass) and is not checked, and
 neither are the diffs, the pipeline list and the commit read after a checked merge request.
 
-**What each caller does on GitLab.** Only the doctor, `harness-status.sh` (for its role cache), and
-`harness-stop.sh`, `merge-floor.sh` and `check-decision-record.sh` (for the command they look for)
-have GitLab-specific code; several callers still name `gh` in what they print.
+**What each caller does on GitLab.** Only the doctor, `harness-status.sh` (for its role cache),
+`harness-stop.sh` (for the command it looks for and the `clear=` line it prints), and
+`merge-floor.sh` and `check-decision-record.sh` (for the command they look for) have
+GitLab-specific code; several callers still name `gh` in what they print.
 
 | Caller | Behaviour |
 |---|---|
 | `find-planning-work.sh` | works; it reports `counts.labels_unproven: true`, so the planner auto-approves nothing, and under `--carry-over` lists an untrusted addition of `plan-approved` in `untrusted_approval_labels`. An approval or a short approval attempt is not revision feedback, and an attempt that approves nothing gets a `warn:` line. It lists untrusted title and description edits in `untrusted_edits`, with `counts.untrusted_edits` and a `warn:` line each |
 | `find-implementation-work.sh` | reads the approval from a comment (see "Approving a plan") and adds `uncounted_approvals` and `untrusted_edits` and their counts. A plan with an untrusted edit of the title or description since it was posted reads `issue-edited-untrusted`. An approval that passes every check is `covered` and carries a binding line |
 | `harness-status.sh` | works: the issue buckets, with each ready issue whose `covers_plan` is `false` in `waiting_on_human.approvals_not_counted`, with its reason, in place of `ready_to_implement`; a role cache for the run, and the open `claude/*` merge requests with `ci` `passing`, `failing`, `pending` or `none`. Each open merge request costs one read, plus its pipeline list when it has no head pipeline. A merge request that cannot be read (one whose pipelines the user may not view included) fails the whole list: `prs_query_unavailable` and `degraded: true` |
-| `harness-stop.sh` | works through `issue list --direct`; it requires `glab` on the PATH, not `gh`, and reports `stop=unknown` with `reason=glab-not-found`, which halts, without it; its `clear=` line names `gh` |
+| `harness-stop.sh` | works through `issue list --direct`; it requires `glab` on the PATH, not `gh`, and reports `stop=unknown` with `reason=glab-not-found`, which halts, without it; its `clear=` line is a `glab api` command for a person to run |
 | `merge-floor.sh` | exits 2 without `glab` on the PATH; with it, runs the same checks as on GitHub, so it passes a good merge request and holds a bad one. With `--dependabot` it always holds on `fail=author`, because the backend marks no author as a bot |
 | the doctor | a `PASS` naming the backend and what chose it, sign-in lines that name `glab`, the lifecycle labels and branch protection read as on GitHub, and one verdict for each of the four settings below. Its other lines keep their GitHub wording (`gh not ready`, `run: setup-labels.sh`, which creates them here too) |
 | `cleanup-after-merge.sh` | syncs the default branch, deletes the local `claude/*` branch of a merged merge request (never of a fork's), and with `--fix` comments on, closes and relabels issues as on GitHub. Its comments and terminal lines name the merge request with `change ref` (`!<n>`), and the hidden markers keep `PR #<n>`. Whether GitLab reads a `#<n>` inside an HTML comment as a reference has not been tested |

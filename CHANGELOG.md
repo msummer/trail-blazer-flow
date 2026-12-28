@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #774: on GitLab the stop switch's `clear=` line is now a `glab api` command that removes the stop
+  label, in place of a `gh` command that cannot edit a GitLab issue. GitHub output is unchanged. No
+  consumer step.
 - #737: on GitLab, `cleanup-after-merge.sh` names a merge request `!<n>` in its comments and output,
   not `#<n>`, which GitLab reads as an issue. GitHub text and the hidden markers are unchanged. No
   consumer step.

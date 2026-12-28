@@ -107,6 +107,21 @@
       "expect_fail": [
         "jq-missing-no-forge-call"
       ]
+    },
+    {
+      "name": "774-stop-clear-names-glab",
+      "target": "bin/harness-stop.sh",
+      "suite": "dev/stop-tests.sh",
+      "filter": "github-one",
+      "edits": [
+        {
+          "from": "$cli == \"glab\"",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "github-one"
+      ]
     }
   ]
 }

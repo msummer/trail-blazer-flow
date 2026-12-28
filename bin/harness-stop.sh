@@ -41,14 +41,18 @@
 # `--remove-label` argument naming the stop label anywhere in the harness's instruction or script
 # surface, so no skill can tell an agent to remove it either. This script's own printed `clear=`
 # remedy is built from $STOP_LABEL, never the literal, for the same reason (see the GitHub-route
-# code below).
+# code below). On GitLab that remedy is a `glab api` call, not the `forge.sh` label-remove verb:
+# the harness grants that verb to the model, so printing it would hand over a runnable way to lift
+# the veto.
 #
 # STDOUT GRAMMAR: line 1 is exactly one of `stop=true` / `stop=false` / `stop=unknown`; then, per
 # carrier (a set route), a `route=github issue=<n> url=<url>` or `route=local path=<abs path>`
 # line immediately followed by its own `clear=<exact command>` line — GitHub carriers print before
 # the local carrier when both are set; then at most one `reason=<slug>` line when the GitHub route
 # could not be read — printed whether or not a determinate route is also set, since an
-# unconfirmable veto is not a confirmed absence of one. The route=github/clear= pair above is
+# unconfirmable veto is not a confirmed absence of one. The `clear=` line of a route=github carrier
+# is a `gh issue edit` command on GitHub and a `glab api` command on GitLab (the route token is
+# `github` on both). The route=github/clear= pair above is
 # printed for each issue-object element of a well-formed GitHub response and for the local file.
 # A GitHub response array whose elements are not issue objects has not been characterised as a
 # whole class: for a body of `[1,2]`, the script printed `stop=true` (exit 3), a `jq` error on
@@ -199,7 +203,8 @@
 #       decoy runs. Recorded as 693-stop-forge-from-path.
 #
 # Reads: one `git rev-parse --git-common-dir` call, the local stop file's existence test, one
-# `forge.sh backend` call (no query: it names the command to look for), up to two
+# `forge.sh backend` call (no query: it names the command to look for, which also picks the form of
+# the GitHub route's `clear=` line), up to two
 # `forge.sh issue list --direct` calls (a second happens only as the one retry, with one
 # intervening `sleep`; forge.sh in turn runs its own backend, and with no HARNESS_FORGE also reads
 # the repository's CLAUDE.md and `origin` remote), and `jq` to parse the GitHub response and format
@@ -234,6 +239,8 @@ EOF
   printf '  gh issue edit <n> --add-label %s\n' "$STOP_LABEL"
   printf '(or the mobile app); clear it with --remove-label %s.\n' "$STOP_LABEL"
   cat <<'EOF'
+On GitLab, set the label on the issue page instead; the clear= line printed for a set stop is the
+command that clears it there.
 Set the local route with
 `mkdir -p "<git-common-dir>/trail-blazer" && touch "<that dir>/stop"` (resolve <git-common-dir>
 with `git rev-parse --git-common-dir`), clear it with `rm`.
@@ -283,7 +290,8 @@ list_stop() {
 }
 
 # forge_cli_missing — true when the chosen backend's own command is not on PATH: gh for github,
-# glab for gitlab, as `forge.sh backend` names it. Sets $forge_cli to that command's name.
+# glab for gitlab, as `forge.sh backend` names it. Sets $forge_cli to that command's name, which
+# the GitHub route's clear= line also branches on.
 forge_cli=""
 forge_cli_missing() {
   case "$("$FORGE" backend 2>/dev/null)" in
@@ -364,8 +372,11 @@ fi
 if $local_set || [ "$github_n" -gt 0 ]; then
   echo "stop=true"
   if [ "$github_n" -gt 0 ]; then
-    printf '%s' "$issues_json" | jq -r --arg label "$STOP_LABEL" \
-      '.[] | "route=github issue=" + (.number|tostring) + " url=" + .url + "\nclear=gh issue edit " + (.number|tostring) + " --remove-label " + $label'
+    printf '%s' "$issues_json" | jq -r --arg label "$STOP_LABEL" --arg cli "$forge_cli" \
+      '.[] | (.number|tostring) as $n | "route=github issue=" + $n + " url=" + .url
+        + (if $cli == "glab"
+           then "\nclear=glab api projects/:id/issues/" + $n + " --method PUT -f remove_labels=" + $label
+           else "\nclear=gh issue edit " + $n + " --remove-label " + $label end)'
   fi
   if $local_set; then
     echo "route=local path=$stopfile"

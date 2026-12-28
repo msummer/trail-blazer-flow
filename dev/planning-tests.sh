@@ -1649,7 +1649,8 @@ EOF
 # above documents for its own default-vs-explicit split. Faithful to bin/harness-stop.sh's own
 # STDOUT GRAMMAR by construction: every fixture below that writes its own stop-stdout.txt copies
 # the exact literal tokens that script's source prints (`stop=true`/`stop=false`/`stop=unknown`,
-# `route=github issue=<n> url=<url>` + `clear=gh issue edit <n> --remove-label harness-stop`,
+# `route=github issue=<n> url=<url>` + the GitHub backend's
+# `clear=gh issue edit <n> --remove-label harness-stop`,
 # `route=local path=<abs path>` + `clear=rm <abs path>`, `reason=<slug>`) — checked against a LIVE
 # run of the real bin/harness-stop.sh, performed by the ORCHESTRATOR (2026-09-23, in a throwaway
 # `git init` repo, first with no `gh` on PATH and then with a stub `gh`; recorded in the train's
@@ -22287,7 +22288,72 @@ reason=github-query-unavailable'
   gl_run "$dir" "$root/bin/harness-stop.sh"
   gl_is "set" 3 'stop=true
 route=github issue=1 url=https://gitlab.com/o/r/-/issues/1
-clear=gh issue edit 1 --remove-label harness-stop'
+clear=glab api projects/:id/issues/1 --method PUT -f remove_labels=harness-stop'
+  [ ! -e "$dir/.gh-calls" ] || { __ok=0; __why="${__why}gh was called\n"; }
+}
+
+# gl-clear-stop — harness-stop.sh on GitLab with two stop issues: each route= line is followed by
+# its own clear= line, harness-status.sh publishes the pairs verbatim, and each printed command, run
+# as shell text against the fake glab, removes only the stop label from only its own issue.
+# The fake takes a write as a JSON body only, so a translator ahead of it on PATH turns the
+# command's one -f key=value into that body and refuses every other shape. This therefore proves the
+# line is valid shell naming the right route and field, not that a real glab accepts -f.
+# mutant:774-stop-clear-names-gh — the GitLab backend gets the gh remedy.
+case_gl_clear_stop() {
+  local dir pair1 pair2 line; dir="$(mk_fixture gl-clear-stop)"
+  gl_change_fixture "$dir"
+  gl_array "$(gl_issue 1 '["harness-stop","keep"]' "$(gl_alice)")" \
+    "$(gl_issue 2 '["harness-stop"]' "$(gl_alice)")" > "$dir/issues.json"
+  mkdir -p "$dir/shim"
+  {
+    printf '#!%s\n' "$bash_bin"
+    printf '[ "$#" -eq 6 ] && [ "$1" = api ] && [ "$3" = --method ] && [ "$4" = PUT ] && [ "$5" = -f ] || exit 1\n'
+    printf 'case "$6" in ?*=*) ;; *) exit 1 ;; esac\n'
+    printf 'jq -nc --arg k "${6%%%%=*}" --arg v "${6#*=}" %s |\n' "'{(\$k): \$v}'"
+    printf '  %q api "$2" --method PUT --header %s --input -\n' "$dir/glab" "'Content-Type: application/json'"
+  } > "$dir/shim/glab"
+  chmod +x "$dir/shim/glab"
+
+  pair1='route=github issue=1 url=https://gitlab.com/o/r/-/issues/1
+clear=glab api projects/:id/issues/1 --method PUT -f remove_labels=harness-stop'
+  pair2='route=github issue=2 url=https://gitlab.com/o/r/-/issues/2
+clear=glab api projects/:id/issues/2 --method PUT -f remove_labels=harness-stop'
+  gl_run "$dir" "$root/bin/harness-stop.sh"
+  gl_is "two carriers" 3 "stop=true
+$pair1
+$pair2"
+  line="$(sed -n '3p' <<<"$planning_out")"
+  printf '%s\n' "${line#clear=}" > "$dir/clear-1.sh"
+
+  # $root/bin ahead of the ambient PATH: harness-status.sh looks its siblings up on PATH first, and
+  # an installed plugin's copy must not answer.
+  gl_path="$dir:$root/bin:$PATH"
+  gl_run "$dir" "$root/bin/harness-status.sh"
+  expect_rc 0
+  expect_jq '.stop.state' '"true"'
+  expect_jq '.waiting_on_human.stop_routes' '[{"route":"route=github issue=1 url=https://gitlab.com/o/r/-/issues/1","clear":"clear=glab api projects/:id/issues/1 --method PUT -f remove_labels=harness-stop"},{"route":"route=github issue=2 url=https://gitlab.com/o/r/-/issues/2","clear":"clear=glab api projects/:id/issues/2 --method PUT -f remove_labels=harness-stop"}]'
+
+  gl_no_writes "$dir" "the stop and status runs"
+  gl_reset "$dir"
+  gl_path="$dir/shim:$dir:$PATH"
+  gl_run "$dir" "$dir/clear-1.sh"
+  expect_rc 0
+  gl_writes "$dir" 'PUT projects/:id/issues/1 {"remove_labels":"harness-stop"}'
+  gl_stored "$dir" issues.json 'map(.labels) == [["keep"], ["harness-stop"]]' "labels after issue 1's command"
+
+  gl_path=""
+  gl_run "$dir" "$root/bin/harness-stop.sh"
+  gl_is "one carrier left" 3 "stop=true
+$pair2"
+  line="$(sed -n '3p' <<<"$planning_out")"
+  printf '%s\n' "${line#clear=}" > "$dir/clear-2.sh"
+
+  gl_path="$dir/shim:$dir:$PATH"
+  gl_run "$dir" "$dir/clear-2.sh"
+  expect_rc 0
+  gl_path=""
+  gl_run "$dir" "$root/bin/harness-stop.sh"
+  gl_is "cleared" 0 'stop=false'
   [ ! -e "$dir/.gh-calls" ] || { __ok=0; __why="${__why}gh was called\n"; }
 }
 
@@ -27078,7 +27144,7 @@ case_gl_no_gh_stop() {
   gl_run "$dir" "$root/bin/harness-stop.sh"
   gl_is "set" 3 'stop=true
 route=github issue=1 url=https://gitlab.com/o/r/-/issues/1
-clear=gh issue edit 1 --remove-label harness-stop'
+clear=glab api projects/:id/issues/1 --method PUT -f remove_labels=harness-stop'
   expect_sleep_calls "$dir" 0
   rm -f "$dir/nogh/glab"
   gl_run "$dir" "$root/bin/harness-stop.sh"
@@ -30363,6 +30429,7 @@ cases=(
   "gl-cache-whole-pass|case_gl_cache_whole_pass|#720: a whole status run looks up no id twice"
   "gl-empty-list-host|case_gl_empty_list_host|#721: an empty list is believed only from the expected host, at the cost of one project read"
   "gl-stop|case_gl_stop|#721: harness-stop on GitLab: unset, set, and unknown for another host's empty list"
+  "gl-clear-stop|case_gl_clear_stop|#774: harness-stop on GitLab prints a glab clear command per stop issue, which clears it"
   "gl-change-fields|case_gl_change_fields|#721: the change fields, their values and --jq; another field exits 2"
   "gl-change-refusals|case_gl_change_refusals|#721: a merge request answer of another number, host, state or shape fails the verb"
   "gl-change-limit|case_gl_change_limit|#721: one page up to 100, every page above, cut to --limit; 0 is refused"

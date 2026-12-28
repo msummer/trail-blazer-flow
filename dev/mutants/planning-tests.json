@@ -22382,6 +22382,21 @@
       ]
     },
     {
+      "name": "774-stop-clear-names-gh",
+      "target": "bin/harness-stop.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-clear-stop",
+      "edits": [
+        {
+          "from": "$cli == \"glab\"",
+          "to": "false"
+        }
+      ],
+      "expect_fail": [
+        "gl-clear-stop"
+      ]
+    },
+    {
       "name": "748-stop-gh-always",
       "target": "bin/harness-stop.sh",
       "suite": "dev/planning-tests.sh",

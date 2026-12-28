@@ -495,6 +495,7 @@ case_clear_both() {
 }
 
 # 2. github-one — one labelled issue.
+# mutant:774-stop-clear-names-glab — the GitHub backend gets the glab remedy.
 case_github_one() {
   local dir; dir="$(mk_repo github-one)"
   local tbin="$tmpbase/github-one-bin" datadir="$tmpbase/github-one-data"
@@ -812,6 +813,10 @@ case_help() {
   run_stop "$dir" "$tbin" --help
   expect_rc 0
   expect_out "usage: harness-stop.sh"
+  expect_out "gh issue edit <n> --add-label harness-stop"
+  expect_out "clear it with --remove-label harness-stop."
+  expect_out "On GitLab, set the label on the issue page instead; the clear= line printed for a set stop is the"
+  expect_out "command that clears it there."
   expect_stderr_empty
 }
 
