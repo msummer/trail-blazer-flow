@@ -3,8 +3,8 @@
 # cleanup-tests.sh — fixture-based negative-test harness for bin/cleanup-after-merge.sh, not
 # this repo's own gate (that's dev/selfcheck.sh + dev/selfcheck-tests.sh) and not the consumer
 # doctor's harness (dev/doctor-tests.sh). Builds throwaway git repos under mktemp, with a stub
-# `gh` (and, where needed, a stub `git`) on PATH, and runs the real script (and, for one
-# deliberately `--json`-mutated copy, that copy — never `bin/` itself) against each, pinning the
+# `gh` (and, where needed, a stub `git`) on PATH, and runs the real script (or, where a case needs
+# one, a copy of it in the fixture — never `bin/` itself) against each, pinning the
 # multi-PR KEEP behaviour (#106, revised by #231) and the best-effort pre-flight (#77, #111,
 # #132): a failed `gh repo view` (default-branch lookup), `git branch --show-current`
 # (current-branch lookup), `gh pr list`, `gh issue view` (the multi-PR comment-marker lookup,
@@ -390,15 +390,15 @@ EOF
 # Runner + assertion helpers.
 
 # run_cleanup_at DIR SCRIPT [ARGS...] — runs an arbitrary SCRIPT path (the real
-# bin/cleanup-after-merge.sh, or, for the one end-to-end #248 case, a deliberately
-# `--json`-mutated COPY of it — never bin/ itself) with cwd, HOME, and XDG_CONFIG_HOME set into
+# bin/cleanup-after-merge.sh, or a COPY of it in the fixture, such as the end-to-end #248 case's
+# deliberately `--json`-mutated one — never bin/ itself) with cwd, HOME, and XDG_CONFIG_HOME set into
 # the fixture and DIR (holding the stub gh) prepended to PATH, leaving $cleanup_out/$cleanup_rc/
 # $calls/$list_calls set as globals ($calls is DIR/gh-calls.log's content after the run;
 # $list_calls, #370 kickback round 3, is DIR/gh-list-calls.log's content). The `2>&1` capture
 # into $cleanup_out stays MERGED, unchanged from before this refactor — every line
-# bin/cleanup-after-merge.sh itself prints is `echo` to stdout, and no criterion anywhere in this
-# file names a stream for the SCRIPT under test (only the stub's own `Unknown JSON field:`
-# claims, asserted via run_stub_gh below, name a stream). Since #355, this same merged capture is
+# bin/cleanup-after-merge.sh itself prints is `echo` to stdout. A claim that names a stream uses a
+# split capture instead: run_stub_gh below for the stub's own `Unknown JSON field:` claims, and
+# run_cleanup_split for change-ref-fallback's stderr line. Since #355, this same merged capture is
 # also what the `write-failure-gh-stderr-not-swallowed` case reads: a failed write's own stub
 # diagnostic (`stub: simulated gh issue … failure …`, emitted on the STUB's stderr by
 # build_stub_gh's reject-$2(-once) branches) lands in $cleanup_out too, so that case's claim is
@@ -433,7 +433,7 @@ run_cleanup() {
 # field-list validation without going through the script at all — mirroring
 # dev/planning-tests.sh:841-851's identical-purpose runner. Captures stdout and stderr to
 # SEPARATE files (LESSON 2026-09-08(b): a merged `2>&1` capture cannot pin a claim that names a
-# stream), setting $cleanup_out (stdout only), $cleanup_err (stderr only, new — the merged
+# stream), setting $cleanup_out (stdout only), $cleanup_err (stderr only — the merged
 # run_cleanup_at/run_cleanup pair above never populates this), $cleanup_rc, and re-reading $calls
 # from DIR/gh-calls.log (empty for every direct-stub case — none of them invoke
 # comment/edit/close). The stub's `Unknown JSON field:`/`stub: no --json argument` diagnostics are
@@ -469,10 +469,9 @@ needle_required() {
 # payload). expect_list_call (#370 kickback round 3) — assert against $list_calls (the separate
 # gh-list-calls.log payload, written only by the stub's closed-issue query arm), so it can never
 # change what expect_calls_empty means for the mutation-only $calls log. expect_err/
-# expect_empty_out (#248) — assert against $cleanup_err/$cleanup_out, only
-# ever populated by run_stub_gh's split-stream capture (LESSON 2026-09-08(b)); no criterion
-# anywhere in this file names a stream for bin/cleanup-after-merge.sh's own output, only for the
-# stub's own rejection diagnostics. All set $__ok=0 and append to $__why on failure. ASCII-only
+# expect_empty_out (#248) — assert against $cleanup_err/$cleanup_out as a split-stream capture
+# leaves them: run_stub_gh's, or run_cleanup_split's (LESSON 2026-09-08(b)). All set $__ok=0 and
+# append to $__why on failure. ASCII-only
 # short stems: stop before the script's em dashes. expect/expect_absent/expect_call/
 # expect_no_call/expect_count/expect_err/expect_list_call are guarded by needle_required (#262).
 # Fed via a
@@ -547,11 +546,11 @@ expect_section_order() {
     prev="$ln"
   done
 }
-# expect_err NEEDLE (#248) — asserts $cleanup_err (populated only by run_stub_gh, never by
-# run_cleanup/run_cleanup_at) contains NEEDLE, fixed-string, needle-guarded (#262) and fed via a
-# here-string (#255) exactly like expect/expect_absent above. No criterion in this file names a
-# stream for bin/cleanup-after-merge.sh's OWN output (it's all `echo` to stdout) — this helper
-# exists only for the stub's own `Unknown JSON field:`/`stub: no --json argument` diagnostics.
+# expect_err NEEDLE (#248) — asserts $cleanup_err (populated only by the split-stream runners,
+# run_stub_gh and run_cleanup_split, never by run_cleanup/run_cleanup_at) contains NEEDLE,
+# fixed-string, needle-guarded (#262) and fed via a here-string (#255) exactly like
+# expect/expect_absent above. It serves the stub's own `Unknown JSON field:`/`stub: no --json
+# argument` diagnostics and change-ref-fallback's stderr line.
 expect_err() {
   needle_required expect_err "$1" || return 0
   grep -qF -- "$1" <<<"$cleanup_err" || { __ok=0; __why="${__why}missing stderr: $1\n"; }
@@ -3862,6 +3861,146 @@ EOF
 }
 
 # ---------------------------------------------------------------------------------------------
+# How a PR is named in comments and terminal lines (#737). The GitLab form is pinned by
+# dev/planning-tests.sh's gl-hygiene-refs.
+
+# change-text-github (#737) — on GitHub each comment and each terminal line that names a PR reads
+# `PR #<n>`. Issues 12 to 19 and PRs 5 to 10 share no number. Three runs: a failed comments lookup
+# without --fix, the same tree with a working lookup without --fix, then --fix. The two follow-up
+# notices have the same text, so the call log must hold it twice.
+case_change_text_github() {
+  local dir; dir="$(mk_repo change-text-github)"
+  cat > "$dir/prs.json" <<'EOF'
+[{"number":5,"state":"MERGED","headRefName":"claude/12-x","body":"Part of #12"},
+ {"number":6,"state":"MERGED","headRefName":"claude/13-x","body":"Closes #13"},
+ {"number":7,"state":"MERGED","headRefName":"claude/14-x","body":"Closes #14"},
+ {"number":8,"state":"CLOSED","headRefName":"claude/15-x","body":"x"},
+ {"number":9,"state":"OPEN","headRefName":"claude/16-x","body":"x"},
+ {"number":10,"state":"OPEN","headRefName":"claude/17-x","body":"x"}]
+EOF
+  cat > "$dir/issues.json" <<'EOF'
+[{"number":12,"title":"One slice","labels":[]},
+ {"number":13,"title":"Again","labels":[],"stateReason":"REOPENED"},
+ {"number":14,"title":"Stuck","labels":[]},
+ {"number":15,"title":"Rejected","labels":[]},
+ {"number":16,"title":"Review","labels":[]}]
+EOF
+  cat > "$dir/closed-pr-open.json" <<'EOF'
+[{"number":17,"title":"Late"}]
+EOF
+  cat > "$dir/followups.json" <<'EOF'
+[{"number":18,"title":"Follow-up A","body":"<!-- harness-follow-up: PR #8 -->","labels":[]},
+ {"number":19,"title":"Follow-up B","body":"<!-- harness-follow-up: PR #8 -->","labels":[{"name":"no-plan"}]}]
+EOF
+  cat > "$dir/comments.json" <<'EOF'
+{"comments":[]}
+EOF
+  build_stub_gh "$dir" ok ok fail
+  run_cleanup "$dir"
+  expect_rc 0
+  expect "WARN  #14 (Stuck): PR #7 merged, but the multi-PR comment-marker lookup failed"
+  expect "WARN  #18 (Follow-up A): follow-up from PR #8, but the orphan-notice lookup failed"
+
+  build_stub_gh "$dir"
+  run_cleanup "$dir"
+  expect_rc 0
+  expect "KEEP  #12 (One slice): PR #5 merged as part of a multi-PR issue"
+  expect "KEEP  #13 (Again): PR #6 merged, but the issue was reopened"
+  expect "WARN  #14 (Stuck): PR #7 merged, links this issue with a closing keyword"
+  expect "STALE #15 (Rejected): PR #8 closed WITHOUT merge"
+  expect "ok    #16 (Review): PR #9 open, awaiting review"
+  expect "ok    #17 (Late): closed, but PR #10 (claude/17-*) is still open"
+  expect "STALE #18 (Follow-up A): filed as a follow-up from PR #8, which"
+  expect_calls_empty
+
+  run_cleanup "$dir" --fix
+  expect_rc 0
+  expect "KEEP  #12 (One slice): PR #5 merged as part of a multi-PR issue"
+  expect "KEEP  #13 (Again): PR #6 merged, but the issue was reopened"
+  expect "FIXED #14 (Stuck): PR #7 merged"
+  expect "FIXED #15 (Rejected): PR #8 closed without merge"
+  expect "ok    #16 (Review): PR #9 open, awaiting review"
+  expect "ok    #17 (Late): closed, but PR #10 (claude/17-*) is still open"
+  expect "FIXED #18 (Follow-up A): follow-up from PR #8, closed without merge"
+  expect "FIXED #19 (Follow-up B): follow-up from PR #8, closed without merge"
+  expect_call "cleanup: PR #5 for this issue merged, but this looks like one slice"
+  expect_call "cleanup: PR #6 for this issue merged, but the issue was reopened"
+  expect_call "cleanup: PR #7 for this issue links it with a closing keyword"
+  expect_call "cleanup: PR #8 was closed without merging, so this issue has been requeued"
+  [ "$(grep -cF -- 'follow-up from PR #8, which was closed without merging' <<<"$calls")" = "2" ] \
+    || { __ok=0; __why="${__why}not two follow-up notices naming PR #8: $calls\n"; }
+}
+
+# run_cleanup_split DIR SCRIPT [ARGS...] (#737) — run_cleanup_at with stdout and stderr captured
+# apart, into $cleanup_out and $cleanup_err.
+run_cleanup_split() {
+  local dir="$1" script="$2"; shift 2
+  (cd "$dir" && HOME="$dir/home" XDG_CONFIG_HOME="$dir/xdgcfg" HARNESS_FORGE=github PATH="$dir:$PATH" "$bash_bin" "$script" "$@") \
+    >"$dir/.stdout" 2>"$dir/.stderr"
+  cleanup_rc=$?
+  cleanup_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
+  cleanup_err="$(cat "$dir/.stderr" 2>/dev/null || true)"
+  calls="$(cat "$dir/gh-calls.log" 2>/dev/null || true)"
+}
+
+# change-ref-fallback (#737) — a `forge.sh change ref` that fails, or prints nothing, leaves the
+# text reading `PR <n>`: the writes still happen, no write failure is counted, the marker keeps
+# `PR #<n>`, and the failed call's stderr line stays on stderr. A copy of the script runs beside a
+# stand-in forge.sh that answers only `change ref` and passes every other call to bin/forge.sh.
+# mutant:737-ref-no-fallback — the empty answer is printed as it is, so the text reads `PR `.
+# mutant:737-ref-failed-output — a failed call's stdout is kept as the reference.
+case_change_ref_fallback() {
+  local row dir
+  for row in fails empty; do
+    dir="$(mk_repo "change-ref-fallback-$row")"
+    cat > "$dir/prs.json" <<'EOF'
+[{"number":12,"state":"MERGED","headRefName":"claude/7-x","body":"Closes #7"},
+ {"number":13,"state":"CLOSED","headRefName":"claude/8-x","body":"x"}]
+EOF
+    cat > "$dir/issues.json" <<'EOF'
+[{"number":7,"title":"Ordinary issue","labels":[]}]
+EOF
+    cat > "$dir/followups.json" <<'EOF'
+[{"number":50,"title":"Follow-up","body":"<!-- harness-follow-up: PR #13 -->","labels":[]}]
+EOF
+    cat > "$dir/comments.json" <<'EOF'
+{"comments":[]}
+EOF
+    build_stub_gh "$dir"
+    mkdir -p "$dir/copy"
+    cp -p "$root/bin/cleanup-after-merge.sh" "$dir/copy/"
+    {
+      printf '#!%s\n' "$bash_bin"
+      printf 'if [ "$1 $2" = "change ref" ]; then\n'
+      if [ "$row" = fails ]; then
+        printf '  echo junk\n  echo "stand-in: change ref failed" >&2\n  exit 1\n'
+      else
+        printf '  exit 0\n'
+      fi
+      printf 'fi\nexec "%s/bin/forge.sh" "$@"\n' "$root"
+    } > "$dir/copy/forge.sh"
+    chmod +x "$dir/copy/forge.sh"
+    run_cleanup_split "$dir" "$dir/copy/cleanup-after-merge.sh" --fix
+    expect_rc 0
+    expect "FIXED #7 (Ordinary issue): PR 12 merged"
+    expect "FIXED #50 (Follow-up): follow-up from PR 13, closed without merge"
+    expect_absent "repair write(s) failed"
+    expect_call "issue comment 7"
+    expect_call "cleanup: PR 12 for this issue links it with a closing keyword"
+    expect_call "issue close 7"
+    expect_call "issue edit 7 --remove-label pr-open"
+    expect_call "issue edit 50 --add-label no-plan"
+    expect_call "issue comment 50"
+    expect_call "follow-up from PR 13, which was closed without merging"
+    expect_call "harness-orphan-notice: PR #13 -->"
+    if [ "$row" = fails ]; then
+      expect_err "stand-in: change ref failed"
+      expect_absent "stand-in: change ref failed"
+    fi
+  done
+}
+
+# ---------------------------------------------------------------------------------------------
 # name|fn|desc
 cases=(
   "keep-part-of|case_keep_part_of|MERGED PR body says Part of #n: issue left open, pr-open removed to re-queue"
@@ -3945,6 +4084,8 @@ cases=(
   "reopened-then-ordinary-still-closes|case_reopened_then_ordinary_still_closes|#376: reopened is reset per issue: an ordinary issue after a reopened one in the same run is still closed"
   "forge-no-backend-stops|case_forge_no_backend_stops|#692: no usable forge backend: rc 2 before any output, no section printed, no write attempted"
   "forge-decoy-on-path-never-runs|case_forge_decoy_on_path_never_runs|#692: a forge.sh first on PATH never runs; the script uses bin/forge.sh from its own directory"
+  "change-text-github|case_change_text_github|#737: on GitHub every comment and terminal line that names a PR reads PR #<n>"
+  "change-ref-fallback|case_change_ref_fallback|#737: a change ref call that fails or prints nothing leaves the text PR <n>, the writes still run and none counts as failed"
 )
 
 matched=0

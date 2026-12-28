@@ -210,5 +210,3 @@ rule of its own name.
   with no CI therefore waits that long on every merge request. A pipeline that takes longer to appear
   is still reported as no checks. How long GitLab takes has not been measured, so the length is a
   choice.
-- **Cleanup comments link to the wrong thing** (#737). They write `PR #<n>`, and GitLab reads `#<n>`
-  as a link to issue `<n>`.

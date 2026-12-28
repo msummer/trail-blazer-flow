@@ -279,8 +279,6 @@ configured. That is allowed.
   GitLab takes longer than that to create it, the run in row 14 can say there are no checks
   (`no checks reported on the '<branch>' branch`) although the project has CI. The merge can then
   come one pass later. This is not a failure.
-- **#737: a wrong link in a cleanup comment.** A comment can name the merge request as `PR #<n>`, and
-  GitLab links `#<n>` to an issue. This is not a failure.
 
 ## Verdict
 

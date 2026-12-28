@@ -23371,7 +23371,7 @@ case_gl_holds_record() {
   gl_host=""
 }
 
-# gl-cleanup — cleanup-after-merge.sh --fix, unchanged, deletes the local branch of a merged change
+# gl-cleanup — cleanup-after-merge.sh --fix deletes the local branch of a merged change
 # and keeps the others, and comments on, closes and unlabels that change's issue.
 # mutant:723-cleanup-close — `issue close` reports success without writing.
 # mutant:721-cleanup-fork — a fork's merged change deletes the local branch.
@@ -23398,6 +23398,104 @@ PUT projects/:id/issues/12
 PUT projects/:id/issues/12' ] || { __ok=0; __why="${__why}writes: $(cat "$dir/.glab-writes" 2>/dev/null)\n"; }
   gl_stored "$dir" issues.json '.[0] | .state == "closed" and .labels == []' "the issue"
   gl_stored "$dir" notes-12.json '.[0].body | startswith("<!-- harness-audit -->")' "the comment"
+  if [ -e "$dir/.gh-calls" ]; then __ok=0; __why="${__why}gh was called\n"; fi
+  gl_repo=""
+  gl_forge=""
+  gl_host=""
+}
+
+# gl_refs RUN LINE... — the run exited 0, its stdout holds each LINE and no `PR #`.
+gl_refs() {
+  local run="$1" line
+  shift
+  [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}$run: rc $planning_rc\n"; }
+  for line in "$@"; do
+    needle_required gl_refs "$line" || continue
+    grep -qF -- "$line" <<<"$planning_out" || { __ok=0; __why="${__why}$run: missing: $line, got: $planning_out\n"; }
+  done
+  ! grep -qF -- 'PR #' <<<"$planning_out" || { __ok=0; __why="${__why}$run: stdout names a PR as #: $planning_out\n"; }
+}
+
+# gl-hygiene-refs — on GitLab cleanup-after-merge.sh names a merge request `!<n>` in every comment
+# and every terminal line that names one, with `PR #` only inside the hidden markers, and a second
+# --fix run writes nothing. Issues 12 to 19 and merge requests 5 to 10 share no number, so a wrong
+# sign is visible. Issue 12 is one slice of several, 13 was reopened, 14 should have closed, 15's
+# merge request was closed unmerged, 16's is open, 17 is closed with one open, and 18 and 19 are
+# follow-ups of merge request 8, without and with no-plan.
+# mutant:737-ref-issue — the reference is asked of `issue ref`, so every text reads `#<n>`.
+# mutant:737-ref-in-marker — the orphan notice's marker is built with `change_ref`, so the stored
+#   marker reads `PR !<n>`.
+case_gl_hygiene_refs() {
+  local dir row; dir="$(mk_fixture gl-hygiene-refs)"
+  gl_change_fixture "$dir"
+  gl_work_repo "$dir"
+  gl_array "$(gl_mr 5 merged claude/12-thing '{"description":"Part of #12"}')" \
+    "$(gl_mr 6 merged claude/13-again '{"description":"Fixes #13"}')" \
+    "$(gl_mr 7 merged claude/14-stuck '{"description":"Fixes #14"}')" \
+    "$(gl_mr 8 closed claude/15-rejected)" \
+    "$(gl_mr 9 opened claude/16-review)" \
+    "$(gl_mr 10 opened claude/17-late)" > "$dir/changes.json"
+  gl_array "$(gl_issue 12 '["pr-open"]' "$(gl_alice)")" \
+    "$(gl_issue 13 '["pr-open"]' "$(gl_alice)")" \
+    "$(gl_issue 14 '["pr-open"]' "$(gl_alice)")" \
+    "$(gl_issue 15 '["pr-open"]' "$(gl_alice)")" \
+    "$(gl_issue 16 '["pr-open"]' "$(gl_alice)")" \
+    "$(gl_issue 17 '["pr-open"]' "$(gl_alice)" closed)" \
+    "$(gl_issue 18 '[]' "$(gl_alice)")" \
+    "$(gl_issue 19 '["no-plan"]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_set "$dir/issues.json" 'map(if .iid >= 18 then .description = "<!-- harness-follow-up: PR #8 -->" else . end)'
+  gl_array "$(gl_state_event 1 reopened alice 2026-01-02T00:00:00Z)" > "$dir/state-events-13.json"
+  gl_array "$(gl_project_label no-plan 12)" > "$dir/labels.json"
+  gl_repo="$dir/work"
+  gl_forge="gitlab"
+  gl_host="gitlab.com"
+
+  : > "$dir/reject-notes"
+  gl_run "$dir" "$root/bin/cleanup-after-merge.sh"
+  gl_refs "failed comments lookups" \
+    'WARN  #14 (Issue 14): PR !7 merged, but the multi-PR comment-marker lookup failed' \
+    'WARN  #18 (Issue 18): follow-up from PR !8, but the orphan-notice lookup failed' \
+    'WARN  #19 (Issue 19): follow-up from PR !8, but the orphan-notice lookup failed'
+  rm -f "$dir/reject-notes"
+
+  gl_run "$dir" "$root/bin/cleanup-after-merge.sh"
+  gl_refs "report only" \
+    'KEEP  #12 (Issue 12): PR !5 merged as part of a multi-PR issue' \
+    'KEEP  #13 (Issue 13): PR !6 merged, but the issue was reopened' \
+    'WARN  #14 (Issue 14): PR !7 merged, links this issue with a closing keyword' \
+    'STALE #15 (Issue 15): PR !8 closed WITHOUT merge' \
+    'ok    #16 (Issue 16): PR !9 open, awaiting review' \
+    'ok    #17 (Issue 17): closed, but PR !10 (claude/17-*) is still open' \
+    'STALE #18 (Issue 18): filed as a follow-up from PR !8, which' \
+    'STALE #19 (Issue 19): filed as a follow-up from PR !8, which'
+  gl_no_writes "$dir" "report only"
+
+  gl_run "$dir" "$root/bin/cleanup-after-merge.sh" --fix
+  gl_refs "--fix" \
+    'KEEP  #12 (Issue 12): PR !5 merged as part of a multi-PR issue' \
+    'KEEP  #13 (Issue 13): PR !6 merged, but the issue was reopened' \
+    'FIXED #14 (Issue 14): PR !7 merged' \
+    'FIXED #15 (Issue 15): PR !8 closed without merge' \
+    'ok    #16 (Issue 16): PR !9 open, awaiting review' \
+    'ok    #17 (Issue 17): closed, but PR !10 (claude/17-*) is still open' \
+    'FIXED #18 (Issue 18): follow-up from PR !8, closed without merge — commented, labelled no-plan' \
+    'FIXED #19 (Issue 19): follow-up from PR !8, closed without merge — commented (no-plan already present)'
+  for row in "12 5" "13 6" "14 7" "15 8" "18 8" "19 8"; do
+    gl_stored "$dir" "notes-${row% *}.json" \
+      '[ .[] | select(.system != true) | .body | gsub("<!--.*?-->"; "") ]
+       | length == 1 and (.[0] | contains("PR !" + $mr) and (contains("PR #") | not))' \
+      "the comment on issue ${row% *}" --arg mr "${row#* }"
+  done
+  for row in 18 19; do
+    gl_stored "$dir" "notes-$row.json" \
+      'any(.[]; .body | split("\n") | index("<!-- harness-orphan-notice: PR #8 -->") != null)' \
+      "the marker on issue $row"
+  done
+
+  gl_reset "$dir"
+  gl_run "$dir" "$root/bin/cleanup-after-merge.sh" --fix
+  expect_rc 0
+  gl_no_writes "$dir" "second --fix"
   if [ -e "$dir/.gh-calls" ]; then __ok=0; __why="${__why}gh was called\n"; fi
   gl_repo=""
   gl_forge=""
@@ -26878,8 +26976,8 @@ gl_lands() {
 }
 
 # gl-change-lands — create, edit, update-branch and merge under the fast-forward method add exactly
-# one commit to the default branch and close the issue as COMPLETED; cleanup-after-merge.sh --fix,
-# unchanged, then removes pr-open in its closed-issue sweep and deletes the local branch. The
+# one commit to the default branch and close the issue as COMPLETED; cleanup-after-merge.sh --fix
+# then removes pr-open in its closed-issue sweep and deletes the local branch. The
 # merge-commit method on the same fake adds two, so the count can tell them apart.
 # mutant:724-lands-squash — the merge is not a squash.
 case_gl_change_lands() {
@@ -30287,6 +30385,7 @@ cases=(
   "gl-holds-head|case_gl_holds_head|#724: the merge floor holds a GitLab merge request on its head, base, target and CI file"
   "gl-holds-record|case_gl_holds_record|#724: the merge floor holds a GitLab merge request on its records and approval"
   "gl-cleanup|case_gl_cleanup|#721, #723: cleanup deletes a merged change's local branch and closes and unlabels its issue"
+  "gl-hygiene-refs|case_gl_hygiene_refs|#737: cleanup names a merge request as !<n> in its comments and lines, and keeps the hidden markers"
   "gl-contract-changes|case_gl_contract_changes|#721: change list and view: the same keys and values on both backends"
   "gl-contract-checks|case_gl_contract_checks|#721: change checks: the same rows, words and exit statuses on both backends"
   "gl-contract-ci|case_gl_contract_ci|#721: ci runs and run-log on both backends"

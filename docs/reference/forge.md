@@ -1045,7 +1045,7 @@ have GitLab-specific code; several callers still name `gh` in what they print.
 | `harness-stop.sh` | works through `issue list --direct`; it requires `glab` on the PATH, not `gh`, and reports `stop=unknown` with `reason=glab-not-found`, which halts, without it; its `clear=` line names `gh` |
 | `merge-floor.sh` | exits 2 without `glab` on the PATH; with it, runs the same checks as on GitHub, so it passes a good merge request and holds a bad one. With `--dependabot` it always holds on `fail=author`, because the backend marks no author as a bot |
 | the doctor | a `PASS` naming the backend and what chose it, sign-in lines that name `glab`, the lifecycle labels and branch protection read as on GitHub, and one verdict for each of the four settings below. Its other lines keep their GitHub wording (`gh not ready`, `run: setup-labels.sh`, which creates them here too) |
-| `cleanup-after-merge.sh` | syncs the default branch, deletes the local `claude/*` branch of a merged merge request (never of a fork's), and with `--fix` comments on, closes and relabels issues as on GitHub. Its comments still write the merge request as `#<n>`, which on GitLab links to an issue |
+| `cleanup-after-merge.sh` | syncs the default branch, deletes the local `claude/*` branch of a merged merge request (never of a fork's), and with `--fix` comments on, closes and relabels issues as on GitHub. Its comments and terminal lines name the merge request with `change ref` (`!<n>`), and the hidden markers keep `PR #<n>`. Whether GitLab reads a `#<n>` inside an HTML comment as a reference has not been tested |
 | `tracker-sync.sh` | it still exits 2 without `gh` on the PATH. With it, page mode reads only `repo info`, so it works, except for a nested-group project (`bad-repo-name`); sync mode reads the milestones and ends `query-failed site=issues-open` at its first `snapshot` query |
 | `setup-labels.sh` | works through `label ensure`: each label is created or updated, and a parent group's label is left as it is. Its closing note still names `gh` |
 | `full-auto-order.sh` | rejects at its first unimplemented verb |
@@ -1179,10 +1179,10 @@ form, exempts `bin/forge-*.sh`, and fails a script that has both a blanket and p
 
 No entry is given for `issue close`, `label list`, `label ensure`, `milestone list`,
 `repo protection`, the `snapshot` verbs, `issue comment-updated`, `issue provenance`,
-`issue body-edited`, `auth whoami` or `backend`: only harness scripts run those, each under its own
-entry (`full-auto-order.sh` under `Bash(full-auto-order.sh consume:*)`, `cleanup-after-merge.sh`
-under its own, and so on). `issue ref` and `change ref` have no entry either: nothing calls them
-yet. `repo create` and `repo list` have none either: only `project-kickoff`
+`issue body-edited`, `auth whoami`, `change ref` or `backend`: only harness scripts run those, each
+under its own entry (`full-auto-order.sh` under `Bash(full-auto-order.sh consume:*)`,
+`cleanup-after-merge.sh` under its own, and so on). `issue ref` has no entry either: nothing calls
+it yet. `repo create` and `repo list` have none either: only `project-kickoff`
 runs them, with the human present, and a permission prompt there is intended. The template allows
 no host CLI command: its `Bash(gh …)` allow entries are gone, and any a consumer's settings still
 hold are theirs to keep or delete.
