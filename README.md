@@ -738,7 +738,7 @@ check-harness.sh
 It lists what the new version needs that your repo is missing. Fix what it flags and you're done.
 
 <details>
-<summary>Per-version migration notes (v1.9.0 → v4.0.0)</summary>
+<summary>Per-version migration notes (v1.9.0 → v4.0.1)</summary>
 
 For older history, see `CHANGELOG.md`'s archive (the "README.md: per-repo migration notes, v1.9.0
 to v2.7.7" subsection).
@@ -903,6 +903,8 @@ each missing `forge.sh` entry and prints the forge backend and what chose it.
 run makes no scratch root and its agents make no copies. On Codex, re-run `bin/codex-setup.sh`. Copies of the repo that
 earlier versions left in the system temp folder carry no marker and are not removed, so delete
 those by hand.
+
+**v4.0.0 → v4.0.1**: nothing to re-copy.
 
 </details>
 

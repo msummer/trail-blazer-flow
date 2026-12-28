@@ -16,7 +16,10 @@ and fixture/case comments, or, for a migrated mutant, its `dev/mutants/*.json` r
 CLAUDE.md's Conventions). At release time, retitle the `##
 Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
-## Unreleased
+## v4.0.1
+
+Four fixes for GitLab projects, found while planning and testing v4.0.0. GitHub behaviour is
+unchanged. There is no consumer step.
 
 - #774: on GitLab the stop switch's `clear=` line is now a `glab api` command that removes the stop
   label, in place of a `gh` command that cannot edit a GitLab issue. GitHub output is unchanged. No
