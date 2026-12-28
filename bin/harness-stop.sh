@@ -56,8 +56,11 @@
 # every shape measured so far — `[1,2]` and `[null]` — halts (none yields `stop=false`).
 # `reason=` slugs: `jq-not-found` (no `jq`
 # on PATH — checked first; no forge call is even attempted, since `jq` is required to tell a real
-# answer from an unreadable one, and there is nothing to parse without it), `gh-not-found` (no
-# `gh` on PATH — no retry attempted in that case), or `github-query-unavailable` (either both
+# answer from an unreadable one, and there is nothing to parse without it), `gh-not-found` or
+# `glab-not-found` (the command the chosen backend needs is not on PATH, `gh` for github and
+# `glab` for gitlab, as `forge.sh backend` names it — no query and no retry in that case; with no
+# usable backend neither command is asked for, and the query below runs and fails), or
+# `github-query-unavailable` (either both
 # attempts failed to return a readable JSON array body — an unusable forge backend (for one, no
 # HARNESS_FORGE, no `## Forge` section and no github.com or gitlab.com origin to choose from)
 # fails both attempts the same way, so it reads as unknown, never as no stop — or a successful
@@ -90,8 +93,9 @@
 #
 # MUTANT TABLE (bin/harness-stop.sh mutated on a scratch copy of this checkout, `bash
 # dev/stop-tests.sh` re-run against that copy and the copy restored after each row; the failing
-# cases named are the ones measured in the #693 re-run, after the query moved behind bin/forge.sh —
-# no pass/fail totals are kept here, they go stale):
+# cases named are the ones measured after the query moved behind bin/forge.sh (#693) and, for the
+# rows the backend-command cases join, after the check began to ask for the backend's command
+# (#748) — no pass/fail totals are kept here, they go stale):
 #   (a) delete the local-route test (`[ -e "$stopfile" ] && local_set=true` -> `[ -e "$stopfile"
 #       ] && true`): local-only, both-routes, local-set-github-unreadable, jq-missing-local-set,
 #       worktree-shares-local fail — never-mutates does NOT fail: its stop-set fixture also carries
@@ -117,7 +121,8 @@
 #       forge-unusable-fails-closed does NOT fail: its unusable backend fails the retry anyway.
 #   (e) make the unavailable branch exit 0 instead of 4: github-unreadable, gh-missing,
 #       github-non-json, github-empty-body, github-json-object, jq-missing-with-issue,
-#       github-multi-document, forge-unusable-fails-closed fail — github-non-json-once does NOT
+#       github-multi-document, forge-unusable-fails-closed, glab-missing, gh-missing-glab-present,
+#       forge-unusable-no-cli, jq-missing-no-forge-call fail — github-non-json-once does NOT
 #       fail: its second attempt already succeeds, so the unavailable branch is never reached.
 #   (f) make a set route exit 0 instead of 3: github-one, github-many, local-only, both-routes,
 #       local-set-github-unreadable, jq-missing-local-set, worktree-shares-local, never-mutates
@@ -128,7 +133,8 @@
 #       fails and every case that expects a successful read fails on its verdict
 #       (clear-both, github-one, github-many, both-routes, github-unreadable-once,
 #       github-non-json-once among them), while state-open-explicit and gh-argv-exact fail on their
-#       own assertions on the CLI call log — a call that never arrives. The explicit spelling is
+#       own assertions on the CLI call log — a call that never arrives — and forge-unusable-no-cli
+#       fails on its backend-message assertion, the refusal coming first. The explicit spelling is
 #       measurable by the call-log assertion, not by the CLI's own default (`gh issue list --help`
 #       on gh 2.97.0, 2026-07-31: `-s, --state string   Filter by state: {open|closed|all}
 #       (default "open")`).
@@ -139,8 +145,9 @@
 #       label, right after `stopfile=` is computed, spelling the label argument as a literal
 #       rather than via $STOP_LABEL (deliberately, to also probe gate clause 4.49(b) — see below):
 #       never-mutates fails, via its own gh-call-log check ("gh call log ... contained a
-#       non-issue-list call"), and gh-argv-exact and forge-unusable-fails-closed fail on their own
-#       call-log assertions (one exact line; no call at all). Not gate clause 4.49(b), since `bash
+#       non-issue-list call"), gh-argv-exact and forge-unusable-fails-closed fail on their own
+#       call-log assertions (one exact line; no call at all), and gh-missing-glab-present fails on
+#       its exact-stderr assertion (no gh to run). Not gate clause 4.49(b), since `bash
 #       dev/stop-tests.sh` never runs the gate: with the SAME mutant in place, `bash
 #       dev/selfcheck.sh` ALSO fails, on assertion 4.49 clause (b) and on 1.9 (an unguarded `gh
 #       issue edit` at command position), each naming this file at the line the mutant itself
@@ -162,8 +169,9 @@
 #       verdict — this row cannot discriminate that guard; row (l) does.
 #   (k) (#310 kickback K1) let a missing jq fall through to a zero count (the `gh_reason=
 #       "jq-not-found"` assignment deleted, leaving the branch's own `command -v jq` test and its
-#       `warn:` line intact but not recording why): jq-missing-with-issue, jq-missing-local-set
-#       fail — both fail only on their own now-missing `reason=jq-not-found` line; the verdict
+#       `warn:` line intact but not recording why): jq-missing-with-issue, jq-missing-local-set,
+#       jq-missing-no-forge-call fail — each fails only on its own now-missing
+#       `reason=jq-not-found` line; the verdict
 #       itself is unchanged (jq-missing-with-issue stays `stop=unknown`/exit 4; jq-missing-local-set
 #       stays `stop=true`/exit 3 with its `route=local` line intact), because the length step's own
 #       N1 guard below — untouched by this mutant — still catches the unparseable `jq 'length'`
@@ -180,8 +188,8 @@
 #       which removes is_json_array instead and does NOT fail this case, since this guard alone
 #       still catches it).
 #   (m) (#693) let a failed forge call read as an empty list (`list_stop`'s call followed by
-#       `|| printf '[]\n'`): github-unreadable, github-unreadable-once, local-set-github-unreadable
-#       and forge-unusable-fails-closed fail — each expects a failed call to be retried and, when
+#       `|| printf '[]\n'`): github-unreadable, github-unreadable-once, local-set-github-unreadable,
+#       forge-unusable-fails-closed and forge-unusable-no-cli fail — each expects a failed call to be retried and, when
 #       it stays failed, reported (reason=github-query-unavailable), where the mutant reads an
 #       empty list on the first attempt and reports stop=false with no retry sleep. Recorded in
 #       dev/mutants/stop-tests.json as 693-stop-fail-open.
@@ -190,16 +198,19 @@
 #       forge-decoy-never-runs fails alone — only that fixture puts a forge.sh on PATH, and the
 #       decoy runs. Recorded as 693-stop-forge-from-path.
 #
-# Reads: one `git rev-parse --git-common-dir` call, the local stop file's existence test, up to two
+# Reads: one `git rev-parse --git-common-dir` call, the local stop file's existence test, one
+# `forge.sh backend` call (no query: it names the command to look for), up to two
 # `forge.sh issue list --direct` calls (a second happens only as the one retry, with one
 # intervening `sleep`; forge.sh in turn runs its own backend, and with no HARNESS_FORGE also reads
 # the repository's CLAUDE.md and `origin` remote), and `jq` to parse the GitHub response and format
 # the route/clear lines; `cat` runs only inside `usage()` (reached via `--help` or an unknown
-# argument). Never writes, deletes, or executes anything else. Requires: git; jq (checked BEFORE gh — its absence makes the GitHub route
-# unreadable with reason=jq-not-found and skips the gh call entirely, while the local route still
-# works without jq); gh (only for the GitHub route — its absence degrades to a local-only check
-# with reason=gh-not-found; the call itself runs through bin/forge.sh, found beside this script). The `reason=` line, whichever slug, prints whenever the GitHub route
-# could not be read, regardless of whether the local route is also set (see the STDOUT GRAMMAR
+# argument). Never writes, deletes, or executes anything else. Requires: git; jq (checked BEFORE the
+# backend's command — its absence makes the GitHub route unreadable with reason=jq-not-found and
+# skips every forge call, while the local route still works without jq); the chosen backend's own
+# command, gh on GitHub and glab on GitLab (only for the GitHub route — its absence degrades to a
+# local-only check with reason=gh-not-found or reason=glab-not-found; the call itself runs through
+# bin/forge.sh, found beside this script). The `reason=` line, whichever slug, prints whenever the
+# GitHub route could not be read, regardless of whether the local route is also set (see the STDOUT GRAMMAR
 # section above) — not only "when neither route is set". Run from anywhere inside a git checkout.
 set -uo pipefail
 export LC_ALL=C
@@ -271,6 +282,19 @@ list_stop() {
   "$FORGE" issue list --direct --label "$STOP_LABEL" --state open --json number,title,url --limit 20
 }
 
+# forge_cli_missing — true when the chosen backend's own command is not on PATH: gh for github,
+# glab for gitlab, as `forge.sh backend` names it. Sets $forge_cli to that command's name.
+forge_cli=""
+forge_cli_missing() {
+  case "$("$FORGE" backend 2>/dev/null)" in
+    github) forge_cli="gh" ;;
+    gitlab) forge_cli="glab" ;;
+    # No usable backend: no command is asked for, and the query below fails closed.
+    *) return 1 ;;
+  esac
+  ! command -v "$forge_cli" >/dev/null 2>&1
+}
+
 # is_json_array BODY — true only when BODY parses as a JSON array. Guards against a zero-exit `gh`
 # call whose body is an error page, empty, or a JSON object/scalar (#310 kickback K1: an earlier
 # version fed any zero-exit body straight to `jq 'length'` and let a parse failure or an object's
@@ -306,9 +330,9 @@ issues_json="[]"
 if ! command -v jq >/dev/null 2>&1; then
   echo "warn: jq not found on PATH — GitHub route unreadable this run (no gh call attempted)" >&2
   gh_reason="jq-not-found"
-elif ! command -v gh >/dev/null 2>&1; then
-  echo "warn: gh not found on PATH — GitHub route unreadable this run" >&2
-  gh_reason="gh-not-found"
+elif forge_cli_missing; then
+  echo "warn: $forge_cli not found on PATH — GitHub route unreadable this run" >&2
+  gh_reason="${forge_cli}-not-found"
 else
   if attempt_list_stop; then
     issues_json="$out"

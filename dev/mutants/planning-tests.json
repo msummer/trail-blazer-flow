@@ -22260,6 +22260,205 @@
       "expect_fail": [
         "gl-live-create"
       ]
+    },
+    {
+      "name": "748-stop-gh-always",
+      "target": "bin/harness-stop.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-no-gh-stop",
+      "edits": [
+        {
+          "from": "gitlab) forge_cli=\"glab\" ;;",
+          "to": "gitlab) forge_cli=\"gh\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-no-gh-stop"
+      ]
+    },
+    {
+      "name": "748-stop-env-only",
+      "target": "bin/harness-stop.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-no-gh-stop",
+      "edits": [
+        {
+          "from": "case \"$(\"$FORGE\" backend 2>/dev/null)\" in",
+          "to": "case \"${HARNESS_FORGE:-}\" in"
+        }
+      ],
+      "expect_fail": [
+        "gl-no-gh-stop"
+      ]
+    },
+    {
+      "name": "748-floor-gh-always",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-no-gh-floor",
+      "edits": [
+        {
+          "from": "gitlab) forge_cli=\"glab\" ;;",
+          "to": "gitlab) forge_cli=\"gh\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-no-gh-floor"
+      ]
+    },
+    {
+      "name": "748-floor-glab-unchecked",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-no-gh-floor",
+      "edits": [
+        {
+          "from": "gitlab) forge_cli=\"glab\" ;;",
+          "to": "gitlab) forge_cli=\"\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-no-gh-floor"
+      ]
+    },
+    {
+      "name": "748-floor-env-only",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-no-gh-floor",
+      "edits": [
+        {
+          "from": "case \"$(\"$FORGE\" backend 2>/dev/null)\" in",
+          "to": "case \"${HARNESS_FORGE:-}\" in"
+        }
+      ],
+      "expect_fail": [
+        "gl-no-gh-floor"
+      ]
+    },
+    {
+      "name": "748-floor-gh-unchecked",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-tool-gh-missing",
+      "edits": [
+        {
+          "from": "github) forge_cli=\"gh\" ;;",
+          "to": "github) forge_cli=\"\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "floor-tool-gh-missing"
+      ]
+    },
+    {
+      "name": "748-floor-jq-not-first",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-tool-gh-missing",
+      "edits": [
+        {
+          "from": "for tool in jq ${forge_cli:+\"$forge_cli\"} git; do",
+          "to": "for tool in ${forge_cli:+\"$forge_cli\"} jq git; do"
+        }
+      ],
+      "expect_fail": [
+        "floor-tool-gh-missing"
+      ]
+    },
+    {
+      "name": "748-floor-unusable-gh",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-tool-no-backend",
+      "edits": [
+        {
+          "from": "*) forge_cli=\"\" ;;",
+          "to": "*) forge_cli=\"gh\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "floor-tool-no-backend"
+      ]
+    },
+    {
+      "name": "748-record-gh-always",
+      "target": "bin/check-decision-record.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-no-gh-record",
+      "edits": [
+        {
+          "from": "gitlab) forge_cli=\"glab\" ;;",
+          "to": "gitlab) forge_cli=\"gh\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-no-gh-record"
+      ]
+    },
+    {
+      "name": "748-record-env-only",
+      "target": "bin/check-decision-record.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-no-gh-record",
+      "edits": [
+        {
+          "from": "case \"$(\"$FORGE\" backend 2>/dev/null)\" in",
+          "to": "case \"${HARNESS_FORGE:-}\" in"
+        }
+      ],
+      "expect_fail": [
+        "gl-no-gh-record"
+      ]
+    },
+    {
+      "name": "748-record-gh-unchecked",
+      "target": "bin/check-decision-record.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-no-gh-record",
+      "edits": [
+        {
+          "from": "github) forge_cli=\"gh\" ;;",
+          "to": "github) forge_cli=\"\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-no-gh-record"
+      ]
+    },
+    {
+      "name": "748-record-unusable-gh",
+      "target": "bin/check-decision-record.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-no-gh-record",
+      "edits": [
+        {
+          "from": "*) forge_cli=\"\" ;;",
+          "to": "*) forge_cli=\"gh\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-no-gh-record"
+      ]
+    },
+    {
+      "name": "748-record-jq-not-first",
+      "target": "bin/check-decision-record.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-no-gh-record",
+      "edits": [
+        {
+          "from": "command -v jq >/dev/null 2>&1 || { echo \"check-decision-record.sh: jq is required but not on the PATH\" >&2; exit 2; }\n",
+          "to": ""
+        },
+        {
+          "from": "  echo \"check-decision-record.sh: $forge_cli is required but not on the PATH\" >&2\n  exit 2\nfi\n",
+          "to": "  echo \"check-decision-record.sh: $forge_cli is required but not on the PATH\" >&2\n  exit 2\nfi\ncommand -v jq >/dev/null 2>&1 || { echo \"check-decision-record.sh: jq is required but not on the PATH\" >&2; exit 2; }\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-no-gh-record"
+      ]
     }
   ]
 }

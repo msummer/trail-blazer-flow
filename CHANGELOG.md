@@ -16,6 +16,12 @@ and fixture/case comments, or, for a migrated mutant, its `dev/mutants/*.json` r
 CLAUDE.md's Conventions). At release time, retitle the `##
 Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
+## Unreleased
+
+- #748: on GitLab a machine without `gh` can run a cycle. The stop switch, the merge floor and the
+  decision record check require the chosen backend's own command; a missing `glab` reads
+  `reason=glab-not-found`. No consumer step.
+
 ## v4.0.0
 
 GitLab support now covers planning, building, merging and starting a project, and is experimental.

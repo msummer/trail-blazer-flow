@@ -15,8 +15,8 @@
 #                  the PR's author to be Dependabot itself (the author check).
 #
 # EXIT CODES: 0 = floor=pass; 1 = floor=hold; 3 = floor=stop; 2 = usage/environment error (a bad
-# argument, jq/gh/git missing, not inside a git repository, no usable forge backend) with a stderr
-# reason and no stdout.
+# argument; jq, git or the chosen backend's command, gh or glab, missing; not inside a git
+# repository; no usable forge backend) with a stderr reason and no stdout.
 # Any other status is a crash, and a crash is a hold.
 #
 # STDOUT, printed once at the end (line 1 is always the verdict):
@@ -43,8 +43,10 @@
 #   stop           harness-stop.sh first, before the forge backend check and any forge or git remote
 #                  read. Exit 0 passes; exit 2 or 127 (an install fault) passes and adds
 #                  stop-check=install-fault; any other status (3, 4, 126, ...) is floor=stop.
-#                  harness-stop.sh retries its own query. Then forge.sh backend runs once; an
-#                  unusable backend exits 2 (no stdout), before any query.
+#                  harness-stop.sh retries its own query. Then the backend check: an unusable backend
+#                  exits 2 (no stdout), before any query. (forge.sh backend also runs before the
+#                  tool checks, to name the command they look for: gh or glab, or neither when no
+#                  backend is usable.)
 #   default branch forge.sh repo info --json defaultBranchRef (retried)            fail=read
 #   fetch          git fetch origin (retried; never fetches pull refs)             fail=fetch
 #   rail           git rev-parse origin/<default> -> base-tip=                     fail=rail
@@ -175,7 +177,14 @@ case "$pr" in
   *[!0-9]*) die_usage "pull request number must be digits only, got '$pr'" ;;
 esac
 
-for tool in jq gh git; do
+# The command the chosen backend needs, as forge.sh backend names it. With no usable backend none
+# is asked for: the check after the stop block ends the run.
+case "$("$FORGE" backend 2>/dev/null)" in
+  github) forge_cli="gh" ;;
+  gitlab) forge_cli="glab" ;;
+  *) forge_cli="" ;;
+esac
+for tool in jq ${forge_cli:+"$forge_cli"} git; do
   command -v "$tool" >/dev/null 2>&1 || { echo "merge-floor.sh: $tool not found on PATH" >&2; exit 2; }
 done
 toplevel="$(git rev-parse --show-toplevel 2>/dev/null)"

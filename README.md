@@ -85,9 +85,8 @@ Anything specific to your project lives in your repo:
   Git Bash or WSL (see [Windows](#windows)).
 - A GitHub repository where you can add labels and open PRs. The kickoff flow creates one for you
   if you're starting from scratch.
-- **GitLab support is experimental.** A GitLab project also needs `glab`, GitLab's command line
-  tool, and there `gh` must be on the PATH but needs no sign-in; see
-  [Running on GitLab](#running-on-gitlab).
+- **GitLab support is experimental.** A GitLab project needs `glab`, GitLab's command line tool,
+  and does not need `gh`; see [Running on GitLab](#running-on-gitlab).
 
 ---
 
@@ -685,7 +684,7 @@ Full setup, the project settings, the token and the known limits are in
 
 The recipe, for GitLab.com or a self-managed instance:
 
-1. Install `glab`, `jq` and `git` 2.38 or newer. Keep `gh` on the PATH; it needs no sign-in.
+1. Install `glab`, `jq` and `git` 2.38 or newer. `gh` is not needed.
 2. Sign in: `glab auth login --hostname <host>`.
 3. For an existing project on a host other than `gitlab.com`, add a `## Forge` section to
    `CLAUDE.md` ([the guide](docs/reference/gitlab.md#4-name-the-host-in-claudemd), step 4).
