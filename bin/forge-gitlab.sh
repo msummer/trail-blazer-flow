@@ -91,7 +91,9 @@
 #                                or canceled, the lines on stderr when not 0
 #   change checks --branch B --watch
 #                                reads every 10 seconds until the pipeline row is not pending, then
-#                                prints the lines; exit 0 when every row is pass or skipping, else 1
+#                                prints the lines; exit 0 when every row is pass or skipping, else 1.
+#                                No pipeline is read again up to 6 times, 10 seconds apart, before
+#                                it counts as no checks (exit 1, a message on stderr)
 #   ci runs --workflow W --commit SHA --event push --limit N --json F [--jq J]
 #                                GET projects/:id/pipelines?sha=SHA&source=push&order_by=id&sort=desc
 #                                &per_page=100, paged. W is not used: GitLab has no named workflows.
@@ -1374,18 +1376,25 @@ change_view() {
   emit "$doc" "$have_jq" "$jqf"
 }
 
-# watch_checks BRANCH: reads the change of BRANCH until its pipeline row is not pending. It has no
-# limit of its own.
+# watch_checks BRANCH: reads the change of BRANCH until its pipeline row is not pending. GitLab may
+# not have made the pipeline of a new merge request yet, so no pipeline is read again up to 6 times,
+# 10 seconds apart, before it counts as no checks. A read that shows a pipeline starts that count
+# again. A pending pipeline has no limit. 6 is a choice, not a measurement.
 watch_checks() {
-  local branch="$1" change number rows
+  local branch="$1" change number rows nones=0
   need_host
   change="$(branch_change "$branch")" || exit 1
   number="$(jq -r '.iid | floor' <<<"$change" | tr -d '\r')"
   while :; do
     change="$(read_change "$number")" || exit 1
     rows="$(change_rows "$change" "$number")" || exit 1
-    [ "$rows" != "none" ] || fail "no checks reported on the '$branch' branch"
-    if jq -e '.[0].bucket != "pending"' <<<"$rows" >/dev/null 2>&1; then break; fi
+    if [ "$rows" = "none" ]; then
+      [ "$nones" -lt 6 ] || fail "no checks reported on the '$branch' branch"
+      nones=$((nones + 1))
+    else
+      if jq -e '.[0].bucket != "pending"' <<<"$rows" >/dev/null 2>&1; then break; fi
+      nones=0
+    fi
     sleep 10 || fail "could not wait for the next read"
   done
   text_rows "$rows"

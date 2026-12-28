@@ -13548,8 +13548,98 @@
       "filter": "gl-checks-watch",
       "edits": [
         {
-          "from": "    [ \"$rows\" != \"none\" ] || fail \"no checks reported on the '$branch' branch\"\n",
-          "to": "    [ \"$rows\" != \"none\" ] || exit 0\n"
+          "from": "fail \"no checks reported on the '$branch' branch\"",
+          "to": "exit 0"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-watch"
+      ]
+    },
+    {
+      "name": "747-watch-no-wait",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-watch",
+      "edits": [
+        {
+          "from": "[ \"$nones\" -lt 6 ] ||",
+          "to": "false ||"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-watch"
+      ]
+    },
+    {
+      "name": "747-watch-short",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-watch",
+      "edits": [
+        {
+          "from": "[ \"$nones\" -lt 6 ]",
+          "to": "[ \"$nones\" -lt 5 ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-watch"
+      ]
+    },
+    {
+      "name": "747-watch-long",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-watch",
+      "edits": [
+        {
+          "from": "[ \"$nones\" -lt 6 ]",
+          "to": "[ \"$nones\" -lt 7 ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-watch"
+      ]
+    },
+    {
+      "name": "747-watch-endless",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-watch",
+      "edits": [
+        {
+          "from": "nones=$((nones + 1))",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-watch"
+      ]
+    },
+    {
+      "name": "747-watch-no-reset",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-watch",
+      "edits": [
+        {
+          "from": "      nones=0\n    fi\n",
+          "to": "    fi\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-checks-watch"
+      ]
+    },
+    {
+      "name": "747-watch-pending-limit",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-checks-watch",
+      "edits": [
+        {
+          "from": "      nones=0\n    fi\n",
+          "to": "      nones=0\n      pends=$((${pends:-0} + 1))\n      [ \"$pends\" -le 6 ] || exit 1\n    fi\n"
         }
       ],
       "expect_fail": [
@@ -14223,8 +14313,8 @@
       "filter": "gl-checks-watch",
       "edits": [
         {
-          "from": "    rows=\"$(change_rows \"$change\" \"$number\")\" || exit 1\n    [ \"$rows\" != \"none\" ]",
-          "to": "    rows=\"$(change_rows \"$change\" \"$number\")\"\n    [ \"$rows\" != \"none\" ]"
+          "from": "    rows=\"$(change_rows \"$change\" \"$number\")\" || exit 1\n    if [ \"$rows\" = \"none\" ]; then",
+          "to": "    rows=\"$(change_rows \"$change\" \"$number\")\"\n    if [ \"$rows\" = \"none\" ]; then"
         }
       ],
       "expect_fail": [

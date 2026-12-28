@@ -18,6 +18,8 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #747: on GitLab the CI watch waits about a minute for a first pipeline before it says there are no
+  checks. A project with no CI now waits that long on every watch. No consumer step.
 - #748: on GitLab a machine without `gh` can run a cycle. The stop switch, the merge floor and the
   decision record check require the chosen backend's own command; a missing `glab` reads
   `reason=glab-not-found`. No consumer step.
