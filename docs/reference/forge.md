@@ -152,7 +152,7 @@ the PATH (see "Own-directory resolution").
 | `change view --branch` | `--branch <branch> --json <fields>`, then optionally `--jq <filter>` | the same, for the change whose head is `<branch>`; with `--jq`, whatever the filter prints |
 | `change checks` | `<number>` then `--json <fields>` | the JSON array of the change's checks with the requested fields, or exactly `none` (one line, exit 0) when the change has no checks at all |
 | `change checks --text` | `<number> --text` | a text listing of the change's checks (GitHub: `gh`'s own), or exactly `none` as above |
-| `change checks --watch` | `--branch <branch> --watch` | waits until the checks finish. GitHub: `gh`'s own watch output, untouched; GitLab: the final listing. A change with no checks is not shown as `none`: it is a message with a non-zero status |
+| `change checks --watch` | `--branch <branch> --watch` | waits until the checks finish. GitHub: `gh`'s own watch output, untouched; GitLab: the final listing. A change with no checks is not shown as `none`: it is a message with a non-zero status, which on GitLab comes only after about a minute with no pipeline |
 | `change create` | `--title <text>` (non-empty), `--body-file <path>`, then optionally `--head <branch>`, in that order | for GitHub, the host's own output (the new pull request's url); for GitLab, one line, the new merge request's url. The url's last path part is the change's number on both |
 | `change edit` | optionally `--branch <branch>`, then `--body-file <path>`: replaces the body of that change, or with no `--branch` of the current branch's | stdout is not part of the contract |
 | `change update-branch` | `<number>`: merges the base branch into the change's branch | stdout is not part of the contract |
@@ -987,11 +987,19 @@ lists; one row per job follows (retried jobs are not listed). Job states and pip
 `--json` exits 0 whenever it could be read. `--text` prints name, bucket and link separated by tabs,
 control characters shown as `?`, and exits 1 when a check failed or was canceled, else 8 while one is
 pending, else 0; when the status is not 0 the lines go to stderr, as on GitHub. `--watch` reads again
-every 10 seconds until the pipeline row is not pending, with no limit of its own, then prints those
-lines once on stdout and exits 0 when every row is `pass` or `skipping`, else 1. With no pipeline it
-exits 1 with a `no checks reported` line on stderr. A child pipeline whose failure does not fail its
-parent reads as passing, as GitLab gates on the parent, and just after a push, before GitLab has made
-a pipeline, a change reads `none`.
+every 10 seconds until the pipeline row is not pending, then prints those lines once on stdout and
+exits 0 when every row is `pass` or `skipping`, else 1. A pending pipeline has no limit.
+
+A merge request that was just opened may not have its first pipeline yet, so `--watch` does not
+believe the first read that shows none. It waits 10 seconds and reads again, up to 6 times. Only when
+there is still no pipeline does it exit 1, with a `no checks reported` line on stderr. A read that
+shows a pipeline starts that count again. A project with no CI therefore waits about a minute on
+every watch. The 6 waits are a choice: nobody has measured on a live GitLab how long the first
+pipeline takes.
+
+A child pipeline whose failure does not fail its parent reads as passing, as GitLab gates on the
+parent. `--json` and `--text` do not wait: just after a push, before GitLab has made a pipeline, a
+change reads `none`.
 
 **CI runs.** A run is a pipeline; `ci runs` accepts `databaseId`, `status`, `conclusion` and `url`, and
 lists the push pipelines of exactly that commit, newest first, cut to `--limit` (`0` is refused).

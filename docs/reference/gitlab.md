@@ -205,7 +205,10 @@ rule of its own name.
 
 ## Known limits
 
-- **The CI watch can be early** (#747). On a merge request that was just opened, the watch can say
-  there are no checks (`no checks reported on the '<branch>' branch`), although the project has CI.
+- **The CI watch waits about a minute for a first pipeline.** It reads again 6 times, 10 seconds
+  apart, before it says there are no checks (`no checks reported on the '<branch>' branch`). A project
+  with no CI therefore waits that long on every merge request. A pipeline that takes longer to appear
+  is still reported as no checks. How long GitLab takes has not been measured, so the length is a
+  choice.
 - **Cleanup comments link to the wrong thing** (#737). They write `PR #<n>`, and GitLab reads `#<n>`
   as a link to issue `<n>`.

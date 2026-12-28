@@ -22852,7 +22852,7 @@ case_gl_checks_text() {
 }
 
 # gl_watch_sleep DIR — DIR/sleep records its argument; call n replaces changes.json with
-# step-<n>.json when that exists, fails when sleep-fails does, and from the fourth call every read is
+# step-<n>.json when that exists, fails when sleep-fails does, and from the tenth call every read is
 # refused, so a loop that does not end by itself ends.
 gl_watch_sleep() {
   printf '#!%s\nd=%q\n' "$bash_bin" "$1" > "$1/sleep"
@@ -22860,7 +22860,7 @@ gl_watch_sleep() {
 echo "$*" >> "$d/.sleep-calls"
 n="$(grep -c '' "$d/.sleep-calls")"
 [ ! -f "$d/step-$n.json" ] || cp "$d/step-$n.json" "$d/changes.json"
-if [ "$n" -ge 4 ]; then
+if [ "$n" -ge 10 ]; then
   for site in changes change jobs change-pipelines; do : > "$d/reject-$site"; done
 fi
 [ ! -f "$d/sleep-fails" ] || exit 1
@@ -22879,8 +22879,9 @@ gl_watch() {
 }
 
 # gl-checks-watch — --watch reads until the pipeline row is not pending, 10 seconds apart, prints the
-# table and exits 0 only when every row passed or was skipped; with no checks or no merge request it
-# exits 1.
+# table and exits 0 only when every row passed or was skipped. No pipeline is read again up to 6
+# times before it exits 1 as no checks, and a read that shows a pipeline starts that count again.
+# With no merge request it exits 1 at once.
 # mutant:721-watch-once — the first read ends the watch.
 # mutant:721-watch-interval — the wait is not 10 seconds.
 # mutant:721-watch-exit — a failed check exits 0.
@@ -22889,15 +22890,22 @@ gl_watch() {
 # mutant:721-watch-sleep-status — a failed wait is carried on past.
 # mutant:721-watch-none — no checks end the watch as a pass.
 # mutant:721-watch-rows-capture — a failed read of the rows is carried on past.
+# mutant:747-watch-no-wait — no pipeline ends the watch at the first read.
+# mutant:747-watch-short — no pipeline is waited on fewer times.
+# mutant:747-watch-long — no pipeline is waited on more times.
+# mutant:747-watch-endless — the reads with no pipeline are not counted.
+# mutant:747-watch-no-reset — a pipeline that shows does not start the count again.
+# mutant:747-watch-pending-limit — a pending pipeline is given up on.
 case_gl_checks_watch() {
-  local dir running done_ table; dir="$(mk_fixture gl-checks-watch)"
+  local dir running done_ none_ table passing; dir="$(mk_fixture gl-checks-watch)"
   gl_change_fixture "$dir"
   gl_watch_sleep "$dir"
   gl_piped "$dir" running
   running="$(cat "$dir/changes.json")"
   gl_piped "$dir" success
   done_="$(cat "$dir/changes.json")"
-  gl_array "$(gl_job 1 build success)" "$(gl_job 2 lint failed true)" > "$dir/jobs-9.json"
+  passing="$(gl_array "$(gl_job 1 build success)" "$(gl_job 2 lint failed true)")"
+  printf '%s\n' "$passing" > "$dir/jobs-9.json"
   table=$'pipeline\tpass\thttps://gitlab.com/o/r/-/pipelines/9\nbuild\tpass\thttps://gitlab.com/o/r/-/jobs/1\nlint\tskipping\thttps://gitlab.com/o/r/-/jobs/2'
   printf '%s\n' "$running" > "$dir/changes.json"
   printf '%s\n' "$done_" > "$dir/step-2.json"
@@ -22920,9 +22928,35 @@ case_gl_checks_watch() {
   gl_array "$(gl_job 1 build manual)" > "$dir/jobs-9.json"
   gl_watch "$dir" "a job still pending" 1 ''
   gl_one "$dir"
-  gl_watch "$dir" "no pipeline" 1 ''
+  none_="$(cat "$dir/changes.json")"
+  gl_watch "$dir" "no pipeline" 1 '10 10 10 10 10 10 '
   gl_no_out 1 "no pipeline"
   expect_err "no checks reported on the 'claude/12-thing' branch"
+  gl_piped "$dir" failed
+  cp "$dir/changes.json" "$dir/step-2.json"
+  printf '%s\n' "$running" > "$dir/step-1.json"
+  printf '%s\n' "$none_" > "$dir/changes.json"
+  gl_watch "$dir" "a first pipeline after one wait" 1 '10 10 '
+  grep -qF -- $'pipeline\tfail\t' <<<"$planning_out" || { __ok=0; __why="${__why}first pipeline: no table on stdout: $planning_out\n"; }
+  rm -f "${dir:?}"/step-*.json
+  printf '%s\n' "$passing" > "$dir/jobs-9.json"
+  printf '%s\n' "$none_" > "$dir/changes.json"
+  printf '%s\n' "$done_" > "$dir/step-6.json"
+  gl_watch "$dir" "a first pipeline on the last read" 0 '10 10 10 10 10 10 '
+  gl_out "$table"
+  rm -f "${dir:?}"/step-*.json
+  printf '%s\n' "$none_" > "$dir/changes.json"
+  printf '%s\n' "$running" > "$dir/step-1.json"
+  printf '%s\n' "$none_" > "$dir/step-2.json"
+  printf '%s\n' "$done_" > "$dir/step-8.json"
+  gl_watch "$dir" "no pipeline again after one was seen" 0 '10 10 10 10 10 10 10 10 '
+  gl_out "$table"
+  rm -f "${dir:?}"/step-*.json
+  printf '%s\n' "$running" > "$dir/changes.json"
+  printf '%s\n' "$done_" > "$dir/step-8.json"
+  gl_watch "$dir" "pending longer than the wait for a pipeline" 0 '10 10 10 10 10 10 10 10 '
+  gl_out "$table"
+  rm -f "${dir:?}"/step-*.json
   printf '%s\n' "$running" > "$dir/changes.json"
   printf '{}\n' > "$dir/raw-jobs"
   gl_watch "$dir" "unreadable jobs" 1 ''
