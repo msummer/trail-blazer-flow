@@ -2,8 +2,8 @@
 
 A run sheet for the maintainer. It takes one issue from open to merged on a GitLab project, twice:
 first on GitLab.com (Run 1), then on a self-managed instance (Run 2). A *self-managed instance* is a
-GitLab that you or your company run. **The self-managed run is the release gate.** Neither run has
-happened yet.
+GitLab that you or your company run. **The self-managed run is the release gate.** It passed on
+2026-12-28. The GitLab.com run has not passed yet. ADR 0003 has the record.
 
 You can follow this sheet without reading the code. Setup is in
 [the GitLab setup guide](../../docs/reference/gitlab.md). A *merge request* is GitLab's name for a
@@ -67,7 +67,7 @@ checkout:
 6. Record the value.
 7. Record the edition (Community or Enterprise) and the tier. Read them from the instance's Help page.
 
-`glab api version` comes from GitLab's documentation and has not been run against an instance. If it
+`glab api version` answered on GitLab 19.7.0 and on GitLab.com. If it
 fails, read the version from the Help page. That failure is not a failed run.
 
 **If the version is older than 19.7.0, Step B is required.** 19.7.0 is the version the probes were run

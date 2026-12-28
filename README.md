@@ -677,7 +677,9 @@ The recipe, in the same order the gate used:
 ## Running on GitLab
 
 **Status: experimental.** On a local GitLab 19.7.0 (Free), the live suite took one merge request from
-open to merged at commit `3a3a818`. A whole harness cycle on a real GitLab project has not been run.
+open to merged at commit `3a3a818`. A whole harness cycle then ran on that instance at commit `0e0c03d`: one issue went from open to merged
+with no manual step, and the cycle did the merge. The same run on GitLab.com was not completed,
+because the test account could not start CI jobs.
 Full setup, the project settings, the token and the known limits are in
 [docs/reference/gitlab.md](docs/reference/gitlab.md).
 

@@ -16,9 +16,12 @@ and fixture/case comments, or, for a migrated mutant, its `dev/mutants/*.json` r
 CLAUDE.md's Conventions). At release time, retitle the `##
 Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
-## Unreleased
+## v4.0.0
 
 GitLab support now covers planning, building, merging and starting a project, and is experimental.
+On 2026-12-28 a whole cycle took one issue from open to merged on a self-managed GitLab 19.7.0
+(Community) with no manual step. The same run on GitLab.com was not completed, because the test
+account could not start CI jobs.
 On every host, a change to `.gitlab-ci.yml` or `.gitlab/` now waits for a person. The consumer steps
 are in the README's migration note from v3.11.0 to v4.0.0.
 
