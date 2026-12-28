@@ -67,8 +67,9 @@ dev/cleanup-tests.sh        bin/forge.sh
 dev/cleanup-tests.sh        bin/forge-*.sh
 
 # lock-tests.sh runs bin/harness-lock.sh, which itself reads .claude-plugin/plugin.json; the
-# test also reads plugin.json directly.
+# test also reads plugin.json directly. It runs bin/harness-scratch.sh too.
 dev/lock-tests.sh           bin/harness-lock.sh
+dev/lock-tests.sh           bin/harness-scratch.sh
 dev/lock-tests.sh           .claude-plugin/plugin.json
 
 # stop-tests.sh runs bin/harness-stop.sh, which reaches its stub gh through bin/forge.sh and its

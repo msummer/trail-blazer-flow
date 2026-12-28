@@ -14,7 +14,8 @@ command whose command-position word resolves to `git`, `gh`, `glab`, the forge l
 commands and, since #551, a deploy or cloud CLI (below); blocking network access in general by
 command pattern is not enforceable without also breaking dependency installs during verification,
 so #235 left it out of scope. The verifier subagent writes nothing
-durable: its mutation
+durable in the tree under review (a throwaway copy, if it makes one, goes under the run's scratch
+root — see "Scratch root" below): its mutation
 probe edits an already-tracked file inside the tree under review, runs the tests, restores it
 with `git restore <file>` (working tree only — never a commit, ref, or push), and re-checks
 `git status --porcelain` against its pre-probe output before returning; if the repo doesn't grant
@@ -1331,7 +1332,7 @@ release-at-close-or-abort placement is prompt-enforced, not mechanically checked
 
 **Run journal (#251).** The lock script also keeps a local, append-only audit trail of what each
 run did, so the record outlives the session. `acquire` creates `<git-common-dir>/trail-blazer/journal/<run-id>.jsonl`
-(next to `lock/`, `reclaim/` and Codex's `runs/`; every worktree of one checkout shares it) with
+(next to `lock/`, `reclaim/`, `scratch/` and Codex's `runs/`; every worktree of one checkout shares it) with
 one `acquire` record, and `release` / `release --force` append `release` / `release-force`. The
 orchestrating skills add `stage` records through `harness-lock.sh journal <run-id> stage=<s>
 issue=<n> outcome=<o> [retries=<k>] [deploy=<d>] [harness=<v>] [pr=<n>] [branch=<b>] [reason=<r>]`:
@@ -1378,3 +1379,61 @@ acquire/release placement; append atomicity assumes a local filesystem, and a wi
 symlink check and the append remains; a refused `acquire` (exit 3) and a Codex preamble stop leave no record
 (no journal file exists yet); run-stop records are written by the skills' prompts, so nothing in
 the script enforces that a stopping run writes one, or only one.
+
+**Scratch root (#742).** A run's throwaway copies of the repo (mutation probes, the
+orchestrator's own checks) go under one directory,
+`${TMPDIR:-/tmp}/tbf-scratch-<run-id>.<6 letters or digits>`, made and removed by
+`bin/harness-scratch.sh`. The run that holds the checkout's lock calls `start <run-id>` right
+after `acquire`, and passes the path to every implementer and verifier as a `Scratch root:` line;
+each copies only into a folder of its own under it and deletes nothing. `end <run-id>` removes the
+root, and the skills call it only on a **clean end** (the `issue-implementer` skill's "Scratch root"
+defines it: the run reached its final report, took no STOP or abort path, and no stage ended
+`died`, `incomplete` or with the retry ladder exhausted). A stopped, failed or dead run therefore
+keeps its root, to help find the cause. A later `start` in the same checkout removes a kept root
+once it is more than 3 days old (`SCRATCH_KEEP_DAYS`), age being the later of the root
+directory's mtime and the run journal file's, and prints one `removed … freed-kb=<n>` line. `start`
+and `end` exit 3 and change nothing unless the run holds the lock. `status` is read-only, and
+`check-harness.sh` reports it: the number of recorded roots and their total size, a WARN above
+10 GB (`SCRATCH_WARN_GB`) or when a size cannot be read.
+
+**What removal can touch.** Candidates come only from the records in
+`<git-common-dir>/trail-blazer/scratch/<run-id>`, never from searching the temp folder, so a folder
+without a record is not considered. Before anything is deleted the record and the root's own marker
+file, `.tbf-scratch-root`, must hold the same four lines (a header, `run-id=`, `path=` and
+`git-dir=`, the git common dir the root was made from); `git-dir=` must be this checkout's own
+common dir, so the records a copied checkout carries over do not reach the original's roots; the
+directory's name must carry that run id and six letters or digits; no registered git worktree of
+the checkout may be at or under it, and no other record of this checkout may name it or a path under
+it, so a root holding another of this checkout's recorded roots is kept, as it is while any other
+record file of this checkout cannot be read; neither it nor a parent may
+have become a symlink; and it must be owned by the current user. Anything else keeps the root and prints
+`kept run-id=<id> reason=<slug> path=<path>` (`bad-record`, `other-checkout`, `bad-name`,
+`worktree`, `nested`, `link`, `owner`, `marker`). Deletion runs from inside the checked directory
+with `find -xdev -delete`, which follows no link and crosses no mount; the root is then removed
+with `rmdir`. A removal that cannot finish keeps the marker and the record (`reason=undeletable`),
+and a later call completes it. A record is dropped without a removal only when its root is gone:
+the nearest folder above the path that still exists must be one that can be searched, so a root
+behind a folder that cannot be searched keeps its record. A start in a checkout whose common dir
+path holds a control character fails and makes nothing. Anyone who can write both the record and a
+marker can already delete as this user, and a forged pair still only reaches a directory with the
+exact name pattern.
+
+**Why a copy is not slimmed down.** The harness does not leave dependencies or build output out of
+a copy, or link them back to the checkout: a linked dependency folder lets a test write into the
+real checkout, workspace links inside it can resolve to the unmutated source (so a mutant could
+wrongly appear to survive), and whether build output is needed depends on the project. What keeps
+the volume down is that an agent copies only what its probe needs, once per dispatch.
+
+**Honest limits:** where agents put copies, and when `end` is called, are instructions in the skills
+and agent files — nothing mechanical checks either. Liveness is decided by the lock, so a run whose
+lock was cleared with `release --force` while it was still going is protected only by the 3-day
+rule. The operating system may clean the temp folder first; a root that lost its marker is then
+reported, not removed. A root that is gone has its record dropped and is not looked for again. A
+checkout that was moved or renamed no longer matches its own earlier records, so those roots are
+kept and reported; a person deletes each root and its record file
+`<git-common-dir>/trail-blazer/scratch/<run-id>`, and the reports go on until the record is gone. The `nested` check reads this checkout's records only,
+so another checkout's root made inside one of these (its `TMPDIR` pointing there) goes with it. A
+partial removal restarts the 3 days only when it deleted an entry directly under the root. The owner
+and mount checks have no fixture. A checkout that never runs again keeps its last kept roots, and
+copies made before this script existed carry no marker, so both are yours to delete. On Codex the
+script has not been run live. `dev/lock-tests.sh`'s `scratch-` cases pin the script.

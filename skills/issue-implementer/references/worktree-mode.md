@@ -88,6 +88,9 @@ from any worktree.
 
 ## Swarm procedure
 
+**Scratch root (#742):** every lane shares the run's one root, and each dispatch makes its own
+folder under it. Lane worktrees are not scratch copies: they stay siblings of the repo.
+
 a. **Stale worktrees are already swept.** The issue-implementer skill's step 0 pre-flight does
    it once per run, before any issue work and in both modes — nothing to repeat here. If a
    straggler survives it, step b's last bullet (below) routes back to that rule.

@@ -3804,6 +3804,116 @@
       "expect_fail": [
         "doctor-gl-not-on-github"
       ]
+    },
+    {
+      "name": "742-doctor-section-dropped",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "scratch-roots",
+      "edits": [
+        {
+          "from": "scratch_script=\"$script_dir/harness-scratch.sh\"",
+          "to": "scratch_script=\"$script_dir/no-such-script.sh\""
+        }
+      ],
+      "expect_fail": [
+        "scratch-roots-codex",
+        "scratch-roots-none",
+        "scratch-roots-over",
+        "scratch-roots-unknown",
+        "scratch-roots-within"
+      ]
+    },
+    {
+      "name": "742-doctor-warn-at-limit",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "scratch-roots",
+      "edits": [
+        {
+          "from": "-gt $((SCRATCH_WARN_GB * 1048576))",
+          "to": "-ge $((SCRATCH_WARN_GB * 1048576))"
+        }
+      ],
+      "expect_fail": [
+        "scratch-roots-within"
+      ]
+    },
+    {
+      "name": "742-doctor-limit-raised",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "scratch-roots",
+      "edits": [
+        {
+          "from": "SCRATCH_WARN_GB=10\n",
+          "to": "SCRATCH_WARN_GB=1000\n"
+        }
+      ],
+      "expect_fail": [
+        "scratch-roots-codex",
+        "scratch-roots-over"
+      ]
+    },
+    {
+      "name": "742-doctor-paths-dropped",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "scratch-roots",
+      "edits": [
+        {
+          "from": "scratch_paths=\"$scratch_paths${scratch_paths:+, }${scratch_line#* path=}\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-roots-over"
+      ]
+    },
+    {
+      "name": "742-doctor-unknown-ignored",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "scratch-roots",
+      "edits": [
+        {
+          "from": "elif [ \"$scratch_unknown\" -gt 0 ]; then",
+          "to": "elif false; then"
+        }
+      ],
+      "expect_fail": [
+        "scratch-roots-unknown"
+      ]
+    },
+    {
+      "name": "742-doctor-unreadable-pass",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "scratch-roots",
+      "edits": [
+        {
+          "from": "wrn \"scratch roots: size could not be read",
+          "to": "ok \"scratch roots: size could not be read"
+        }
+      ],
+      "expect_fail": [
+        "scratch-roots-missing"
+      ]
+    },
+    {
+      "name": "742-doctor-claude-only",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "scratch-roots",
+      "edits": [
+        {
+          "from": "if [ -x \"$scratch_script\" ] && scratch_out",
+          "to": "if [ \"$provider\" = claude ] && [ -x \"$scratch_script\" ] && scratch_out"
+        }
+      ],
+      "expect_fail": [
+        "scratch-roots-codex"
+      ]
     }
   ]
 }

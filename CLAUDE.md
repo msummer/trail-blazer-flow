@@ -138,7 +138,8 @@ finish in, a child that dies before reporting counting as a FAIL naming the case
 rows run in that pool like every other row. The suite runs in CI, but
 it is not part of `dev/selfcheck.sh` itself; run it by hand whenever `bin/check-harness.sh`,
 `bin/forge.sh`, `bin/forge-github.sh`, `bin/forge-gitlab.sh`, `bin/check-decision-record.sh`, `bin/governance-paths.sh`, `bin/reserve-paths.sh`,
-`bin/changelog-merge.sh`, `bin/codex-setup.sh`, or `bin/codex-scheduled-run.sh` changes.
+`bin/changelog-merge.sh`, `bin/codex-setup.sh`, `bin/codex-scheduled-run.sh`, or
+`bin/harness-scratch.sh` changes (the doctor's scratch-root cases run it).
 
 `dev/hook-tests.sh` is a separate negative-test harness for all five plugin-shipped `PreToolUse`
 hooks (`hooks/git-c-guard.sh`, `hooks/agent-boundary.sh`, `hooks/push-guard.sh`,
@@ -256,8 +257,12 @@ different-host holder, reclaiming a same-host holder whose pid is no longer aliv
 exits 0, that a worktree of the same checkout shares one lock, that the recorded pid follows the
 precedence `--owner-pid` > `TBF_OWNER_PID` > `${CLAUDE_PID:-$PPID}` (#408), and that `acquire`
 refuses outright, before creating anything, when the resolved owner's own command line names a
-Codex `app-server` daemon (#408). It runs in CI, but it is not part of
-`dev/selfcheck.sh` itself; run it by hand whenever `bin/harness-lock.sh` changes.
+Codex `app-server` daemon (#408). Its `scratch-` cases run `bin/harness-scratch.sh`, the per-run
+scratch root (#742), against the same kind of fixtures: the lock requirement, the marker and record,
+the checks that refuse a removal (a copied checkout and a root nested in another included; the owner
+check has no fixture), when a root counts as gone, the age rule, the sweep, `status`, and that a
+removal follows no link. It runs in CI, but it is not part of `dev/selfcheck.sh` itself; run it by
+hand whenever `bin/harness-lock.sh` or `bin/harness-scratch.sh` changes.
 
 `dev/stop-tests.sh` is a separate negative-test harness for `bin/harness-stop.sh`, the read-only
 maintainer stop switch checked before each stage and before each merge: it builds throwaway repos

@@ -22,6 +22,7 @@
       "Bash(harness-status.sh:*)",
       "Bash(reconcile-ledger.sh:*)",
       "Bash(harness-lock.sh:*)",
+      "Bash(harness-scratch.sh:*)",
       "Bash(harness-version.sh:*)",
       "Bash(harness-stop.sh:*)",
       "Bash(governance-paths.sh:*)",

@@ -246,3 +246,7 @@ bites: 1–3 lines, written as an instruction to a future agent.
   the few shapes that are certain and reject from the first line that is anything else (tag lines, inline or
   indented fences, an unclosed comment opener, any control character but a tab, NUL and lone CR included).
   Two rounds on #702 each found new layouts where a fenced example counted as the real section.
+- 2026-12-27: On macOS's case-insensitive disk, bash's built-in `pwd -P` keeps the letter case that was typed, so one
+  folder yields two path strings. A script that compares or stores physical paths must use `env pwd -P`, and an empty
+  result must fail safe at every site. Records kept inside the git common dir are also copied by `cp -R` of a checkout,
+  so they must name the common dir they were made from. Both found by the verifier on #742.

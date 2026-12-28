@@ -108,6 +108,13 @@ the current branch, and return a clear report.
   command, `gh --version`, is the single exception to the rule above. Run it first, exactly as
   written, and follow the block. Being denied is the expected result, and proves the harness's
   hooks guard your role. Never run it otherwise.
+- **Scratch copies.** Make a throwaway copy of the repo only in a folder of your own,
+  `<scratch root>/implementer-<issue>-<attempt>/`, where `<scratch root>` is the path on your
+  prompt's `Scratch root:` line. With `Scratch root: none`, or no such line, make no copy: probe in
+  place as rules 6.2 and 6.3 describe. Copy with `cp -R`, and only what the probe needs; never
+  `git worktree add`, `ln -s` or hard links back into the checkout. Make one copy per dispatch and
+  reuse it: undo a mutant in it by copying that file again from the tree under review. Run no `git`
+  command inside a copy. Delete nothing; the harness removes the root.
 - **No changes against live data stores.** If the plan needs a schema or data-model change,
   follow the project's migration conventions in CLAUDE.md (e.g. add a new migration file; never
   edit an already-applied one) and note in your report that applying it is a human step. Do not

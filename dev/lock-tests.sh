@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# lock-tests.sh — fixture-based negative-test harness for bin/harness-lock.sh (#232).
+# lock-tests.sh — fixture-based negative-test harness for bin/harness-lock.sh (#232) and
+# bin/harness-scratch.sh (#742; its own runner and helpers are under SCRATCH ROOTS below).
 #
 # Usage: bash dev/lock-tests.sh [name-filter] — same output contract as dev/cleanup-tests.sh and
 # dev/doctor-tests.sh: one PASS/FAIL line per case, a `== summary: N pass, M fail ==` footer,
@@ -65,6 +66,8 @@ tmpbase="$(mktemp -d)"
 tmpbase="$(cd "$tmpbase" && pwd -P)"
 cleanup() {
   if [ -n "$tmpbase" ] && [ -d "$tmpbase" ]; then
+    # A failed scratch case can leave a read-only folder behind.
+    find "$tmpbase" -type d -exec chmod u+rwx {} + 2>/dev/null
     rm -rf "$tmpbase"
   fi
 }
@@ -81,6 +84,9 @@ bash_bin="$(command -v bash)"
 real_mkdir="$(command -v mkdir)"
 real_rm="$(command -v rm)"
 real_sleep="$(command -v sleep)"
+real_find="$(command -v find)"
+real_git="$(command -v git)"
+real_pwd="$(type -P pwd)"
 
 pass=0; fail=0
 case_ok()  { echo "  PASS  $1 — $2"; pass=$((pass+1)); }
@@ -1498,6 +1504,1094 @@ case_journal_record_size() {
 }
 
 # ---------------------------------------------------------------------------------------------
+# SCRATCH ROOTS (#742) — bin/harness-scratch.sh. run_scratch sets the same
+# $lock_rc/$lock_stdout/$lock_stderr/$lock_out globals run_lock does, so the expect* helpers above
+# apply unchanged. Every run gets TMPDIR="<fixture>/tmp dir" (the space is deliberate) unless a
+# case sets $scratch_tmpdir; a case that needs a shimmed find/git/pwd/rmdir sets $scratch_shim to a
+# directory put first on PATH. Ages are set with `touch -t` in UTC, after the contents are written.
+# No fixture reaches the owner check or a mounted filesystem.
+RID_A="run-20260101T000000Z-111"
+RID_B="run-20260102T000000Z-222"
+RID_C="run-20260103T000000Z-333"
+scratch_shim=""
+scratch_tmpdir=""
+
+# mk_scratch NAME — mk_repo plus the fixture's own temp folder.
+mk_scratch() {
+  local dir
+  dir="$(mk_repo "$1")"
+  mkdir -p "$dir/tmp dir"
+  printf '%s' "$dir"
+}
+
+# hold_lock DIR RUNID — make RUNID the holder of the checkout's lock (only run-id is read).
+hold_lock() { write_lock "$1" "$2" OMIT OMIT OMIT OMIT OMIT; }
+
+run_scratch() {
+  local dir="$1"; shift
+  local orig; orig="$(pwd)"
+  cd "$dir" || { lock_rc=90; lock_out="cd $dir failed"; lock_stdout=""; lock_stderr=""; return; }
+  HOME="$dir/home" XDG_CONFIG_HOME="$dir/xdgcfg" TMPDIR="${scratch_tmpdir:-$dir/tmp dir}" \
+    PATH="${scratch_shim:+$scratch_shim:}$PATH" \
+    "$bash_bin" "$root/bin/harness-scratch.sh" "$@" > "$dir/.lock-out" 2> "$dir/.lock-err"
+  lock_rc=$?
+  cd "$orig" || true
+  lock_stdout="$(cat "$dir/.lock-out" 2>/dev/null)"
+  lock_stderr="$(cat "$dir/.lock-err" 2>/dev/null)"
+  lock_out="$(cat "$dir/.lock-out" "$dir/.lock-err" 2>/dev/null)"
+}
+
+# scratch_path — the path on the last stdout line of a `start`.
+scratch_path() { printf '%s\n' "$lock_stdout" | tail -1 | sed -n 's/^scratch=//p'; }
+
+# make_root DIR RUNID — give RUNID the lock and start it, leaving the root's path in $made.
+made=""
+make_root() {
+  hold_lock "$1" "$2"
+  run_scratch "$1" start "$2"
+  made="$(scratch_path)"
+  [ -n "$made" ] && [ -d "$made" ] || { __ok=0; __why="${__why}start $2 made no root: $lock_out\n"; }
+}
+
+record_of() { printf '%s/.git/trail-blazer/scratch/%s' "$1" "$2"; }
+# record_body RUNID PATH GITDIR — a record's (and a marker's) expected four lines.
+record_body() { printf 'trail-blazer-flow scratch root v1\nrun-id=%s\npath=%s\ngit-dir=%s\n' "$1" "$2" "$3"; }
+journal_of() { printf '%s/.git/trail-blazer/journal/%s.jsonl' "$1" "$2"; }
+
+stamp_hours_ago() {
+  TZ=UTC date -v-"$1"H +%Y%m%d%H%M 2>/dev/null || TZ=UTC date -d "$1 hours ago" +%Y%m%d%H%M
+}
+age_path() { TZ=UTC touch -t "$(stamp_hours_ago "$2")" "$1"; }
+# age_run DIR RUNID ROOT HOURS — the root and the run's journal both HOURS old.
+age_run() {
+  mkdir -p "$1/.git/trail-blazer/journal"
+  : >> "$(journal_of "$1" "$2")"
+  age_path "$(journal_of "$1" "$2")" "$4"
+  age_path "$3" "$4"
+}
+
+# tree_of PATH... — every name under each PATH, each regular file's checksum and each link's target.
+tree_of() {
+  local d l
+  for d in "$@"; do
+    find "$d" ! -name .lock-out ! -name .lock-err ! -path '*/.git/objects*' | sort
+    find "$d" -type f ! -name .lock-out ! -name .lock-err ! -path '*/.git/objects*' -exec cksum {} + | sort -k3
+    find "$d" -type l | sort | while IFS= read -r l; do readlink "$l"; done
+  done
+}
+
+expect_exists() { { [ -e "$1" ] || [ -L "$1" ]; } || { __ok=0; __why="${__why}should exist: $1\n"; }; }
+expect_gone() { { [ -n "$1" ] && [ ! -e "$1" ] && [ ! -L "$1" ]; } || { __ok=0; __why="${__why}should be gone: $1\n"; }; }
+expect_stdout_is() {
+  [ "$lock_stdout" = "$1" ] || { __ok=0; __why="${__why}stdout: expected '$1', got '$lock_stdout'\n"; }
+}
+expect_last_is() {
+  local last
+  last="$(printf '%s\n' "$lock_stdout" | tail -1)"
+  [ "$last" = "$1" ] || { __ok=0; __why="${__why}last stdout line: expected '$1', got '$last'\n"; }
+}
+expect_no_stderr() { [ -z "$lock_stderr" ] || { __ok=0; __why="${__why}stderr not empty: $lock_stderr\n"; }; }
+expect_unchanged() {
+  [ "$1" = "$2" ] || { __ok=0; __why="${__why}$3 changed the tree\n"; }
+}
+
+# refused_end DIR SLUG PATHSHOWN [TREE...] — `end` for RID_A exits 1, prints exactly the kept
+# line, and changes nothing under DIR or any TREE.
+refused_end() {
+  local dir="$1" slug="$2" shown="$3" before
+  shift 3
+  before="$(tree_of "$dir" "$@")"
+  run_scratch "$dir" end "$RID_A"
+  expect_rc 1
+  expect_stdout_is "kept run-id=$RID_A reason=$slug path=$shown"
+  expect_unchanged "$before" "$(tree_of "$dir" "$@")" "a refused removal ($slug)"
+}
+
+# mutant:742-start-name — the run id is left out of the root's name.
+# mutant:742-marker-not-written — the root is made without its marker.
+case_scratch_start() {
+  local dir r want
+  dir="$(mk_scratch scratch-start)"
+  make_root "$dir" "$RID_A"; r="$made"
+  expect_rc 0
+  expect_no_stderr
+  expect_last_is "scratch=$r"
+  case "$r" in
+    "$dir/tmp dir/tbf-scratch-$RID_A."??????) ;;
+    *) __ok=0; __why="${__why}unexpected root path: $r\n" ;;
+  esac
+  want="$(record_body "$RID_A" "$r" "$dir/.git")"
+  [ "$(cat "$r/.tbf-scratch-root" 2>/dev/null)" = "$want" ] || { __ok=0; __why="${__why}marker content wrong\n"; }
+  cmp -s "$r/.tbf-scratch-root" "$(record_of "$dir" "$RID_A")" || { __ok=0; __why="${__why}record differs from marker\n"; }
+}
+
+# mutant:742-reuse-skipped — a second start makes a second root.
+case_scratch_start_twice() {
+  local dir r
+  dir="$(mk_scratch scratch-twice)"
+  make_root "$dir" "$RID_A"; r="$made"
+  run_scratch "$dir" start "$RID_A"
+  expect_rc 0
+  expect_stdout_is "scratch=$r"
+  [ "$(find "$dir/tmp dir" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" = "1" ] ||
+    { __ok=0; __why="${__why}more than one root after two starts\n"; }
+}
+
+# mutant:742-reuse-unchecked — start hands back its recorded root without checking it.
+case_scratch_reuse_refused() {
+  local dir r before
+  dir="$(mk_scratch scratch-reuse-refused)"
+  make_root "$dir" "$RID_A"; r="$made"
+  rm "$r/.tbf-scratch-root"
+  before="$(tree_of "$dir")"
+  run_scratch "$dir" start "$RID_A"
+  expect_rc 1
+  expect_stdout_is "kept run-id=$RID_A reason=marker path=$r"
+  expect_unchanged "$before" "$(tree_of "$dir")" "a refused reuse"
+}
+
+# mutant:742-gone-own-reused — start does not notice that its own root is gone.
+# mutant:742-gone-sweep — the sweep does not drop the record of a root that is gone.
+# mutant:742-gone-end — end does not treat a path that no longer exists as no root.
+case_scratch_gone() {
+  local dir r
+  dir="$(mk_scratch scratch-gone)"
+  make_root "$dir" "$RID_B"; r="$made"
+  rm -r "$r"
+  make_root "$dir" "$RID_A"
+  expect_stdout_is "scratch=$made"
+  expect_gone "$(record_of "$dir" "$RID_B")"
+  r="$made"
+  rm -r "$r"
+  make_root "$dir" "$RID_A"
+  expect_rc 0
+  [ "$made" != "$r" ] || { __ok=0; __why="${__why}a gone root's path was handed out again\n"; }
+  rm -r "$made"
+  run_scratch "$dir" end "$RID_A"
+  expect_rc 0
+  expect_stdout_is "removed=none"
+  expect_gone "$(record_of "$dir" "$RID_A")"
+}
+
+# mutant:742-lock-start — start no longer requires the lock.
+# mutant:742-lock-end — end no longer requires the lock.
+case_scratch_lock_required() {
+  local dir sub state before
+  dir="$(mk_scratch scratch-lock)"
+  make_root "$dir" "$RID_A"
+  for state in free other; do
+    rm -rf "$(lockdir_of "$dir")"
+    [ "$state" = free ] || hold_lock "$dir" "$RID_B"
+    for sub in start end; do
+      before="$(tree_of "$dir")"
+      run_scratch "$dir" "$sub" "$RID_A"
+      expect_rc 3
+      expect_stdout_is ""
+      expect_err "not held by run $RID_A"
+      expect_unchanged "$before" "$(tree_of "$dir")" "$sub with a $state lock"
+    done
+  done
+}
+
+# mutant:742-no-chmod-retry — the second pass runs without granting rwx first.
+# mutant:742-chmod-skips-root — the rwx grant leaves out the root itself.
+# mutant:742-record-kept — a removed root's record stays.
+# mutant:742-leftover-unlisted — what is left is never listed, so the retry never runs.
+case_scratch_end() {
+  local dir r re
+  dir="$(mk_scratch scratch-end)"
+  make_root "$dir" "$RID_A"; r="$made"
+  mkdir -p "$r/a/b/c" "$r/ro/inner" "$r/a/.hidden"
+  printf 'x' > "$r/a/b/c/file"
+  printf 'x' > "$r/ro/inner/file"
+  printf 'x' > "$r/a/.tbf-scratch-root"
+  chmod a-w "$r/ro/inner" "$r/ro" "$r"
+  run_scratch "$dir" end "$RID_A"
+  expect_rc 0
+  expect_no_stderr
+  re="^removed run-id=$RID_A freed-kb=[0-9]+ path="
+  [[ "$lock_stdout" =~ $re ]] || { __ok=0; __why="${__why}removed line wrong: $lock_stdout\n"; }
+  case "$lock_stdout" in *" path=$r") ;; *) __ok=0; __why="${__why}removed line lacks the path\n" ;; esac
+  expect_gone "$r"
+  expect_gone "$(record_of "$dir" "$RID_A")"
+}
+
+# mutant:742-end-none-status — end with no root exits non-zero.
+case_scratch_end_none() {
+  local dir
+  dir="$(mk_scratch scratch-end-none)"
+  hold_lock "$dir" "$RID_A"
+  run_scratch "$dir" end "$RID_A"
+  expect_rc 0
+  expect_no_stderr
+  expect_stdout_is "removed=none"
+}
+
+# mutant:742-keep-days-short — the keep limit is two days.
+case_scratch_next_day() {
+  local dir r hours
+  for hours in 24 70; do
+    dir="$(mk_scratch "scratch-next-day-$hours")"
+    make_root "$dir" "$RID_A"; r="$made"
+    printf 'x' > "$r/file"
+    age_run "$dir" "$RID_A" "$r" "$hours"
+    make_root "$dir" "$RID_B"
+    expect_rc 0
+    expect_stdout_is "kept run-id=$RID_A reason=recent path=$r
+scratch=$made"
+    expect_exists "$r/file"
+  done
+}
+
+# mutant:742-keep-days-long — the keep limit is four days.
+# mutant:742-freed-zero — the removed line does not report the measured size.
+# mutant:742-freed-constant — the removed line reports a constant size.
+case_scratch_expired() {
+  local dir r hours line
+  for hours in 74 96; do
+    dir="$(mk_scratch "scratch-expired-$hours")"
+    make_root "$dir" "$RID_A"; r="$made"
+    head -c 65536 /dev/zero | tr '\0' 'x' > "$r/file"
+    age_run "$dir" "$RID_A" "$r" "$hours"
+    make_root "$dir" "$RID_B"
+    expect_rc 0
+    line="$(printf '%s\n' "$lock_stdout" | sed -n "s/^removed run-id=$RID_A freed-kb=\([0-9]*\) path=.*/\1/p")"
+    [ -n "$line" ] && [ "$line" -ge 64 ] || { __ok=0; __why="${__why}no removed line with freed-kb of 64 or more: $lock_stdout\n"; }
+    expect_out " path=$r"
+    expect_last_is "scratch=$made"
+    expect_gone "$r"
+    expect_gone "$(record_of "$dir" "$RID_A")"
+  done
+}
+
+# mutant:742-root-mtime-ignored — only the journal's mtime decides the age.
+case_scratch_root_recent() {
+  local dir r
+  dir="$(mk_scratch scratch-root-recent)"
+  make_root "$dir" "$RID_A"; r="$made"
+  age_run "$dir" "$RID_A" "$r" 96
+  age_path "$r" 1
+  make_root "$dir" "$RID_B"
+  expect_out "kept run-id=$RID_A reason=recent path=$r"
+  expect_exists "$r/.tbf-scratch-root"
+}
+
+# mutant:742-journal-mtime-ignored — only the root's mtime decides the age.
+case_scratch_journal_recent() {
+  local dir r
+  dir="$(mk_scratch scratch-journal-recent)"
+  make_root "$dir" "$RID_A"; r="$made"
+  age_run "$dir" "$RID_A" "$r" 96
+  age_path "$(journal_of "$dir" "$RID_A")" 1
+  make_root "$dir" "$RID_B"
+  expect_out "kept run-id=$RID_A reason=recent path=$r"
+  expect_exists "$r/.tbf-scratch-root"
+}
+
+# mutant:742-age-error-old — an age test that errors counts as old.
+case_scratch_age_unreadable() {
+  local dir r
+  dir="$(mk_scratch scratch-age-unreadable)"
+  make_root "$dir" "$RID_A"; r="$made"
+  age_run "$dir" "$RID_A" "$r" 96
+  mkdir -p "$dir/.shim"
+  {
+    printf '#!%s\n' "$bash_bin"
+    printf '%s\n' 'case " $* " in *" -mmin "*) exit 1 ;; esac'
+    printf 'exec "%s" "$@"\n' "$real_find"
+  } > "$dir/.shim/find"
+  chmod +x "$dir/.shim/find"
+  scratch_shim="$dir/.shim"
+  make_root "$dir" "$RID_B"
+  expect_out "kept run-id=$RID_A reason=recent path=$r"
+  expect_exists "$r/.tbf-scratch-root"
+}
+
+# mutant:742-sweeps-own — the sweep no longer skips the calling run's own root.
+case_scratch_own_old() {
+  local dir r
+  dir="$(mk_scratch scratch-own-old)"
+  make_root "$dir" "$RID_A"; r="$made"
+  printf 'x' > "$r/file"
+  age_run "$dir" "$RID_A" "$r" 96
+  run_scratch "$dir" start "$RID_A"
+  expect_rc 0
+  expect_stdout_is "scratch=$r"
+  expect_exists "$r/file"
+}
+
+# mutant:742-sweeps-temp-folder — the sweep also reaches roots it has no record of.
+case_scratch_other_checkout() {
+  local one two r
+  one="$(mk_scratch scratch-other-one)"
+  two="$(mk_scratch scratch-other-two)"
+  scratch_tmpdir="$one/tmp dir"
+  make_root "$two" "$RID_A"; r="$made"
+  age_run "$two" "$RID_A" "$r" 96
+  make_root "$one" "$RID_B"
+  expect_rc 0
+  expect_stdout_is "scratch=$made"
+  expect_exists "$r/.tbf-scratch-root"
+  expect_exists "$(record_of "$two" "$RID_A")"
+}
+
+# mutant:742-end-refusal-status — end exits 0 after refusing to remove.
+# mutant:742-marker-unchecked — the marker is not looked at before removal.
+case_scratch_marker_missing() {
+  local dir r
+  dir="$(mk_scratch scratch-marker-missing)"
+  make_root "$dir" "$RID_A"; r="$made"
+  printf 'x' > "$r/file"
+  rm "$r/.tbf-scratch-root"
+  refused_end "$dir" marker "$r"
+}
+
+# mutant:742-marker-content — the marker's content is not compared with the record.
+# mutant:742-marker-no-gitdir — a marker with no git-dir line is reported as other-checkout.
+case_scratch_marker_wrong() {
+  local dir r
+  dir="$(mk_scratch scratch-marker-wrong)"
+  make_root "$dir" "$RID_A"; r="$made"
+  printf 'x' > "$r/file"
+  printf 'something else\n' > "$r/.tbf-scratch-root"
+  refused_end "$dir" marker "$r"
+}
+
+# mutant:742-marker-link — a symlinked marker is followed.
+case_scratch_marker_link() {
+  local dir r
+  dir="$(mk_scratch scratch-marker-link)"
+  make_root "$dir" "$RID_A"; r="$made"
+  printf 'x' > "$r/file"
+  cp "$r/.tbf-scratch-root" "$dir/copy"
+  rm "$r/.tbf-scratch-root"
+  ln -s "$dir/copy" "$r/.tbf-scratch-root"
+  refused_end "$dir" marker "$r"
+}
+
+# mutant:742-link-unchecked — neither link test runs.
+case_scratch_root_link() {
+  local dir r
+  dir="$(mk_scratch scratch-root-link)"
+  make_root "$dir" "$RID_A"; r="$made"
+  printf 'x' > "$r/file"
+  mv "$r" "$dir/moved"
+  ln -s "$dir/moved" "$r"
+  refused_end "$dir" link "$r"
+}
+
+# mutant:742-parent-link — the physical path inside the root is not compared with the record.
+case_scratch_parent_link() {
+  local dir r
+  dir="$(mk_scratch scratch-parent-link)"
+  make_root "$dir" "$RID_A"; r="$made"
+  printf 'x' > "$r/file"
+  mv "$dir/tmp dir" "$dir/tmp real"
+  ln -s "$dir/tmp real" "$dir/tmp dir"
+  refused_end "$dir" link "$r"
+}
+
+# mutant:742-delete-follows-links — the removal empties what a link points at.
+# mutant:742-chmod-follows-links — the rwx grant walks through links.
+# mutant:742-chmod-non-dirs — the rwx grant reaches a link itself, and so the file it points at.
+case_scratch_link_inside() {
+  local dir r before mode
+  dir="$(mk_scratch scratch-link-inside)"
+  make_root "$dir" "$RID_A"; r="$made"
+  mkdir -p "$dir/outside/sub" "$r/a" "$r/ro"
+  printf 'keep' > "$dir/outside/file"
+  printf 'keep' > "$dir/outside/sub/file"
+  # A link in a read-only folder survives the first pass, so the rwx grant meets it.
+  ln -s "$dir/outside" "$r/ro/to-folder"
+  printf 'keep' > "$dir/outside-readonly"
+  chmod 440 "$dir/outside-readonly"
+  ln -s "$dir/outside-readonly" "$r/ro/to-readonly-file"
+  chmod a-w "$r/ro"
+  mode="$(ls -l "$dir/outside-readonly" | cut -c1-10)"
+  printf 'keep' > "$dir/outside-file"
+  ln -s "$dir/outside" "$r/a/to-folder"
+  ln -s "$dir/outside-file" "$r/to-file"
+  chmod a-w "$dir/outside/sub"
+  before="$(tree_of "$dir/outside" "$dir/outside-file"; ls -ld "$dir/outside/sub" | cut -c1-10)"
+  run_scratch "$dir" end "$RID_A"
+  expect_rc 0
+  expect_gone "$r"
+  expect_unchanged "$before" "$(tree_of "$dir/outside" "$dir/outside-file"; ls -ld "$dir/outside/sub" | cut -c1-10)" \
+    "removing a root that links out"
+  [ "$(ls -l "$dir/outside-readonly" | cut -c1-10)" = "$mode" ] ||
+    { __ok=0; __why="${__why}the mode of a file linked from a read-only folder changed\n"; }
+  chmod u+w "$dir/outside/sub"
+}
+
+# forge_root DIR RECORDEDPATH REALDIR — a record and a marker that agree with each other, naming
+# RECORDEDPATH for RID_A, with the marker in REALDIR.
+forge_root() {
+  mkdir -p "$1/.git/trail-blazer/scratch" "$3"
+  record_body "$RID_A" "$2" "$1/.git" > "$(record_of "$1" "$RID_A")"
+  cp "$(record_of "$1" "$RID_A")" "$3/.tbf-scratch-root"
+  printf 'x' > "$3/file"
+}
+
+# mutant:742-name-unchecked — any last path part is accepted.
+# mutant:742-suffix-charset — the six-character suffix may hold anything.
+# mutant:742-relative-path — a relative recorded path is accepted.
+case_scratch_name_mismatch() {
+  local dir name n=0
+  for name in "other-$RID_A.abcdef" "tbf-scratch-$RID_B.abcdef" "tbf-scratch-$RID_A.abcde" \
+    "tbf-scratch-$RID_A.abcdefg" "tbf-scratch-$RID_A.abc-ef"; do
+    n=$((n + 1))
+    dir="$(mk_scratch "scratch-name-$n")"
+    hold_lock "$dir" "$RID_A"
+    forge_root "$dir" "$dir/tmp dir/$name" "$dir/tmp dir/$name"
+    refused_end "$dir" bad-name "$dir/tmp dir/$name"
+  done
+  dir="$(mk_scratch scratch-name-relative)"
+  hold_lock "$dir" "$RID_A"
+  forge_root "$dir" "tmp dir/tbf-scratch-$RID_A.abcdef" "$dir/tmp dir/tbf-scratch-$RID_A.abcdef"
+  refused_end "$dir" bad-name "tmp dir/tbf-scratch-$RID_A.abcdef"
+}
+
+# mutant:742-record-not-exact — the record's other lines are not compared.
+# mutant:742-record-link — a symlinked record is followed.
+# mutant:742-record-dir-link — a symlinked record directory is followed.
+# mutant:742-record-control — a recorded path holding a control character is accepted.
+# mutant:742-gitdir-relative — a git-dir line that is not an absolute path is accepted as one.
+# mutant:742-gitdir-control — a git-dir line holding a control character is accepted as one.
+case_scratch_record_tampered() {
+  local dir r rec variant
+  for variant in extra-line wrong-run-id control-char gitdir-missing gitdir-relative gitdir-control link dir-link; do
+    dir="$(mk_scratch "scratch-record-$variant")"
+    make_root "$dir" "$RID_A"; r="$made"
+    printf 'x' > "$r/file"
+    rec="$(record_of "$dir" "$RID_A")"
+    case "$variant" in
+      extra-line)
+        printf 'extra=1\n' >> "$rec"; cp "$rec" "$r/.tbf-scratch-root" ;;
+      wrong-run-id)
+        record_body "$RID_B" "$r" "$dir/.git" > "$rec"
+        cp "$rec" "$r/.tbf-scratch-root" ;;
+      control-char)
+        record_body "$RID_A" "$r	" "$dir/.git" > "$rec"
+        cp "$rec" "$r/.tbf-scratch-root" ;;
+      gitdir-missing)
+        printf 'trail-blazer-flow scratch root v1\nrun-id=%s\npath=%s\n' "$RID_A" "$r" > "$rec"
+        cp "$rec" "$r/.tbf-scratch-root" ;;
+      gitdir-relative)
+        record_body "$RID_A" "$r" ".git" > "$rec"
+        cp "$rec" "$r/.tbf-scratch-root" ;;
+      gitdir-control)
+        record_body "$RID_A" "$r" "$dir/.git	" > "$rec"
+        cp "$rec" "$r/.tbf-scratch-root" ;;
+      link)
+        mv "$rec" "$dir/record-copy"; ln -s "$dir/record-copy" "$rec" ;;
+      dir-link)
+        mv "$dir/.git/trail-blazer/scratch" "$dir/records"
+        ln -s "$dir/records" "$dir/.git/trail-blazer/scratch" ;;
+    esac
+    refused_end "$dir" bad-record unknown
+  done
+}
+
+# mutant:742-scratchdir-link-start — start writes a record through a symlinked record directory.
+case_scratch_record_dir_link_start() {
+  local dir before
+  dir="$(mk_scratch scratch-recdir-start)"
+  hold_lock "$dir" "$RID_A"
+  mkdir -p "$dir/elsewhere"
+  ln -s "$dir/elsewhere" "$dir/.git/trail-blazer/scratch"
+  before="$(tree_of "$dir")"
+  run_scratch "$dir" start "$RID_A"
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "is a symlink"
+  expect_unchanged "$before" "$(tree_of "$dir")" "a start with a symlinked record directory"
+}
+
+# mutant:742-worktree-unchecked — the worktree check is skipped.
+# mutant:742-worktree-at-root — a worktree at the root itself is not seen.
+# mutant:742-worktree-raw — only the resolved path of a listed worktree is compared.
+# mutant:742-worktree-resolved — only the listed path of a worktree is compared.
+case_scratch_worktree_inside() {
+  local dir r variant
+  for variant in under at deleted linked; do
+    dir="$(mk_scratch "scratch-wt-$variant")"
+    make_root "$dir" "$RID_A"; r="$made"
+    case "$variant" in
+      under) git -C "$dir" worktree add -q "$r/sub/wt" -b "wt-$variant" ;;
+      at)
+        rm "$r/.tbf-scratch-root"
+        git -C "$dir" worktree add -q "$r" -b "wt-$variant"
+        cp "$(record_of "$dir" "$RID_A")" "$r/.tbf-scratch-root" ;;
+      deleted)
+        git -C "$dir" worktree add -q "$r/wt" -b "wt-$variant"
+        rm -r "$r/wt" ;;
+      linked)
+        git -C "$dir" worktree add -q "$dir/wt" -b "wt-$variant"
+        mv "$dir/wt" "$r/wt"
+        ln -s "$r/wt" "$dir/wt" ;;
+    esac
+    refused_end "$dir" worktree "$r"
+    if [ "$variant" = under ]; then
+      git -C "$dir" worktree remove "$r/sub/wt"
+      run_scratch "$dir" end "$RID_A"
+      expect_rc 0
+      expect_gone "$r"
+    fi
+  done
+}
+
+# mutant:742-worktree-list-error — a worktree listing that fails counts as empty.
+case_scratch_worktree_unlisted() {
+  local dir r
+  dir="$(mk_scratch scratch-wt-unlisted)"
+  make_root "$dir" "$RID_A"; r="$made"
+  printf 'x' > "$r/file"
+  mkdir -p "$dir/.shim"
+  {
+    printf '#!%s\n' "$bash_bin"
+    printf '%s\n' 'case "${1:-}" in worktree) exit 128 ;; esac'
+    printf 'exec "%s" "$@"\n' "$real_git"
+  } > "$dir/.shim/git"
+  chmod +x "$dir/.shim/git"
+  scratch_shim="$dir/.shim"
+  refused_end "$dir" worktree "$r"
+}
+
+# mk_find_shim DIR — a find whose -delete does nothing and exits 0, as macOS find does after a
+# failed delete; every other find call is the real one.
+mk_find_shim() {
+  mkdir -p "$1/.shim"
+  {
+    printf '#!%s\n' "$bash_bin"
+    printf '%s\n' 'case " $* " in *" -delete "*) exit 0 ;; esac'
+    printf 'exec "%s" "$@"\n' "$real_find"
+  } > "$1/.shim/find"
+  chmod +x "$1/.shim/find"
+}
+
+case_scratch_undeletable() {
+  local dir r rec
+  dir="$(mk_scratch scratch-undeletable)"
+  make_root "$dir" "$RID_A"; r="$made"
+  printf 'x' > "$r/file"
+  rec="$(record_of "$dir" "$RID_A")"
+  mk_find_shim "$dir"
+  scratch_shim="$dir/.shim"
+  run_scratch "$dir" end "$RID_A"
+  expect_rc 1
+  expect_stdout_is "kept run-id=$RID_A reason=undeletable path=$r"
+  expect_exists "$r/file"
+  cmp -s "$rec" "$r/.tbf-scratch-root" || { __ok=0; __why="${__why}marker or record not kept\n"; }
+  scratch_shim=""
+  run_scratch "$dir" end "$RID_A"
+  expect_rc 0
+  expect_gone "$r"
+  expect_gone "$rec"
+}
+
+# mutant:742-marker-not-restored — a failed rmdir leaves the root without its marker.
+case_scratch_rmdir_fails() {
+  local dir r rec
+  dir="$(mk_scratch scratch-rmdir-fails)"
+  make_root "$dir" "$RID_A"; r="$made"
+  rec="$(record_of "$dir" "$RID_A")"
+  mkdir -p "$dir/.shim"
+  printf '#!%s\nexit 1\n' "$bash_bin" > "$dir/.shim/rmdir"
+  chmod +x "$dir/.shim/rmdir"
+  scratch_shim="$dir/.shim"
+  run_scratch "$dir" end "$RID_A"
+  expect_rc 1
+  expect_stdout_is "kept run-id=$RID_A reason=undeletable path=$r"
+  cmp -s "$rec" "$r/.tbf-scratch-root" || { __ok=0; __why="${__why}marker or record not kept\n"; }
+  scratch_shim=""
+  run_scratch "$dir" end "$RID_A"
+  expect_rc 0
+  expect_gone "$r"
+}
+
+# mutant:742-sweep-status — a root the sweep keeps fails start.
+case_scratch_sweep_problem() {
+  local dir r1 r2 r3
+  dir="$(mk_scratch scratch-sweep-problem)"
+  make_root "$dir" "$RID_A"; r1="$made"
+  make_root "$dir" "$RID_C"; r2="$made"
+  rm "$r1/.tbf-scratch-root"
+  printf 'extra=1\n' >> "$(record_of "$dir" "$RID_C")"
+  age_run "$dir" "$RID_A" "$r1" 120
+  make_root "$dir" "$RID_B"; r3="$made"
+  expect_rc 0
+  expect_stdout_is "kept run-id=$RID_A reason=marker path=$r1
+kept run-id=$RID_C reason=bad-record path=unknown
+scratch=$r3"
+  expect_exists "$r1"
+  expect_exists "$r2/.tbf-scratch-root"
+}
+
+# mutant:742-private-gitdir — a linked worktree looks in its own git dir, not the common one.
+case_scratch_shared_worktree() {
+  local dir r
+  dir="$(mk_scratch scratch-shared)"
+  git -C "$dir" worktree add -q "$dir/linked" -b linked
+  hold_lock "$dir" "$RID_A"
+  mkdir -p "$dir/linked/home"
+  scratch_tmpdir="$dir/tmp dir"
+  run_scratch "$dir/linked" start "$RID_A"
+  expect_rc 0
+  r="$(scratch_path)"
+  expect_exists "$r/.tbf-scratch-root"
+  expect_exists "$(record_of "$dir" "$RID_A")"
+  run_scratch "$dir" end "$RID_A"
+  expect_rc 0
+  expect_gone "$r"
+}
+
+# mutant:742-status-measures-invalid — a root that fails a check is measured anyway.
+# mutant:742-status-total — the total leaves the sizes out.
+case_scratch_status() {
+  local dir r1 r2 r3 before size
+  dir="$(mk_scratch scratch-status)"
+  hold_lock "$dir" "$RID_A"
+  run_scratch "$dir" status
+  expect_rc 0
+  expect_stdout_is "roots=0 total-kb=0"
+  make_root "$dir" "$RID_A"; r1="$made"
+  make_root "$dir" "$RID_B"; r2="$made"
+  make_root "$dir" "$RID_C"; r3="$made"
+  head -c 65536 /dev/zero | tr '\0' 'x' > "$r1/file"
+  rm "$r2/.tbf-scratch-root"
+  rm -r "$r3"
+  rm -rf "$(lockdir_of "$dir")"
+  before="$(tree_of "$dir")"
+  run_scratch "$dir" status
+  expect_rc 0
+  expect_no_stderr
+  size="$(printf '%s\n' "$lock_stdout" | sed -n "s/^root run-id=$RID_A size-kb=\([0-9]*\) .*/\1/p")"
+  [ -n "$size" ] && [ "$size" -ge 64 ] || { __ok=0; __why="${__why}size of the good root: '$size'\n"; }
+  expect_stdout_is "root run-id=$RID_A size-kb=$size path=$r1
+root run-id=$RID_B size-kb=unknown path=$r2
+root run-id=$RID_C size-kb=0 path=$r3
+roots=3 total-kb=$size"
+  expect_unchanged "$before" "$(tree_of "$dir")" "status"
+}
+
+# mutant:742-usage-stdout — a usage error prints its usage on stdout.
+case_scratch_usage() {
+  local dir args
+  dir="$(mk_scratch scratch-usage)"
+  hold_lock "$dir" "$RID_A"
+  for args in "" "bogus" "start" "end" "start not-a-run-id" "end $RID_A extra" "status extra"; do
+    # Unquoted on purpose: each entry is a whole argument list.
+    run_scratch "$dir" $args
+    expect_rc 2
+    expect_stdout_is ""
+    expect_err "usage: harness-scratch.sh start <run-id>"
+  done
+  run_scratch "$dir" --help
+  expect_rc 0
+  expect_out "usage: harness-scratch.sh start <run-id>"
+  expect_no_stderr
+  mkdir -p "$tmpbase/scratch-nogit/home"
+  GIT_CEILING_DIRECTORIES="$tmpbase" run_scratch "$tmpbase/scratch-nogit" status
+  expect_rc 2
+  expect_err "not inside a git repository"
+}
+
+# mutant:742-control-path — a root whose path holds a control character is accepted.
+# mutant:742-write-failure-root — a start that cannot write its record leaves the root behind.
+case_scratch_bad_tmpdir() {
+  local dir tab_dir
+  dir="$(mk_scratch scratch-bad-tmpdir)"
+  hold_lock "$dir" "$RID_A"
+  scratch_tmpdir="$dir/no-such-folder"
+  run_scratch "$dir" start "$RID_A"
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "could not create the scratch root"
+  expect_gone "$(record_of "$dir" "$RID_A")"
+  tab_dir="$dir/tab	dir"
+  mkdir -p "$tab_dir"
+  scratch_tmpdir="$tab_dir"
+  run_scratch "$dir" start "$RID_A"
+  expect_rc 1
+  expect_stdout_is ""
+  expect_gone "$(record_of "$dir" "$RID_A")"
+  [ -z "$(find "$tab_dir" -mindepth 1)" ] || { __ok=0; __why="${__why}a root was left under the tab folder\n"; }
+  scratch_tmpdir=""
+  mkdir -p "$dir/.git/trail-blazer/scratch"
+  chmod a-w "$dir/.git/trail-blazer/scratch"
+  run_scratch "$dir" start "$RID_A"
+  chmod u+w "$dir/.git/trail-blazer/scratch"
+  expect_rc 1
+  expect_stdout_is ""
+  [ -z "$(find "$dir/tmp dir" -mindepth 1)" ] || { __ok=0; __why="${__why}a root was left after a failed write\n"; }
+}
+
+# copy_checkout DIR NAME — a `cp -Rp` copy of a fixture checkout, its records and lock included.
+copy_checkout() { cp -Rp "$1" "$tmpbase/$2" && printf '%s' "$tmpbase/$2"; }
+
+# mutant:742-other-checkout-unchecked — a record made under another git common dir is accepted.
+# mutant:742-other-checkout-gone — another checkout's record is dropped when its path is gone.
+case_scratch_copied_sweep() {
+  local dir copy r gone
+  dir="$(mk_scratch scratch-copied-sweep)"
+  make_root "$dir" "$RID_C"; gone="$made"
+  make_root "$dir" "$RID_A"; r="$made"
+  printf 'x' > "$r/file"
+  age_run "$dir" "$RID_A" "$r" 120
+  rm -r "$gone"
+  copy="$(copy_checkout "$dir" scratch-copied-sweep-copy)"
+  scratch_tmpdir="$dir/tmp dir"
+  make_root "$copy" "$RID_B"
+  expect_rc 0
+  expect_stdout_is "kept run-id=$RID_A reason=other-checkout path=$r
+kept run-id=$RID_C reason=other-checkout path=$gone
+scratch=$made"
+  expect_exists "$r/file"
+  expect_exists "$(record_of "$copy" "$RID_A")"
+  expect_exists "$(record_of "$copy" "$RID_C")"
+}
+
+case_scratch_copied_end() {
+  local dir copy r before state line
+  dir="$(mk_scratch scratch-copied-end)"
+  make_root "$dir" "$RID_A"; r="$made"
+  printf 'x' > "$r/file"
+  copy="$(copy_checkout "$dir" scratch-copied-end-copy)"
+  scratch_tmpdir="$dir/tmp dir"
+  line="kept run-id=$RID_A reason=other-checkout path=$r"
+  for state in there gone; do
+    [ "$state" = there ] || rm -r "$r"
+    before="$(tree_of "$dir" "$copy")"
+    run_scratch "$copy" end "$RID_A"
+    expect_rc 1
+    expect_stdout_is "$line"
+    run_scratch "$copy" start "$RID_A"
+    expect_rc 1
+    expect_stdout_is "$line"
+    run_scratch "$copy" status
+    expect_rc 0
+    expect_stdout_is "root run-id=$RID_A size-kb=unknown path=$r
+roots=1 total-kb=0"
+    expect_unchanged "$before" "$(tree_of "$dir" "$copy")" "a copied checkout ($state)"
+  done
+}
+
+# mutant:742-other-checkout-marker — a marker naming another git common dir is only `marker`.
+case_scratch_marker_other_checkout() {
+  local dir r
+  dir="$(mk_scratch scratch-marker-other)"
+  make_root "$dir" "$RID_A"; r="$made"
+  printf 'x' > "$r/file"
+  record_body "$RID_A" "$r" "$tmpbase/elsewhere/.git" > "$r/.tbf-scratch-root"
+  refused_end "$dir" other-checkout "$r"
+}
+
+# mutant:742-common-control — a root is made for a checkout whose path holds a control character.
+# The temp folder is outside that path, so only the common dir holds the character.
+case_scratch_gitdir_control() {
+  local dir before
+  dir="$(mk_scratch "scratch-tab	repo")"
+  hold_lock "$dir" "$RID_A"
+  scratch_tmpdir="$tmpbase/scratch-tab-repo-tmp"
+  mkdir -p "$scratch_tmpdir"
+  before="$(tree_of "$dir" "$scratch_tmpdir")"
+  run_scratch "$dir" start "$RID_A"
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "the git common dir's path holds a control character"
+  expect_unchanged "$before" "$(tree_of "$dir" "$scratch_tmpdir")" "a refused start"
+}
+
+# mutant:742-nested-unchecked — a root holding another recorded root is removed.
+# The caller's new root, made with TMPDIR inside its own expired one.
+case_scratch_nested_own() {
+  local dir r inner
+  dir="$(mk_scratch scratch-nested-own)"
+  make_root "$dir" "$RID_A"; r="$made"
+  mkdir "$r/sub"
+  age_run "$dir" "$RID_A" "$r" 120
+  scratch_tmpdir="$r/sub"
+  make_root "$dir" "$RID_B"; inner="$made"
+  expect_rc 0
+  expect_stdout_is "kept run-id=$RID_A reason=nested path=$r
+scratch=$inner"
+  expect_exists "$inner/.tbf-scratch-root"
+}
+
+# mutant:742-nested-under — only a record naming the root itself counts.
+# Another run's recent root inside an expired one: kept by the sweep, and by `end`.
+case_scratch_nested_other() {
+  local dir r inner
+  dir="$(mk_scratch scratch-nested-other)"
+  make_root "$dir" "$RID_A"; r="$made"
+  mkdir "$r/sub"
+  scratch_tmpdir="$r/sub"
+  make_root "$dir" "$RID_C"; inner="$made"
+  scratch_tmpdir=""
+  age_run "$dir" "$RID_A" "$r" 120
+  make_root "$dir" "$RID_B"
+  expect_rc 0
+  expect_stdout_is "kept run-id=$RID_A reason=nested path=$r
+kept run-id=$RID_C reason=recent path=$inner
+scratch=$made"
+  expect_exists "$inner/.tbf-scratch-root"
+  hold_lock "$dir" "$RID_A"
+  refused_end "$dir" nested "$r"
+}
+
+# mutant:742-nested-at — a record naming the root itself does not count.
+# mutant:742-nested-good-records-only — only records that read as one are compared.
+# mutant:742-nested-third-line — only a path on the third line is compared.
+case_scratch_nested_bad_record() {
+  local dir r variant
+  for variant in at under; do
+    dir="$(mk_scratch "scratch-nested-record-$variant")"
+    make_root "$dir" "$RID_A"; r="$made"
+    printf 'x' > "$r/file"
+    case "$variant" in
+      at) printf 'path=%s\n' "$r" > "$(record_of "$dir" "$RID_C")" ;;
+      under) printf 'junk\npath=%s/sub\n' "$r" > "$(record_of "$dir" "$RID_C")" ;;
+    esac
+    refused_end "$dir" nested "$r"
+  done
+}
+
+# mutant:742-nested-prefix — a sibling whose name only starts with the root's counts as inside it.
+case_scratch_nested_sibling() {
+  local dir r
+  dir="$(mk_scratch scratch-nested-sibling)"
+  make_root "$dir" "$RID_A"; r="$made"
+  record_body "$RID_C" "${r}x" "$dir/.git" > "$(record_of "$dir" "$RID_C")"
+  run_scratch "$dir" end "$RID_A"
+  expect_rc 0
+  expect_gone "$r"
+}
+
+# mutant:742-nested-special-file — a record that is no regular file is read.
+# The writer is released only by a reader, who is then handed a path inside the root.
+case_scratch_nested_fifo() {
+  local dir r fifo writer
+  dir="$(mk_scratch scratch-nested-fifo)"
+  make_root "$dir" "$RID_A"; r="$made"
+  fifo="$(record_of "$dir" "$RID_C")"
+  mkfifo "$fifo"
+  "$bash_bin" -c 'printf "path=%s/sub\n" "$1" > "$2"' _ "$r" "$fifo" &
+  writer=$!
+  run_scratch "$dir" end "$RID_A"
+  kill "$writer" 2>/dev/null
+  wait "$writer" 2>/dev/null
+  expect_rc 0
+  expect_gone "$r"
+}
+
+# mutant:742-gone-unsearchable — below a folder without search permission counts as gone.
+# mutant:742-gone-non-directory — below a file counts as gone.
+# mutant:742-gone-dangling — the walk passes over a dangling link.
+# The permission part needs a non-root user, like the suite's other permission fixtures.
+case_scratch_unreachable_end() {
+  local dir r rec state
+  dir="$(mk_scratch scratch-unreachable-end)"
+  make_root "$dir" "$RID_A"; r="$made"
+  printf 'x' > "$r/file"
+  rec="$(record_of "$dir" "$RID_A")"
+  for state in unsearchable file dangling; do
+    case "$state" in
+      unsearchable) chmod 000 "$dir/tmp dir" ;;
+      file)
+        mv "$dir/tmp dir" "$dir/tmp real"
+        printf 'x' > "$dir/tmp dir"
+        chmod 755 "$dir/tmp dir" ;;
+      dangling)
+        rm "$dir/tmp dir"
+        ln -s "$dir/nowhere" "$dir/tmp dir" ;;
+    esac
+    run_scratch "$dir" end "$RID_A"
+    expect_rc 1
+    expect_stdout_is "kept run-id=$RID_A reason=link path=$r"
+    run_scratch "$dir" status
+    expect_stdout_is "root run-id=$RID_A size-kb=unknown path=$r
+roots=1 total-kb=0"
+    expect_exists "$rec"
+    [ "$state" != unsearchable ] || chmod 755 "$dir/tmp dir"
+  done
+  expect_exists "$dir/tmp real/${r##*/}/file"
+}
+
+# mutant:742-sweep-unreachable-recent — the sweep ages a root it cannot reach and calls it recent.
+case_scratch_unreachable_sweep() {
+  local dir r
+  dir="$(mk_scratch scratch-unreachable-sweep)"
+  mkdir -p "$dir/old tmp"
+  scratch_tmpdir="$dir/old tmp"
+  make_root "$dir" "$RID_A"; r="$made"
+  printf 'x' > "$r/file"
+  scratch_tmpdir=""
+  chmod 000 "$dir/old tmp"
+  make_root "$dir" "$RID_B"
+  chmod 755 "$dir/old tmp"
+  expect_rc 0
+  expect_stdout_is "kept run-id=$RID_A reason=link path=$r
+scratch=$made"
+  expect_exists "$r/file"
+  expect_exists "$(record_of "$dir" "$RID_A")"
+}
+
+# mutant:742-gone-one-level — only the root's own parent is looked at.
+# A temp folder that was itself deleted still leaves its roots gone, for the sweep and for `end`.
+case_scratch_temp_gone() {
+  local dir
+  dir="$(mk_scratch scratch-temp-gone)"
+  scratch_tmpdir="$dir/old/tmp"
+  mkdir -p "$scratch_tmpdir"
+  make_root "$dir" "$RID_C"
+  make_root "$dir" "$RID_A"
+  rm -r "$dir/old"
+  run_scratch "$dir" end "$RID_A"
+  expect_rc 0
+  expect_stdout_is "removed=none"
+  expect_gone "$(record_of "$dir" "$RID_A")"
+  scratch_tmpdir=""
+  make_root "$dir" "$RID_B"
+  expect_rc 0
+  expect_stdout_is "scratch=$made"
+  expect_gone "$(record_of "$dir" "$RID_C")"
+}
+
+# mk_pwd_shim DIR PATTERN STATUS — a `pwd` that prints nothing and exits STATUS inside a directory
+# matching PATTERN, and is the real one everywhere else.
+mk_pwd_shim() {
+  mkdir -p "$1/.shim"
+  {
+    printf '#!%s\n' "$bash_bin"
+    printf 'case "$(pwd -P)" in %s) exit %s ;; esac\n' "$2" "$3"
+    printf 'exec "%s" "$@"\n' "$real_pwd"
+  } > "$1/.shim/pwd"
+  chmod +x "$1/.shim/pwd"
+}
+
+# mutant:742-pwd-builtin — every physical path comes from the shell built-in.
+# mutant:742-pwd-empty-accepted — a `pwd` that prints nothing counts as having answered.
+# mutant:742-pwd-worktree-failure — a listed worktree that cannot be resolved counts as elsewhere.
+# The system's `pwd` is the one asked, on any disk, and each place fails safe when it gives nothing.
+case_scratch_pwd_unusable() {
+  local dir r status sub before
+  for status in 1 0; do
+    dir="$(mk_scratch "scratch-pwd-$status")"
+    hold_lock "$dir" "$RID_A"
+
+    mk_pwd_shim "$dir" '*/.git' "$status"
+    scratch_shim="$dir/.shim"
+    before="$(tree_of "$dir")"
+    for sub in "start $RID_A" status; do
+      # Unquoted on purpose: each entry is a whole argument list.
+      run_scratch "$dir" $sub
+      expect_rc 2
+      expect_stdout_is ""
+      expect_err "could not resolve the git common dir"
+    done
+    expect_unchanged "$before" "$(tree_of "$dir")" "no common dir path"
+
+    mk_pwd_shim "$dir" '*/tbf-scratch-*' "$status"
+    run_scratch "$dir" start "$RID_A"
+    expect_rc 1
+    expect_stdout_is ""
+    expect_err "unusable temp folder path"
+    expect_gone "$(record_of "$dir" "$RID_A")"
+    [ -z "$(find "$dir/tmp dir" -mindepth 1)" ] || { __ok=0; __why="${__why}a root with no path was left\n"; }
+
+    scratch_shim=""
+    make_root "$dir" "$RID_A"; r="$made"
+    scratch_shim="$dir/.shim"
+    refused_end "$dir" link "$r"
+
+    git -C "$dir" worktree add -q "$dir/linked" -b linked
+    mk_pwd_shim "$dir" '*/linked' "$status"
+    refused_end "$dir" worktree "$r"
+    scratch_shim=""
+    run_scratch "$dir" end "$RID_A"
+    expect_rc 0
+    expect_gone "$r"
+  done
+}
+
+# other_case PATH — PATH with its last part upper-cased if that names the same folder, which it
+# does only on a case-insensitive disk; else nothing.
+other_case() {
+  local up
+  up="${1%/*}/$(printf '%s' "${1##*/}" | tr 'abcdefghijklmnopqrstuvwxyz' 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')"
+  [ "$up" -ef "$1" ] && printf '%s' "$up"
+}
+
+# mutant:742-pwd-builtin-common — the common dir's path comes from the shell built-in.
+# The checkout entered in another letter case. On a case-sensitive disk there is no such path and
+# the case does nothing; scratch-pwd-unusable kills the built-in mutants on any disk.
+case_scratch_letter_case() {
+  local dir up r
+  dir="$(mk_scratch scratch-letter-case)"
+  up="$(other_case "$dir")"
+  [ -n "$up" ] || { __note="no-op: this disk is case-sensitive"; return 0; }
+  make_root "$dir" "$RID_A"; r="$made"
+  run_scratch "$up" start "$RID_A"
+  expect_rc 0
+  expect_stdout_is "scratch=$r"
+  age_run "$dir" "$RID_A" "$r" 120
+  make_root "$up" "$RID_B"
+  expect_out "removed run-id=$RID_A "
+  expect_gone "$r"
+  run_scratch "$up" status
+  expect_rc 0
+  expect_out "root run-id=$RID_B size-kb="
+  expect_absent "size-kb=unknown"
+  run_scratch "$up" end "$RID_B"
+  expect_rc 0
+  expect_gone "$made"
+}
+
+# mutant:742-pwd-builtin-root — a new root's path comes from the shell built-in.
+# TMPDIR in another letter case, inside the caller's own expired root; a no-op like the case above.
+case_scratch_letter_case_nested() {
+  local dir up r inner
+  dir="$(mk_scratch scratch-letter-case-nested)"
+  up="$(other_case "$dir/tmp dir")"
+  [ -n "$up" ] || { __note="no-op: this disk is case-sensitive"; return 0; }
+  make_root "$dir" "$RID_A"; r="$made"
+  mkdir "$r/sub"
+  age_run "$dir" "$RID_A" "$r" 120
+  scratch_tmpdir="$up/${r##*/}/sub"
+  make_root "$dir" "$RID_B"; inner="$made"
+  expect_rc 0
+  expect_stdout_is "kept run-id=$RID_A reason=nested path=$r
+scratch=$inner"
+  expect_exists "$inner/.tbf-scratch-root"
+}
+
+# mutant:742-nested-unreadable — a record that cannot be read does not keep the root.
+# Needs a non-root user, like the suite's other permission fixtures.
+case_scratch_nested_unreadable() {
+  local dir r inner rec
+  dir="$(mk_scratch scratch-nested-unreadable)"
+  make_root "$dir" "$RID_A"; r="$made"
+  mkdir "$r/sub"
+  scratch_tmpdir="$r/sub"
+  make_root "$dir" "$RID_C"; inner="$made"
+  scratch_tmpdir=""
+  rec="$(record_of "$dir" "$RID_C")"
+  age_run "$dir" "$RID_A" "$r" 120
+  chmod 000 "$rec"
+  make_root "$dir" "$RID_B"
+  expect_rc 0
+  expect_stdout_is "kept run-id=$RID_A reason=nested path=$r
+kept run-id=$RID_C reason=bad-record path=unknown
+scratch=$made"
+  hold_lock "$dir" "$RID_A"
+  run_scratch "$dir" end "$RID_A"
+  chmod 644 "$rec"
+  expect_rc 1
+  expect_stdout_is "kept run-id=$RID_A reason=nested path=$r"
+  expect_exists "$inner/.tbf-scratch-root"
+}
+
+# ---------------------------------------------------------------------------------------------
 # name|fn|desc
 cases=(
   "acquire-fresh|case_acquire_fresh|control: rc 0, run-id= last line, all six files written, pid == fixture's CLAUDE_PID"
@@ -1545,6 +2639,54 @@ cases=(
   "journal-prune|case_journal_prune|#251: acquire prunes to JOURNAL_KEEP shaped files, never the current one, never non-matching names"
   "journal-worktree-shared|case_journal_worktree_shared|#251: acquire and journal from a linked worktree write under the main checkout's common dir"
   "journal-record-size|case_journal_record_size|#251: a maximum-length stage record is one line under 1024 bytes and parses"
+  "scratch-start|case_scratch_start|#742: start makes a marked root named after the run; scratch= is the last stdout line, record equals marker"
+  "scratch-start-twice|case_scratch_start_twice|#742: a second start prints the same path and makes no second root"
+  "scratch-reuse-refused|case_scratch_reuse_refused|#742: start refuses (rc 1) to reuse a recorded root that fails a check"
+  "scratch-gone|case_scratch_gone|#742: a root that no longer exists has its record dropped by sweep and end, and replaced by start"
+  "scratch-lock-required|case_scratch_lock_required|#742: start and end with a free lock or another run's lock: rc 3, nothing changed"
+  "scratch-end|case_scratch_end|#742: end removes a nested tree with read-only folders, the root and the record"
+  "scratch-end-none|case_scratch_end_none|#742: end with no root prints removed=none, rc 0"
+  "scratch-next-day|case_scratch_next_day|#742: another run's root changed within three days is kept with reason=recent"
+  "scratch-expired|case_scratch_expired|#742: another run's root older than three days is removed, naming the freed space"
+  "scratch-root-recent|case_scratch_root_recent|#742: an old journal but a recent root mtime keeps the root"
+  "scratch-journal-recent|case_scratch_journal_recent|#742: an old root but a recent journal mtime keeps the root"
+  "scratch-age-unreadable|case_scratch_age_unreadable|#742: an age test that errors counts as recent"
+  "scratch-own-old|case_scratch_own_old|#742: the calling run's own old root is never swept"
+  "scratch-other-checkout|case_scratch_other_checkout|#742: another checkout's root in the same temp folder is untouched"
+  "scratch-marker-missing|case_scratch_marker_missing|#742: no marker: kept, reason=marker"
+  "scratch-marker-wrong|case_scratch_marker_wrong|#742: marker content differs from the record: kept, reason=marker"
+  "scratch-marker-link|case_scratch_marker_link|#742: symlinked marker with matching content: kept, reason=marker"
+  "scratch-root-link|case_scratch_root_link|#742: root replaced by a symlink to it: kept, reason=link"
+  "scratch-parent-link|case_scratch_parent_link|#742: parent of the root replaced by a symlink: kept, reason=link"
+  "scratch-link-inside|case_scratch_link_inside|#742: links inside the root are unlinked, their targets unchanged"
+  "scratch-name-mismatch|case_scratch_name_mismatch|#742: record and marker agree on a wrong or relative path: kept, reason=bad-name"
+  "scratch-record-tampered|case_scratch_record_tampered|#742: altered record, symlinked record or record directory: kept, reason=bad-record"
+  "scratch-record-dir-link-start|case_scratch_record_dir_link_start|#742: start refuses a symlinked record directory and creates nothing"
+  "scratch-worktree-inside|case_scratch_worktree_inside|#742: a registered worktree under, at or linking into the root keeps it"
+  "scratch-worktree-unlisted|case_scratch_worktree_unlisted|#742: a failing worktree listing keeps the root"
+  "scratch-undeletable|case_scratch_undeletable|#742: a deletion that does nothing keeps marker and record; the next call finishes"
+  "scratch-rmdir-fails|case_scratch_rmdir_fails|#742: a failing rmdir puts the marker back; the next call finishes"
+  "scratch-sweep-problem|case_scratch_sweep_problem|#742: roots the sweep cannot remove leave start's rc and last line unchanged"
+  "scratch-shared-worktree|case_scratch_shared_worktree|#742: start from a linked worktree, end from the main checkout"
+  "scratch-status|case_scratch_status|#742: status lists each record with its size and a total, and changes nothing"
+  "scratch-usage|case_scratch_usage|#742: usage errors rc 2 with usage on stderr only; outside a repo rc 2"
+  "scratch-bad-tmpdir|case_scratch_bad_tmpdir|#742: a start that cannot create or record its root exits 1 and leaves nothing"
+  "scratch-copied-sweep|case_scratch_copied_sweep|#742: a copied checkout's sweep keeps the original's roots and records, reason=other-checkout"
+  "scratch-copied-end|case_scratch_copied_end|#742: end, a reusing start and status in a copied checkout leave the original's root alone"
+  "scratch-marker-other-checkout|case_scratch_marker_other_checkout|#742: a marker naming another git common dir: kept, reason=other-checkout"
+  "scratch-gitdir-control|case_scratch_gitdir_control|#742: start refuses a git common dir path holding a control character and creates nothing"
+  "scratch-nested-own|case_scratch_nested_own|#742: the caller's new root inside an expired one keeps both, reason=nested"
+  "scratch-nested-other|case_scratch_nested_other|#742: another run's recent root inside an expired one keeps both, for the sweep and end"
+  "scratch-nested-bad-record|case_scratch_nested_bad_record|#742: an unreadable record naming the root or a path under it still keeps the root"
+  "scratch-nested-sibling|case_scratch_nested_sibling|#742: a record naming a path that only shares the root's prefix does not keep it"
+  "scratch-nested-fifo|case_scratch_nested_fifo|#742: a FIFO among the records is not read by the nesting check"
+  "scratch-unreachable-end|case_scratch_unreachable_end|#742: a root under an unsearchable, replaced or dangling parent keeps its record, reason=link"
+  "scratch-unreachable-sweep|case_scratch_unreachable_sweep|#742: the sweep keeps a root it cannot reach, reason=link"
+  "scratch-temp-gone|case_scratch_temp_gone|#742: a root whose temp folder was deleted counts as gone"
+  "scratch-pwd-unusable|case_scratch_pwd_unusable|#742: paths come from the system pwd; one that fails or prints nothing creates and removes nothing"
+  "scratch-letter-case|case_scratch_letter_case|#742: a checkout entered in another letter case reuses, sweeps, measures and ends its own roots"
+  "scratch-letter-case-nested|case_scratch_letter_case_nested|#742: TMPDIR in another letter case inside an expired root keeps both, reason=nested"
+  "scratch-nested-unreadable|case_scratch_nested_unreadable|#742: another record that cannot be read keeps the root, reason=nested"
 )
 
 matched=0
@@ -1558,9 +2700,11 @@ for row in "${cases[@]}"; do
   rest="${row#*|}"
   fn="${rest%%|*}"
   desc="${rest#*|}"
-  __ok=1; __why=""
+  __ok=1; __why=""; __note=""
   lock_tbf_owner=""
   lock_session_id=""
+  scratch_shim=""
+  scratch_tmpdir=""
   # mutant:383-fn-lock — renames a cases=() row's target function in a scratch copy of this
   #   suite; this declare -F guard must report that row FAIL naming the missing function, instead
   #   of a silent PASS the row would otherwise get by falling through with $__ok unchanged.
@@ -1570,7 +2714,7 @@ for row in "${cases[@]}"; do
     __ok=0; __why="${__why}case function '$fn' is not defined (deleted or renamed?) — this row never ran\n"
   fi
   if [ "$__ok" -eq 1 ]; then
-    case_ok "$name" "$desc"
+    case_ok "$name" "$desc${__note:+ ($__note)}"
   else
     case_bad "$name" "$desc"
     printf '%b' "$__why" | sed 's/^/    /'

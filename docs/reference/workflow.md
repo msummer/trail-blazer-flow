@@ -306,6 +306,10 @@ field (#233) — the installed plugin revision that produced it, from `harness-v
 run also leaves a local per-stage audit trail, the run journal (#251) — see `safety-model.md`'s
 "Run journal".
 
+The throwaway copies a run's agents make go under one scratch root per run (#742), which a clean
+end removes; a stopped or failed run's root is kept and removed by a later run of the same checkout once it is more than
+3 days old. See `safety-model.md`'s "Scratch root".
+
 ## After the human merges
 
 Nothing is required: every planner/implementer/cycle run starts with

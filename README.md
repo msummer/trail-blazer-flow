@@ -897,7 +897,11 @@ each missing `forge.sh` entry and prints the forge backend and what chose it.
 
 **v3.10.0 → v3.11.0**: nothing to re-copy.
 
-**v3.11.0 → v4.0.0**: nothing to re-copy. On Codex, re-run `bin/codex-setup.sh`.
+**v3.11.0 → v4.0.0** — re-copy the permissions block from `templates/repo-settings.json`, or add
+`"Bash(harness-scratch.sh:*)"` to `permissions.allow` (#742); if the script's call is denied, a
+run makes no scratch root and its agents make no copies. On Codex, re-run `bin/codex-setup.sh`. Copies of the repo that
+earlier versions left in the system temp folder carry no marker and are not removed, so delete
+those by hand.
 
 </details>
 
@@ -921,6 +925,7 @@ entirely, see [docs/reference/codex.md](docs/reference/codex.md#removing-the-cod
 | A run aborts because the lock is held | Another session holds the checkout's lock. `harness-lock.sh status` shows who holds it. If that session is gone, run `harness-lock.sh release --force` |
 | A headless run exited early, leaving the lock held or an issue labelled `building` | The CLI stopped background work after its wait ceiling and exited. Set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` (see step 5 of "Turn it on, step by step"). The next run reclaims a dead holder's lock and resumes the branch; if your scheduler refuses a held lock, confirm the holder is dead with `harness-lock.sh status`, then run `harness-lock.sh release --force` |
 | You need to know what a past or unattended run did | Each run appends identifiers-only JSONL records under `.git/trail-blazer/journal/`. See the "Run journal" paragraph in `docs/reference/safety-model.md` for the format and a `jq` one-liner |
+| The system temp folder keeps filling up | A clean run removes its own scratch root; a stopped or failed run's root (`tbf-scratch-run-…`) is kept, and a later run in the same checkout removes it once it is more than 3 days old. `harness-scratch.sh status` lists this checkout's roots and their sizes. Folders left by earlier versions have no marker and are yours to delete |
 | A run stops with a red baseline | Your default branch is failing its own verification commands. Fix `main` first, because the harness won't build on a broken base |
 | The cycle never merges anything | Run `check-harness.sh`. The usual causes are `merge autonomy: half-activated` (a merge deny is still in place), no CI on the repo, or a PR that touches governance files |
 | A run stops on post-merge CI | A declared workflow's push run on the default branch is red, still running or unreadable. Fix or revert on the default branch; the next run checks the tip again before it merges anything |

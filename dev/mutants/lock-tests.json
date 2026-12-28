@@ -406,6 +406,1351 @@
       "expect_fail": [
         "journal-run-stop-rejects"
       ]
+    },
+    {
+      "name": "742-start-name",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "tbf-scratch-$id.XXXXXX\" 2>/dev/null",
+          "to": "tbf-scratch-.XXXXXX\" 2>/dev/null"
+        }
+      ],
+      "expect_fail": [
+        "scratch-age-unreadable",
+        "scratch-end",
+        "scratch-expired",
+        "scratch-gone",
+        "scratch-journal-recent",
+        "scratch-letter-case",
+        "scratch-letter-case-nested",
+        "scratch-link-inside",
+        "scratch-marker-link",
+        "scratch-marker-missing",
+        "scratch-marker-other-checkout",
+        "scratch-marker-wrong",
+        "scratch-nested-bad-record",
+        "scratch-nested-fifo",
+        "scratch-nested-other",
+        "scratch-nested-own",
+        "scratch-nested-sibling",
+        "scratch-nested-unreadable",
+        "scratch-next-day",
+        "scratch-own-old",
+        "scratch-parent-link",
+        "scratch-pwd-unusable",
+        "scratch-reuse-refused",
+        "scratch-rmdir-fails",
+        "scratch-root-link",
+        "scratch-root-recent",
+        "scratch-shared-worktree",
+        "scratch-start",
+        "scratch-start-twice",
+        "scratch-status",
+        "scratch-sweep-problem",
+        "scratch-temp-gone",
+        "scratch-undeletable",
+        "scratch-unreachable-end",
+        "scratch-unreachable-sweep",
+        "scratch-worktree-inside",
+        "scratch-worktree-unlisted"
+      ]
+    },
+    {
+      "name": "742-marker-not-written",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "! { record_text \"$id\" \"$phys\" \"$common_abs\" > \"$root/$MARKER\" &&\n      ",
+          "to": "! { "
+        }
+      ],
+      "expect_fail": [
+        "scratch-age-unreadable",
+        "scratch-end",
+        "scratch-expired",
+        "scratch-journal-recent",
+        "scratch-letter-case",
+        "scratch-letter-case-nested",
+        "scratch-link-inside",
+        "scratch-nested-fifo",
+        "scratch-nested-other",
+        "scratch-nested-own",
+        "scratch-nested-sibling",
+        "scratch-nested-unreadable",
+        "scratch-other-checkout",
+        "scratch-own-old",
+        "scratch-pwd-unusable",
+        "scratch-rmdir-fails",
+        "scratch-root-recent",
+        "scratch-shared-worktree",
+        "scratch-start",
+        "scratch-start-twice",
+        "scratch-status",
+        "scratch-sweep-problem",
+        "scratch-undeletable",
+        "scratch-worktree-inside"
+      ]
+    },
+    {
+      "name": "742-reuse-skipped",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "if [ -e \"$scratchdir/$id\" ] || [ -L \"$scratchdir/$id\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "scratch-copied-end",
+        "scratch-letter-case",
+        "scratch-own-old",
+        "scratch-reuse-refused",
+        "scratch-start-twice"
+      ]
+    },
+    {
+      "name": "742-reuse-unchecked",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "check_root \"$id\" || exit 1",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-copied-end",
+        "scratch-reuse-refused"
+      ]
+    },
+    {
+      "name": "742-gone-own-reused",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "    if root_gone \"$id\"; then\n      rm -f",
+          "to": "    if false; then\n      rm -f"
+        }
+      ],
+      "expect_fail": [
+        "scratch-gone"
+      ]
+    },
+    {
+      "name": "742-gone-sweep",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "if root_gone \"$1\"; then\n    rm -f",
+          "to": "if false; then\n    rm -f"
+        }
+      ],
+      "expect_fail": [
+        "scratch-gone",
+        "scratch-temp-gone"
+      ]
+    },
+    {
+      "name": "742-gone-end",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "  if root_gone \"$id\"; then\n    rm -f \"$scratchdir/$id\"\n    echo",
+          "to": "  if false; then\n    rm -f \"$scratchdir/$id\"\n    echo"
+        }
+      ],
+      "expect_fail": [
+        "scratch-gone",
+        "scratch-temp-gone"
+      ]
+    },
+    {
+      "name": "742-lock-start",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "  require_lock \"$id\"\n  if [ -e",
+          "to": "  if [ -e"
+        }
+      ],
+      "expect_fail": [
+        "scratch-lock-required"
+      ]
+    },
+    {
+      "name": "742-lock-end",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "  require_lock \"$id\"\n  if [ ! -e",
+          "to": "  if [ ! -e"
+        }
+      ],
+      "expect_fail": [
+        "scratch-lock-required"
+      ]
+    },
+    {
+      "name": "742-no-chmod-retry",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "find . -xdev -type d -exec chmod u+rwx {} + 2>/dev/null",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-end",
+        "scratch-link-inside"
+      ]
+    },
+    {
+      "name": "742-chmod-skips-root",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "find . -xdev -type d -exec",
+          "to": "find . -xdev -mindepth 1 -type d -exec"
+        }
+      ],
+      "expect_fail": [
+        "scratch-end"
+      ]
+    },
+    {
+      "name": "742-chmod-follows-links",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "find . -xdev -type d -exec",
+          "to": "find -L . -xdev -type d -exec"
+        }
+      ],
+      "expect_fail": [
+        "scratch-link-inside"
+      ]
+    },
+    {
+      "name": "742-record-kept",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "rm -f \"$scratchdir/$id\"\n  printf 'removed",
+          "to": "printf 'removed"
+        }
+      ],
+      "expect_fail": [
+        "scratch-end",
+        "scratch-expired",
+        "scratch-undeletable"
+      ]
+    },
+    {
+      "name": "742-leftover-unlisted",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ -n \"$out\" ]\n}\n\ndelete_contents",
+          "to": "false\n}\n\ndelete_contents"
+        }
+      ],
+      "expect_fail": [
+        "scratch-end",
+        "scratch-link-inside"
+      ]
+    },
+    {
+      "name": "742-keep-days-short",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "SCRATCH_KEEP_DAYS=3",
+          "to": "SCRATCH_KEEP_DAYS=2"
+        }
+      ],
+      "expect_fail": [
+        "scratch-next-day"
+      ]
+    },
+    {
+      "name": "742-keep-days-long",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "SCRATCH_KEEP_DAYS=3",
+          "to": "SCRATCH_KEEP_DAYS=4"
+        }
+      ],
+      "expect_fail": [
+        "scratch-expired"
+      ]
+    },
+    {
+      "name": "742-freed-zero",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "\"${kb:-unknown}\" \"$p\"",
+          "to": "0 \"$p\""
+        }
+      ],
+      "expect_fail": [
+        "scratch-expired"
+      ]
+    },
+    {
+      "name": "742-root-mtime-ignored",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "changed_recently \"$2\" && return 0",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-copied-sweep",
+        "scratch-nested-other",
+        "scratch-root-recent",
+        "scratch-status",
+        "scratch-sweep-problem"
+      ]
+    },
+    {
+      "name": "742-journal-mtime-ignored",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ -e \"$journal\" ] && changed_recently \"$journal\"",
+          "to": "false"
+        }
+      ],
+      "expect_fail": [
+        "scratch-journal-recent"
+      ]
+    },
+    {
+      "name": "742-age-error-old",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "1440))\" 2>/dev/null)\" || return 0",
+          "to": "1440))\" 2>/dev/null)\" || return 1"
+        }
+      ],
+      "expect_fail": [
+        "scratch-age-unreadable"
+      ]
+    },
+    {
+      "name": "742-sweeps-own",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ \"$other\" = \"$id\" ] && continue",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-copied-sweep",
+        "scratch-gone",
+        "scratch-letter-case",
+        "scratch-letter-case-nested",
+        "scratch-nested-other",
+        "scratch-nested-own",
+        "scratch-nested-unreadable",
+        "scratch-next-day",
+        "scratch-other-checkout",
+        "scratch-own-old",
+        "scratch-start-twice",
+        "scratch-sweep-problem",
+        "scratch-temp-gone",
+        "scratch-unreachable-sweep"
+      ]
+    },
+    {
+      "name": "742-marker-content",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "cmp -s \"$scratchdir/$id\" \"./$MARKER\" || return 1",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-marker-other-checkout",
+        "scratch-marker-wrong"
+      ]
+    },
+    {
+      "name": "742-marker-link",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ -f \"./$MARKER\" ] && [ ! -L \"./$MARKER\" ] || return 1",
+          "to": "[ -f \"./$MARKER\" ] || return 1"
+        }
+      ],
+      "expect_fail": [
+        "scratch-marker-link"
+      ]
+    },
+    {
+      "name": "742-end-refusal-status",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "remove_root \"$id\" || exit 1",
+          "to": "remove_root \"$id\" || exit 0"
+        }
+      ],
+      "expect_fail": [
+        "scratch-copied-end",
+        "scratch-marker-link",
+        "scratch-marker-missing",
+        "scratch-marker-other-checkout",
+        "scratch-marker-wrong",
+        "scratch-name-mismatch",
+        "scratch-nested-bad-record",
+        "scratch-nested-other",
+        "scratch-nested-unreadable",
+        "scratch-parent-link",
+        "scratch-pwd-unusable",
+        "scratch-record-tampered",
+        "scratch-rmdir-fails",
+        "scratch-root-link",
+        "scratch-undeletable",
+        "scratch-unreachable-end",
+        "scratch-worktree-inside",
+        "scratch-worktree-unlisted"
+      ]
+    },
+    {
+      "name": "742-parent-link",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ \"$(physical_dir)\" = \"$rec_path\" ] || return 1",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-parent-link",
+        "scratch-pwd-unusable"
+      ]
+    },
+    {
+      "name": "742-delete-follows-links",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "delete_contents() { ",
+          "to": "delete_contents() { find . -type l -exec sh -c 'rm -f \"$1\"/* 2>/dev/null' _ {} \\; ; "
+        }
+      ],
+      "expect_fail": [
+        "scratch-link-inside"
+      ]
+    },
+    {
+      "name": "742-name-unchecked",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "reason=bad-name;   name_ok \"$id\" \"$rec_path\" || return 1",
+          "to": "reason=bad-name"
+        }
+      ],
+      "expect_fail": [
+        "scratch-name-mismatch"
+      ]
+    },
+    {
+      "name": "742-suffix-charset",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "case \"$suffix\" in *[!A-Za-z0-9]*) return 1 ;; esac",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-name-mismatch"
+      ]
+    },
+    {
+      "name": "742-relative-path",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "case \"$2\" in /*) ;; *) return 1 ;; esac",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-name-mismatch"
+      ]
+    },
+    {
+      "name": "742-record-not-exact",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "record_text \"$id\" \"$p\" \"$d\" | cmp -s - \"$f\" || return 1",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-record-tampered",
+        "scratch-sweep-problem"
+      ]
+    },
+    {
+      "name": "742-record-link",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ -f \"$f\" ] && [ ! -L \"$f\" ] || return 1",
+          "to": "[ -f \"$f\" ] || return 1"
+        }
+      ],
+      "expect_fail": [
+        "scratch-record-tampered"
+      ]
+    },
+    {
+      "name": "742-record-dir-link",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ -d \"$scratchdir\" ] && [ ! -L \"$scratchdir\" ] || return 1",
+          "to": "[ -d \"$scratchdir\" ] || return 1"
+        }
+      ],
+      "expect_fail": [
+        "scratch-record-tampered"
+      ]
+    },
+    {
+      "name": "742-record-control",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "case \"$p\" in ''|*[[:cntrl:]]*) return 1 ;; esac",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-record-tampered"
+      ]
+    },
+    {
+      "name": "742-scratchdir-link-start",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ ! -L \"$scratchdir\" ] || fail_create \"$scratchdir is a symlink\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-record-dir-link-start"
+      ]
+    },
+    {
+      "name": "742-worktree-unchecked",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "reason=worktree;   worktree_ok \"$rec_path\" || return 1",
+          "to": "reason=worktree"
+        }
+      ],
+      "expect_fail": [
+        "scratch-pwd-unusable",
+        "scratch-worktree-inside",
+        "scratch-worktree-unlisted"
+      ]
+    },
+    {
+      "name": "742-worktree-at-root",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "case \"$wt\" in \"$p\"|\"$p\"/*)",
+          "to": "case \"$wt\" in \"$p\"/*)"
+        },
+        {
+          "from": "case \"$real\" in \"$p\"|\"$p\"/*)",
+          "to": "case \"$real\" in \"$p\"/*)"
+        }
+      ],
+      "expect_fail": [
+        "scratch-worktree-inside"
+      ]
+    },
+    {
+      "name": "742-worktree-raw",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "case \"$wt\" in \"$p\"|\"$p\"/*) return 1 ;; esac",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-worktree-inside"
+      ]
+    },
+    {
+      "name": "742-worktree-resolved",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "case \"$real\" in \"$p\"|\"$p\"/*) return 1 ;; esac",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-worktree-inside"
+      ]
+    },
+    {
+      "name": "742-worktree-list-error",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "list=\"$(git worktree list --porcelain 2>/dev/null)\" || return 1",
+          "to": "list=\"$(git worktree list --porcelain 2>/dev/null)\" || true"
+        }
+      ],
+      "expect_fail": [
+        "scratch-worktree-unlisted"
+      ]
+    },
+    {
+      "name": "742-marker-not-restored",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "      cp \"$scratchdir/$id\" \"./$MARKER\"\n",
+          "to": "      :\n"
+        }
+      ],
+      "expect_fail": [
+        "scratch-rmdir-fails"
+      ]
+    },
+    {
+      "name": "742-sweep-status",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "sweep_one \"$other\"\n  done",
+          "to": "sweep_one \"$other\" || exit 1\n  done"
+        }
+      ],
+      "expect_fail": [
+        "scratch-copied-sweep",
+        "scratch-letter-case-nested",
+        "scratch-nested-other",
+        "scratch-nested-own",
+        "scratch-nested-unreadable",
+        "scratch-sweep-problem",
+        "scratch-unreachable-sweep"
+      ]
+    },
+    {
+      "name": "742-status-measures-invalid",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "enter_root \"$1\" || { echo unknown; exit 0; }",
+          "to": "enter_root \"$1\" || cd \"$rec_path\" 2>/dev/null || { echo unknown; exit 0; }"
+        }
+      ],
+      "expect_fail": [
+        "scratch-copied-end",
+        "scratch-status"
+      ]
+    },
+    {
+      "name": "742-status-total",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "total=$((total + size))",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-status"
+      ]
+    },
+    {
+      "name": "742-usage-stdout",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "  *) usage >&2; exit 2 ;;\nesac\n\ncommon=",
+          "to": "  *) usage; exit 2 ;;\nesac\n\ncommon="
+        }
+      ],
+      "expect_fail": [
+        "scratch-usage"
+      ]
+    },
+    {
+      "name": "742-control-path",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "''|*[[:cntrl:]]*) rmdir",
+          "to": "'') rmdir"
+        }
+      ],
+      "expect_fail": [
+        "scratch-bad-tmpdir"
+      ]
+    },
+    {
+      "name": "742-write-failure-root",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "      rm -f \"$root/$MARKER\" \"$scratchdir/$id\"\n      rmdir \"$root\" 2>/dev/null\n",
+          "to": "      :\n"
+        }
+      ],
+      "expect_fail": [
+        "scratch-bad-tmpdir"
+      ]
+    },
+    {
+      "name": "742-end-none-status",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "    echo \"removed=none\"\n    exit 0\n  fi\n  if root_gone",
+          "to": "    echo \"removed=none\"\n    exit 1\n  fi\n  if root_gone"
+        }
+      ],
+      "expect_fail": [
+        "scratch-end-none"
+      ]
+    },
+    {
+      "name": "742-sweeps-temp-folder",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "  echo \"scratch=$path\"\n",
+          "to": "  rm -f \"${TMPDIR:?}\"/tbf-scratch-*/.tbf-scratch-root\n  echo \"scratch=$path\"\n"
+        }
+      ],
+      "expect_fail": [
+        "scratch-age-unreadable",
+        "scratch-end",
+        "scratch-expired",
+        "scratch-journal-recent",
+        "scratch-letter-case",
+        "scratch-letter-case-nested",
+        "scratch-link-inside",
+        "scratch-nested-fifo",
+        "scratch-nested-other",
+        "scratch-nested-own",
+        "scratch-nested-sibling",
+        "scratch-nested-unreadable",
+        "scratch-other-checkout",
+        "scratch-own-old",
+        "scratch-pwd-unusable",
+        "scratch-rmdir-fails",
+        "scratch-root-recent",
+        "scratch-shared-worktree",
+        "scratch-start",
+        "scratch-start-twice",
+        "scratch-status",
+        "scratch-sweep-problem",
+        "scratch-undeletable",
+        "scratch-worktree-inside"
+      ]
+    },
+    {
+      "name": "742-marker-unchecked",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ -f \"./$MARKER\" ] && [ ! -L \"./$MARKER\" ] || return 1",
+          "to": ":"
+        },
+        {
+          "from": "cmp -s \"$scratchdir/$id\" \"./$MARKER\" || return 1",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-marker-link",
+        "scratch-marker-missing",
+        "scratch-marker-other-checkout",
+        "scratch-marker-wrong",
+        "scratch-reuse-refused",
+        "scratch-status",
+        "scratch-sweep-problem"
+      ]
+    },
+    {
+      "name": "742-link-unchecked",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ -d \"$rec_path\" ] && [ ! -L \"$rec_path\" ] || return 1",
+          "to": ":"
+        },
+        {
+          "from": "[ \"$(physical_dir)\" = \"$rec_path\" ] || return 1",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-parent-link",
+        "scratch-pwd-unusable",
+        "scratch-root-link"
+      ]
+    },
+    {
+      "name": "742-private-gitdir",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "common=\"$(git rev-parse --git-common-dir 2>/dev/null)\"",
+          "to": "common=\"$(git rev-parse --git-dir 2>/dev/null)\""
+        }
+      ],
+      "expect_fail": [
+        "scratch-shared-worktree"
+      ]
+    },
+    {
+      "name": "742-freed-constant",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "kb=\"${kb%%[!0-9]*}\"",
+          "to": "kb=1"
+        }
+      ],
+      "expect_fail": [
+        "scratch-expired"
+      ]
+    },
+    {
+      "name": "742-chmod-non-dirs",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "find . -xdev -type d -exec chmod",
+          "to": "find . -xdev -exec chmod"
+        }
+      ],
+      "expect_fail": [
+        "scratch-link-inside"
+      ]
+    },
+    {
+      "name": "742-other-checkout-unchecked",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ \"$d\" = \"$common_abs\" ] || return 1",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-copied-end",
+        "scratch-copied-sweep"
+      ]
+    },
+    {
+      "name": "742-other-checkout-gone",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "check_record \"$1\" && name_ok \"$1\" \"$rec_path\" && path_gone",
+          "to": "{ check_record \"$1\" || [ -n \"$rec_path\" ]; } && name_ok \"$1\" \"$rec_path\" && path_gone"
+        }
+      ],
+      "expect_fail": [
+        "scratch-copied-end",
+        "scratch-copied-sweep"
+      ]
+    },
+    {
+      "name": "742-other-checkout-marker",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ -z \"$d\" ] || [ \"$d\" = \"$common_abs\" ] || reason=other-checkout",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-marker-other-checkout"
+      ]
+    },
+    {
+      "name": "742-marker-no-gitdir",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ -z \"$d\" ] || [ \"$d\" = \"$common_abs\" ]",
+          "to": "[ \"$d\" = \"$common_abs\" ]"
+        }
+      ],
+      "expect_fail": [
+        "scratch-marker-wrong"
+      ]
+    },
+    {
+      "name": "742-common-control",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "*[[:cntrl:]]*) fail_create \"the git common dir",
+          "to": "'') fail_create \"the git common dir"
+        }
+      ],
+      "expect_fail": [
+        "scratch-gitdir-control"
+      ]
+    },
+    {
+      "name": "742-gitdir-relative",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "case \"$d\" in *[[:cntrl:]]*) return 1 ;; /*) ;; *) return 1 ;; esac",
+          "to": "case \"$d\" in *[[:cntrl:]]*) return 1 ;; /*) ;; *) ;; esac"
+        }
+      ],
+      "expect_fail": [
+        "scratch-record-tampered"
+      ]
+    },
+    {
+      "name": "742-gitdir-control",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "case \"$d\" in *[[:cntrl:]]*) return 1 ;; /*) ;; *) return 1 ;; esac",
+          "to": "case \"$d\" in /*) ;; *) return 1 ;; esac"
+        }
+      ],
+      "expect_fail": [
+        "scratch-record-tampered"
+      ]
+    },
+    {
+      "name": "742-nested-unchecked",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "reason=nested;     nested_ok \"$id\" \"$rec_path\" || return 1",
+          "to": "reason=nested"
+        }
+      ],
+      "expect_fail": [
+        "scratch-letter-case-nested",
+        "scratch-nested-bad-record",
+        "scratch-nested-other",
+        "scratch-nested-own",
+        "scratch-nested-unreadable"
+      ]
+    },
+    {
+      "name": "742-nested-at",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "case \"$p\" in \"$2\"|\"$2\"/*) return 1 ;; esac",
+          "to": "case \"$p\" in \"$2\"/*) return 1 ;; esac"
+        }
+      ],
+      "expect_fail": [
+        "scratch-nested-bad-record"
+      ]
+    },
+    {
+      "name": "742-nested-under",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "case \"$p\" in \"$2\"|\"$2\"/*) return 1 ;; esac",
+          "to": "case \"$p\" in \"$2\") return 1 ;; esac"
+        }
+      ],
+      "expect_fail": [
+        "scratch-letter-case-nested",
+        "scratch-nested-bad-record",
+        "scratch-nested-other",
+        "scratch-nested-own"
+      ]
+    },
+    {
+      "name": "742-nested-prefix",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "case \"$p\" in \"$2\"|\"$2\"/*) return 1 ;; esac",
+          "to": "case \"$p\" in \"$2\"*) return 1 ;; esac"
+        }
+      ],
+      "expect_fail": [
+        "scratch-nested-sibling"
+      ]
+    },
+    {
+      "name": "742-nested-good-records-only",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ -f \"$scratchdir/$other\" ] || continue\n",
+          "to": "[ -f \"$scratchdir/$other\" ] || continue\n    record_text \"$other\" \"$(sed -n '3s/^path=//p' \"$scratchdir/$other\")\" \"$common_abs\" | cmp -s - \"$scratchdir/$other\" || continue\n"
+        }
+      ],
+      "expect_fail": [
+        "scratch-nested-bad-record",
+        "scratch-nested-unreadable"
+      ]
+    },
+    {
+      "name": "742-nested-third-line",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "sed -n 's/^path=//p' \"$scratchdir/$other\"",
+          "to": "sed -n '3s/^path=//p' \"$scratchdir/$other\""
+        }
+      ],
+      "expect_fail": [
+        "scratch-nested-bad-record"
+      ]
+    },
+    {
+      "name": "742-nested-special-file",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ -f \"$scratchdir/$other\" ] || continue",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "scratch-nested-fifo"
+      ]
+    },
+    {
+      "name": "742-gone-unsearchable",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ -d \"$p\" ] && [ -x \"$p\" ]",
+          "to": "[ -d \"$p\" ]"
+        }
+      ],
+      "expect_fail": [
+        "scratch-unreachable-end",
+        "scratch-unreachable-sweep"
+      ]
+    },
+    {
+      "name": "742-gone-non-directory",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ -d \"$p\" ] && [ -x \"$p\" ]",
+          "to": "[ -x \"$p\" ]"
+        }
+      ],
+      "expect_fail": [
+        "scratch-unreachable-end"
+      ]
+    },
+    {
+      "name": "742-gone-dangling",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "while [ ! -e \"$p\" ] && [ ! -L \"$p\" ]; do",
+          "to": "while [ ! -e \"$p\" ]; do"
+        }
+      ],
+      "expect_fail": [
+        "scratch-unreachable-end"
+      ]
+    },
+    {
+      "name": "742-gone-one-level",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "while [ ! -e \"$p\" ] && [ ! -L \"$p\" ]; do\n    p=\"${p%/*}\"\n    p=\"${p:-/}\"\n  done",
+          "to": "p=\"${p%/*}\""
+        }
+      ],
+      "expect_fail": [
+        "scratch-temp-gone"
+      ]
+    },
+    {
+      "name": "742-sweep-unreachable-recent",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "[ -d \"$rec_path\" ] &&\n    root_recent",
+          "to": "root_recent"
+        }
+      ],
+      "expect_fail": [
+        "scratch-unreachable-sweep"
+      ]
+    },
+    {
+      "name": "742-pwd-builtin",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "d=\"$(env pwd -P 2>/dev/null)\"",
+          "to": "d=\"$(pwd -P 2>/dev/null)\""
+        }
+      ],
+      "expect_fail": [
+        "scratch-letter-case",
+        "scratch-letter-case-nested",
+        "scratch-pwd-unusable"
+      ]
+    },
+    {
+      "name": "742-pwd-builtin-common",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "common_abs=\"$(cd \"$common\" 2>/dev/null && physical_dir)\"",
+          "to": "common_abs=\"$(cd \"$common\" 2>/dev/null && pwd -P)\""
+        }
+      ],
+      "expect_fail": [
+        "scratch-letter-case",
+        "scratch-pwd-unusable"
+      ]
+    },
+    {
+      "name": "742-pwd-builtin-root",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "phys=\"$(cd \"$root\" 2>/dev/null && physical_dir)\"",
+          "to": "phys=\"$(cd \"$root\" 2>/dev/null && pwd -P)\""
+        }
+      ],
+      "expect_fail": [
+        "scratch-letter-case",
+        "scratch-letter-case-nested",
+        "scratch-pwd-unusable"
+      ]
+    },
+    {
+      "name": "742-pwd-empty-accepted",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": " && [ -n \"$d\" ]",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "scratch-pwd-unusable"
+      ]
+    },
+    {
+      "name": "742-pwd-worktree-failure",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "physical_dir)\" || return 1",
+          "to": "physical_dir)\""
+        }
+      ],
+      "expect_fail": [
+        "scratch-pwd-unusable"
+      ]
+    },
+    {
+      "name": "742-nested-unreadable",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "scratch-",
+      "edits": [
+        {
+          "from": "\"$scratchdir/$other\" 2>/dev/null)\" || return 1",
+          "to": "\"$scratchdir/$other\" 2>/dev/null)\""
+        }
+      ],
+      "expect_fail": [
+        "scratch-nested-unreadable"
+      ]
     }
   ]
 }

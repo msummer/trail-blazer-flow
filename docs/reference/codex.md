@@ -113,8 +113,9 @@ rule, and otherwise leaves it to the sandbox. `templates/codex.rules` has three 
   verb is allowed there, and a deny entry would override the allow.
 - **Gated** — the harness scripts that reach `gh` (through `forge.sh` or `harness-status.sh`)
   or write inside `.git` (`changelog-merge.sh`, `check-decision-record.sh`, `check-harness.sh`, `cleanup-after-merge.sh`,
-  `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh`, `harness-lock.sh`, `harness-status.sh`,
-  `harness-stop.sh`, `merge-floor.sh`, `reconcile-ledger.sh`, `setup-labels.sh`, `tracker-sync.sh`) each get an `allow` rule on their
+  `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh`, `harness-lock.sh`, `harness-scratch.sh`,
+  `harness-status.sh`, `harness-stop.sh`, `merge-floor.sh`, `reconcile-ledger.sh`, `setup-labels.sh`,
+  `tracker-sync.sh`) each get an `allow` rule on their
   bare name — `forge.sh` one rule per verb instead (the settings template's `forge.sh` allow
   entries, plus `forge.sh repo create` and `forge.sh repo list`; see
   [forge.md](forge.md#permissions)), never a bare-name rule that would grant every verb — **plus** a
@@ -253,7 +254,9 @@ argument, exits 2 before any check runs; `-h`/`--help` exits 0.
   section is not validated on Codex: only the merge pass reads it, and the merge pass never runs
   here.
 
-The shared baseline check and the branch-protection check still run afterward. Branch protection
+The shared baseline check, the scratch-root check (#742: the number and total size of the roots
+`harness-scratch.sh` has recorded, a WARN above 10 GB or when a size cannot be read) and the
+branch-protection check still run afterward. Branch protection
 is found through the classic `repos/<r>/branches/<b>/protection` endpoint or, when that call
 fails, through the branch's effective ruleset rules (`repos/<r>/rules/branches/<b>`, covering
 repository and organization rulesets; needs only read access). A ruleset counts as protection only
@@ -842,7 +845,7 @@ Report the resolved root once, in the run summary.
 - **Gated** (run outside the sandbox only through the installed rules — see "Rules" above):
   `changelog-merge.sh`, `check-decision-record.sh`, `check-harness.sh`, `cleanup-after-merge.sh`,
   `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh` (per verb, see "Rules"),
-  `harness-lock.sh`, `harness-status.sh`,
+  `harness-lock.sh`, `harness-scratch.sh`, `harness-status.sh`,
   `harness-stop.sh`, `merge-floor.sh`, `reconcile-ledger.sh`, `setup-labels.sh`, `tracker-sync.sh`.
 - **Ungated** (run sandboxed): `harness-version.sh`, `governance-paths.sh`, `reserve-paths.sh`,
   and `codex-setup.sh`, whose write mode runs once from a normal terminal, never in-session, while
@@ -881,6 +884,14 @@ restart with `codex --no-daemon` (see "Lock owner on Codex" above). Release the 
 way, by absolute path: `<plugin root>/bin/harness-lock.sh release <run-id>`. Journal calls (#251)
 are their own calls with literal tokens, never chained:
 `<plugin root>/bin/harness-lock.sh journal <run-id> stage=… issue=… outcome=…`.
+
+The scratch root (#742, the `issue-implementer` skill's "Scratch root") is made after `acquire`
+and removed on a clean end, each as its own call, by absolute path:
+`<plugin root>/bin/harness-scratch.sh start <run-id>` and
+`<plugin root>/bin/harness-scratch.sh end <run-id>`. Neither has been run live on Codex: the
+script and its rule are shipped, but whether a Codex session and its subagents can write under
+the temp folder it picks is unverified. A failed or refused `start` leaves the run on
+`Scratch root: none`.
 
 ### One simple command per call
 
