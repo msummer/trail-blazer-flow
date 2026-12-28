@@ -75,6 +75,11 @@
 #      a valid-JSON comments document of an unexpected shape is read as "not yet noticed", so the
 #      worst case is a duplicate notice, never a lost one.
 #
+# Comments and terminal lines name a PR as `forge.sh change ref` writes it: `PR !<n>` on GitLab,
+# where `#<n>` is an issue, and `PR #<n>` on GitHub. When that call fails or prints nothing, they
+# read `PR <n>`, which links to nothing, and the run goes on. The hidden markers are parsed keys and
+# keep `PR #<n>` on both hosts.
+#
 # Without --fix: read-mostly and conservative — never switches branches, never
 # force-deletes work that isn't merged, never edits labels (it only reports).
 #
@@ -194,6 +199,16 @@ if ! "$FORGE" backend >/dev/null; then
   exit 2
 fi
 
+# change_ref N — how text on this host names change N, as `forge.sh change ref` prints it: `!N` on
+# GitLab, where `#N` is an issue, and `#N` on GitHub. When that call fails or prints nothing, the
+# bare number, which links to nothing on either host; forge.sh's stderr is left visible. The hidden
+# markers never use it: they are parsed keys and keep `PR #<n>`.
+change_ref() {
+  local ref
+  ref="$("$FORGE" change ref "$1")" || ref=""
+  printf '%s' "${ref:-$1}"
+}
+
 default_branch_known=true
 default_branch="$("$FORGE" repo info --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null | tr -d '\r' || true)"
 if [[ -z "$default_branch" ]]; then
@@ -293,6 +308,7 @@ if $prs_ok && $issues_ok; then
       fi
       state=$(echo "$match" | jq -r .state)
       prnum=$(echo "$match" | jq -r .number)
+      prref="$(change_ref "$prnum")"
       case "$state" in
         MERGED)
           pr_body=$(printf '%s' "$match" | jq -r '.body // ""' | tr -d '\r')
@@ -400,11 +416,11 @@ EOF
           fi
 
           if [[ -n "$keep_reason" ]]; then
-            echo "KEEP  #${n} (${title}): PR #${prnum} merged as part of a multi-PR issue (${keep_reason}); leaving the issue open"
+            echo "KEEP  #${n} (${title}): PR ${prref} merged as part of a multi-PR issue (${keep_reason}); leaving the issue open"
             if $FIX; then
               if [[ "$open_siblings" -eq 0 ]]; then
                 if try_write "$n" "$title" "posting the cleanup comment" "$FORGE" issue comment "$n" --body "${AUDIT_MARKER}
-🧹 Harness cleanup: PR #${prnum} for this issue merged, but this looks like one slice of a multi-PR issue (${keep_reason}), so it was left open. \`pr-open\` has been removed so it re-queues for its next slice — if this issue is actually finished, close it by hand." \
+🧹 Harness cleanup: PR ${prref} for this issue merged, but this looks like one slice of a multi-PR issue (${keep_reason}), so it was left open. \`pr-open\` has been removed so it re-queues for its next slice — if this issue is actually finished, close it by hand." \
                    && try_write "$n" "$title" "removing the pr-open label" "$FORGE" issue label-remove "$n" pr-open; then
                   echo "        pr-open removed — re-queued for its next slice"
                 fi
@@ -418,10 +434,10 @@ EOF
             # #376 — this issue was reopened after it was closed, so it is never re-closed:
             # no open-sibling check is needed here (open_siblings > 0 is an earlier keep_reason
             # above, so this arm only ever runs when there are none).
-            echo "KEEP  #${n} (${title}): PR #${prnum} merged, but the issue was reopened after being closed; leaving it open (not closing it again)"
+            echo "KEEP  #${n} (${title}): PR ${prref} merged, but the issue was reopened after being closed; leaving it open (not closing it again)"
             if $FIX; then
               if try_write "$n" "$title" "posting the cleanup comment" "$FORGE" issue comment "$n" --body "${AUDIT_MARKER}
-🧹 Harness cleanup: PR #${prnum} for this issue merged, but the issue was reopened after it was closed, so it was left open rather than closed again. \`pr-open\` has been removed since no \`claude/${n}-*\` PR is still open — close it by hand if the work is actually finished." \
+🧹 Harness cleanup: PR ${prref} for this issue merged, but the issue was reopened after it was closed, so it was left open rather than closed again. \`pr-open\` has been removed since no \`claude/${n}-*\` PR is still open — close it by hand if the work is actually finished." \
                  && try_write "$n" "$title" "removing the pr-open label" "$FORGE" issue label-remove "$n" pr-open; then
                 echo "        pr-open removed — reopened issue left open"
               fi
@@ -434,30 +450,30 @@ EOF
             # runs for this issue in EITHER mode (not gated behind $FIX) — pr-open stays exactly
             # as found and the next run re-examines it. Deliberately a sibling of the $FIX branch
             # below, not nested inside it.
-            echo "WARN  #${n} (${title}): PR #${prnum} merged, but the multi-PR comment-marker lookup failed (${lookup_failure}) — leaving the issue open with pr-open in place for the next run to re-examine"
+            echo "WARN  #${n} (${title}): PR ${prref} merged, but the multi-PR comment-marker lookup failed (${lookup_failure}) — leaving the issue open with pr-open in place for the next run to re-examine"
           elif $FIX; then
             if try_write "$n" "$title" "posting the cleanup comment" "$FORGE" issue comment "$n" --body "${AUDIT_MARKER}
-🧹 Harness cleanup: PR #${prnum} for this issue links it with a closing keyword, but the issue didn't auto-close (e.g. it merged into a non-default branch). Closing it now." \
+🧹 Harness cleanup: PR ${prref} for this issue links it with a closing keyword, but the issue didn't auto-close (e.g. it merged into a non-default branch). Closing it now." \
                && try_write "$n" "$title" "closing the issue" "$FORGE" issue close "$n" \
                && try_write "$n" "$title" "removing the pr-open label" "$FORGE" issue label-remove "$n" pr-open; then
-              echo "FIXED #${n} (${title}): PR #${prnum} merged — commented, closed the issue, removed pr-open"
+              echo "FIXED #${n} (${title}): PR ${prref} merged — commented, closed the issue, removed pr-open"
             fi
           else
-            echo "WARN  #${n} (${title}): PR #${prnum} merged, links this issue with a closing keyword, but the issue is still open — close manually (or re-run with --fix)"
+            echo "WARN  #${n} (${title}): PR ${prref} merged, links this issue with a closing keyword, but the issue is still open — close manually (or re-run with --fix)"
           fi
           ;;
         CLOSED)
           if $FIX; then
             if try_write "$n" "$title" "posting the cleanup comment" "$FORGE" issue comment "$n" --body "${AUDIT_MARKER}
-🧹 Harness cleanup: PR #${prnum} was closed without merging, so this issue has been requeued for implementation (\`pr-open\` removed). The old \`claude/${n}-*\` branch was left in place — the next implementer run resets it if it only contains wip commits, and asks a human otherwise." \
+🧹 Harness cleanup: PR ${prref} was closed without merging, so this issue has been requeued for implementation (\`pr-open\` removed). The old \`claude/${n}-*\` branch was left in place — the next implementer run resets it if it only contains wip commits, and asks a human otherwise." \
                && try_write "$n" "$title" "removing the pr-open label" "$FORGE" issue label-remove "$n" pr-open; then
-              echo "FIXED #${n} (${title}): PR #${prnum} closed without merge — commented, removed pr-open (issue requeued)"
+              echo "FIXED #${n} (${title}): PR ${prref} closed without merge — commented, removed pr-open (issue requeued)"
             fi
           else
-            echo "STALE #${n} (${title}): PR #${prnum} closed WITHOUT merge — remove pr-open to requeue (or re-run with --fix)"
+            echo "STALE #${n} (${title}): PR ${prref} closed WITHOUT merge — remove pr-open to requeue (or re-run with --fix)"
           fi
           ;;
-        OPEN)   echo "ok    #${n} (${title}): PR #${prnum} open, awaiting review" ;;
+        OPEN)   echo "ok    #${n} (${title}): PR ${prref} open, awaiting review" ;;
       esac
     done <<EOF
 $issue_lines
@@ -490,7 +506,8 @@ else
         open_pr=$(printf '%s' "$prs" | jq -r --arg p "claude/${n}-" \
           '[.[] | select((.headRefName | startswith($p)) and .state == "OPEN") | .number] | first // empty')
         if [[ -n "$open_pr" ]]; then
-          echo "ok    #${n} (${title}): closed, but PR #${open_pr} (claude/${n}-*) is still open — pr-open kept"
+          open_ref="$(change_ref "$open_pr")"
+          echo "ok    #${n} (${title}): closed, but PR ${open_ref} (claude/${n}-*) is still open — pr-open kept"
         elif $FIX; then
           if try_write "$n" "$title" "removing the pr-open label" "$FORGE" issue label-remove "$n" pr-open; then
             echo "FIXED #${n} (${title}): closed issue — removed stale pr-open"
@@ -536,6 +553,7 @@ else
         orphan_marker="${ORPHAN_NOTICE_MARKER_PREFIX}${p} -->"
         hits=$(echo "$candidates" | jq -c --arg m "$marker" '.[] | select(.body != null and (.body | contains($m)))')
         [[ -z "$hits" ]] && continue
+        p_ref="$(change_ref "$p")"
         while IFS= read -r hit; do
           [[ -n "$hit" ]] || continue
           n=$(echo "$hit" | jq -r .number)
@@ -568,7 +586,7 @@ else
             # idiom the multi-PR comment-marker lookup already uses above): an unreadable
             # orphan-notice lookup is UNKNOWN, never "not yet noticed", so the issue is left
             # exactly as found in both modes for the next run to re-examine.
-            echo "WARN  #${n} (${title}): follow-up from PR #${p}, but the orphan-notice lookup failed (${notice_failure}) — leaving it as found for the next run to re-examine"
+            echo "WARN  #${n} (${title}): follow-up from PR ${p_ref}, but the orphan-notice lookup failed (${notice_failure}) — leaving it as found for the next run to re-examine"
             continue
           fi
 
@@ -609,18 +627,18 @@ EOF
               if try_write "$n" "$title" "adding the no-plan label" "$FORGE" issue label-add "$n" no-plan \
                  && try_write "$n" "$title" "posting the orphan notice" "$FORGE" issue comment "$n" --body "${AUDIT_MARKER}
 ${orphan_marker}
-🧹 Harness cleanup: this issue was filed automatically as a follow-up from PR #${p}, which was closed without merging, so the work it defers may never have landed. It is held with \`no-plan\` so the planner skips it — remove \`no-plan\` to requeue it, or just close it."; then
-                echo "FIXED #${n} (${title}): follow-up from PR #${p}, closed without merge — commented, labelled no-plan"
+🧹 Harness cleanup: this issue was filed automatically as a follow-up from PR ${p_ref}, which was closed without merging, so the work it defers may never have landed. It is held with \`no-plan\` so the planner skips it — remove \`no-plan\` to requeue it, or just close it."; then
+                echo "FIXED #${n} (${title}): follow-up from PR ${p_ref}, closed without merge — commented, labelled no-plan"
               fi
             else
               if try_write "$n" "$title" "posting the orphan notice" "$FORGE" issue comment "$n" --body "${AUDIT_MARKER}
 ${orphan_marker}
-🧹 Harness cleanup: this issue was filed automatically as a follow-up from PR #${p}, which was closed without merging, so the work it defers may never have landed. It is held with \`no-plan\` so the planner skips it — remove \`no-plan\` to requeue it, or just close it."; then
-                echo "FIXED #${n} (${title}): follow-up from PR #${p}, closed without merge — commented (no-plan already present)"
+🧹 Harness cleanup: this issue was filed automatically as a follow-up from PR ${p_ref}, which was closed without merging, so the work it defers may never have landed. It is held with \`no-plan\` so the planner skips it — remove \`no-plan\` to requeue it, or just close it."; then
+                echo "FIXED #${n} (${title}): follow-up from PR ${p_ref}, closed without merge — commented (no-plan already present)"
               fi
             fi
           else
-            echo "STALE #${n} (${title}): filed as a follow-up from PR #${p}, which was closed without merging — re-run with --fix to post the orphan notice (and add no-plan if it is missing), or close it"
+            echo "STALE #${n} (${title}): filed as a follow-up from PR ${p_ref}, which was closed without merging — re-run with --fix to post the orphan notice (and add no-plan if it is missing), or close it"
           fi
         done <<EOF
 $hits

@@ -18,6 +18,9 @@ Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README'
 
 ## Unreleased
 
+- #737: on GitLab, `cleanup-after-merge.sh` names a merge request `!<n>` in its comments and output,
+  not `#<n>`, which GitLab reads as an issue. GitHub text and the hidden markers are unchanged. No
+  consumer step.
 - #747: on GitLab the CI watch waits about a minute for a first pipeline before it says there are no
   checks. A project with no CI now waits that long on every watch. No consumer step.
 - #748: on GitLab a machine without `gh` can run a cycle. The stop switch, the merge floor and the

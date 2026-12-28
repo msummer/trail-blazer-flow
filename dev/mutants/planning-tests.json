@@ -16899,6 +16899,36 @@
       ]
     },
     {
+      "name": "737-ref-issue",
+      "target": "bin/cleanup-after-merge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-hygiene-refs",
+      "edits": [
+        {
+          "from": "\"$FORGE\" change ref \"$1\"",
+          "to": "\"$FORGE\" issue ref \"$1\""
+        }
+      ],
+      "expect_fail": [
+        "gl-hygiene-refs"
+      ]
+    },
+    {
+      "name": "737-ref-in-marker",
+      "target": "bin/cleanup-after-merge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-hygiene-refs",
+      "edits": [
+        {
+          "from": "orphan_marker=\"${ORPHAN_NOTICE_MARKER_PREFIX}${p} -->\"",
+          "to": "orphan_marker=\"<!-- harness-orphan-notice: PR $(change_ref \"$p\") -->\""
+        }
+      ],
+      "expect_fail": [
+        "gl-hygiene-refs"
+      ]
+    },
+    {
       "name": "723-live-q1",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
