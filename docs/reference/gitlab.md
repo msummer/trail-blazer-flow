@@ -138,7 +138,9 @@ On GitLab the `plan-approved` label only queues the issue. Also post a comment t
 
 - **`templates/repo-settings.json`** needs no `glab` entry. Of the scripts in `bin/`, only
   `forge-gitlab.sh` runs `glab`, and only `forge.sh` runs that backend, so the
-  `Bash(forge.sh …)` entries are the ones that apply. `glab auth login` is yours to type.
+  `Bash(forge.sh …)` entries are the ones that apply. `glab auth login` is yours to type, and so
+  is the `glab api` command on the stop switch's `clear=` line (see
+  [workflow.md](workflow.md), "Stopping a cycle").
 - **The agent boundary** (`hooks/agent-boundary.sh`) keeps denying `glab` as a command word to the
   implementer and verifier subagents.
 - **A token goes in no file of the repository, no log, no issue and no merge request.**

@@ -592,7 +592,11 @@ set the GitHub route from a phone with `gh issue edit <n> --add-label harness-st
 label onto any issue in the mobile app) and clear it the same way, with `--remove-label
 harness-stop`; set the local route at the keyboard with `mkdir -p
 "<git-common-dir>/trail-blazer" && touch "<that dir>/stop"` (`<git-common-dir>` from `git
-rev-parse --git-common-dir`) and clear it with `rm`. On GitLab a Reporter can remove or rename the
+rev-parse --git-common-dir`) and clear it with `rm`. On GitLab the label route works the same way
+and its lines still read `route=github`: set and remove the label on the issue page, or clear it
+with the `glab api` command on the printed `clear=` line. Run that command in the project's
+checkout, signed in to `glab`, with the same `GITLAB_*` variables the session uses; otherwise
+remove the label on the page the `url=` names. On GitLab a Reporter can remove or rename the
 label and so lift that route's stop; the local stop file is the route a Reporter cannot lift. A
 local stop plus an unreadable GitHub route still halts the run (a determinate set route beats an unconfirmable one); neither route set and
 GitHub unreadable after one retry halts it too (an unconfirmable veto is not an absent one).
