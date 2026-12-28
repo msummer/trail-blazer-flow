@@ -12,8 +12,10 @@ talks to GitLab, verb by verb, is in [forge.md](forge.md#the-gitlab-mapping), "T
 
 GitLab support is **experimental**. On a local GitLab 19.7.0 (Free), the live suite's open-to-merged
 case passed at commit `3a3a818`: one merge request went from open to merged and its issue was closed.
-A whole harness cycle on a real GitLab project has not been run. The steps below have not been run as
-a consumer setup. `repo create` and `repo list`, which project kickoff uses, have not been run
+A whole harness cycle then ran on that instance at commit `0e0c03d`: one issue went from open to merged
+with no manual step, and the cycle did the merge. The same run on GitLab.com was not completed,
+because the test account could not start CI jobs. The steps below were followed once, for that
+run. `repo create` and `repo list`, which project kickoff uses, have not been run
 against a live GitLab.
 
 ## What is supported

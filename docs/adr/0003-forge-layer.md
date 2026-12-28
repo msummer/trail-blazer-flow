@@ -319,7 +319,8 @@ Stage 2, GitLab, also tracked in #684:
 | 6 | #725 | #758, #759, #764 | not yet released | A new project on GitLab, host-neutral wording, consumer instructions and token permissions |
 | 7 | #726 | the pull request that fills in this section | not yet released | The setup guide, the run sheet and the release notes |
 
-Neither end-to-end run of decision 8 has happened yet, so GitLab support stays marked experimental.
+The self-managed end-to-end run of decision 8 passed on 2026-12-28 (see the amendment of that date).
+The GitLab.com run has not passed yet, so GitLab support stays marked experimental.
 The run sheet is `dev/live/gitlab-end-to-end.md`.
 
 ## Amendment 2026-12-23: the skills' move onto the layer (#694)
@@ -884,3 +885,68 @@ the GitHub path:
 Neither verb has been run against a live GitLab, and GitLab's documentation does not list the fields
 the project `POST` answers with. So an answer without the path, the visibility and a `web_url` on the
 expected host fails the verb, saying the project may have been created.
+
+## Amendment 2026-12-28: the self-managed end-to-end run passed
+
+Decision 8 asks for two end-to-end runs, by the run sheet `dev/live/gitlab-end-to-end.md`. The
+self-managed run, which is the release gate, passed. The GitLab.com run was not completed. v4.0.0 is
+released on the gate, and GitLab support stays marked experimental until the GitLab.com run passes.
+
+**Run 2, self-managed.**
+
+```
+instance: self-managed
+GitLab version: 19.7.0
+edition and tier: Community, Free
+harness commit: 0e0c03d
+date: 2026-12-28
+Step B: not required
+Step C:
+  doctor (rows 4 and 8): row 4 "28 pass, 0 warn, 0 fail"; row 8 "30 pass, 2 warn, 0 fail",
+    merge autonomy active. The warnings: the verification baseline was behind the default
+    branch (the next run refreshed it), and no required status check ("Pipelines must
+    succeed" was off).
+  plan (row 10): pass
+  approval (rows 11 to 13, editor used): neither editor. The comment and the label were
+    posted through the API from a command line.
+  build (row 14): pass. Verifier pass in the first round, CI green.
+  merge (rows 15 and 16, passes needed): 1. The cycle merged in the same pass as the build.
+    One new commit on the default branch.
+  cleanup (rows 17 to 19): pass. CLOSED, COMPLETED, no pr-open. The issue's branch is gone.
+manual steps outside the normal approvals: none
+verdict: pass
+```
+
+Three things differ from the run sheet. The sessions were headless (`claude -p` with
+`--permission-mode auto --permission-prompts none`), started from the harness checkout with
+`--plugin-dir`, and the maintainer's assistant drove them at his request. The approval was posted
+through the API, so probe A7 stays not run. The account was an administrator of the instance, and
+the runner was an instance runner with the shell executor, so a Developer's rights and a container
+runner were not tried.
+
+**Run 1, GitLab.com: not completed.**
+
+```
+instance: GitLab.com
+GitLab version: 19.8.0-pre
+edition and tier: Enterprise; the project's tier was Free
+harness commit: 0e0c03d
+date: 2026-12-28
+Step B: not required
+Step C:
+  doctor (rows 4 and 8): row 4 "28 pass, 0 warn, 0 fail"; row 8 "30 pass, 2 warn, 0 fail",
+    merge autonomy active. The same two warnings.
+  plan (row 10): pass
+  approval (rows 11 to 13, editor used): neither editor, through the API.
+  build (row 14): the branch, the verifier pass and the merge request were made. GitLab
+    started no CI job: the account had not completed GitLab.com's identity verification.
+  merge (rows 15 and 16, passes needed): not merged. The merge check held the merge request
+    for failing CI, and the run labeled the issue needs-human with the reason.
+  cleanup (rows 17 to 19): not reached
+manual steps outside the normal approvals: none taken; the run was stopped here
+verdict: fail (not completed)
+```
+
+No fault of the harness showed in Run 1: it refused to merge without green CI and said why. The run
+is to be repeated with an account that can run CI jobs, or on another instance. Until then the
+"experimental" marks stay, and so do the sentences that say what has not been run.

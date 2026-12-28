@@ -631,8 +631,12 @@ The live suite's open-to-merged case passed at `3a3a818`, so `change create`, `c
 `change update-branch` and `change merge` have run live. A first run stopped at two preconditions,
 the merge commit method and "Pipelines must succeed", and attempted no merge. With both settings
 changed on the test project, every check passed: one merge request went from open to merged, the
-default branch gained one commit, and the issue was closed. A whole harness cycle on a real GitLab
-project has not been run.
+default branch gained one commit, and the issue was closed.
+
+A whole harness cycle then ran on that instance at commit `0e0c03d`: one issue went from open to merged
+with no manual step, and the cycle did the merge. The same run on GitLab.com was not completed,
+because the test account could not start CI jobs. ADR 0003's amendment of 2026-12-28 has
+the record.
 
 **Not run:** A6 expecting `covered`, A7, E5, merged results pipelines (Premium), and GitLab 16.0 or
 any version other than 19.7.0. ADR 0003 lists the results and the assumptions.
@@ -1146,7 +1150,8 @@ Neither `TBF_LIVE_GITLAB_VERB_TOKEN` nor the new project case has been run again
 `branch`, `merge-request` or `none`, and the merged results rule above stays unmeasured.
 
 **The end-to-end runs.** The live suite does not run a harness cycle. A maintainer's two end-to-end
-runs do, and their run sheet is
+runs do. The self-managed run passed on 2026-12-28 and the GitLab.com run is still to be done. Their
+run sheet is
 [dev/live/gitlab-end-to-end.md](../../dev/live/gitlab-end-to-end.md).
 
 ## Permissions
