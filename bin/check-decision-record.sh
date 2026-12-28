@@ -49,11 +49,12 @@
 # Exit: 0 = the record section and every declared element were found (each element's heading also
 # nested under the section and non-empty); 1 = at least one was missing, found only outside the
 # record section, or present but empty; 2 = usage/input error (non-numeric issue, no CLAUDE.md, no
-# declaration, no grant-label:/element: lines, missing jq/gh, no usable forge backend, or a failed
-# issue fetch).
+# declaration, no grant-label:/element: lines, missing jq or the chosen backend's command (gh or
+# glab), no usable forge backend, or a failed issue fetch).
 #
-# Requires: gh (authenticated), jq. Read-only — reaches the forge only through bin/forge.sh's
-# read verb `issue view`, resolved from this script's own directory, and writes no file.
+# Requires: jq, and the chosen backend's command, signed in: gh on GitHub, glab on GitLab.
+# Read-only — reaches the forge only through bin/forge.sh's read verb `issue view`, resolved from
+# this script's own directory, and writes no file.
 set -uo pipefail
 export LC_ALL=C
 usage() {
@@ -84,7 +85,20 @@ esac
 [ "$#" -le 1 ] || { echo "check-decision-record.sh: too many arguments (expected exactly 1: <issue-number>)" >&2; exit 2; }
 
 command -v jq >/dev/null 2>&1 || { echo "check-decision-record.sh: jq is required but not on the PATH" >&2; exit 2; }
-command -v gh >/dev/null 2>&1 || { echo "check-decision-record.sh: gh is required but not on the PATH" >&2; exit 2; }
+# FORGE — every read from the code forge goes through bin/forge.sh (ADR 0003), resolved from THIS
+# script's own directory only, never from PATH.
+FORGE="$(cd "$(dirname "$0")" && pwd)/forge.sh"
+# The command the chosen backend needs, as forge.sh backend names it. With no usable backend none
+# is asked for: the backend check below ends the run.
+case "$("$FORGE" backend 2>/dev/null)" in
+  github) forge_cli="gh" ;;
+  gitlab) forge_cli="glab" ;;
+  *) forge_cli="" ;;
+esac
+if [ -n "$forge_cli" ] && ! command -v "$forge_cli" >/dev/null 2>&1; then
+  echo "check-decision-record.sh: $forge_cli is required but not on the PATH" >&2
+  exit 2
+fi
 
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "check-decision-record.sh: not inside a git repository" >&2; exit 2; }
 claude_md="$root/CLAUDE.md"
@@ -154,10 +168,8 @@ EOF
 [ -n "$grant_label" ] || { echo "check-decision-record.sh: 'Autonomy decision record' section has no 'grant-label:' line" >&2; exit 2; }
 [ -n "$elements" ] || { echo "check-decision-record.sh: 'Autonomy decision record' section has no 'element:' line (at least one required)" >&2; exit 2; }
 
-# FORGE — every read from the code forge goes through bin/forge.sh (ADR 0003), resolved from THIS
-# script's own directory only, never from PATH. The backend is checked once, before the fetch, so
-# an unusable one ends the run with forge.sh's own message instead of reading as a failed fetch.
-FORGE="$(cd "$(dirname "$0")" && pwd)/forge.sh"
+# The backend check runs before the fetch, so an unusable backend ends the run with forge.sh's own
+# message instead of reading as a failed fetch.
 if ! "$FORGE" backend >/dev/null; then
   echo "check-decision-record.sh: no usable forge backend — see the forge.sh message above; nothing was queried" >&2
   exit 2

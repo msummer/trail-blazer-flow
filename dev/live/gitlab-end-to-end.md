@@ -275,9 +275,6 @@ configured. That is allowed.
 
 ### Known limits you may see
 
-- **#748: `gh` is not on the PATH.** The stop switch answers `stop=unknown` with
-  `reason=gh-not-found`, and the run halts. The doctor does not report it. Check `gh --version` before
-  you start.
 - **#747: the CI watch is early.** In row 14 the run can say there are no checks
   (`no checks reported on the '<branch>' branch`) although the project has CI. The merge can then
   come one pass later. This is not a failure.

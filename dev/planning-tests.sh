@@ -12924,6 +12924,69 @@ case_floor_usage_errors() {
   expect_no_log "$dir/.gh-calls"
 }
 
+# expect_not_on_path PATHVAL NAME — NAME does not resolve when PATHVAL is the whole PATH.
+expect_not_on_path() {
+  if PATH="$1" "$bash_bin" -c 'command -v "$1"' _ "$2" >/dev/null 2>&1; then
+    __ok=0; __why="${__why}$2 resolves on the closed PATH\n"
+  fi
+}
+
+# floor_closed_path DIR — DIR/closed, a whole PATH for a floor run: dirname, bash, jq and the
+# fixture's stub git and sleep, and neither gh nor glab.
+floor_closed_path() {
+  local dir="$1" tool
+  mkdir -p "$dir/closed"
+  for tool in dirname bash jq; do
+    ln -s "$(command -v "$tool")" "$dir/closed/$tool"
+  done
+  ln -s "$dir/tbin/git" "$dir/closed/git"
+  ln -s "$dir/tbin/sleep" "$dir/closed/sleep"
+}
+
+# floor-tool-gh-missing — a GitHub backend with no gh and a glab on PATH: merge-floor.sh names gh,
+# exits 2 with empty stdout and runs no stop check. With jq missing too, jq is named first.
+# mutant:748-floor-gh-unchecked — the github arm asks for no command.
+# mutant:748-floor-jq-not-first — the backend's command is checked before jq.
+case_floor_tool_gh_missing() {
+  local dir; dir="$(mk_fixture floor-tool-gh-missing)"
+  build_floor_env "$dir"
+  floor_closed_path "$dir"
+  printf '#!%s\nexit 1\n' "$bash_bin" > "$dir/closed/glab"
+  chmod +x "$dir/closed/glab"
+  expect_not_on_path "$dir/closed" gh
+  run_floor_path "$dir" "$dir/closed" 77
+  expect_rc 2
+  expect_empty_out
+  [ "$planning_err" = "merge-floor.sh: gh not found on PATH" ] \
+    || { __ok=0; __why="${__why}stderr: $planning_err\n"; }
+  expect_stop_calls "$dir/floor" 0
+  expect_no_log "$dir/.decoy-calls"
+  rm -f "$dir/closed/jq"
+  run_floor_path "$dir" "$dir/closed" 77
+  expect_rc 2
+  expect_empty_out
+  [ "$planning_err" = "merge-floor.sh: jq not found on PATH" ] \
+    || { __ok=0; __why="${__why}stderr without jq: $planning_err\n"; }
+}
+
+# floor-tool-no-backend — with no usable backend no command is asked for: on a PATH with neither gh
+# nor glab the floor runs its stop check, then exits 2 on the backend check.
+# mutant:748-floor-unusable-gh — an unusable backend asks for gh.
+case_floor_tool_no_backend() {
+  local dir floor_forge=bogus
+  dir="$(mk_fixture floor-tool-no-backend)"
+  build_floor_env "$dir"
+  floor_closed_path "$dir"
+  expect_not_on_path "$dir/closed" gh
+  expect_not_on_path "$dir/closed" glab
+  run_floor_path "$dir" "$dir/closed" 77
+  expect_rc 2
+  expect_empty_out
+  expect_err "merge-floor.sh: no usable forge backend"
+  expect_no_err "gh not found"
+  expect_stop_calls "$dir/floor" 1
+}
+
 # floor-untrusted-text-fixed-prefix — an untrusted value carrying a newline or CR cannot start a line
 # of its own: a head branch has its control characters replaced by "?", a check name is
 # JSON-escaped, and a LESSONS.md added line is cleaned of control bytes behind its `added| ` prefix.
@@ -22207,7 +22270,7 @@ case_gl_empty_list_host() {
   gl_project_reads "$dir" 0 "lists that are not empty"
 }
 
-# gl-stop — harness-stop.sh, unchanged: an empty stop list from the right host reads unset, one from
+# gl-stop — harness-stop.sh: an empty stop list from the right host reads unset, one from
 # another host unknown, and a stop issue set.
 # mutant:721-empty-check-stop — an empty stop list from another host reads unset.
 case_gl_stop() {
@@ -23140,7 +23203,7 @@ gl_floor_body() {
   jq -c --arg b "$2" '.[0].description = $b' "$1/changes.json" > "$1/changes.new" && mv "$1/changes.new" "$1/changes.json"
 }
 
-# gl-floor — merge-floor.sh, unchanged, passes a good GitLab merge request, also when the binding
+# gl-floor — merge-floor.sh passes a good GitLab merge request, also when the binding
 # line in its body is that of an older approval that still counts. It holds it for a Reporter's
 # plan-approved label and for a missing approval comment. With --dependabot a merge request by
 # another author is held on that alone.
@@ -26812,7 +26875,7 @@ case_gl_change_lands() {
   if [ -e "$dir/.gh-calls" ]; then __ok=0; __why="${__why}gh was called\n"; fi
 }
 
-# gl-decision-record — check-decision-record.sh, unchanged, reads a GitLab issue's description: a
+# gl-decision-record — check-decision-record.sh reads a GitLab issue's description: a
 # complete record passes, a missing element and an empty one fail.
 case_gl_decision_record() {
   local dir repo row body; dir="$(mk_fixture gl-decision-record)"
@@ -26848,6 +26911,130 @@ EOF
     grep -qxF -- "  PASS  element: Scope" <<<"$planning_out" || { __ok=0; __why="${__why}Scope did not pass: $planning_out\n"; }
   done
   if [ -e "$dir/.gh-calls" ]; then __ok=0; __why="${__why}gh was called\n"; fi
+}
+
+# gl_no_gh_path DIR — sets gl_path to DIR/nogh, a closed PATH: a fixed tool list, the fixture's
+# fake glab and stub sleep, and no gh. The case resets gl_path.
+gl_no_gh_path() {
+  local dir="$1" farm="$1/nogh" tool found
+  mkdir -p "$farm"
+  for tool in awk basename bash cat chmod cmp cp cut date dirname env find grep head jq ln ls \
+      mkdir mktemp mv ps rm rmdir sed sort tail tr uname wc git; do
+    found="$(command -v "$tool" 2>/dev/null)" || continue
+    case "$found" in
+      /*) ln -s "$found" "$farm/$tool" ;;
+    esac
+  done
+  ln -s "$dir/glab" "$farm/glab"
+  ln -s "$dir/sleep" "$farm/sleep"
+  expect_not_on_path "$farm" gh
+  gl_path="$farm"
+}
+
+# gl-no-gh-stop — a GitLab repository known only by its origin, on a machine with no gh:
+# harness-stop.sh reads unset with no stop issue and set with one. Without glab as well it names
+# glab, with no query and no retry sleep.
+# mutant:748-stop-gh-always — the gitlab arm asks for gh.
+# mutant:748-stop-env-only — the backend comes from HARNESS_FORGE, not from forge.sh.
+case_gl_no_gh_stop() {
+  local dir; dir="$(mk_fixture gl-no-gh-stop)"
+  gl_change_fixture "$dir"
+  gl_no_gh_path "$dir"
+  gl_run "$dir" "$root/bin/harness-stop.sh"
+  gl_is "unset" 0 'stop=false'
+  gl_array "$(gl_issue 1 '["harness-stop"]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_run "$dir" "$root/bin/harness-stop.sh"
+  gl_is "set" 3 'stop=true
+route=github issue=1 url=https://gitlab.com/o/r/-/issues/1
+clear=gh issue edit 1 --remove-label harness-stop'
+  expect_sleep_calls "$dir" 0
+  rm -f "$dir/nogh/glab"
+  gl_run "$dir" "$root/bin/harness-stop.sh"
+  gl_is "no glab" 4 'stop=unknown
+reason=glab-not-found'
+  expect_sleep_calls "$dir" 0
+  gl_path=""
+}
+
+# gl-no-gh-floor — the merge floor passes a good GitLab merge request on a machine with no gh, the
+# backend named by the CLAUDE.md "Forge" section alone. Without glab it exits 2 and names glab.
+# mutant:748-floor-gh-always — the gitlab arm asks for gh.
+# mutant:748-floor-glab-unchecked — the gitlab arm asks for no command.
+# mutant:748-floor-env-only — the backend comes from HARNESS_FORGE, not from forge.sh.
+case_gl_no_gh_floor() {
+  local dir; dir="$(mk_fixture gl-no-gh-floor)"
+  gl_floor_fixture "$dir"
+  printf '## Forge\n```\nhost: gitlab\n```\n' > "$dir/work/CLAUDE.md"
+  gl_forge=""
+  gl_no_gh_path "$dir"
+  gl_floor_passes "$dir"
+  rm -f "$dir/nogh/glab"
+  gl_run "$dir" "$root/bin/merge-floor.sh" 5
+  expect_rc 2
+  expect_empty_out
+  [ "$planning_err" = "merge-floor.sh: glab not found on PATH" ] \
+    || { __ok=0; __why="${__why}stderr: $planning_err\n"; }
+  gl_repo=""
+  gl_host=""
+  gl_path=""
+}
+
+# gl-no-gh-record — check-decision-record.sh on a machine with no gh. A GitLab repository known
+# only by its origin passes a complete record, and without glab exits 2 naming glab (jq first when
+# jq is missing too). A GitHub backend still names gh, with glab present. With no usable backend
+# and neither command, the backend check ends the run.
+# mutant:748-record-gh-always — the gitlab arm asks for gh.
+# mutant:748-record-env-only — the backend comes from HARNESS_FORGE, not from forge.sh.
+# mutant:748-record-gh-unchecked — the github arm asks for no command.
+# mutant:748-record-unusable-gh — an unusable backend asks for gh.
+# mutant:748-record-jq-not-first — the backend's command is checked before jq.
+case_gl_no_gh_record() {
+  local dir repo; dir="$(mk_fixture gl-no-gh-record)"
+  gl_change_fixture "$dir"
+  repo="$(forge_mk_repo "$dir" project "https://gitlab.com/o/r.git")"
+  cat > "$repo/CLAUDE.md" <<'EOF'
+## Autonomy decision record
+```
+grant-label: autonomy-ok
+element: Scope
+```
+EOF
+  gl_array "$(gl_issue 12 '[]' "$(gl_alice)")" \
+    | jq -c --arg d $'## Binding decisions\n### Scope\nthe change\n' '.[0].description = $d' > "$dir/issues.json"
+  gl_no_gh_path "$dir"
+  gl_repo="$repo"
+  gl_host="gitlab.com"
+  gl_run "$dir" "$root/bin/check-decision-record.sh" 12
+  expect_rc 0
+  grep -qxF -- "  PASS  element: Scope" <<<"$planning_out" \
+    || { __ok=0; __why="${__why}Scope did not pass: $planning_out\n$planning_err\n"; }
+  rm -f "$dir/nogh/glab"
+  gl_run "$dir" "$root/bin/check-decision-record.sh" 12
+  gl_no_out 2 "no glab"
+  [ "$planning_err" = "check-decision-record.sh: glab is required but not on the PATH" ] \
+    || { __ok=0; __why="${__why}no glab: stderr: $planning_err\n"; }
+  ln -s "$dir/glab" "$dir/nogh/glab"
+  gl_forge="github"
+  gl_run "$dir" "$root/bin/check-decision-record.sh" 12
+  gl_no_out 2 "github"
+  [ "$planning_err" = "check-decision-record.sh: gh is required but not on the PATH" ] \
+    || { __ok=0; __why="${__why}github: stderr: $planning_err\n"; }
+  rm -f "$dir/nogh/glab"
+  expect_not_on_path "$dir/nogh" glab
+  gl_forge="bogus"
+  gl_run "$dir" "$root/bin/check-decision-record.sh" 12
+  gl_no_out 2 "no backend"
+  expect_err "check-decision-record.sh: no usable forge backend"
+  expect_no_err "is required"
+  rm -f "$dir/nogh/jq"
+  gl_forge=""
+  gl_run "$dir" "$root/bin/check-decision-record.sh" 12
+  gl_no_out 2 "no jq"
+  [ "$planning_err" = "check-decision-record.sh: jq is required but not on the PATH" ] \
+    || { __ok=0; __why="${__why}no jq: stderr: $planning_err\n"; }
+  gl_repo=""
+  gl_host=""
+  gl_path=""
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -29617,6 +29804,8 @@ cases=(
   "floor-archive-forged-newer-ignored|case_floor_archive_forged_newer_ignored|v3.7.1: a newer untrusted verdict comment neither matches nor shadows the PR author's own verdict"
   "floor-pr-author-unreadable|case_floor_pr_author_unreadable|v3.7.1: a PR read with no usable author login is retried once, then holds on fail=read"
   "floor-usage-errors|case_floor_usage_errors|#550: bad arguments, a missing jq and a non-repository each exit 2 with no stdout and no gh, git or sibling call; --help exits 0"
+  "floor-tool-gh-missing|case_floor_tool_gh_missing|#748: a GitHub backend with no gh exits 2 naming gh, glab present, and names jq first when both are missing"
+  "floor-tool-no-backend|case_floor_tool_no_backend|#748: an unusable backend with neither gh nor glab reaches the stop check, then exits 2 on the backend check"
   "floor-untrusted-text-fixed-prefix|case_floor_untrusted_text_fixed_prefix|#550: a newline or CR in a head branch, a check name or an added line never starts a line of its own — scalars are cleaned, check names JSON-escaped"
   "floor-positive-accounting|case_floor_positive_accounting|#550: pass needs both an empty fail list and a recorded pass for every required check, the lessons-only checks included"
   "floor-never-mutates|case_floor_never_mutates|#550: booby-trapped write commands never fire, the cwd listing is byte-identical, and only read-only gh and git calls are made"
@@ -30098,6 +30287,9 @@ cases=(
   "gl-change-merge-denied|case_gl_change_merge_denied|#724: a denied merge exits 5 with no glab call"
   "gl-change-lands|case_gl_change_lands|#724: one change from open to merged lands as one commit and closes its issue"
   "gl-decision-record|case_gl_decision_record|#724: check-decision-record.sh passes and fails on a GitLab issue"
+  "gl-no-gh-stop|case_gl_no_gh_stop|#748: with no gh, harness-stop on GitLab reads unset and set, and names glab when glab is missing"
+  "gl-no-gh-floor|case_gl_no_gh_floor|#748: with no gh, the merge floor passes a GitLab merge request, and names glab when glab is missing"
+  "gl-no-gh-record|case_gl_no_gh_record|#748: check-decision-record.sh asks for the backend's own command, gh or glab, after jq"
   "gl-live-verb-token|case_gl_live_verb_token|#725: the live suite runs the verbs with a token of their own"
   "gl-live-create|case_gl_live_create|#725: the live suite's new project case, and what its cleanup deletes"
   "gl-live-merge|case_gl_live_merge|#724: the live suite's open-to-merged case, off without its variable"

@@ -29,6 +29,84 @@
       "expect_fail": [
         "forge-decoy-never-runs"
       ]
+    },
+    {
+      "name": "748-stop-glab-unchecked",
+      "target": "bin/harness-stop.sh",
+      "suite": "dev/stop-tests.sh",
+      "filter": "glab-missing",
+      "edits": [
+        {
+          "from": "gitlab) forge_cli=\"glab\" ;;",
+          "to": "gitlab) return 1 ;;"
+        }
+      ],
+      "expect_fail": [
+        "glab-missing"
+      ]
+    },
+    {
+      "name": "748-stop-missing-fails-open",
+      "target": "bin/harness-stop.sh",
+      "suite": "dev/stop-tests.sh",
+      "filter": "missing",
+      "edits": [
+        {
+          "from": "  gh_reason=\"${forge_cli}-not-found\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gh-missing",
+        "glab-missing",
+        "gh-missing-glab-present",
+        "jq-missing-no-forge-call"
+      ]
+    },
+    {
+      "name": "748-stop-either-cli",
+      "target": "bin/harness-stop.sh",
+      "suite": "dev/stop-tests.sh",
+      "filter": "gh-missing-glab-present",
+      "edits": [
+        {
+          "from": "! command -v \"$forge_cli\" >/dev/null 2>&1\n}",
+          "to": "! command -v \"$forge_cli\" >/dev/null 2>&1 && ! command -v glab >/dev/null 2>&1\n}"
+        }
+      ],
+      "expect_fail": [
+        "gh-missing-glab-present"
+      ]
+    },
+    {
+      "name": "748-stop-unusable-gh",
+      "target": "bin/harness-stop.sh",
+      "suite": "dev/stop-tests.sh",
+      "filter": "forge-unusable-no-cli",
+      "edits": [
+        {
+          "from": "*) return 1 ;;",
+          "to": "*) forge_cli=\"gh\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "forge-unusable-no-cli"
+      ]
+    },
+    {
+      "name": "748-stop-cli-before-jq",
+      "target": "bin/harness-stop.sh",
+      "suite": "dev/stop-tests.sh",
+      "filter": "jq-missing-no-forge-call",
+      "edits": [
+        {
+          "from": "if ! command -v jq >/dev/null 2>&1; then",
+          "to": "forge_cli_missing || true\nif ! command -v jq >/dev/null 2>&1; then"
+        }
+      ],
+      "expect_fail": [
+        "jq-missing-no-forge-call"
+      ]
     }
   ]
 }

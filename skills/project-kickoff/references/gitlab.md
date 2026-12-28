@@ -14,8 +14,6 @@ everything else there applies as written. GitLab support is experimental.
 
 ## Before step 4
 
-- `gh` must be on the PATH as well as `glab`: the stop switch and the merge floor stop a run
-  without it.
 - **Ask for the host** (`gitlab.com` or a self-managed instance). Put `GITLAB_HOST=<host>` in front
   of the sign-in check, `repo create` and `repo list`, on `gitlab.com` too: with no `origin` yet,
   `repo create` and `repo list` take no default host. A permission prompt for these calls is fine.

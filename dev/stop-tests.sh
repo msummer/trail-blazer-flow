@@ -11,19 +11,20 @@
 # ISOLATION (deliberately NOT "prepend a stub dir to the ambient PATH"): each fixture gets its own
 # small `tbin/` directory that becomes the SUBPROCESS's entire PATH when invoking
 # bin/harness-stop.sh (`PATH="$tbin"`, no fallback to this developer's or CI runner's own PATH).
-# bin/harness-stop.sh itself needs exactly five external commands — `git`, `jq`, `gh`, `sleep`,
-# `cat` (the last only inside its own `usage()`, reached by `--help` or an unknown argument; cd,
-# pwd, printf, case/if/test are shell builtins) — plus `bash`, which the two forge scripts it
-# reaches (bin/forge.sh, then bin/forge-github.sh, both `#!/usr/bin/env bash`) are found through,
-# so `tbin/` holds up to those six, built fresh
+# on a GitHub fixture bin/harness-stop.sh itself needs exactly five external commands — `git`,
+# `jq`, `gh`, `sleep`, `cat` (the last only inside its own `usage()`, reached by `--help` or an
+# unknown argument; cd, pwd, printf, case/if/test are shell builtins) — plus `bash`, which the two
+# forge scripts it reaches (bin/forge.sh, then bin/forge-github.sh, both `#!/usr/bin/env bash`) are
+# found through, so `tbin/` holds up to those six (a case may add a `glab` recorder, or swap in a
+# recording `bash`), built fresh
 # per fixture: `git`/`cat`/`bash` are always symlinks to this machine's real binaries (resolved
 # once, at the top of this file, via `command -v`); every fixture runs with HARNESS_FORGE=github
 # unless a case sets `stop_forge`, because a fixture repo has no github.com origin for forge.sh to
 # read; `jq` is either the same real-binary symlink ("ok",
 # `build_normal_env`'s default JQMODE) or simply absent ("none", for the jq-missing cases); `sleep`
 # is always the stub `build_stub_sleep_at` writes (so no fixture ever waits a real 30s); `gh` is
-# either the stub `build_stub_gh_at` writes ("ok"), or simply absent ("none", for the gh-missing
-# case) — since PATH is built from scratch, "absent" (for either `jq` or `gh`) means `command -v`
+# either the stub `build_stub_gh_at` writes ("ok"), or simply absent ("none", for the cases that
+# need no `gh`) — since PATH is built from scratch, "absent" (for either `jq` or `gh`) means `command -v`
 # genuinely fails, not "shadowed by a stub that happens to exit 1". Every generated stub script
 # (`gh`, `sleep`, and the never-mutates case's `git`/booby-trap set below) is bash-only internally
 # (no external `cat`/`rm`/`sed` in its own runtime logic — a one-shot reject/bad-body marker is
@@ -261,6 +262,24 @@ EOF
   chmod +x "$tbin/$name"
 }
 
+# build_glab_recorder_at TBIN DATADIR — writes an executable TBIN/glab that appends "$*" to
+# DATADIR/.glab-calls and exits 1, for a case that must prove glab never runs.
+build_glab_recorder_at() {
+  local tbin="$1" datadir="$2"
+  printf '#!%s\nprintf "%%s\\n" "$*" >> %q\nexit 1\n' "$bash_bin" "$datadir/.glab-calls" > "$tbin/glab"
+  chmod +x "$tbin/glab"
+}
+
+# build_bash_recorder_at TBIN DATADIR — replaces the TBIN/bash symlink with a wrapper that appends
+# "$*" to DATADIR/.bash-calls, then `exec`s the real bash. bin/forge.sh is `#!/usr/bin/env bash`, so
+# every run of it from the script under test is logged.
+build_bash_recorder_at() {
+  local tbin="$1" datadir="$2"
+  rm -f "$tbin/bash"
+  printf '#!%s\nprintf "%%s\\n" "$*" >> %q\nexec %q "$@"\n' "$bash_bin" "$datadir/.bash-calls" "$bash_bin" > "$tbin/bash"
+  chmod +x "$tbin/bash"
+}
+
 # build_normal_env TBIN DATADIR GHMODE [JQMODE] — the PATH env for every case except
 # never-mutates: real git/cat (symlinks), the stub sleep (always), gh per GHMODE: "ok" (the stub
 # above) or "none" (omitted entirely — command -v gh then genuinely fails), and jq per JQMODE
@@ -396,6 +415,12 @@ expect_count_err() {
 }
 expect_stdout_empty() {
   [ -z "$stop_stdout" ] || { __ok=0; __why="${__why}stdout not empty: $stop_stdout\n"; }
+}
+# expect_not_on_path TBIN NAME — NAME does not resolve when TBIN is the whole PATH.
+expect_not_on_path() {
+  if PATH="$1" "$bash_bin" -c 'command -v "$1"' _ "$2" >/dev/null 2>&1; then
+    __ok=0; __why="${__why}$2 resolves on the fixture PATH\n"
+  fi
 }
 expect_stderr_empty() {
   [ -z "$stop_stderr" ] || { __ok=0; __why="${__why}stderr not empty: $stop_stderr\n"; }
@@ -931,6 +956,90 @@ case_forge_decoy_never_runs() {
   expect_gh_list_calls "$datadir" 1
 }
 
+# 27. glab-missing — a GitLab backend with a gh stub on PATH and no glab: the command asked for is
+# glab, so the route is unreadable with reason=glab-not-found, with no query and no retry sleep.
+# mutant:748-stop-glab-unchecked — the gitlab arm never reports a missing command.
+# mutant:748-stop-missing-fails-open — a missing command records no reason, so it reads stop=false.
+case_glab_missing() {
+  local dir; dir="$(mk_repo glab-missing)"
+  local tbin="$tmpbase/glab-missing-bin" datadir="$tmpbase/glab-missing-data"
+  mkdir -p "$tbin" "$datadir"
+  build_normal_env "$tbin" "$datadir" ok
+  expect_not_on_path "$tbin" glab
+  stop_forge=gitlab
+  run_stop "$dir" "$tbin"
+  unset stop_forge
+  expect_rc 4
+  expect_first_line "stop=unknown"
+  expect_out "reason=glab-not-found"
+  expect_err "warn: glab not found on PATH — GitHub route unreadable this run"
+  expect_sleep_calls "$datadir" 0
+  expect_gh_list_calls "$datadir" 0
+}
+
+# 28. gh-missing-glab-present — a GitHub backend with no gh and a glab on PATH: the other backend's
+# command does not count, so the reason and the warning are the GitHub ones and glab never runs.
+# mutant:748-stop-either-cli — a glab on PATH satisfies the GitHub check.
+case_gh_missing_glab_present() {
+  local dir; dir="$(mk_repo gh-missing-glab-present)"
+  local tbin="$tmpbase/gh-missing-glab-present-bin" datadir="$tmpbase/gh-missing-glab-present-data"
+  mkdir -p "$tbin" "$datadir"
+  build_normal_env "$tbin" "$datadir" none
+  build_glab_recorder_at "$tbin" "$datadir"
+  expect_not_on_path "$tbin" gh
+  run_stop "$dir" "$tbin"
+  expect_rc 4
+  expect_first_line "stop=unknown"
+  expect_out "reason=gh-not-found"
+  [ "$stop_stderr" = "warn: gh not found on PATH — GitHub route unreadable this run" ] \
+    || { __ok=0; __why="${__why}stderr: expected the one gh warning, got: $stop_stderr\n"; }
+  expect_sleep_calls "$datadir" 0
+  [ ! -e "$datadir/.glab-calls" ] || { __ok=0; __why="${__why}glab ran: $(< "$datadir/.glab-calls")\n"; }
+}
+
+# 29. forge-unusable-no-cli — with no usable backend no command is asked for: on a machine with
+# neither gh nor glab the query runs, fails twice and reads unknown, with forge.sh's own message.
+# mutant:748-stop-unusable-gh — an unusable backend asks for gh.
+case_forge_unusable_no_cli() {
+  local dir; dir="$(mk_repo forge-unusable-no-cli)"
+  local tbin="$tmpbase/forge-unusable-no-cli-bin" datadir="$tmpbase/forge-unusable-no-cli-data"
+  mkdir -p "$tbin" "$datadir"
+  build_normal_env "$tbin" "$datadir" none
+  expect_not_on_path "$tbin" gh
+  expect_not_on_path "$tbin" glab
+  stop_forge=bogus
+  run_stop "$dir" "$tbin"
+  unset stop_forge
+  expect_rc 4
+  expect_first_line "stop=unknown"
+  expect_out "reason=github-query-unavailable"
+  expect_absent_out "stop=false"
+  expect_err "no usable forge backend"
+  expect_sleep_calls "$datadir" 1
+}
+
+# 30. jq-missing-no-forge-call — jq and gh both absent: jq is checked first, so the reason is
+# jq-not-found and forge.sh never runs, not even to name the backend. The second run, with jq back,
+# is the control that the recording bash does log a forge.sh run.
+# mutant:748-stop-cli-before-jq — the backend's command is checked before jq.
+case_jq_missing_no_forge_call() {
+  local dir; dir="$(mk_repo jq-missing-no-forge-call)"
+  local tbin="$tmpbase/jq-missing-no-forge-call-bin" datadir="$tmpbase/jq-missing-no-forge-call-data"
+  mkdir -p "$tbin" "$datadir"
+  build_normal_env "$tbin" "$datadir" none none
+  build_bash_recorder_at "$tbin" "$datadir"
+  expect_not_on_path "$tbin" gh
+  run_stop "$dir" "$tbin"
+  expect_rc 4
+  expect_out "reason=jq-not-found"
+  [ ! -e "$datadir/.bash-calls" ] || { __ok=0; __why="${__why}forge.sh ran without jq: $(< "$datadir/.bash-calls")\n"; }
+  ln -s "$real_jq" "$tbin/jq"
+  run_stop "$dir" "$tbin"
+  expect_out "reason=gh-not-found"
+  grep -qF -- "forge.sh backend" "$datadir/.bash-calls" 2>/dev/null \
+    || { __ok=0; __why="${__why}control: no forge.sh run was logged\n"; }
+}
+
 # ---------------------------------------------------------------------------------------------
 # name|fn|desc
 cases=(
@@ -960,6 +1069,10 @@ cases=(
   "gh-argv-exact|case_gh_argv_exact|the one query reaches the CLI as exactly one call with the exact argument list"
   "forge-unusable-fails-closed|case_forge_unusable_fails_closed|HARNESS_FORGE=bogus: stop=unknown, exit 4, reason=github-query-unavailable, one sleep, no CLI call, forge.sh's message on stderr, never stop=false"
   "forge-decoy-never-runs|case_forge_decoy_never_runs|a decoy forge.sh on PATH never runs: forge.sh is found in the script's own directory only"
+  "glab-missing|case_glab_missing|GitLab backend, gh present, no glab: stop=unknown, exit 4, reason=glab-not-found, zero sleeps"
+  "gh-missing-glab-present|case_gh_missing_glab_present|GitHub backend, no gh, glab present: stop=unknown, exit 4, reason=gh-not-found, zero sleeps, glab never run"
+  "forge-unusable-no-cli|case_forge_unusable_no_cli|no usable backend, neither gh nor glab: stop=unknown, exit 4, reason=github-query-unavailable, one sleep, forge.sh's message on stderr"
+  "jq-missing-no-forge-call|case_jq_missing_no_forge_call|jq and gh absent: reason=jq-not-found and forge.sh never runs"
 )
 
 matched=0

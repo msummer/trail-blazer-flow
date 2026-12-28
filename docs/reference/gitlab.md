@@ -34,9 +34,9 @@ The *floor* is the set of checks a merge request must pass before the harness me
 
 ## Set up
 
-You also need what the [README's prerequisites](../../README.md#prerequisites) list, except that `gh`
-needs no sign-in here. In the steps below, `<host>` is your GitLab host name, for example
-`gitlab.com`.
+You also need what the [README's prerequisites](../../README.md#prerequisites) list, except `gh`,
+GitHub's command line tool, which is not needed on GitLab. In the steps below, `<host>` is your
+GitLab host name, for example `gitlab.com`.
 
 For a new project, do steps 1 and 2, then follow the README's
 [Path A](../../README.md#path-a--start-a-brand-new-project), and approve plans as step 8 says. Kickoff
@@ -50,9 +50,6 @@ For an existing project, do all the steps.
 1. Install `glab`, GitLab's command line tool.
 2. Install `jq`.
 3. Install `git` 2.38 or newer.
-4. Install `gh`, GitHub's command line tool, on the PATH. The harness checks that it is there and
-   does not run it on GitLab.
-5. Run `gh --version`. The doctor does not report a missing `gh` on GitLab, so check it here.
 
 ### 2. Sign in
 
@@ -208,9 +205,6 @@ rule of its own name.
 
 ## Known limits
 
-- **`gh` must be on the PATH** (#748). Without it no cycle runs: the stop switch answers
-  `stop=unknown` with `reason=gh-not-found`, which halts the run, and the merge floor exits 2. The
-  doctor does not report it.
 - **The CI watch can be early** (#747). On a merge request that was just opened, the watch can say
   there are no checks (`no checks reported on the '<branch>' branch`), although the project has CI.
 - **Cleanup comments link to the wrong thing** (#737). They write `PR #<n>`, and GitLab reads `#<n>`
