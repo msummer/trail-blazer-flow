@@ -21,6 +21,13 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+## v4.1.0
+
+Full auto can build issues side by side: a new script compares the file lists of approved plans, and
+each wave is recorded in the run journal. Also in this release: on GitHub an outside author's edit
+after the plan voids the approval, and the merge floor reads the default branch's tip by its full
+ref name. One consumer step, the `plan-overlap.sh` permission (#756).
+
 - #750: on GitHub a plan is void once an issue author without a trusted role edits the title or
   description after it (new verb `forge.sh issue edits`); an edit history that cannot be read holds
   the issue. An approved plan whose issue already had such an edit needs a new plan.
