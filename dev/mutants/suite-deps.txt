@@ -25,6 +25,9 @@ dev/hook-tests.sh           hooks/*.sh
 
 # doctor-tests.sh builds fixture repos and copies/reads bin/*, agents/*, templates/*,
 # hooks/hooks.json and .claude-plugin/plugin.json.
+# It also reads CLAUDE.md and CHANGELOG.md (the own-changelog-declaration case), deliberately with
+# no pattern lines: a pattern selects every record of the suite, and each pull request changes
+# CHANGELOG.md. The 757-own- records already name those two files as their targets.
 dev/doctor-tests.sh         bin/*
 dev/doctor-tests.sh         agents/*
 dev/doctor-tests.sh         templates/*

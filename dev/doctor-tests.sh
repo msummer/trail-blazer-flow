@@ -4564,6 +4564,7 @@ case_reserve_check_git_error() {
 # a repo whose main branch holds a CLAUDE.md, a CHANGELOG.md with an `## Unreleased` section over an
 # older `## v1.0.0` one, and a few src/ files; a lane branch (claude/1-lane) diverges from it and its
 # head is published as refs/remotes/origin/claude/1-lane, then main moves on (the base tip).
+# own-changelog-declaration puts this repo's own CLAUDE.md and CHANGELOG.md in place of those two.
 
 # run_cm DIR ARGS… — run_res's twin for bin/changelog-merge.sh: run from this checkout, cwd = DIR,
 # HOME/XDG_CONFIG_HOME inside DIR, GIT_CONFIG_NOSYSTEM=1, stdin closed; sets $gov_out/$gov_err/$gov_rc.
@@ -4733,6 +4734,28 @@ case_changelog_merge_bottom_append() {
   new="$(cm_newhead)"
   cm_changelog "$tmpbase/changelog-merge-expected-bottom.md" '' '- #2' '- #0: seed' '- #1' ''
   res_expect_exact "CHANGELOG at new-head" "$(cat "$tmpbase/changelog-merge-expected-bottom.md")" "$(cd "$dir" && git show "$new:CHANGELOG.md" 2>&1)"
+}
+
+# changelog-merge-empty-section — the lane and the base each add a bullet to a section whose body
+# is one blank line (the state after a release): verdict=updated, resolved=rebuilt, and the lane's
+# bullet lands above the base's.
+# mutant:757-cm-empty-body-bottom — a one-line body never counts as the top edge, so the lane's bullet
+# goes to the bottom edge, below the base's.
+case_changelog_merge_empty_section() {
+  local dir new
+  dir="$(cm_mk changelog-merge-empty-section declared '')"
+  cm_lane "$dir"
+  cm_changelog "$dir/CHANGELOG.md" '' '- #1' ''
+  cm_publish "$dir"
+  cm_changelog "$dir/CHANGELOG.md" '' '- #2' ''
+  cm_base "$dir"
+  cm_run "$dir"
+  expect_rc 0
+  expect_gov_out "resolved=rebuilt"
+  expect_gov_last "verdict=updated"
+  new="$(cm_newhead)"
+  cm_changelog "$tmpbase/changelog-merge-expected-empty.md" '' '- #1' '' '- #2' ''
+  res_expect_exact "CHANGELOG at new-head" "$(cat "$tmpbase/changelog-merge-expected-empty.md")" "$(cd "$dir" && git show "$new:CHANGELOG.md" 2>&1)"
 }
 
 # changelog-merge-not-shared — the lane leaves the changelog alone (it deletes src/old.txt, adds an
@@ -5256,6 +5279,70 @@ case_changelog_merge_identity_fallback() {
   expect_gov_last "verdict=updated"
   new="$(cm_newhead)"
   res_expect_exact "author" "changelog-merge.sh" "$(cd "$dir" && git log -1 --format=%an "$new" 2>&1)"
+}
+
+# cm_top_bullet FILE HEADING BULLET — inserts the line BULLET after the line HEADING and any blank
+# lines that follow it.
+cm_top_bullet() {
+  CM_HEAD="$2" CM_BULLET="$3" awk '
+    seen && !done && $0 !~ /^[ \t]*$/ { print ENVIRON["CM_BULLET"]; done = 1 }
+    { print }
+    ($0 "") == (ENVIRON["CM_HEAD"] "") { seen = 1 }
+    END { if (seen && !done) print ENVIRON["CM_BULLET"] }
+  ' "$1" > "$1.new" && mv "$1.new" "$1"
+}
+
+# own-changelog-declaration — this repo's own CLAUDE.md and CHANGELOG.md: `--declared` prints the
+# declared file and heading, that file holds the heading exactly once, and a lane and a base that
+# each add a bullet to the real changelog are settled (verdict=updated, resolved=rebuilt) with the
+# lane's bullet above the base's.
+# mutant:757-own-decl-other-heading — CLAUDE.md declares another heading, so `--declared` prints it
+# and CHANGELOG.md does not hold it.
+# mutant:757-own-heading-retitled — CHANGELOG.md's heading line is retitled, so the declared heading
+# occurs nowhere in it.
+case_own_changelog_declaration() {
+  local dir file heading count new expected
+  dir="$(cm_mk own-changelog-declaration "$(cat "$root/CLAUDE.md")")"
+  cp "$root/CHANGELOG.md" "$dir/CHANGELOG.md"
+  gov_commit "$dir" >/dev/null
+  run_cm "$dir" --declared
+  expect_rc 0
+  res_expect_exact "--declared stdout" "changelog=declared
+file=CHANGELOG.md
+section=## Unreleased" "$gov_out"
+  file="$(sed -n 's/^file=//p' <<<"$gov_out")"
+  heading="$(sed -n 's/^section=//p' <<<"$gov_out")"
+  if [ -z "$file" ] || [ ! -f "$root/$file" ]; then
+    __ok=0; __why="${__why}the declared file '$file' is not a file of this repo\n"
+    return 0
+  fi
+  if [ -z "$heading" ]; then
+    __ok=0; __why="${__why}no heading is declared\n"
+    return 0
+  fi
+  count="$(grep -cxF -- "$heading" "$root/$file")"
+  if [ "$count" != "1" ]; then
+    __ok=0; __why="${__why}$file: expected the line '$heading' once, got $count\n"
+    return 0
+  fi
+  cm_lane "$dir"
+  cm_top_bullet "$dir/CHANGELOG.md" "$heading" '- #1: lane'
+  cm_publish "$dir"
+  cm_top_bullet "$dir/CHANGELOG.md" "$heading" '- #2: base'
+  cm_base "$dir"
+  cm_run "$dir"
+  expect_rc 0
+  expect_gov_out "resolved=rebuilt"
+  expect_gov_last "verdict=updated"
+  new="$(cm_newhead)"
+  expected="$tmpbase/own-changelog-expected.md"
+  (cd "$dir" && git show "$cm_b:CHANGELOG.md") > "$expected"
+  cm_top_bullet "$expected" "$heading" '- #1: lane'
+  (cd "$dir" && git show "$new:CHANGELOG.md" 2>&1) > "$tmpbase/own-changelog-got.md"
+  # The real changelog is large, so a mismatch reports only the start of the diff.
+  if ! diff "$expected" "$tmpbase/own-changelog-got.md" > "$tmpbase/own-changelog.diff"; then
+    __ok=0; __why="${__why}CHANGELOG at new-head (< expected, > got):\n$(head -n 10 "$tmpbase/own-changelog.diff" | cut -c1-120)\n"
+  fi
 }
 
 # Doctor fixtures (through run_doctor on mk_repo variants). A tracked schema path is added to the
@@ -11360,6 +11447,8 @@ cases=(
   "changelog-merge-bad-args|case_changelog_merge_bad_args|#631: changelog-merge.sh: short and upper-case hashes, --output=, a wrong argument count and four bad branch names -> rc 2, verdict=error, nothing written; --declared with an argument -> rc 2"
   "changelog-merge-control-char-path|case_changelog_merge_control_char_path|#631: changelog-merge.sh: a lane path holding an embedded newline -> hold control-char-path"
   "changelog-merge-identity-fallback|case_changelog_merge_identity_fallback|#631: changelog-merge.sh: no committer identity configured or detectable -> the commit is still built, authored by the script's fallback identity"
+  "changelog-merge-empty-section|case_changelog_merge_empty_section|#757: changelog-merge.sh: lane and base each add a bullet to an empty section -> resolved=rebuilt, the lane's bullet above the base's"
+  "own-changelog-declaration|case_own_changelog_declaration|#757: this repo's own CLAUDE.md declares CHANGELOG.md's heading, the heading occurs once, and two bullets added to the real changelog are settled"
   "reserve-doctor-schema-warn|case_reserve_doctor_schema_warn|#552: the doctor under mode: autonomous, no reserve section, eight tracked migrations -> one WARN with the count, six paths and (+2 more), rc 0"
   "reserve-doctor-acknowledged|case_reserve_doctor_acknowledged|#552: the doctor under a Plan auto-approval policy section, a reserve with a not reserved: line over the migrations directory -> the declared PASS counts both kinds of line, one acknowledged PASS carries the count, six paths and (+2 more), no schema WARN"
   "reserve-doctor-declared-quiet|case_reserve_doctor_declared_quiet|#552: the doctor with a declared reserve and auto-approval off -> the declared PASS and no schema line for a tracked migration"
