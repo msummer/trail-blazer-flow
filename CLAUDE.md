@@ -202,7 +202,9 @@ scripts — so an in-place mutant to either discovery script is reachable only t
 own `run_status` fixtures, never Part 14's. Part 16 runs a copy of `bin/merge-floor.sh` beside
 canned stand-ins for its three sibling scripts (decoy copies of them on `PATH` prove it resolves
 siblings from its own directory only), with a stub `git` as well as a stub `gh`, one fixture per
-check (passing, failing, failing closed), the retry-once rule, and a never-mutates case. Part 17
+check (passing, failing, failing closed), the retry-once rule, and a never-mutates case; two of
+its cases run real `git` instead, against repositories holding a local branch or tag named
+`origin/main`. Part 17
 runs the real `bin/tracker-sync.sh` against a stub `gh`, `git` and `date`: the "Tracker" section's
 absent and malformed tokens, the snapshot's state precedence and schema, every query site failing
 closed (a stale `state.json` removed), the size cap, and that it never writes to GitHub or the

@@ -22517,6 +22517,24 @@
       ]
     },
     {
+      "name": "746-floor-unqualified-ref",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-rail-",
+      "edits": [
+        {
+          "from": "\"refs/remotes/origin/$default_branch^{commit}\"",
+          "to": "\"origin/$default_branch\""
+        }
+      ],
+      "expect_fail": [
+        "floor-rail-default-branch",
+        "floor-rail-shadow-branch",
+        "floor-rail-shadow-tag",
+        "floor-rail-unresolvable"
+      ]
+    },
+    {
       "name": "748-record-gh-always",
       "target": "bin/check-decision-record.sh",
       "suite": "dev/planning-tests.sh",

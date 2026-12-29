@@ -8,7 +8,8 @@
 # gh call site — see build_stub_stop below), via Part 14 (run_status too, but behind
 # a canned stand-in for both discovery scripts — see build_stub_discovery below), and the merge
 # floor itself, bin/merge-floor.sh, via Part 16 (a copy of the script run beside canned stand-ins
-# for its siblings, with a stub `gh`, `git` and `sleep` — see build_floor_env below), and the
+# for its siblings, with a stub `gh`, `git` and `sleep` — see build_floor_env below; the two
+# floor-rail-shadow cases use real git instead of the stub — see floor_shadow_case), and the
 # tracker projection, bin/tracker-sync.sh, via Part 17 (the real script, with a stub `gh`, `git`
 # and `date` — see build_tracker_env below), and the full-auto order check, bin/full-auto-order.sh,
 # via Part 19 (a copy of the script beside copies of forge.sh and forge-github.sh, with a stub `gh`,
@@ -52,10 +53,12 @@
 #
 # Every write happens under one `mktemp -d` root, removed via an EXIT trap (but the live suite that
 # Part 20 runs makes, and removes, a temporary directory of its own). Parts 1-17 need no git
-# fixture (Part 18, the forge layer, Part 20, the GitLab backend, and Part 21's two real-sibling
-# cases build small real repos — see their own comments) —(#353) bin/harness-status.sh now also shells out to harness-stop.sh, but the canned
+# fixture, except Part 16's two floor-rail-shadow cases (those two, Part 18, the forge layer, Part
+# 19's real-repository cases, Part 20, the GitLab backend, and Part 21's two real-sibling cases
+# build small real repos — see their own comments) —(#353) bin/harness-status.sh now also shells out to harness-stop.sh, but the canned
 # build_stub_stop stand-in that shadows it needs none either, so neither script under test ever
-# reaches a real `git` (Parts 16, 17 and 19 do call `git`, through a stub) — so each fixture
+# reaches a real `git` (Parts 16, 17 and 19 do call `git`, through a stub except in their
+# real-repository cases) — so each fixture
 # is just a directory holding a stub `gh` (offline, deterministic) plus the JSON payloads it
 # serves:
 #   - initial.json           : the needs_initial_plan query's response (find-planning-work.sh)
@@ -11602,9 +11605,11 @@ EOF
 # one PR. Every fixture runs a COPY of the real script from DIR/floor, next to canned stand-ins for
 # three siblings (harness-stop.sh via build_stub_stop, plus find-implementation-work.sh and
 # governance-paths.sh below) and copies of the real forge.sh and forge-github.sh (run with
-# HARNESS_FORGE=github, because the stub git has no origin host to read), because the script
-# resolves siblings from its own directory only.
-# DIR/tbin is prepended to PATH and holds a stub `gh`, a stub `git`, a stub `sleep`, and a DECOY of
+# HARNESS_FORGE=github, because neither the stub git nor the real clone of the floor-rail-shadow
+# cases has an origin host to read), because the script resolves siblings from its own directory
+# only.
+# DIR/tbin is prepended to PATH and holds a stub `gh`, a stub `git` (removed by the two
+# floor-rail-shadow cases, which run real git — see floor_shadow_case), a stub `sleep`, and a DECOY of
 # each sibling that logs to DIR/.decoy-calls and exits 99 — a PATH lookup of any sibling would run
 # the decoy, and the baseline asserts none ever ran. The stub `gh` validates the --json field list
 # of `pr view`, `issue view` and `pr checks` against its own probed field set (`repo view` is
@@ -11613,7 +11618,8 @@ EOF
 # array for green and pending alike, exit 1 with empty stdout and the "no checks reported on the"
 # stderr line for a PR with no checks. The stub `git` logs to DIR/.git-calls. One-shot failure
 # markers (reject-<site>-once) are consumed by overwriting them with `spent`, never by deleting the
-# file, so the never-mutates fixture's booby traps stay safe. The cwd is the empty DIR/work.
+# file, so the never-mutates fixture's booby traps stay safe. The cwd is DIR/work, empty except in
+# the two floor-rail-shadow cases, where it is a real clone.
 # Fixture comment ids continue from the highest used (7152) at 7153.
 
 # Byte-identical copies of the field sets in dev/cleanup-tests.sh (issue and PR); the
@@ -11715,9 +11721,13 @@ case "$1" in
       --show-toplevel)
         if [ -f "__DIR__/not-a-repo" ]; then echo "fatal: not a git repository" >&2; exit 128; fi
         echo "__DIR__/work"; exit 0 ;;
-      origin/*)
-        if fire revparse; then echo "fatal: ambiguous argument" >&2; exit 128; fi
-        cat "__DIR__/base-tip.txt"; exit 0 ;;
+      --verify)
+        # Only the full remote-tracking name is answered; the short origin/<name> fails.
+        case "$3 $4" in
+          "--quiet refs/remotes/origin/"*"^{commit}")
+            if fire revparse; then exit 1; fi
+            cat "__DIR__/base-tip.txt"; exit 0 ;;
+        esac ;;
     esac
     exit 1 ;;
   fetch)
@@ -12402,7 +12412,7 @@ case_floor_fetch_fails_closed() {
   expect_sleep_calls "$dir/tbin" 1
   expect_sleep_arg "$dir/tbin" "30"
   expect_log_count "$dir/.git-calls" "merge-base" 0
-  expect_log_count "$dir/.git-calls" "rev-parse origin/" 0
+  expect_log_count "$dir/.git-calls" "refs/remotes/origin/" 0
   expect_no_log "$dir/.gov-calls"
   expect_floor_count "fail=base" 0
   expect_floor_count "fail=behind" 0
@@ -12414,7 +12424,7 @@ case_floor_rail_unresolvable() {
   run_floor "$dir" 77
   expect_hold
   expect_floor_line "fail=rail could not resolve origin/main"
-  expect_log_count "$dir/.git-calls" "rev-parse origin/main" 1
+  expect_log_count "$dir/.git-calls" "rev-parse --verify --quiet refs/remotes/origin/main^{commit}" 1
   expect_log_count "$dir/.git-calls" "merge-base" 0
   expect_no_log "$dir/.gov-calls"
   rm -f "$dir/reject-revparse" "$dir/.git-calls"
@@ -12424,9 +12434,10 @@ case_floor_rail_unresolvable() {
   expect_floor_line "fail=rail could not resolve origin/main"
   expect_log_count "$dir/.git-calls" "merge-base" 0
 }
-# floor-rail-default-branch — the rail resolves origin/<the default branch GitHub reports>, never a
-# hard-coded main: in a repo whose default branch (and the PR's base) is develop, only
-# origin/develop is read, so a stale origin/main can never stand in for the tip.
+# floor-rail-default-branch — the rail resolves refs/remotes/origin/<the default branch GitHub
+# reports>, never a hard-coded main: in a repo whose default branch (and the PR's base) is develop,
+# only the remote-tracking develop is read, so a stale origin/main can never stand in for the tip.
+# mutant:746-floor-unqualified-ref — resolves the unqualified origin/<default>.
 case_floor_rail_default_branch() {
   local dir; dir="$(mk_fixture floor-rail-default-branch)"
   build_floor_env "$dir"
@@ -12438,8 +12449,82 @@ case_floor_rail_default_branch() {
   expect_floor_line "default-branch=develop"
   expect_floor_line "base-ref=develop"
   expect_floor_line "base-tip=$FLOOR_BASE"
-  expect_log_count "$dir/.git-calls" "rev-parse origin/develop" 1
-  expect_log_count "$dir/.git-calls" "rev-parse origin/main" 0
+  expect_log_count "$dir/.git-calls" "rev-parse --verify --quiet refs/remotes/origin/develop^{commit}" 1
+  expect_log_count "$dir/.git-calls" "refs/remotes/origin/main" 0
+}
+
+# floor_shadow_case NAME KIND — Part 16 against real git, because a stub answers by spelling and so
+# cannot show git's own lookup order. DIR/work is a clone of DIR/upstream, and a local ref named
+# origin/main (KIND is branch or tag) sits on the clone's first commit A. The PR head H1 is built on
+# A, and the upstream then gains B, which only the floor's own fetch brings into the clone. Run 1
+# holds on fail=behind against B; run 2, with B merged into the PR head (H2), passes.
+floor_shadow_case() {
+  local name="$1" kind="$2" dir up a b h1 h2
+  dir="$(mk_fixture "$name")"
+  build_floor_env "$dir"
+  up="$dir/upstream"
+  rm -f "$dir/tbin/git"
+  rm -rf "$dir/work"
+  (
+    export HOME="$dir" XDG_CONFIG_HOME="$dir" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+    export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+    git init -q -b main "$up" || exit 1
+    git -C "$up" commit -q --allow-empty -m a || exit 1
+    git clone -q "$up" "$dir/work" || exit 1
+    cd "$dir/work" || exit 1
+    git "$kind" origin/main || exit 1
+    git checkout -q -b claude/12-thing refs/remotes/origin/main || exit 1
+    git commit -q --allow-empty -m h1 || exit 1
+    git -C "$up" commit -q --allow-empty -m b || exit 1
+    git -C "$up" rev-parse HEAD~1 > "$dir/.a"
+    git -C "$up" rev-parse HEAD > "$dir/.b"
+    git rev-parse HEAD > "$dir/.h1"
+  ) >"$dir/.setup" 2>&1
+  a="$(cat "$dir/.a" 2>/dev/null)"
+  b="$(cat "$dir/.b" 2>/dev/null)"
+  h1="$(cat "$dir/.h1" 2>/dev/null)"
+  if [ -z "$a" ] || [ -z "$b" ] || [ -z "$h1" ] || [ "$a" = "$b" ]; then
+    __ok=0; __why="${__why}fixture setup failed: $(cat "$dir/.setup")\n"
+    return 0
+  fi
+  local FLOOR_HEAD="$h1"
+  floor_pr "$dir" "$(printf 'Fixes #12\n\n%s\n%s' "$FLOOR_VLINE" "$FLOOR_BLINE")"
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null HOME="$dir" XDG_CONFIG_HOME="$dir" run_floor "$dir" 77
+  expect_hold
+  expect_floor_count "fail=" 1
+  expect_floor_line "fail=behind PR is behind main at ${b:0:12} — update the branch and let CI re-run"
+  expect_floor_line "base-tip=$b"
+  expect_floor_line "ancestry-rc=1"
+  (
+    export HOME="$dir" XDG_CONFIG_HOME="$dir" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+    export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+    cd "$dir/work" || exit 1
+    git merge -q --no-edit refs/remotes/origin/main || exit 1
+    git rev-parse HEAD > "$dir/.h2"
+  ) >>"$dir/.setup" 2>&1
+  h2="$(cat "$dir/.h2" 2>/dev/null)"
+  if [ -z "$h2" ] || [ "$h2" = "$h1" ]; then
+    __ok=0; __why="${__why}fixture merge failed: $(cat "$dir/.setup")\n"
+    return 0
+  fi
+  FLOOR_HEAD="$h2"
+  floor_pr "$dir" "$(printf 'Fixes #12\n\n%s\n%s' "$FLOOR_VLINE" "$FLOOR_BLINE")"
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null HOME="$dir" XDG_CONFIG_HOME="$dir" run_floor "$dir" 77
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  expect_floor_line "base-tip=$b"
+  expect_log_count "$dir/.gov-calls" "$b $h2" 1
+}
+# floor-rail-shadow-branch — a local branch named origin/main on an old commit does not supply the
+# tip: a head without the remote's newest commit holds, and the same PR passes once it has it.
+# mutant:746-floor-unqualified-ref — resolves the unqualified origin/<default>.
+case_floor_rail_shadow_branch() {
+  floor_shadow_case floor-rail-shadow-branch branch
+}
+# floor-rail-shadow-tag — the same with a tag named origin/main.
+# mutant:746-floor-unqualified-ref — resolves the unqualified origin/<default>.
+case_floor_rail_shadow_tag() {
+  floor_shadow_case floor-rail-shadow-tag tag
 }
 
 # floor-behind* — any non-zero merge-base exit holds, with the 12-character base tip in the reason;
@@ -30629,7 +30714,9 @@ cases=(
   "floor-default-branch-read-fails-closed|case_floor_default_branch_read_fails_closed|#550: the default-branch read is attempted twice with one sleep, then holds; the checks that need it add no line"
   "floor-fetch-fails-closed|case_floor_fetch_fails_closed|#550: git fetch origin is attempted twice with one sleep 30, then holds; no rail, governance or base check runs"
   "floor-rail-unresolvable|case_floor_rail_unresolvable|#550: an unresolvable origin/<default> holds; no ancestry or governance read runs"
-  "floor-rail-default-branch|case_floor_rail_default_branch|#550: the rail reads origin/<the default branch gh reports> (develop) and never origin/main"
+  "floor-rail-default-branch|case_floor_rail_default_branch|#550: the rail reads refs/remotes/origin/<the default branch gh reports> (develop) and never the main one"
+  "floor-rail-shadow-branch|case_floor_rail_shadow_branch|#746: a local branch named origin/main on an old commit does not supply base-tip (real git): behind holds, up to date passes"
+  "floor-rail-shadow-tag|case_floor_rail_shadow_tag|#746: a tag named origin/main on an old commit does not supply base-tip (real git): behind holds, up to date passes"
   "floor-behind|case_floor_behind|#550: merge-base exit 1 holds with the 12-character base tip and ancestry-rc=1"
   "floor-behind-git-error|case_floor_behind_git_error|#550: a merge-base git error holds and quotes git's first message line"
   "floor-merge-state-dirty|case_floor_merge_state_dirty|#550: mergeStateStatus DIRTY or BLOCKED holds; UNKNOWN does not"
