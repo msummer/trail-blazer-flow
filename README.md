@@ -742,7 +742,7 @@ check-harness.sh
 It lists what the new version needs that your repo is missing. Fix what it flags and you're done.
 
 <details>
-<summary>Per-version migration notes (v1.9.0 → v4.0.1)</summary>
+<summary>Per-version migration notes (v1.9.0 → v4.1.0)</summary>
 
 For older history, see `CHANGELOG.md`'s archive (the "README.md: per-repo migration notes, v1.9.0
 to v2.7.7" subsection).
@@ -909,6 +909,11 @@ earlier versions left in the system temp folder carry no marker and are not remo
 those by hand.
 
 **v4.0.0 → v4.0.1**: nothing to re-copy.
+
+**v4.0.1 → v4.1.0** — re-copy the permissions block from `templates/repo-settings.json`, or add
+`"Bash(plan-overlap.sh:*)"` to `permissions.allow` (#756); without the grant a full-auto or
+worktree-parallel run builds one issue at a time. On Codex, re-run `bin/codex-setup.sh`. On GitHub,
+an approved plan whose issue an outside author edited after the plan needs a new plan (#750).
 
 </details>
 
