@@ -30319,11 +30319,20 @@ case_po_retry() {
 }
 
 # plan-overlap-internal — an awk that fails or prints nothing, while reading a plan or comparing
-# two: exit 1, nothing on stdout, a reason on stderr.
+# two: exit 1, nothing on stdout, a reason on stderr. The stubs exit without reading stdin, and
+# issue 1's section is larger than a pipe buffer: a writer piped into awk would then always fail,
+# and the two `exit 0` rows would report the wrong reason.
+# mutant:787-parse-pipe — the plan is piped into the reader awk, so an early exit reads as an awk failure.
+# mutant:787-compare-pipe — the same for the comparison awk.
 case_po_internal() {
-  local dir row body want real_awk; dir="$(mk_fixture plan-overlap-internal)"
+  local dir row body want real_awk pad big; dir="$(mk_fixture plan-overlap-internal)"
   build_po_env "$dir"
-  po_plan "$dir" 1 "$(po_item bin/a.sh)"
+  # Built with builtins only. The upper bound is for po_body, which hands the plan to jq as one
+  # argument.
+  pad="$(printf 'a%.0s' {1..150})"
+  big="$(printf -- "- \`d/${pad}%s.sh\`\n" {1..500})"
+  [ "${#big}" -gt 70000 ] && [ "${#big}" -lt 131072 ] || { __ok=0; __why="${__why}fixture section length: ${#big}\n"; }
+  po_plan "$dir" 1 "$big"
   po_plan "$dir" 2 "$(po_item bin/b.sh)"
   real_awk="$(command -v awk)"
   local rows=(
