@@ -12,8 +12,8 @@
 #                      worktree-parallel mode). Without it, full auto's wave rule applies.
 #
 # EXIT CODES: 0 = the comparison ran (either verdict); 1 = it could not run (no usable forge
-# backend, jq or awk missing, awk failing) with a reason on stderr and no stdout; 2 = a bad argument,
-# with the usage on stderr, no stdout and nothing called.
+# backend, jq or awk missing, awk failing, a pair's entries not listed) with a reason on stderr and
+# no stdout; 2 = a bad argument, with the usage on stderr, no stdout and nothing called.
 #
 # STDOUT, printed once at the end, in this order:
 #   changelog=declared|absent|malformed|error|counted
@@ -374,7 +374,9 @@ fetch_plan() {
     missing) state[$i]="plan-missing" ;;
     control) state[$i]="control-character" ;;
     body*)
-      parsed="$(printf '%s\n' "$res" | awk "$PARSE_AWK")" || die "awk failed while reading the plan of issue ${ids[$i]}"
+      # A here-string, not a pipe: a reader that exits early would fail the writer and change the
+      # reported reason (#255, #787).
+      parsed="$(awk "$PARSE_AWK" <<<"$res")" || die "awk failed while reading the plan of issue ${ids[$i]}"
       case "$parsed" in
         "u "*) state[$i]="${parsed#u }" ;;
         *$'\n'ok) state[$i]="read"; entries[$i]="${parsed%$'\n'ok}" ;;
@@ -464,10 +466,12 @@ while [ "$i" -lt "$n" ]; do
     if [ "${state[$i]}" != "read" ] || [ "${state[$j]}" != "read" ]; then
       lines="pair $a $b overlap path=-"
     else
-      lines="$({
-        while IFS= read -r line; do printf 'a %s\n' "${line#e }"; done <<<"${entries[$i]}"
+      # Listed first and fed as a here-string, for the same reason as the plan reader's.
+      pair_in="$(
+        while IFS= read -r line; do printf 'a %s\n' "${line#e }"; done <<<"${entries[$i]}" &&
         while IFS= read -r line; do printf 'b %s\n' "${line#e }"; done <<<"${entries[$j]}"
-      } | PO_A="$a" PO_B="$b" PO_DECL="$declared" awk "$COMPARE_AWK")" || die "awk failed while comparing issues $a and $b"
+      )" || die "could not list the entries of issues $a and $b"
+      lines="$(PO_A="$a" PO_B="$b" PO_DECL="$declared" awk "$COMPARE_AWK" <<<"$pair_in")" || die "awk failed while comparing issues $a and $b"
     fi
     case "${lines##*$NL}" in
       "pair $a $b disjoint") ;;

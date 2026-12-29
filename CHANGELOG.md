@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #787: `plan-overlap.sh` feeds awk without a writer process, so the reason it prints when awk stops
+  early no longer depends on timing, and its test case no longer turns the mutant driver red at
+  random. No consumer step.
 - #746: `merge-floor.sh` reads the default branch's tip as `refs/remotes/origin/<default>`, so a
   local branch or tag named `origin/<default>` can no longer supply it and pass a pull request that
   is behind the branch. No consumer step.

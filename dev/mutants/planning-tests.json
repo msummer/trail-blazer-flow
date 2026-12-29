@@ -22922,6 +22922,36 @@
         "plan-overlap-unreadable",
         "plan-overlap-words"
       ]
+    },
+    {
+      "name": "787-parse-pipe",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap-internal",
+      "edits": [
+        {
+          "from": "parsed=\"$(awk \"$PARSE_AWK\" <<<\"$res\")\"",
+          "to": "parsed=\"$(printf '%s\\n' \"$res\" | awk \"$PARSE_AWK\")\""
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-internal"
+      ]
+    },
+    {
+      "name": "787-compare-pipe",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap-internal",
+      "edits": [
+        {
+          "from": "lines=\"$(PO_A=\"$a\" PO_B=\"$b\" PO_DECL=\"$declared\" awk \"$COMPARE_AWK\" <<<\"$pair_in\")\"",
+          "to": "lines=\"$(printf '%s\\n' \"$pair_in\" | PO_A=\"$a\" PO_B=\"$b\" PO_DECL=\"$declared\" awk \"$COMPARE_AWK\")\""
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-internal"
+      ]
     }
   ]
 }
