@@ -9,6 +9,8 @@
 #   harness-lock.sh journal <run-id> stage=<s> issue=<n> outcome=<o> [retries=<k>] [deploy=<d>]
 #                           [harness=<v>] [pr=<n>] [branch=<b>] [reason=<r>]
 #   harness-lock.sh journal <run-id> stage=run outcome=stopped reason=<r>
+#   harness-lock.sh journal <run-id> stage=wave outcome=cut wave=<k> issues=<n>[,<n>...]
+#                           [waited=<n>:<reason>[:<path>]]... [left=<n>:<reason>[:<path>]]...
 #   harness-lock.sh --help
 #
 # An atomic `mkdir` of <git-common-dir>/trail-blazer/lock (git rev-parse --git-common-dir, so
@@ -63,20 +65,26 @@
 # CLAUDE_CODE_SESSION_ID is deliberately NOT written to the lock — it is recorded in each run
 # journal record's `session` field instead (RUN JOURNAL below).
 #
-# RUN JOURNAL (#251): an append-only, identifiers-only JSONL audit trail at
-# <git-common-dir>/trail-blazer/journal/<run-id>.jsonl, one file per run, one line per event.
-# `acquire` (fresh or stale-reclaim) creates the run's file with an `acquire` record (a reclaim
+# RUN JOURNAL (#251): an append-only JSONL audit trail of identifiers (and, in a wave record,
+# repository file paths) at <git-common-dir>/trail-blazer/journal/<run-id>.jsonl, one file per
+# run, one line per event. `acquire` (fresh or stale-reclaim) creates the run's file with an `acquire` record (a reclaim
 # adds `reclaimed_run_id`) and prunes the directory to the newest JOURNAL_KEEP run files; `release`
 # and `release --force` append `release`/`release-force`; `journal <run-id> key=value ...` appends
 # one `stage` record for the orchestrating skills, only to a file `acquire` already created. Every
-# value is held to an explicit character set and length cap, so a record can carry no prose,
-# secret, or issue/PR text, and the run id must have the run-id shape before it becomes a file
-# name. A symlink or non-regular file/directory at the journal path is refused. A journal failure
+# value is held to an explicit character set and length cap: none admits a space, a quote or a
+# backslash, so a record can carry no sentence and no JSON syntax of the caller's own. A wave
+# record's path is taken from a plan, so those limits are all that holds it. The run id must have
+# the run-id shape before it becomes a file name. A symlink or non-regular file/directory at the journal path is refused. A journal failure
 # inside acquire/release never changes their exit status, stdout, or lock files (one stderr
 # `warning: journal` line); only the `journal` subcommand itself exits 1. `session` is
-# CLAUDE_CODE_SESSION_ID only when it matches [A-Za-z0-9-]{1,64}, else "". A run-level stop
-# (#533) is the one `stage` record with no `issue`: `stage=run outcome=stopped reason=<r>`, where
-# <r> is one of RUN_STOP_REASONS and no other key is accepted.
+# CLAUDE_CODE_SESSION_ID only when it matches [A-Za-z0-9-]{1,64}, else "". Two `stage` records
+# have no `issue` key. A run-level stop (#533) is `stage=run outcome=stopped reason=<r>`, where
+# <r> is one of RUN_STOP_REASONS and no other key is accepted. A wave record (#755) is
+# `stage=wave outcome=cut wave=<k> issues=<n>[,<n>...]`, at most WAVE_MAX_ISSUES issues, with any
+# number of `waited=` (issues of this wave) and `left=` (issues not in it, at most
+# WAVE_MAX_LEFT), each issue at most once per key. Each entry is <n>:<reason>[:<path>]: <reason>
+# is one of WAVE_REASONS; `overlap` and `behind-open-pr` require a path and the others refuse one.
+# A path is 1-200 characters of [A-Za-z0-9._/@+-] with no leading `/` or `-`, no `..` and no `//`.
 #
 # CODEX CALLER CONTRACT (#408): Codex sets neither CLAUDE_PID nor TBF_OWNER_PID, and under
 # `codex exec`/`codex --no-daemon` the session's own native `codex` process is every shell call's
@@ -139,6 +147,13 @@ JOURNAL_KEEP=500
 # Closed vocabulary of run-level stop reasons for `journal ... stage=run` (one line; --help echoes it).
 RUN_STOP_REASONS="red-baseline dirty-tree stop-switch stop-unknown nothing-to-do preflight permission-denied post-merge-ci"
 
+# Closed vocabulary of reasons for a `left=`/`waited=` entry of `journal ... stage=wave`.
+WAVE_REASONS="overlap behind-open-pr doubt no-affected-areas wave-full not-ready fix-forward"
+# The most issues one wave holds: rule (b) of skills/issue-cycle/references/full-auto.md.
+WAVE_MAX_ISSUES=4
+# The most `left=` entries one wave record takes.
+WAVE_MAX_LEFT=100
+
 usage() {
   cat <<'EOF'
 usage: harness-lock.sh acquire [--owner-pid <pid>]
@@ -147,6 +162,8 @@ usage: harness-lock.sh acquire [--owner-pid <pid>]
        harness-lock.sh journal <run-id> stage=<s> issue=<n> outcome=<o> [retries=<k>] [deploy=<d>]
                                [harness=<v>] [pr=<n>] [branch=<b>] [reason=<r>]
        harness-lock.sh journal <run-id> stage=run outcome=stopped reason=<r>
+       harness-lock.sh journal <run-id> stage=wave outcome=cut wave=<k> issues=<n>[,<n>...]
+                               [waited=<n>:<reason>[:<path>]]... [left=<n>:<reason>[:<path>]]...
        harness-lock.sh --help
 
 Single-flight lock for one harness checkout: an atomic `mkdir` of
@@ -173,16 +190,22 @@ directory holds six plain files: run-id, pid, host, started-at, harness-version,
                     and the holder record when held; then, only when a reclaim marker exists,
                     `reclaim=held` and `reclaim-pid=<pid>`.
   journal <run-id> key=value...
-                    Append one identifiers-only `stage` record to the run's journal file
+                    Append one `stage` record to the run's journal file
                     <git-common-dir>/trail-blazer/journal/<run-id>.jsonl and print
                     `journal=written` (exit 0). Required keys: stage, issue, outcome — except a
                     run-level stop, `stage=run`, which takes exactly `outcome=stopped` and
-                    `reason=<r>`, nothing else; optional: retries, deploy, harness, pr, branch,
-                    reason. An unknown/duplicate key, a value
-                    outside its character set or length cap, or a malformed run id is a usage error
-                    (exit 2, nothing written); a missing run file (only acquire creates it), a
-                    symlink, or a failed write exits 1. acquire/release also write lock events to
-                    the journal, best effort.
+                    `reason=<r>`, nothing else, and a wave record, `stage=wave` (below);
+                    optional: retries, deploy, harness, pr, branch, reason. An unknown/duplicate
+                    key, a value outside its character set or length cap, or a malformed run id is
+                    a usage error (exit 2, nothing written); a missing run file (only acquire
+                    creates it), a symlink, or a failed write exits 1. acquire/release also write
+                    lock events to the journal, best effort.
+                    A wave record takes exactly `outcome=cut`, `wave=<k>`, `issues=<n>[,<n>...]`
+                    (at most 4, none twice) and any number of `waited=` (an issue in `issues`)
+                    and `left=` (an issue not in it, at most 100), each issue at most once per key.
+                    Each is `<n>:<reason>[:<path>]`: `overlap` and `behind-open-pr` require a
+                    path, the other reasons refuse one. A path is 1-200 characters of
+                    A-Za-z0-9._/@+- with no leading `/` or `-`, no `..` and no `//`.
   -h, --help        This text (exit 0).
 
 Recorded pid precedence: `--owner-pid <pid>` > `TBF_OWNER_PID` > `${CLAUDE_PID:-$PPID}`. Under
@@ -201,6 +224,7 @@ Codex app-server daemon owner), 3 = conflict (held, release mismatch, or a recla
 EOF
   echo
   echo "Run-stop reasons (stage=run): $RUN_STOP_REASONS"
+  echo "Wave reasons (stage=wave): $WAVE_REASONS"
 }
 
 # --- small helpers -----------------------------------------------------------------------------
@@ -283,7 +307,7 @@ journal_runid_ok() {
   [ "${#suffix}" -le 10 ]
 }
 
-# journal_value_ok KIND VALUE — KIND is slug | harness | num | retries | branch.
+# journal_value_ok KIND VALUE — KIND is slug | harness | num | retries | branch | path.
 journal_value_ok() {
   local kind="$1" v="$2"
   case "$kind" in
@@ -307,6 +331,10 @@ journal_value_ok() {
     branch)
       case "$v" in ''|-*|/*|*..*|*//*|*[!0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._/-]*) return 1 ;; esac
       [ "${#v}" -le 100 ]
+      ;;
+    path)
+      case "$v" in ''|-*|/*|*..*|*//*|*[!0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._/@+-]*) return 1 ;; esac
+      [ "${#v}" -le 200 ]
       ;;
     *) return 1 ;;
   esac
@@ -646,6 +674,115 @@ cmd_status() {
   exit 0
 }
 
+# journal_wave_die MESSAGE — one stderr reason and exit 2.
+journal_wave_die() {
+  echo "harness-lock.sh: journal: stage=wave: $1" >&2
+  exit 2
+}
+
+# journal_wave_entry KEY VALUE — checks one `<issue>:<reason>[:<path>]` value of a `left=` or
+# `waited=` argument, split on its first two colons (a colon left in the path fails the path's
+# character set). A value with no colon reads as its own reason, and no number is a reason, so it
+# is refused too. Sets entry_issue and entry_json, both local to the caller.
+journal_wave_entry() {
+  local key="$1" v="$2" rest reason path="" has_path=false
+  entry_issue="${v%%:*}"
+  rest="${v#*:}"
+  reason="${rest%%:*}"
+  case "$rest" in *:*) path="${rest#*:}"; has_path=true ;; esac
+  journal_value_ok num "$entry_issue" || journal_wave_die "$key needs an issue number first"
+  journal_value_ok slug "$reason" || journal_wave_die "bad reason in $key"
+  case " $WAVE_REASONS " in
+    *" $reason "*) ;;
+    *) journal_wave_die "$key reason must be one of: $WAVE_REASONS" ;;
+  esac
+  entry_json='{"issue":'"$entry_issue"',"reason":"'"$reason"'"'
+  case "$reason" in
+    overlap|behind-open-pr)
+      journal_value_ok path "$path" || journal_wave_die "$key reason $reason needs a path of 1-200 characters from A-Za-z0-9._/@+-, with no leading '/' or '-', no '..' and no '//'"
+      ;;
+    *)
+      [ "$has_path" = false ] || journal_wave_die "$key reason $reason takes no path"
+      ;;
+  esac
+  [ "$has_path" = false ] || entry_json="$entry_json"',"path":"'"$path"'"'
+  entry_json="$entry_json}"
+}
+
+# journal_wave_parse KEY=VALUE... — the whole `stage=wave` argument list (#755). Runs in the main
+# shell, never inside `$(…)`, so that a rejection's exit 2 ends the script. Sets f_stage,
+# f_outcome and f_wave_json, all local to the caller. The lists are strings, not arrays: an empty
+# array under `set -u` fails on bash 3.2.
+journal_wave_parse() {
+  local a k v n rest entry_issue entry_json
+  local wave="" issues="" waited="" left="" count=0 left_count=0
+  local seen_issues=" " seen_waited=" " seen_left=" "
+  for a in "$@"; do
+    case "$a" in
+      *=*) ;;
+      *) journal_wave_die "expected key=value, got '$a'" ;;
+    esac
+    k="${a%%=*}"
+    v="${a#*=}"
+    case "$k" in
+      stage)
+        # The value is compared too: an empty first `stage=` would pass the duplicate test.
+        [ -z "$f_stage" ] && [ "$v" = "wave" ] || journal_wave_die "takes one stage key, stage=wave"
+        f_stage="$v"
+        ;;
+      outcome)
+        [ -z "$f_outcome" ] || journal_wave_die "duplicate key 'outcome'"
+        [ "$v" = "cut" ] || journal_wave_die "outcome must be cut"
+        f_outcome="$v"
+        ;;
+      wave)
+        [ -z "$wave" ] || journal_wave_die "duplicate key 'wave'"
+        journal_value_ok num "$v" || journal_wave_die "bad value for 'wave'"
+        wave="$v"
+        ;;
+      issues)
+        [ -z "$issues" ] || journal_wave_die "duplicate key 'issues'"
+        rest="$v,"
+        while [ -n "$rest" ]; do
+          n="${rest%%,*}"
+          rest="${rest#*,}"
+          journal_value_ok num "$n" || journal_wave_die "issues takes issue numbers separated by commas"
+          case "$seen_issues" in *" $n "*) journal_wave_die "issue $n is listed twice in issues" ;; esac
+          seen_issues="$seen_issues$n "
+          issues="$issues${issues:+,}$n"
+          count=$((count + 1))
+        done
+        [ "$count" -le "$WAVE_MAX_ISSUES" ] || journal_wave_die "a wave holds at most $WAVE_MAX_ISSUES issues"
+        ;;
+      waited)
+        journal_wave_entry waited "$v"
+        case "$seen_waited" in *" $entry_issue "*) journal_wave_die "issue $entry_issue has two waited entries" ;; esac
+        seen_waited="$seen_waited$entry_issue "
+        waited="$waited${waited:+,}$entry_json"
+        ;;
+      left)
+        journal_wave_entry left "$v"
+        case "$seen_left" in *" $entry_issue "*) journal_wave_die "issue $entry_issue has two left entries" ;; esac
+        seen_left="$seen_left$entry_issue "
+        left="$left${left:+,}$entry_json"
+        left_count=$((left_count + 1))
+        [ "$left_count" -le "$WAVE_MAX_LEFT" ] || journal_wave_die "at most $WAVE_MAX_LEFT left entries"
+        ;;
+      *) journal_wave_die "unknown key '$k'" ;;
+    esac
+  done
+  [ -n "$f_outcome" ] && [ -n "$wave" ] && [ -n "$issues" ] || journal_wave_die "outcome, wave and issues are required"
+  # Membership is checked after the walk: an entry may precede `issues=`. Each list holds digits
+  # only, so the unquoted expansions split into issue numbers and nothing else.
+  for n in $seen_left; do
+    case "$seen_issues" in *" $n "*) journal_wave_die "left issue $n is in this wave" ;; esac
+  done
+  for n in $seen_waited; do
+    case "$seen_issues" in *" $n "*) ;; *) journal_wave_die "waited issue $n is not in this wave" ;; esac
+  done
+  f_wave_json=',"wave":'"$wave"',"issues":['"$issues"'],"waited":['"$waited"'],"left_out":['"$left"']'
+}
+
 cmd_journal() {
   if [ "$#" -lt 4 ]; then
     usage >&2
@@ -658,6 +795,16 @@ cmd_journal() {
     exit 2
   fi
   local f_stage="" f_issue="" f_outcome="" f_retries="" f_deploy="" f_harness="" f_pr="" f_branch="" f_reason=""
+  local f_wave_json="" wave_form=false
+  for a in "$@"; do
+    [ "$a" != "stage=wave" ] || wave_form=true
+  done
+  # A `stage=wave` call has its own grammar. Once it has parsed, the arguments are cleared, so the
+  # key loop below runs over none; on any other stage a wave key reaches its "unknown key" branch.
+  if "$wave_form"; then
+    journal_wave_parse "$@"
+    set --
+  fi
   for a in "$@"; do
     case "$a" in
       *=*) ;;
@@ -729,8 +876,10 @@ cmd_journal() {
         exit 2
         ;;
     esac
+  elif [ "$f_stage" = "wave" ]; then
+    : # journal_wave_parse has already validated the whole record
   elif [ -z "$f_stage" ] || [ -z "$f_issue" ] || [ -z "$f_outcome" ]; then
-    echo "harness-lock.sh: journal: stage, issue and outcome are required (stage=run takes no issue)" >&2
+    echo "harness-lock.sh: journal: stage, issue and outcome are required (stage=run and stage=wave take no issue)" >&2
     exit 2
   fi
 
@@ -751,7 +900,7 @@ cmd_journal() {
   [ -z "$f_pr" ]      || rec="$rec"',"pr":'"$f_pr"
   [ -z "$f_branch" ]  || rec="$rec"',"branch":"'"$f_branch"'"'
   [ -z "$f_reason" ]  || rec="$rec"',"reason":"'"$f_reason"'"'
-  rec="$rec}"
+  rec="$rec$f_wave_json}"
   if journal_append "$file" "$rec"; then
     echo "journal=written"
     exit 0

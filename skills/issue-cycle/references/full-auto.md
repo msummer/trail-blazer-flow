@@ -176,6 +176,30 @@ fallback as written, with these differences.
   changelog route (a script-built merge-from-base commit, pushed without force), and no
   re-verification after an update-branch: the fallback's CI wait, its full floor re-run and the
   post-merge baseline refresh are the checks, exactly as in the serial train.
+- **Wave record.** Once per wave, after rules (b) and (c) have settled it and before its first
+  dispatch, write it to the run journal:
+  `harness-lock.sh journal <run-id> stage=wave outcome=cut wave=<k> issues=<n>,<n> waited='<n>:<reason>:<path>' left='<n>:<reason>'`
+  - `<k>` is 1 for the run's first wave, then one more for each wave cut. Fix forward's wave of one
+    counts, and its record too comes before its dispatch. When no issue can be dispatched, no wave
+    was cut and nothing is recorded.
+  - One `left=` for every in-scope issue that is not in this wave, was not dispatched in an earlier
+    one, and was not merged or closed in this run.
+  - One `waited=` for each issue in this wave that the previous wave's record left out, with that
+    record's reason and path.
+  - The reason is the first that applies of `fix-forward` (this is fix forward's wave),
+    `not-ready` (step 1 did not list it as ready), `behind-open-pr` (rule (c)),
+    `no-affected-areas` (its plan, or the plan of the issue that makes this a wave of one, has no
+    Affected areas section), `overlap`, `doubt`, `wave-full`.
+  - Only `overlap` and `behind-open-pr` take a path, and both need one: the first shared path
+    found, taking the more specific one when the other side is a glob or a directory. A path is
+    1–200 characters of `A-Za-z0-9._/@+-`, with no leading `/` or `-`, no `..` and no `//`. For
+    any other path give its nearest parent directory that fits, ending in `/`, or `./` for the
+    repository root.
+  - Single-quote each `left=` and `waited=` argument, and never paste a path with a character
+    outside that set into the command: a path comes from a plan, and the shell reads the command
+    before the script checks it.
+  - Best effort, as for every journal call: a failed or denied call gets one summary line and no
+    retry.
 - **Merge journal.** Each merge's existing journal call adds `reason=full-auto`.
 
 When step 3's merge pass is not active for this run, every merge step is skipped and rules
@@ -285,11 +309,21 @@ Step 5's report adds: the scope as typed and as resolved; for a `milestone:` sco
 scope, each in-scope issue that no discovery bucket listed and that carries `no-plan` (read with
 `forge.sh issue view <n> --json state,labels`), as "on hold (`no-plan`)"; the grant in effect, named as "Audit"
 says (on the order route that includes the order's url, issuer and creation date, and the
-invocation's scope as typed beside the scope as ordered); each wave (its issues, parallel or
-sequential); the `--declared` result; each update-branch pair, a
+invocation's scope as typed beside the scope as ordered); each wave, listed from the run journal's
+wave records (its issues, parallel or sequential, and which issues were left out of it or had
+waited, with why); the `--declared` result; each update-branch pair, a
 changelog-route pair marked as such; and the issues not dispatched, with why. `stage-skipped` lines from `reconcile-ledger.sh` for out-of-scope issues are reported as
 "outside the full-auto scope", not escalated; the same lines for in-scope issues escalate as
 usual.
+
+Read the wave records back with the Grep tool: pattern `"stage":"wave"`, in
+`<git-common-dir>/trail-blazer/journal/<run-id>.jsonl`, taking the directory from
+`git rev-parse --git-common-dir`. A wave record is one line and can be too long for the Grep tool
+to print: if a match comes back omitted or cut, or the session has no Grep tool, read that file
+with the Read tool, which shows such a line whole, and take the record from there; a file too long
+for one call is read in parts, with `offset` and `limit`. A record with one issue is a sequential
+wave, one with more is a parallel wave. If a wave's record is missing, report that wave from context
+and say that its record is missing.
 
 ## Codex
 
@@ -309,6 +343,8 @@ post-merge CI watch), the normal Codex kickback budget, and one report line sayi
   the PR for the human.
 - A later-wave issue's plan was written before the earlier merges (the implementer's drift
   caveat applies).
+- Nothing mechanical makes a run write the wave record, and the record says that a wave was cut,
+  not that its issues were built.
 - Keeping a held issue out is prompt-enforced. The query reads labels only when it is called, and
   nothing mechanical holds a later stage to what it printed.
 - A held issue with a `plan-proposed` or `plan-approved` label is outside a `milestone:` scope, so

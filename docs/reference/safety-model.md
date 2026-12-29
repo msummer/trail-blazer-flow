@@ -1340,7 +1340,8 @@ one per recorded `<!-- harness-status: … -->` line (merge lines included) plus
 from `issue-implementer`'s "Run journal" bullet — `pr-opened`, `impl-blocked`, `escalated` and
 `skipped` (`reason=foreign-worktree`, a stale worktree that is not ours holding a branch the batch
 needs; the run continues). A full-auto run (#623) adds `stage=planner outcome=auto-approved
-reason=full-auto` per approval and `reason=full-auto` on each merge record, and, for its one
+reason=full-auto` per approval and `reason=full-auto` on each merge record, one wave record per
+wave it cuts (#755, "Wave records" below), and, for its one
 fix forward (#635), `stage=scope issue=<fix> outcome=added reason=fix-forward`. A run that stops early adds one run-level record,
 `harness-lock.sh journal <run-id> stage=run outcome=stopped reason=<r>` (#533), with no `issue`
 key and no other optional key; `<r>` is one of the closed vocabulary `RUN_STOP_REASONS` (`--help`
@@ -1355,12 +1356,14 @@ Each line is one JSON object, `"v":1`, with keys in a fixed order: `ts`, `run_id
 (`acquire`, `release`, `release-force`, `stage`), `session`, then the event's own keys (`host`,
 `pid`, `harness_version` and, after a stale reclaim, `reclaimed_run_id` on `acquire`; the
 `stage`/`issue`/`outcome` keys and the optional ones above on `stage`; a `stage=run` record has
-no `issue`). `session` is
+no `issue`, and a wave record has its own keys, listed under "Wave records"). `session` is
 `CLAUDE_CODE_SESSION_ID` when it is wholly `[A-Za-z0-9-]{1,64}` and `""` otherwise — always `""`
 on Codex, where that variable is not exported; the `acquire` record's `pid` and `host` identify
 the session there. Every value is held to an explicit character set and length cap and the run id
-to its `run-<UTC stamp>-<pid>` shape before it becomes a file name, so a record is identifiers only:
-no prose, no secrets, no issue or PR text. A `journal` call never creates a run's file (only
+to its `run-<UTC stamp>-<pid>` shape before it becomes a file name. No set admits a space, a quote
+or a backslash, so a record can carry no sentence and no JSON syntax of the caller's own. A record
+holds identifiers, and a wave record also holds repository file paths, which come from plans and are
+held only to those limits. A `journal` call never creates a run's file (only
 `acquire` does), refuses a symlink or non-regular file or directory, and exits 2 for a rejected
 argument and 1 for a failed write; a journal failure inside `acquire` / `release` never changes
 their exit status, stdout or lock files (one `warning: journal` line on stderr), and the skills
@@ -1379,6 +1382,65 @@ acquire/release placement; append atomicity assumes a local filesystem, and a wi
 symlink check and the append remains; a refused `acquire` (exit 3) and a Codex preamble stop leave no record
 (no journal file exists yet); run-stop records are written by the skills' prompts, so nothing in
 the script enforces that a stopping run writes one, or only one.
+
+**Wave records (#755).** A full-auto run cuts its in-scope issues into waves
+([`workflow.md`](workflow.md), "Waves"), and records each wave once, before its first dispatch:
+
+```
+harness-lock.sh journal <run-id> stage=wave outcome=cut wave=<k> issues=<n>[,<n>…]
+    [waited=<n>:<reason>[:<path>]]… [left=<n>:<reason>[:<path>]]…
+```
+
+A second wave that waited on a shared file looks like this (one line in the file):
+
+```json
+{"v":1,"ts":"2026-01-02T03:04:05Z","run_id":"run-20260102T030000Z-4242","event":"stage","session":"","stage":"wave","outcome":"cut","wave":2,"issues":[14],"waited":[{"issue":14,"reason":"overlap","path":"bin/forge.sh"}],"left_out":[]}
+```
+
+The keys are always these, in this order:
+
+| Key | Value |
+|---|---|
+| `v`, `ts`, `run_id`, `event`, `session` | As on every record; `event` is `"stage"` |
+| `stage` | `"wave"` |
+| `outcome` | `"cut"` |
+| `wave` | A number: 1 for the run's first wave, then one more for each wave |
+| `issues` | An array of issue numbers: the wave, 1 to 4 issues, none twice. One issue is a sequential wave, more are a parallel one |
+| `waited` | An array: for each issue of this wave that the previous wave left out, that entry's reason and path |
+| `left_out` | An array: each in-scope issue that is not in this wave, was not dispatched in an earlier one and was not merged or closed in the run; at most 100 |
+
+`waited` and `left_out` are always present, `[]` when empty. Each entry is
+`{"issue":<number>,"reason":"<reason>"}`, with `"path":"<path>"` last when the reason takes one.
+An issue appears at most once in each array, a `waited` issue is one of `issues`, and a `left_out`
+issue is not. The reasons are a closed list (`WAVE_REASONS`; `--help` prints it). A run records the
+first that applies of these, in this order:
+
+| Reason | Why the issue was left out | Path |
+|---|---|---|
+| `fix-forward` | The wave is fix forward's wave of one | No |
+| `not-ready` | It was not ready to build | No |
+| `behind-open-pr` | It overlaps an in-scope issue whose PR is open and unmerged | Required |
+| `no-affected-areas` | Its plan, or that of the issue that makes this a wave of one, has no Affected areas section | No |
+| `overlap` | It overlaps an issue of the wave | Required |
+| `doubt` | The run could not tell that it was disjoint | No |
+| `wave-full` | The wave already held 4 issues | No |
+
+A **path** is 1 to 200 characters of `A-Za-z0-9._/@+-`, with no leading `/` or `-`, no `..` and no
+`//`. It is the first shared path the run found. A trailing `/` means "somewhere under here": the
+run gives the nearest parent directory that fits when the path itself does not (and `./` for the
+repository root), and a plan may name a directory to begin with. The script checks the limits;
+choosing the path and shortening it are the skill's prompt. An argument that breaks the command's
+form, a type or limit above, the closed reason list or the path rule exits 2 and writes nothing. The
+script does not check that wave numbers run in sequence, that `waited` matches the previous record,
+that `left_out` is complete, or that a reason is the right one: those are the skill's prompt too. To
+list a run's waves:
+
+```
+jq -cR 'fromjson? | select(.stage == "wave")' "$(git rev-parse --git-common-dir)"/trail-blazer/journal/<run-id>.jsonl
+```
+
+Only a full-auto run writes these records, and writing one is prompt-enforced: a record says that a
+wave was cut, not that its issues were built, and a missing record does not prove that no wave ran.
 
 **Scratch root (#742).** A run's throwaway copies of the repo (mutation probes, the
 orchestrator's own checks) go under one directory,

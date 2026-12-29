@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #755: a full-auto run records each wave in the run journal (`harness-lock.sh journal`,
+  `stage=wave`): its issues, and why each other in-scope issue was left out, with the shared path for
+  an overlap. The final report lists the waves from those records. No consumer step.
 - #757: this repo declares `CHANGELOG.md`'s `## Unreleased` section as its append-only changelog, so
   full auto no longer counts a shared changelog as overlap. A release now leaves a fresh, empty
   `## Unreleased` heading above the new version's section. No consumer step.
