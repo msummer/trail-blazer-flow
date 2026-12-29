@@ -1052,7 +1052,8 @@ The plugin uses semantic versioning (the `version` field in `.claude-plugin/plug
 
 ```bash
 # 1. bump "version" in .claude-plugin/plugin.json (e.g. 1.1.0 -> 1.2.0)
-# 2. retitle CHANGELOG.md's "## Unreleased" heading to "## vX.Y.Z"
+# 2. retitle CHANGELOG.md's "## Unreleased" heading to "## vX.Y.Z", and put a new, empty
+#    "## Unreleased" heading followed by a blank line above it, in the same commit
 git commit -am "Release vX.Y.Z: <summary>"
 git tag -a vX.Y.Z -m "trail-blazer-flow vX.Y.Z"   # match the version field exactly
 git push origin main

@@ -116,7 +116,8 @@ the doctor's own validation of it, `bin/reserve-paths.sh`'s own diff mode and `-
 same way (the written dialect, every unreadable entry failing closed, and the read-only
 guarantee), `bin/changelog-merge.sh` directly (its `--declared` mode and its merge mode, against
 fixture repos with a published lane branch: every hold reason, the declaration read at the base
-tip only, and that it writes no ref, no working-tree file and not the repo's own index),
+tip only, and that it writes no ref, no working-tree file and not the repo's own index; one case
+puts this repo's own `CLAUDE.md` and `CHANGELOG.md` into such a repo),
 `bin/codex-setup.sh` directly against a fake Codex
 plugin-cache install and fixture repos it builds for that purpose (write mode and its `--check`
 twin alike — the generated agent TOMLs' byte-fidelity to `agents/*.md`, the installed rules
@@ -138,8 +139,9 @@ finish in, a child that dies before reporting counting as a FAIL naming the case
 rows run in that pool like every other row. The suite runs in CI, but
 it is not part of `dev/selfcheck.sh` itself; run it by hand whenever `bin/check-harness.sh`,
 `bin/forge.sh`, `bin/forge-github.sh`, `bin/forge-gitlab.sh`, `bin/check-decision-record.sh`, `bin/governance-paths.sh`, `bin/reserve-paths.sh`,
-`bin/changelog-merge.sh`, `bin/codex-setup.sh`, `bin/codex-scheduled-run.sh`, or
-`bin/harness-scratch.sh` changes (the doctor's scratch-root cases run it).
+`bin/changelog-merge.sh`, `bin/codex-setup.sh`, `bin/codex-scheduled-run.sh`,
+`bin/harness-scratch.sh` (the doctor's scratch-root cases run it), or this file's
+"Append-only changelog" section changes.
 
 `dev/hook-tests.sh` is a separate negative-test harness for all five plugin-shipped `PreToolUse`
 hooks (`hooks/git-c-guard.sh`, `hooks/agent-boundary.sh`, `hooks/push-guard.sh`,
@@ -432,7 +434,9 @@ This repo deliberately does **not** aim to pass `bin/check-harness.sh` — that 
   for the full rules — so a new mechanism's detail goes in the matching `docs/reference/` file.
 - **Per-PR history lives in `CHANGELOG.md`, never in CLAUDE.md, a `dev/*.sh` header, or a README
   migration note.** (1) A new entry goes under `CHANGELOG.md`'s `## Unreleased` heading;
-  `CHANGELOG.md` is history — not governance, not a gate target, and never updated to track later
+  `CHANGELOG.md` is history — not governance, not a gate target (except the `## Unreleased`
+  heading line: this file's "Append-only changelog" section names it, `bin/changelog-merge.sh`
+  reads it and a `dev/doctor-tests.sh` case checks it), and never updated to track later
   behaviour. (2) CLAUDE.md's Verification paragraphs describe each suite in the present tense; a
   change edits one only when it becomes false. (3) A README migration note is one line per version
   hop unless the hop has a consumer step (a grant, label, script, settings entry, baseline step,
@@ -456,8 +460,10 @@ This repo deliberately does **not** aim to pass `bin/check-harness.sh` — that 
   trailing tag comment.
 - Release ritual: a release is planned as a `vX.Y.Z` GitHub milestone, not a label. At release
   time, bump `version` in `.claude-plugin/plugin.json`, create the matching `vX.Y.Z` annotated
-  tag, and retitle `CHANGELOG.md`'s `## Unreleased` heading to `## vX.Y.Z`, all in the same
-  commit. Then close the milestone — see the README's "Releasing a new version".
+  tag, retitle `CHANGELOG.md`'s `## Unreleased` heading to `## vX.Y.Z`, and put a new, empty
+  `## Unreleased` heading followed by a blank line above it, all in the same commit (the declared
+  section must exist when a lane is cut, or the lane's changelog conflict is held). Then close the
+  milestone — see the README's "Releasing a new version".
 - **Fixture comment urls in `dev/planning-tests.sh` use GitHub's real shape**,
   `https://example.invalid/<issue>#issuecomment-<id>`, never the invented `...#c<n>` form —
   a future URL-parsing change could otherwise pass the whole fixture suite against a shape no
@@ -517,4 +523,14 @@ This repo's live tracker (see `docs/reference/tracker.md`).
 
 ```
 url: https://claude.ai/artifact/DLQDGQiuNLRZ6n9ewixAba
+```
+
+## Append-only changelog
+
+Names the changelog that full auto leaves out of its overlap comparisons and whose insertions
+`bin/changelog-merge.sh` joins (see `docs/reference/claude-md-contract.md`, item 12).
+
+```
+file: CHANGELOG.md
+section: ## Unreleased
 ```

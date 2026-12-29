@@ -2,19 +2,28 @@
 
 This file is a historical record of what each pull request did — not governance, not a gate
 target, and not a spec. `dev/selfcheck.sh` never reads it, and no skill, agent, or gate assertion
-depends on its content. Current behaviour is always stated by README.md, CLAUDE.md, and the code
-itself, never by an entry here. An entry records what a change did at the moment it landed and is
-never edited afterward, so a later change can supersede what an entry describes without ever
-falsifying the entry itself. A cross-reference inside archived text (for example "see CLAUDE.md's
-'Verification' section") points at the file the text was moved from, as that file read at the time
-of the move — it is not kept in sync with that file's current content.
+depends on its content. The one exception is the `## Unreleased` heading line: CLAUDE.md's
+"Append-only changelog" section names it, `bin/changelog-merge.sh` reads it, and a
+`dev/doctor-tests.sh` case checks it. Current behaviour is always stated by README.md, CLAUDE.md,
+and the code itself, never by an entry here. An entry records what a change did at the moment it
+landed and is never edited afterward, so a later change can supersede what an entry describes
+without ever falsifying the entry itself. A cross-reference inside archived text (for example "see
+CLAUDE.md's 'Verification' section") points at the file the text was moved from, as that file read
+at the time of the move — it is not kept in sync with that file's current content.
 
 To add a new entry: under `## Unreleased`, add one bullet per pull request, newest first, shaped
 `- #<issue>: <one to three lines>` naming what changed and any consumer-facing step — no fixture
 counts, mutation-proof figures, or other measured numbers (those live in each suite's own header
 and fixture/case comments, or, for a migrated mutant, its `dev/mutants/*.json` record — see
-CLAUDE.md's Conventions). At release time, retitle the `##
-Unreleased` heading to `## vX.Y.Z` (see CLAUDE.md's "Release ritual" and README's "Releasing a new version").
+CLAUDE.md's Conventions). At release time, retitle the `## Unreleased` heading to `## vX.Y.Z` and
+put a new, empty `## Unreleased` heading followed by a blank line above it, in the same commit (see
+CLAUDE.md's "Release ritual" and README's "Releasing a new version").
+
+## Unreleased
+
+- #757: this repo declares `CHANGELOG.md`'s `## Unreleased` section as its append-only changelog, so
+  full auto no longer counts a shared changelog as overlap. A release now leaves a fresh, empty
+  `## Unreleased` heading above the new version's section. No consumer step.
 
 ## v4.0.1
 

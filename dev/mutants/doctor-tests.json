@@ -3914,6 +3914,51 @@
       "expect_fail": [
         "scratch-roots-codex"
       ]
+    },
+    {
+      "name": "757-own-decl-other-heading",
+      "target": "CLAUDE.md",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "own-changelog",
+      "edits": [
+        {
+          "from": "section: ## Unreleased",
+          "to": "section: ## Next"
+        }
+      ],
+      "expect_fail": [
+        "own-changelog-declaration"
+      ]
+    },
+    {
+      "name": "757-own-heading-retitled",
+      "target": "CHANGELOG.md",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "own-changelog",
+      "edits": [
+        {
+          "from": "\n## Unreleased\n",
+          "to": "\n## Next\n"
+        }
+      ],
+      "expect_fail": [
+        "own-changelog-declaration"
+      ]
+    },
+    {
+      "name": "757-cm-empty-body-bottom",
+      "target": "bin/changelog-merge.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "changelog-merge",
+      "edits": [
+        {
+          "from": "  topok = 1\n  for (i = 1; i <= p",
+          "to": "  topok = (bm > 1)\n  for (i = 1; i <= p"
+        }
+      ],
+      "expect_fail": [
+        "changelog-merge-empty-section"
+      ]
     }
   ]
 }
