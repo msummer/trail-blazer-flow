@@ -167,7 +167,11 @@
         "journal-session-id",
         "journal-stage-record",
         "journal-worktree-shared",
-        "journal-run-stop-record"
+        "journal-run-stop-record",
+        "journal-wave-record",
+        "journal-wave-rejects",
+        "journal-wave-single",
+        "journal-wave-size"
       ]
     },
     {
@@ -182,7 +186,8 @@
         }
       ],
       "expect_fail": [
-        "journal-rejects-unsafe-values"
+        "journal-rejects-unsafe-values",
+        "journal-wave-rejects"
       ]
     },
     {
@@ -1750,6 +1755,163 @@
       ],
       "expect_fail": [
         "scratch-nested-unreadable"
+      ]
+    },
+    {
+      "name": "755-wave-path-unchecked",
+      "target": "bin/harness-lock.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "journal-",
+      "edits": [
+        {
+          "from": "|*[!0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._/@+-]*) return 1 ;; esac",
+          "to": ") return 1 ;; esac"
+        }
+      ],
+      "expect_fail": [
+        "journal-wave-rejects"
+      ]
+    },
+    {
+      "name": "755-wave-path-optional",
+      "target": "bin/harness-lock.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "journal-",
+      "edits": [
+        {
+          "from": "journal_value_ok path \"$path\" || journal_wave_die",
+          "to": "[ -z \"$path\" ] || journal_value_ok path \"$path\" || journal_wave_die"
+        }
+      ],
+      "expect_fail": [
+        "journal-wave-rejects"
+      ]
+    },
+    {
+      "name": "755-wave-path-extra",
+      "target": "bin/harness-lock.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "journal-",
+      "edits": [
+        {
+          "from": "[ \"$has_path\" = false ] || journal_wave_die \"$key reason $reason takes no path\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "journal-wave-rejects"
+      ]
+    },
+    {
+      "name": "755-wave-reason-unchecked",
+      "target": "bin/harness-lock.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "journal-",
+      "edits": [
+        {
+          "from": "    *\" $reason \"*) ;;\n",
+          "to": "    *) ;;\n"
+        }
+      ],
+      "expect_fail": [
+        "journal-wave-rejects"
+      ]
+    },
+    {
+      "name": "755-wave-reason-dropped",
+      "target": "bin/harness-lock.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "journal-",
+      "edits": [
+        {
+          "from": "WAVE_REASONS=\"overlap behind-open-pr doubt ",
+          "to": "WAVE_REASONS=\"overlap behind-open-pr "
+        }
+      ],
+      "expect_fail": [
+        "journal-wave-rejects",
+        "journal-wave-single"
+      ]
+    },
+    {
+      "name": "755-wave-left-member",
+      "target": "bin/harness-lock.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "journal-",
+      "edits": [
+        {
+          "from": "*\" $n \"*) journal_wave_die \"left issue $n is in this wave\" ;;",
+          "to": "*\" $n \"*) ;;"
+        }
+      ],
+      "expect_fail": [
+        "journal-wave-rejects"
+      ]
+    },
+    {
+      "name": "755-wave-waited-nonmember",
+      "target": "bin/harness-lock.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "journal-",
+      "edits": [
+        {
+          "from": "*) journal_wave_die \"waited issue $n is not in this wave\" ;;",
+          "to": "*) ;;"
+        }
+      ],
+      "expect_fail": [
+        "journal-wave-rejects"
+      ]
+    },
+    {
+      "name": "755-wave-duplicate-entry",
+      "target": "bin/harness-lock.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "journal-",
+      "edits": [
+        {
+          "from": "        case \"$seen_waited\" in *\" $entry_issue \"*) journal_wave_die \"issue $entry_issue has two waited entries\" ;; esac\n",
+          "to": ""
+        },
+        {
+          "from": "        case \"$seen_left\" in *\" $entry_issue \"*) journal_wave_die \"issue $entry_issue has two left entries\" ;; esac\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "journal-wave-rejects"
+      ]
+    },
+    {
+      "name": "755-wave-issue-cap",
+      "target": "bin/harness-lock.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "journal-",
+      "edits": [
+        {
+          "from": "WAVE_MAX_ISSUES=4\n",
+          "to": "WAVE_MAX_ISSUES=5\n"
+        }
+      ],
+      "expect_fail": [
+        "journal-wave-rejects"
+      ]
+    },
+    {
+      "name": "755-wave-waited-dropped",
+      "target": "bin/harness-lock.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "journal-",
+      "edits": [
+        {
+          "from": "\"waited\":['\"$waited\"']",
+          "to": "\"waited\":[]"
+        }
+      ],
+      "expect_fail": [
+        "journal-wave-record",
+        "journal-wave-single",
+        "journal-wave-size"
       ]
     }
   ]

@@ -1503,6 +1503,177 @@ case_journal_record_size() {
   jq_ok "$jf" 2 '(.branch | length) == 100 and (.stage | length) == 40 and (.session | length) == 64'
 }
 
+# waves_in FILE — the number of lines of FILE holding a wave record, found by the same fixed string
+# full-auto.md's report searches for.
+waves_in() { grep -cF '"stage":"wave"' "$1" 2>/dev/null; }
+
+# 44. journal-wave-record — a wave of two, then a wave of one, leave exactly two wave records with
+# the fixed key order, JSON numbers and both arrays present; the path that kept an issue out of the
+# first is in that record's left_out and in the second's waited. The second call gives its keys in
+# reverse order.
+# mutant:755-wave-waited-dropped — writes an empty waited array whatever the arguments were.
+case_journal_wave_record() {
+  local dir; dir="$(mk_repo journal-wave-record)"
+  run_lock "$dir" "$$" acquire
+  local rid; rid="$(run_id_from_out)"
+  local jf; jf="$(journal_dir_of "$dir")/$rid.jsonl"
+  local keys='(keys_unsorted == ["v","ts","run_id","event","session","stage","outcome","wave","issues","waited","left_out"]) and .v == 1 and .event == "stage" and .stage == "wave" and .outcome == "cut" and .run_id == $rid'
+  run_lock "$dir" "$$" journal "$rid" stage=wave outcome=cut wave=1 issues=12,13 left=14:overlap:bin/forge.sh left=15:not-ready
+  expect_rc 0
+  expect_out "journal=written"
+  expect_absent_err "journal"
+  jq_ok "$jf" 2 "$keys"' and .wave == 1 and .issues == [12,13] and .waited == [] and .left_out == [{"issue":14,"reason":"overlap","path":"bin/forge.sh"},{"issue":15,"reason":"not-ready"}] and (.left_out[0] | keys_unsorted) == ["issue","reason","path"] and (.left_out[1] | keys_unsorted) == ["issue","reason"]' --arg rid "$rid"
+  run_lock "$dir" "$$" journal "$rid" waited=14:overlap:bin/forge.sh issues=14 wave=2 outcome=cut stage=wave
+  expect_rc 0
+  expect_out "journal=written"
+  jq_ok "$jf" 3 "$keys"' and .wave == 2 and .issues == [14] and .left_out == [] and .waited == [{"issue":14,"reason":"overlap","path":"bin/forge.sh"}] and (.waited[0] | keys_unsorted) == ["issue","reason","path"]' --arg rid "$rid"
+  [ "$(waves_in "$jf")" = "2" ] || { __ok=0; __why="${__why}expected 2 wave records, got $(waves_in "$jf")\n"; }
+}
+
+# 45. journal-wave-single — three waves of one issue each leave one record per wave, and each issue
+# that waited has its reason in the earlier left_out and in its own waited. Then every reason of the
+# closed vocabulary (typed out here) is accepted, the path forms `./` and every allowed punctuation
+# character among them, and --help lists the vocabulary.
+# mutant:755-wave-reason-dropped — removes doubt from WAVE_REASONS, so that reason is refused.
+case_journal_wave_single() {
+  local dir; dir="$(mk_repo journal-wave-single)"
+  run_lock "$dir" "$$" acquire
+  local rid; rid="$(run_id_from_out)"
+  local jf; jf="$(journal_dir_of "$dir")/$rid.jsonl"
+  run_lock "$dir" "$$" journal "$rid" stage=wave outcome=cut wave=1 issues=21 left=22:no-affected-areas left=23:no-affected-areas
+  expect_rc 0
+  run_lock "$dir" "$$" journal "$rid" stage=wave outcome=cut wave=2 issues=22 waited=22:no-affected-areas left=23:doubt
+  expect_rc 0
+  run_lock "$dir" "$$" journal "$rid" stage=wave outcome=cut wave=3 issues=23 waited=23:doubt
+  expect_rc 0
+  [ "$(waves_in "$jf")" = "3" ] || { __ok=0; __why="${__why}expected 3 wave records, got $(waves_in "$jf")\n"; }
+  jq_ok "$jf" 2 '.wave == 1 and .issues == [21] and .waited == [] and .left_out == [{"issue":22,"reason":"no-affected-areas"},{"issue":23,"reason":"no-affected-areas"}]'
+  jq_ok "$jf" 3 '.wave == 2 and .issues == [22] and .waited == [{"issue":22,"reason":"no-affected-areas"}] and .left_out == [{"issue":23,"reason":"doubt"}]'
+  jq_ok "$jf" 4 '.wave == 3 and .issues == [23] and .waited == [{"issue":23,"reason":"doubt"}] and .left_out == []'
+  local entry reason path n=4
+  for entry in overlap:./ behind-open-pr:app/@scope/A_b+c-9.ts doubt no-affected-areas wave-full not-ready fix-forward; do
+    reason="${entry%%:*}"
+    path=""
+    case "$entry" in *:*) path="${entry#*:}" ;; esac
+    run_lock "$dir" "$$" journal "$rid" stage=wave outcome=cut wave=4 issues=31 "left=32:$entry"
+    expect_rc 0
+    expect_out "journal=written"
+    n=$((n + 1))
+    jq_ok "$jf" "$n" '.left_out[0].issue == 32 and .left_out[0].reason == $r and (.left_out[0].path // "") == $p' --arg r "$reason" --arg p "$path"
+  done
+  run_lock "$dir" "$$" --help
+  expect_out "Wave reasons (stage=wave): overlap behind-open-pr doubt no-affected-areas wave-full not-ready fix-forward"
+}
+
+# 46. journal-wave-rejects — every row exits 2 with a reason on stderr and leaves the journal and
+# the tree untouched: the keys of the wave form, the issues list, each entry rule on both left= and
+# waited=, the path rule, and a wave key on another stage. A control call with the same base
+# arguments is accepted first.
+# mutant:755-wave-path-unchecked — drops the character set from the path kind of journal_value_ok.
+# mutant:755-wave-path-optional — an overlap or behind-open-pr entry with no path, or an empty one,
+#   is accepted.
+# mutant:755-wave-path-extra — the other reasons stop refusing a path.
+# mutant:755-wave-reason-unchecked — neuters the WAVE_REASONS membership check.
+# mutant:755-wave-left-member — drops the check that a left= issue is outside the wave.
+# mutant:755-wave-waited-nonmember — drops the check that a waited= issue is in the wave.
+# mutant:755-wave-duplicate-entry — drops both repeated-issue checks, of left= and of waited=.
+# mutant:755-wave-issue-cap — raises WAVE_MAX_ISSUES by one.
+case_journal_wave_rejects() {
+  local dir; dir="$(mk_repo journal-wave-rejects)"
+  run_lock "$dir" "$$" acquire
+  local rid; rid="$(run_id_from_out)"
+  jr_dir="$dir"
+  jr_file="$(journal_dir_of "$dir")/$rid.jsonl"
+  local w=(stage=wave outcome=cut wave=1 issues=12)
+  run_lock "$dir" "$$" journal "$rid" "${w[@]}" waited=12:overlap:a left=14:doubt
+  expect_rc 0
+
+  journal_rejects "wave-no-outcome" "$rid" stage=wave wave=1 issues=12
+  journal_rejects "wave-no-wave" "$rid" stage=wave outcome=cut issues=12
+  journal_rejects "wave-no-issues" "$rid" stage=wave outcome=cut wave=1
+  journal_rejects "wave-two-stages" "$rid" "${w[@]}" stage=wave
+  journal_rejects "wave-other-stage-first" "$rid" stage=verifier "${w[@]}"
+  journal_rejects "wave-empty-stage-first" "$rid" stage= "${w[@]}"
+  journal_rejects "wave-two-outcomes" "$rid" "${w[@]}" outcome=cut
+  journal_rejects "wave-two-numbers" "$rid" "${w[@]}" wave=2
+  journal_rejects "wave-two-issues-keys" "$rid" "${w[@]}" issues=13
+  journal_rejects "wave-other-outcome" "$rid" stage=wave outcome=done wave=1 issues=12
+  journal_rejects "wave-zero" "$rid" stage=wave outcome=cut wave=0 issues=12
+  journal_rejects "wave-nondigit" "$rid" stage=wave outcome=cut wave=x issues=12
+  journal_rejects "wave-bare-word" "$rid" "${w[@]}" stray
+  local other
+  for other in issue=1 retries=0 deploy=ok harness=4.0.0 pr=3 branch=claude/1-x reason=doubt body=x; do
+    journal_rejects "wave-with-${other%%=*}" "$rid" "${w[@]}" "$other"
+  done
+
+  local list
+  for list in "" "12," ",13" "12,,13" "a" "012" "12 13" "12,12" "12,13,14,15,16"; do
+    journal_rejects "issues-[$list]" "$rid" stage=wave outcome=cut wave=1 "issues=$list"
+  done
+
+  # Each entry rule on both keys: 12 is in the wave (waited=), 14 is not (left=).
+  local pair key n bad
+  for pair in left:14 waited:12; do
+    key="${pair%%:*}"
+    n="${pair#*:}"
+    for bad in "$n" "$n:" "$n:bogus" "$n:full" "$n:doubt no-affected-areas" "x:doubt" ":doubt" "0$n:doubt" \
+               "$n:overlap" "$n:overlap:" "$n:behind-open-pr" "$n:behind-open-pr:" \
+               "$n:doubt:" "$n:doubt:a" "$n:no-affected-areas:a" "$n:wave-full:a" "$n:not-ready:a" "$n:fix-forward:a"; do
+      journal_rejects "$key-[$bad]" "$rid" "${w[@]}" "$key=$bad"
+    done
+    journal_rejects "$key-repeated" "$rid" "${w[@]}" "$key=$n:doubt" "$key=$n:wave-full"
+  done
+  journal_rejects "left-issue-in-wave" "$rid" "${w[@]}" left=12:doubt
+  journal_rejects "left-before-issues" "$rid" stage=wave outcome=cut wave=1 left=12:doubt issues=12
+  journal_rejects "waited-issue-outside-wave" "$rid" "${w[@]}" waited=14:doubt
+
+  local long201; long201="$(printf '%0201d' 0 | tr 0 a)"
+  local p
+  for p in 'a b' 'a"b' 'a\b' 'a$b' 'a`b' $'a\nb' $'a\tb' 'a:b' 'a(b' 'a*b' 'a;b' "a'b" /a -a a/../b '..' a//b "$long201"; do
+    journal_rejects "path-[$p]" "$rid" "${w[@]}" "left=14:overlap:$p"
+  done
+
+  local many=() i=1
+  while [ "$i" -le 101 ]; do
+    many+=("left=$((100 + i)):doubt")
+    i=$((i + 1))
+  done
+  journal_rejects "left-101-entries" "$rid" "${w[@]}" "${many[@]}"
+
+  local wavekey
+  for wavekey in wave=1 issues=1 waited=1:doubt left=2:doubt; do
+    journal_rejects "verifier-with-${wavekey%%=*}" "$rid" stage=verifier issue=1 outcome=pass "$wavekey"
+    journal_rejects "run-with-${wavekey%%=*}" "$rid" stage=run outcome=stopped reason=red-baseline "$wavekey"
+  done
+}
+
+# 47. journal-wave-size — a wave record at every limit (WAVE_MAX_ISSUES ten-digit issues, each with
+# a waited entry, and 100 left entries, all with 200-character paths) is accepted as one line that
+# parses.
+case_journal_wave_size() {
+  local dir; dir="$(mk_repo journal-wave-size)"
+  run_lock "$dir" "$$" acquire
+  local rid; rid="$(run_id_from_out)"
+  local jf; jf="$(journal_dir_of "$dir")/$rid.jsonl"
+  local p200; p200="$(printf '%0200d' 0 | tr 0 a)"
+  local args=(stage=wave outcome=cut wave=9999999999 issues=9999999991,9999999992,9999999993,9999999994)
+  local i=1
+  while [ "$i" -le 4 ]; do
+    args+=("waited=999999999$i:behind-open-pr:$p200")
+    i=$((i + 1))
+  done
+  i=1
+  while [ "$i" -le 100 ]; do
+    args+=("left=$((1000000000 + i)):behind-open-pr:$p200")
+    i=$((i + 1))
+  done
+  run_lock "$dir" "$$" journal "$rid" "${args[@]}"
+  expect_rc 0
+  expect_out "journal=written"
+  [ "$(jlines "$jf")" = "2" ] || { __ok=0; __why="${__why}expected 2 journal lines, got $(jlines "$jf")\n"; }
+  jq_ok "$jf" 2 '.wave == 9999999999 and (.issues | length) == 4 and (.waited | length) == 4 and (.left_out | length) == 100 and (.left_out[99].path | length) == 200 and .left_out[99].issue == 1000000100'
+}
+
 # ---------------------------------------------------------------------------------------------
 # SCRATCH ROOTS (#742) — bin/harness-scratch.sh. run_scratch sets the same
 # $lock_rc/$lock_stdout/$lock_stderr/$lock_out globals run_lock does, so the expect* helpers above
@@ -2639,6 +2810,10 @@ cases=(
   "journal-prune|case_journal_prune|#251: acquire prunes to JOURNAL_KEEP shaped files, never the current one, never non-matching names"
   "journal-worktree-shared|case_journal_worktree_shared|#251: acquire and journal from a linked worktree write under the main checkout's common dir"
   "journal-record-size|case_journal_record_size|#251: a maximum-length stage record is one line under 1024 bytes and parses"
+  "journal-wave-record|case_journal_wave_record|#755: a wave of two then a wave of one leave two wave records with fixed key order; the second names the path in waited, the first in left_out"
+  "journal-wave-single|case_journal_wave_single|#755: waves of one leave one record each with the reason; every reason of the closed vocabulary is accepted and --help lists it"
+  "journal-wave-rejects|case_journal_wave_rejects|#755: a bad key, issues list, entry, reason or path, and a wave key on another stage, exit 2 and change nothing"
+  "journal-wave-size|case_journal_wave_size|#755: a wave record at every limit is one line that parses"
   "scratch-start|case_scratch_start|#742: start makes a marked root named after the run; scratch= is the last stdout line, record equals marker"
   "scratch-start-twice|case_scratch_start_twice|#742: a second start prints the same path and makes no second root"
   "scratch-reuse-refused|case_scratch_reuse_refused|#742: start refuses (rc 1) to reuse a recorded root that fails a check"
