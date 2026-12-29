@@ -27,6 +27,7 @@
       "Bash(harness-stop.sh:*)",
       "Bash(governance-paths.sh:*)",
       "Bash(merge-floor.sh:*)",
+      "Bash(plan-overlap.sh:*)",
       "Bash(full-auto-order.sh consume:*)",
       "Bash(reserve-paths.sh:*)",
       "Bash(tracker-sync.sh:*)",

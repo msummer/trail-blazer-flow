@@ -21,6 +21,10 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #756: `plan-overlap.sh` compares the Affected areas of approved plans and names the shared paths
+  for each pair; a plan it cannot read overlaps every other. Worktree-parallel mode and full auto's
+  waves use it. Consumer step: add `"Bash(plan-overlap.sh:*)"` to `permissions.allow`; on Codex,
+  also re-run `bin/codex-setup.sh`. Without the grant the run builds sequentially.
 - #755: a full-auto run records each wave in the run journal (`harness-lock.sh journal`,
   `stage=wave`): its issues, and why each other in-scope issue was left out, with the shared path for
   an overlap. The final report lists the waves from those records. No consumer step.

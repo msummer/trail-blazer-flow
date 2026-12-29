@@ -1420,16 +1420,16 @@ first that applies of these, in this order:
 | `fix-forward` | The wave is fix forward's wave of one | No |
 | `not-ready` | It was not ready to build | No |
 | `behind-open-pr` | It overlaps an in-scope issue whose PR is open and unmerged | Required |
-| `no-affected-areas` | Its plan, or that of the issue that makes this a wave of one, has no Affected areas section | No |
+| `no-affected-areas` | Its plan, or that of the issue that makes this a wave of one, has no Affected areas section, or one that names no path | No |
 | `overlap` | It overlaps an issue of the wave | Required |
 | `doubt` | The run could not tell that it was disjoint | No |
 | `wave-full` | The wave already held 4 issues | No |
 
 A **path** is 1 to 200 characters of `A-Za-z0-9._/@+-`, with no leading `/` or `-`, no `..` and no
-`//`. It is the first shared path the run found. A trailing `/` means "somewhere under here": the
-run gives the nearest parent directory that fits when the path itself does not (and `./` for the
-repository root), and a plan may name a directory to begin with. The script checks the limits;
-choosing the path and shortening it are the skill's prompt. An argument that breaks the command's
+`//`. The run pastes it from the `path=` of `bin/plan-overlap.sh`'s line for the pair, which may
+be a directory; where that line has `path=-` between two readable plans, the run records `doubt`
+instead. The script checks the limits, a trailing `/` among the accepted forms; pasting the path
+and choosing the reason are the skill's prompt. An argument that breaks the command's
 form, a type or limit above, the closed reason list or the path rule exits 2 and writes nothing. The
 script does not check that wave numbers run in sequence, that `waited` matches the previous record,
 that `left_out` is complete, or that a reason is the right one: those are the skill's prompt too. To

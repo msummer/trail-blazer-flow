@@ -32,10 +32,13 @@ Autonomy-mode train or a full-auto run); it is read-only, and without it the wat
 naming the grant.
 `Bash(forge.sh change update-branch:*)` is used only by the serial merge train's update-branch fallback
 (item 9; a full-auto run reuses it) — it merges the default branch into a held PR's own branch (the verb takes no `--rebase`), and never
-touches the default branch itself. `Bash(changelog-merge.sh:*)` is used by a full-auto run's approval overlap check and wave planning
+touches the default branch itself. `Bash(changelog-merge.sh:*)` is used by a full-auto run's approval overlap check
 (`changelog-merge.sh --declared`, read-only) and by that fallback's changelog route (item 12): the
 script builds the merge-from-base commit, and the orchestrator pushes it with the existing
-`Bash(git push:*)` grant, never forced. The same
+`Bash(git push:*)` grant, never forced. `Bash(plan-overlap.sh:*)` is used by the implementer's
+worktree-parallel eligibility check and by a full-auto run's waves (#756; see
+[workflow.md](workflow.md), "Overlap check"). It is read-only and reads the same declaration by
+running `changelog-merge.sh` itself; without the grant the run builds sequentially. The same
 file also carries the non-permission keys a clone needs to bootstrap
 the plugin — `extraKnownMarketplaces` (auto-registering + auto-updating the marketplace) and
 `enabledPlugins` — covered in the README's [Getting started](../../README.md#getting-started). Four grants exist solely for the

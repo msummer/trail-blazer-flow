@@ -50,6 +50,7 @@
 │   ├── governance-paths.sh        # merge floor's governance-path classifier + doctor's --check validator + tracker's --paths display read (#331)
 │   ├── merge-floor.sh             # read-only, fail-closed merge floor for one PR: every mechanical check of the issue-cycle merge pass, one verdict + evidence (#550)
 │   ├── full-auto-order.sh         # fail-closed full-auto order check (ADR 0004, #702): `check` is read-only; `consume` writes only the consumption comment and the close, after a full pass; `issue-cycle`'s full-auto order route calls `consume` only
+│   ├── plan-overlap.sh            # read-only comparison of two or more approved plans' Affected areas: disjoint or the shared entries per pair, failing closed (#756)
 │   ├── reserve-paths.sh           # read-only Autonomy reserve matcher: the diff's reserved paths for the verifier, and the doctor's --check validator + schema-path scan (#552)
 │   ├── tracker-sync.sh            # read-only projection of issue state, PRs, milestones and dependencies into one snapshot file for the tracker skill, and a cycle note document from the dispatch ledger (#622, #650)
 │   ├── changelog-merge.sh         # full auto's changelog route: reads the "Append-only changelog" section, and builds a merge-from-base commit (git objects only) that settles a lane's one inserted changelog block (#631)
@@ -69,7 +70,7 @@
 │   ├── doctor-tests.sh           # fixture-based negative-test harness for bin/check-harness.sh, bin/governance-paths.sh, bin/reserve-paths.sh, bin/codex-setup.sh, bin/codex-scheduled-run.sh, AND bin/changelog-merge.sh (not run by the gate)
 │   ├── hook-tests.sh             # fixture-based negative-test harness for all five hooks/*.sh scripts, including Codex-shaped payload fixtures (#407) (not run by the gate)
 │   ├── cleanup-tests.sh          # fixture-based negative-test harness for bin/cleanup-after-merge.sh (not run by the gate)
-│   ├── planning-tests.sh         # fixture-based negative-test harness for bin/find-planning-work.sh, bin/find-implementation-work.sh, bin/harness-status.sh, bin/merge-floor.sh, bin/tracker-sync.sh AND the forge layer, bin/forge.sh, bin/forge-github.sh and bin/forge-gitlab.sh, plus the refusals of dev/live/gitlab-read.sh (not run by the gate)
+│   ├── planning-tests.sh         # fixture-based negative-test harness for bin/find-planning-work.sh, bin/find-implementation-work.sh, bin/harness-status.sh, bin/merge-floor.sh, bin/tracker-sync.sh, bin/plan-overlap.sh AND the forge layer, bin/forge.sh, bin/forge-github.sh and bin/forge-gitlab.sh, plus the refusals of dev/live/gitlab-read.sh (not run by the gate)
 │   ├── lock-tests.sh             # fixture-based negative-test harness for bin/harness-lock.sh and bin/harness-scratch.sh (not run by the gate)
 │   ├── stop-tests.sh             # fixture-based negative-test harness for bin/harness-stop.sh (not run by the gate)
 │   ├── mutant-driver.sh          # checked-in mutant driver: applies dev/mutants/*.json's recorded edits to a scratch copy and re-runs each record's suite (#359)

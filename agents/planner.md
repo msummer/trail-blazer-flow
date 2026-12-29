@@ -122,7 +122,11 @@ L ≈ cross-cutting work or schema changes.
 
 ## Affected areas
 Files / modules to create or change, each with a one-line note on what changes. Group logically
-(by module, layer, or feature).
+(by module, layer, or feature). `plan-overlap.sh` reads this section to decide which plans may be
+built in parallel, and a section it cannot read counts as overlapping every other. So write one
+`- ` list item per file, starting with its full repo-relative path in backticks, in this and in
+"Claims this change falsifies"; no table and no code fence. Name only files the change touches:
+every path in the section counts when two plans are compared.
 
 ### Claims this change falsifies
 Every doc, docstring, comment, or ADR/README sentence that currently states behaviour this plan

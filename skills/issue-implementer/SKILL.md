@@ -982,9 +982,13 @@ read-only in the sandbox (ADR 0002 P5) — always sequential; see the Codex poin
 
 When 2+ ready issues have approved plans with pairwise disjoint "Affected areas" (production AND
 test files, including shared fixtures like a `conftest`), you may implement them in parallel via
-git worktrees instead of sequentially, up to **4 implementer dispatches in flight**. Any overlap,
-doubt, or plan missing an Affected areas section → sequential (a full-auto wave ignores one
-declared changelog file: `issue-cycle`'s `references/full-auto.md`).
+git worktrees instead of sequentially, up to **4 implementer dispatches in flight**. Test this with
+`plan-overlap.sh --count-changelog <n> <n>...` over the ready issues, with a 10-minute timeout (a
+full-auto wave uses the form in `issue-cycle`'s `references/full-auto.md`). Only a
+`pair <a> <b> disjoint` line from a run that exited 0 is disjoint. An overlap, an unreadable plan,
+a denied or failed call or a missing line means sequential: never override it into a parallel
+build. You may still sequence a disjoint pair. Put any `shared:` and `unreadable:` lines in your
+report, and for a denied call name the missing grant.
 
 Before entering the mode, **Read `references/worktree-mode.md`** (it sits next to this SKILL.md)
 and follow it; do not attempt the mode from memory — it holds the supervisor loop, the swarm

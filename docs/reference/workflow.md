@@ -293,6 +293,19 @@ switch is checked before each new issue takes a slot; on stop, no further issue 
 worktrees already running finish. Any overlap or
 doubt → sequential.
 
+**Overlap check:** which plans are disjoint is decided by `bin/plan-overlap.sh <issue> <issue>…`
+(#756), a read-only script; its header states the grammar and the reading rules in full. It takes
+each issue's trusted plan comment (the url `find-implementation-work.sh --issue <n>` names), reads
+the `## Affected areas` section, and prints for each pair `disjoint` or `overlap` with the shared
+entries. Every path-shaped word in the section counts, notes included. Two forms of one path are
+seen as shared: a `./` prefix, letter case, a line suffix, a shortened path, a directory against a
+file beneath it, and a glob, which counts as its whole leading directory. A plan it cannot read
+with certainty overlaps every other: no trusted plan, a failed lookup or fetch (retried once), a
+missing or repeated section, a code fence or table inside it, or a list item that names no path,
+among others. Standalone parallel mode passes `--count-changelog`, so a shared changelog counts.
+The orchestrator never turns an overlap or an unreadable plan into a parallel build; it may still
+sequence a disjoint pair. The script compares what plans name, not what a change will touch.
+
 ## Resilience: checkpointing, retries, and the dispatch ledger
 
 Recovery is an owned mechanism, not improvisation (canonical spec: the `issue-implementer`
@@ -444,9 +457,10 @@ that also names an order, `order:<n>` (#702, ADR 0004). The procedure is
   issues in all. The tracker snapshot's `held` state is not that list, because its other states win
   over `no-plan`.
 - **Waves.** Up to 4 in-scope issues with pairwise-disjoint Affected areas form a wave, built in
-  worktree-parallel mode (a single-issue wave is sequential). The one changelog file a repo
+  worktree-parallel mode (a single-issue wave is sequential). `bin/plan-overlap.sh` makes the
+  comparison (see "Overlap check" above), once before the first wave. The one changelog file a repo
   declares in its "Append-only changelog" section (`bin/changelog-merge.sh --declared`) is left
-  out of that comparison. The wave's PRs are then evaluated and merged one at a time through
+  out of it, where both plans spell the file as declared. The wave's PRs are then evaluated and merged one at a time through
   `merge-floor.sh`, with the serial train's update-branch fallback (and its changelog route for
   that declared section), before the next wave is cut, so overlapping issues land in later waves
   from a tip that already holds the earlier merge. An issue overlapping an in-scope issue's

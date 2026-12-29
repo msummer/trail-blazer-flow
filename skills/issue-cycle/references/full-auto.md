@@ -149,22 +149,25 @@ fallback as written, with these differences.
 - **(a) Drain.** Phase A drains only PRs whose `claude/<n>-…` head branch has `<n>` in scope. An
   issue left out as held is out of scope, so its open PR is left open.
 - **(b) Waves.** Phase B runs the implementer's step 1 once and keeps only in-scope ready issues,
-  in that order. Before the first wave, run `changelog-merge.sh --declared` once from the main
-  checkout. On `changelog=declared`, the one repo-relative path on its `file=` line is ignored
-  when comparing Affected areas (any other spelling of it, a glob or a directory, still counts);
-  any other result exempts nothing, and the report says `changelog: <its first line>`. It forms
-  waves greedily: an issue joins the current wave only if its plan's Affected areas are
-  disjoint from every issue already in it, by the worktree-parallel eligibility test in
-  `issue-implementer`'s SKILL.md, less that exemption. Any doubt, or a missing Affected areas
-  section, makes a wave of one. A wave holds at most 4 issues; hand the implementer exactly the
+  in that order. Before the first wave, run `plan-overlap.sh <n> <n>...` once from the main
+  checkout, without `--count-changelog`, with a 10-minute timeout, over every in-scope ready issue
+  and every in-scope issue with an open, unmerged PR (skip the call when that is fewer than two
+  issues). Its table serves the whole run: run it again only if its output is no longer in context.
+  The script reads the changelog declaration itself and leaves out the declared file, in its
+  declared spelling only; the report says `changelog: <the script's changelog= line>`. It forms
+  waves greedily: an issue joins the current wave only if it has a `pair <a> <b> disjoint` line
+  with every issue already in it. An overlap or unreadable result is never overridden into a
+  parallel build; you may still sequence a disjoint pair. A failed or denied run, or a missing
+  line, makes a wave of one, and after a failed or denied run every wave holds one issue. A wave
+  holds at most 4 issues; hand the implementer exactly the
   wave's issues. A wave of 2 or more uses worktree-parallel mode; a wave of 1 is sequential.
   When all the wave's lanes are terminal, each of its PRs gets step 3's per-PR evaluation, one at
   a time, plus Phase B's post-merge rules; then the next wave starts.
-- **(c) Behind an open PR.** At each wave's start, an issue whose Affected areas overlap those of
-  an in-scope issue with an open, unmerged PR — less rule (b)'s declared changelog file — is not
-  dispatched this run; report "waits behind PR #<x>". On GitLab a change is `!<n>`, not
-  `#<n>`: write it so after "PR" here and in the issue title, audit line and report line of "Fix
-  forward" below. The hidden markers keep `PR #<n>`.
+- **(c) Behind an open PR.** At each wave's start, an issue whose pair with an in-scope issue with
+  an open, unmerged PR is not `disjoint` in rule (b)'s table is not dispatched this run; report
+  "waits behind PR #<x>". A failed or denied run counts as overlapping. On GitLab a change is
+  `!<n>`, not `#<n>`: write it so after "PR" here and in the issue title, audit line and report
+  line of "Fix forward" below. The hidden markers keep `PR #<n>`.
 - **(d) Once.** Each in-scope issue is dispatched in at most one wave per run.
 - **(e) Stops.** A train-stopping event starts no further wave. A merge-halting event follows the
   Queue policy: later waves still run, and rule (c) applies.
@@ -189,12 +192,17 @@ fallback as written, with these differences.
   - The reason is the first that applies of `fix-forward` (this is fix forward's wave),
     `not-ready` (step 1 did not list it as ready), `behind-open-pr` (rule (c)),
     `no-affected-areas` (its plan, or the plan of the issue that makes this a wave of one, has no
-    Affected areas section), `overlap`, `doubt`, `wave-full`.
-  - Only `overlap` and `behind-open-pr` take a path, and both need one: the first shared path
-    found, taking the more specific one when the other side is a glob or a directory. A path is
-    1–200 characters of `A-Za-z0-9._/@+-`, with no leading `/` or `-`, no `..` and no `//`. For
-    any other path give its nearest parent directory that fits, ending in `/`, or `./` for the
-    repository root.
+    Affected areas section, or one that names no path), `overlap`, `doubt`, `wave-full`.
+  - Rule (b)'s table gives these values:
+    - `pair … overlap path=<p>` with an issue already in the wave: `overlap`, with `<p>`;
+    - `pair … overlap path=<p>` with an in-scope open PR's issue: `behind-open-pr`, with `<p>`;
+    - `unreadable:` with reason `no-section` or `no-paths`, for either issue of the pair:
+      `no-affected-areas`;
+    - any other `unreadable:` reason, or a failed or denied run: `doubt`;
+    - `path=-` between two readable plans: `doubt`.
+  - Only `overlap` and `behind-open-pr` take a path, and both need one: the script's `path=`,
+    pasted as it is. It is 1–200 characters of `A-Za-z0-9._/@+-`, with no leading `/` or `-`,
+    no `..` and no `//`.
   - Single-quote each `left=` and `waited=` argument, and never paste a path with a character
     outside that set into the command: a path comes from a plan, and the shell reads the command
     before the script checks it.
@@ -311,7 +319,8 @@ scope, each in-scope issue that no discovery bucket listed and that carries `no-
 says (on the order route that includes the order's url, issuer and creation date, and the
 invocation's scope as typed beside the scope as ordered); each wave, listed from the run journal's
 wave records (its issues, parallel or sequential, and which issues were left out of it or had
-waited, with why); the `--declared` result; each update-branch pair, a
+waited, with why); `plan-overlap.sh`'s `changelog=` line, and the `shared:` and `unreadable:`
+lines behind each sequenced issue; each update-branch pair, a
 changelog-route pair marked as such; and the issues not dispatched, with why. `stage-skipped` lines from `reconcile-ledger.sh` for out-of-scope issues are reported as
 "outside the full-auto scope", not escalated; the same lines for in-scope issues escalate as
 usual.
