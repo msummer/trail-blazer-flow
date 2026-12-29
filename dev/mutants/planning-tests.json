@@ -2277,6 +2277,8 @@
         "forge-issue-block-argv",
         "forge-issue-comment-body-file-argv",
         "forge-issue-create-full-argv",
+        "forge-issue-edits-argv",
+        "forge-issue-edits-output",
         "forge-issue-list-milestone-argv",
         "forge-backend-how-env",
         "forge-reject-part2",
@@ -5203,8 +5205,8 @@
       "filter": "forge-body-edited-argv",
       "edits": [
         {
-          "from": "-F number=\"$3\" -f query=",
-          "to": "-F number=0 -f query="
+          "from": "-F number=\"$3\" -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){number lastEditedAt",
+          "to": "-F number=0 -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){number lastEditedAt"
         }
       ],
       "expect_fail": [
@@ -21026,7 +21028,7 @@
       "filter": "gl-edits-rule",
       "edits": [
         {
-          "from": "     + (if $backend == \"github\" then {} else {untrusted_edits: $ued} end)",
+          "from": "     + {untrusted_edits: $ued}",
           "to": ""
         }
       ],
@@ -21065,36 +21067,6 @@
       ]
     },
     {
-      "name": "735-impl-github-keys",
-      "target": "bin/find-implementation-work.sh",
-      "suite": "dev/planning-tests.sh",
-      "filter": "gl-comment-github",
-      "edits": [
-        {
-          "from": "then {} else {untrusted_edits: $ued} end)",
-          "to": "then {untrusted_edits: $ued} else {untrusted_edits: $ued} end)"
-        }
-      ],
-      "expect_fail": [
-        "gl-comment-github"
-      ]
-    },
-    {
-      "name": "735-impl-github-count",
-      "target": "bin/find-implementation-work.sh",
-      "suite": "dev/planning-tests.sh",
-      "filter": "gl-comment-github",
-      "edits": [
-        {
-          "from": "| if $backend == \"github\" then . else .counts.untrusted_edits = $ued end",
-          "to": "| .counts.untrusted_edits = $ued"
-        }
-      ],
-      "expect_fail": [
-        "gl-comment-github"
-      ]
-    },
-    {
       "name": "735-impl-github-field",
       "target": "bin/find-implementation-work.sh",
       "suite": "dev/planning-tests.sh",
@@ -21109,6 +21081,437 @@
         "forge-impl-single-issue-argv",
         "forge-impl-retry-argv",
         "forge-impl-intent-argv"
+      ]
+    },
+    {
+      "name": "750-impl-role-filter",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "          | select(((.authorAssociation // \"\") | ascii_upcase) as $assoc | ($ok | index($assoc)) == null)\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "impl-issue-edit-rule"
+      ]
+    },
+    {
+      "name": "750-impl-write-access",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "(($trusted | split(\" \")) + [\"WRITE_ACCESS\"]) as $ok",
+          "to": "($trusted | split(\" \")) as $ok"
+        }
+      ],
+      "expect_fail": [
+        "impl-issue-edit-rule"
+      ]
+    },
+    {
+      "name": "750-gh-write-everyone",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "(if $who == null then \"MISSING\"\n                               elif $who == $i.author.login then $i.authorAssociation\n                               else \"WRITE_ACCESS\" end)",
+          "to": "\"WRITE_ACCESS\""
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-edits-argv",
+        "forge-issue-edits-output",
+        "impl-issue-edit-rule",
+        "impl-issue-edit-single",
+        "impl-issue-edit-unreadable"
+      ]
+    },
+    {
+      "name": "750-impl-tie",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "after_plan: (.createdAt >= $plan)} ]",
+          "to": "after_plan: (.createdAt > $plan)} ]"
+        }
+      ],
+      "expect_fail": [
+        "impl-issue-edit-rule"
+      ]
+    },
+    {
+      "name": "750-impl-from-approval",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "--arg plan \"$plan_created\"",
+          "to": "--arg plan \"$approved_at\""
+        }
+      ],
+      "expect_fail": [
+        "impl-issue-edit-rule"
+      ]
+    },
+    {
+      "name": "750-gh-renames-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "+ [ $i.timelineItems.nodes[] | entry(.createdAt; .actor.login; \"title\") ]",
+          "to": "+ []"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-edits-argv",
+        "forge-issue-edits-output",
+        "impl-issue-edit-rule"
+      ]
+    },
+    {
+      "name": "750-gh-list-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "[ $i.userContentEdits.nodes[] | entry(.editedAt; .editor.login; \"description\") ]",
+          "to": "[]"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-edits-argv",
+        "forge-issue-edits-output",
+        "impl-issue-edit-rule"
+      ]
+    },
+    {
+      "name": "750-gh-last-dropped",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "else [ entry($i.lastEditedAt; $i.editor.login; \"description\") ] end)",
+          "to": "else [] end)"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-edits-argv",
+        "forge-issue-edits-output",
+        "impl-issue-edit-rule"
+      ]
+    },
+    {
+      "name": "750-gh-creation-kept",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "map(select((.createdAt | type) != \"string\" or .createdAt > $i.createdAt))",
+          "to": "map(.)"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-edits-argv",
+        "forge-issue-edits-output",
+        "impl-issue-edit-rule",
+        "impl-issue-edit-single"
+      ]
+    },
+    {
+      "name": "750-gh-duplicate-kept",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "| unique | sort_by(.createdAt))}",
+          "to": "| sort_by(.createdAt))}"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-edits-argv",
+        "forge-issue-edits-output",
+        "impl-issue-edit-rule",
+        "impl-issue-edit-single"
+      ]
+    },
+    {
+      "name": "750-gh-order",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "| unique | sort_by(.createdAt))}",
+          "to": "| unique | sort_by(.createdAt) | reverse)}"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-edits-argv",
+        "forge-issue-edits-output"
+      ]
+    },
+    {
+      "name": "750-gh-optional-edits",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "$i.userContentEdits.nodes[]",
+          "to": "$i.userContentEdits.nodes[]?"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-edits-argv",
+        "forge-issue-edits-output"
+      ]
+    },
+    {
+      "name": "750-gh-optional-renames",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "$i.timelineItems.nodes[]",
+          "to": "$i.timelineItems.nodes[]?"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-edits-argv",
+        "forge-issue-edits-output"
+      ]
+    },
+    {
+      "name": "750-gh-edit-window",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "userContentEdits(first:100)",
+          "to": "userContentEdits(last:100)"
+        }
+      ],
+      "expect_fail": [
+        "forge-issue-edits-argv"
+      ]
+    },
+    {
+      "name": "750-impl-number-check",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "      | if .number != $n then error(\"another issue\") else . end\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "impl-issue-edit-unreadable"
+      ]
+    },
+    {
+      "name": "750-impl-time-check",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "          | if (.createdAt | type == \"string\" and test(\"\\\\A\\\\d{4}-\\\\d\\\\d-\\\\d\\\\dT\\\\d\\\\d:\\\\d\\\\d:\\\\d\\\\dZ\\\\z\")) then . else error(\"edit time\") end\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "impl-issue-edit-unreadable"
+      ]
+    },
+    {
+      "name": "750-impl-role-check",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "          | if (.authorAssociation | type) != \"string\" then error(\"edit role\") else . end\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "impl-issue-edit-unreadable"
+      ]
+    },
+    {
+      "name": "750-impl-list-check",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "      | if (.edits | type) != \"array\" then error(\"no edits\") else . end\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "impl-issue-edit-unreadable"
+      ]
+    },
+    {
+      "name": "750-impl-empty-answer",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "jq -s -ce --argjson n \"$n\" --arg plan",
+          "to": "jq -c --argjson n \"$n\" --arg plan"
+        },
+        {
+          "from": "      | .[0]\n      | if .number",
+          "to": "      | if .number"
+        }
+      ],
+      "expect_fail": [
+        "impl-issue-edit-unreadable"
+      ]
+    },
+    {
+      "name": "750-impl-failure-as-none",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "      covers_plan=\"null\"\n      reason=\"issue-edit-unreadable\"\n      issue_edit_unreadable=$((issue_edit_unreadable+1))\n      echo \"warn: issue #$n: could not read who changed the issue's title or description — issue edit state unreadable\" >&2\n",
+          "to": "      untrusted_edits=\"[]\"\n"
+        }
+      ],
+      "expect_fail": [
+        "impl-issue-edit-unreadable"
+      ]
+    },
+    {
+      "name": "750-impl-any-verdict",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "  if [ \"$FORGE_BACKEND\" = \"github\" ] && [ \"$covers_plan\" = \"true\" ]; then\n",
+          "to": "  plan_created=\"${plan_created:-}\"\n  if [ \"$FORGE_BACKEND\" = \"github\" ]; then\n"
+        }
+      ],
+      "expect_fail": [
+        "impl-issue-edit-not-called"
+      ]
+    },
+    {
+      "name": "750-impl-retried",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "if issue_edits=$(\"$FORGE\" issue edits \"$n\" 2>/dev/null) && ",
+          "to": "if issue_edits=$(\"$FORGE\" issue edits \"$n\" 2>/dev/null || { sleep \"$RETRY_SLEEP\"; \"$FORGE\" issue edits \"$n\" 2>/dev/null; }) && "
+        }
+      ],
+      "expect_fail": [
+        "impl-issue-edit-unreadable"
+      ]
+    },
+    {
+      "name": "750-impl-not-counted",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "issue_edit_unreadable=$((issue_edit_unreadable+1))",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "impl-issue-edit-unreadable"
+      ]
+    },
+    {
+      "name": "750-impl-no-warn",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "echo \"warn: issue #$n: could not read who changed the issue's title or description — issue edit state unreadable\" >&2",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "impl-issue-edit-unreadable"
+      ]
+    },
+    {
+      "name": "750-impl-entry-key-github",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "issue-edit",
+      "edits": [
+        {
+          "from": "     + {untrusted_edits: $ued}'",
+          "to": "     + (if $backend == \"github\" then {} else {untrusted_edits: $ued} end)'"
+        }
+      ],
+      "expect_fail": [
+        "impl-issue-edit-not-called",
+        "impl-issue-edit-rule",
+        "impl-issue-edit-single",
+        "impl-issue-edit-unreadable"
+      ]
+    },
+    {
+      "name": "750-impl-count-github",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-comment-github",
+      "edits": [
+        {
+          "from": "   | .counts.untrusted_edits = $ued'",
+          "to": "   | if $backend == \"github\" then . else .counts.untrusted_edits = $ued end'"
+        }
+      ],
+      "expect_fail": [
+        "gl-comment-github"
+      ]
+    },
+    {
+      "name": "750-impl-every-backend",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-edits-rule",
+      "edits": [
+        {
+          "from": "  if [ \"$FORGE_BACKEND\" = \"github\" ] && [ \"$covers_plan\" = \"true\" ]; then\n",
+          "to": "  if [ \"$covers_plan\" = \"true\" ]; then\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-edits-rule"
       ]
     },
     {

@@ -140,7 +140,8 @@
 # is true when the change is not older than the newest trusted plan comment, false when there is
 # none. Each change has one warn: line. A change puts no issue in a bucket and takes none out. An
 # answer without contentEdits ends the run with nothing on stdout. On GitHub neither key exists and
-# no change of an issue's text is detected.
+# this script detects no change of an issue's text; bin/find-implementation-work.sh does, when it
+# checks an approved plan (#750).
 #
 # --carry-over (#312, ADR 0001 decision 6) is off by default; with no flag this script's output
 # and API-call count are exactly what they were before this flag existed. With the flag, a THIRD

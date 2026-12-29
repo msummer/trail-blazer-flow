@@ -2,9 +2,10 @@
 
 - **Status:** Accepted, 2026-12-20; amended 2026-12-23 (#694, decisions 2 and 6; #695, decisions 1
   and 2), 2026-12-24 (#720, decisions 3, 4 and 7), 2026-12-25 (#721, decision 7; #722, decisions
-  4 and 7; #723, decisions 4 and 7; #733, decisions 4 and 7) and 2026-12-26 (#723, decisions 4 and
-  7; #724, decisions 4 and 7; #735, decisions 4 and 7; #725, decisions 4 and 7). Choices marked *pending probe* are settled by a live probe on a GitLab project and recorded by
-  amending this ADR.
+  4 and 7; #723, decisions 4 and 7; #733, decisions 4 and 7), 2026-12-26 (#723, decisions 4 and
+  7; #724, decisions 4 and 7; #735, decisions 4 and 7; #725, decisions 4 and 7) and 2026-12-29
+  (#750, decisions 4 and 7). Choices marked *pending probe* are settled by a live probe on a GitLab
+  project and recorded by amending this ADR.
 - **Verified against:** `main` at `b3a9599` (v3.8.1); `gh` call sites counted call by call and
   checked by a second pass; GitLab's public documentation (docs.gitlab.com, fetched 2026-12-20,
   which describes GitLab 19.x); `glab` 1.140.0 as installed.
@@ -950,3 +951,38 @@ verdict: fail (not completed)
 No fault of the harness showed in Run 1: it refused to merge without green CI and said why. The run
 is to be repeated with an account that can run CI jobs, or on another instance. Until then the
 "experimental" marks stay, and so do the sentences that say what has not been run.
+
+## Amendment 2026-12-29: an outside author's edit of a GitHub issue (#750)
+
+On GitHub an issue's author can edit it with no role on the repository, so an outside author could
+rewrite their own issue after its plan was approved. The rule and its limits are in
+`docs/reference/safety-model.md`, "The issue's own text"; this amendment records where they settle or
+depart from the decisions above. It supersedes the sentence of the #735 amendment that says GitHub's
+backend, its calls and both discovery scripts' output on GitHub are unchanged: `forge-github.sh` has a
+new verb, and `find-implementation-work.sh` calls it and publishes `untrusted_edits` on GitHub.
+`find-planning-work.sh` is unchanged there.
+
+**Decision 4, the contract.** A new read verb, `issue edits <number>`, GitHub only, prints the
+changes of the title and description with a derived role for each editor. It is a verb and not a
+`contentEdits` field of `issue view`, which would turn one plain `gh` command into merged calls.
+
+**Decision 7, the source.** One GraphQL call reads `userContentEdits`, `lastEditedAt` and `editor`
+for the description and the `RenamedTitleEvent` timeline items for the title. GitHub reports no role
+for an editor: the issue's author keeps the issue's `authorAssociation`, an editor GitHub does not
+name is `MISSING`, and any other named editor is `WRITE_ACCESS`, because GitHub lets only write
+access edit another person's issue.
+
+**The rule.** As on GitLab, an untrusted change is measured from the plan comment, not from the
+approval. `issue-edited-untrusted` is read only for a plan that would otherwise be covered, and an
+unreadable answer reads `issue-edit-unreadable`.
+
+**Probes.** P1 to P4 were run on 2026-12-29, read-only, with the verb's query plus each edit's
+`deletedAt`, which was null in every answer.
+
+| Probe | Question | Result |
+|---|---|---|
+| P1 | what a never-edited issue answers | run (#571 of this repository): `lastEditedAt` and `editor` null, `userContentEdits.nodes` and the rename list empty, not null |
+| P2 | the order and content of `userContentEdits` | run (#8 and #213): newest first; after a first edit the list also holds a creation record at the issue's `createdAt` with the author as editor; the newest entry's time equals `lastEditedAt` |
+| P3 | a title rename with the body untouched | run (#63): the rename is listed with actor and time; `lastEditedAt` and the edit list did not move |
+| P4 | an outside author's issue edited by someone else | run (rust-lang/rust#168157): `editor` and the newest entry name the other account; `authorAssociation` is still the author's, `NONE` |
+| P5 (a person) | what deleting a revision from the edit history leaves | not run; recorded as a limit |

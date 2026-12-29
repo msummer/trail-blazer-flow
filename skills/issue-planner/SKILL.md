@@ -37,9 +37,9 @@ approve, the human adds `plan-approved` (off GitHub they first post the approval
 auto-approval policy**, this skill may add it for plans that clear both the policy and the
 non-negotiable hard floor (step 6). Three known limits of feedback detection, worth telling
 users who hit them: an edit to the issue *body* is not feedback (comment instead — or comment
-"revise against the updated description"), and on GitHub an edit of the title or body is not
-detected at all, while elsewhere an untrusted author's is reported, and one made after the plan
-needs a new plan (#735); a trusted comment posted after the newest
+"revise against the updated description"), though a title or body change by an untrusted author
+after the plan needs a new plan on every host (#735, #750; on GitHub only the check of the approved
+plan finds it, not the planning run); a trusted comment posted after the newest
 `plan-approved` labeling event (off GitHub: the approval comment) is marked `covered_by_approval: false` by
 `find-implementation-work.sh` (#194) — the implementer reports it to the human rather than treats
 it as binding feedback or as thread context, and no revision re-triggers on the planner side

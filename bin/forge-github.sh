@@ -34,6 +34,10 @@
 #   issue body-edited N          gh api graphql, reading the issue's number and lastEditedAt: ONE
 #                                object {number, last_edited_at}, last_edited_at null for a body
 #                                never edited
+#   issue edits N                gh api graphql, reading the issue's author, its body edits and its
+#                                title renames: ONE object {number, edits: [{author: {login},
+#                                authorAssociation, createdAt, what}]}, oldest first, what title or
+#                                description, the role as the arm below derives it
 #   issue authors                gh api issues?state=open&per_page=100 --paginate --jq <filter>
 #   issue label-events N LABEL   gh api issues/N/events?per_page=100 --paginate --jq <filter>
 #   issue label-events N LABEL --added-and-closed
@@ -248,6 +252,33 @@ case "$group:$verb" in
     # an empty or unrelated reply: a missing issue or a pull request makes gh exit non-zero, and an
     # answer carrying no issue has a null number.
     exec gh api graphql -F owner='{owner}' -F name='{repo}' -F number="$3" -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){number lastEditedAt}}}' --jq '.data.repository.issue | {number, last_edited_at: .lastEditedAt}'
+    ;;
+  issue:edits)
+    # Who changed the title or the description, and when (#750), from one GraphQL document.
+    #   - GitHub reports no role for an editor. The issue's author keeps the issue's own
+    #     authorAssociation; an editor GitHub does not name is MISSING; any other named editor is
+    #     WRITE_ACCESS, because GitHub lets only write access edit another person's issue. Logins are
+    #     compared inside this one answer only.
+    #   - userContentEdits is newest first, so first:100 is the newest 100. The lastEditedAt and
+    #     editor pair is added too, so the newest edit is present if the list leaves it out.
+    #   - An entry no later than the issue's own createdAt is the creation record, and is dropped. A
+    #     time that is not a string is kept, for the caller to reject.
+    #   - No `?` and no default on either `nodes`: an answer without them makes gh exit non-zero.
+    filter='.data.repository.issue as $i
+      | def entry($at; $who; $what):
+          {author: {login: ($who // "unknown")},
+           authorAssociation: (if $who == null then "MISSING"
+                               elif $who == $i.author.login then $i.authorAssociation
+                               else "WRITE_ACCESS" end),
+           createdAt: $at, what: $what};
+      {number: $i.number,
+       edits: ([ $i.userContentEdits.nodes[] | entry(.editedAt; .editor.login; "description") ]
+               + (if $i.lastEditedAt == null then []
+                  else [ entry($i.lastEditedAt; $i.editor.login; "description") ] end)
+               + [ $i.timelineItems.nodes[] | entry(.createdAt; .actor.login; "title") ]
+               | map(select((.createdAt | type) != "string" or .createdAt > $i.createdAt))
+               | unique | sort_by(.createdAt))}'
+    exec gh api graphql -F owner='{owner}' -F name='{repo}' -F number="$3" -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){number createdAt author{login} authorAssociation lastEditedAt editor{login} userContentEdits(first:100){nodes{editedAt editor{login}}} timelineItems(last:100,itemTypes:[RENAMED_TITLE_EVENT]){nodes{... on RenamedTitleEvent{createdAt actor{login}}}}}}}' --jq "$filter"
     ;;
   auth:whoami)
     exec gh api user --jq '.login'

@@ -660,8 +660,9 @@ from every open issue at its pre-flight; no harness script, hook, skill or agent
 so a human adding or removing it changes nothing. `plan-approved`
 can also come back off: the `issue-implementer` skill removes it (with an audit comment) when the
 approval no longer covers the freshest plan comment — a same-run revision landed after the label
-was applied (#174), the plan comment was itself edited in place after approval (#192), or, since
-#230, a covered trusted decision comment was edited in place after approval — returning the issue
+was applied (#174), the plan comment was itself edited in place after approval (#192), since
+#230, a covered trusted decision comment was edited in place after approval, or someone untrusted
+changed the issue's title or description after the plan (#735, #750) — returning the issue
 to the human's review queue rather than building the
 wrong version. A human can also remove `plan-approved` directly, at any time, to veto an issue
 mid-flight (#229): the harness never removes a label the human didn't ask it to here, but it

@@ -931,7 +931,8 @@ an unreadable edit-state lookup fails closed to `covers_plan: null`, an **unknow
 same events call (#375) also reports a `closed` event: a close at or after the newest labeling
 means that approval was consumed by the close (`reason: "closed-after-approval"`,
 `covers_plan: false`, handled exactly like `plan-after-approval`) at no extra API cost, and
-re-approving after a reopen (removing and re-adding `plan-approved`) restores coverage. When
+re-approving after a reopen (removing and re-adding `plan-approved`) restores coverage. The
+issue's own title and description are bound too (#750, "The issue's own text" below). When
 the plan covers, the script emits a `binding_line` naming the specific plan comment and approval
 timestamp; the `issue-implementer` skill revalidates this **before dispatch and again before
 push**, splitting its remedy by verdict since #219: a same-run revision (or in-place edit)
@@ -1049,6 +1050,35 @@ next dispatch instead of being silently released underneath the old one. A diffe
 comment's url, a timestamp matching no real `plan-approved` labeling event, an empty approval
 history, or an unreadable events lookup all still hold the PR exactly as before — re-approval only
 ever pastes a needle this issue's own history actually produced.
+
+**The issue's own text** (#750). On GitHub an outside author can rewrite their own issue after its
+plan is posted or approved, and the build would be given the new text. So when a plan would
+otherwise read covered, `find-implementation-work.sh` asks `forge.sh issue edits` who changed the
+title or description, and when. A change by an untrusted person, as new as the plan comment or newer
+(its own second included), reads `reason: "issue-edited-untrusted"`, `covers_plan: false`, before or
+after the approval. It is measured from the plan and not the approval, because a change made between
+the two would reach a build with nobody told. Trusted are an issue author who is `OWNER`, `MEMBER` or
+`COLLABORATOR`, and any other named editor, since GitHub lets only write access edit another person's
+issue. A change for which GitHub names no editor is untrusted. An answer that cannot be read is an
+**unknown** verdict (`reason: "issue-edit-unreadable"`). Only a new plan clears
+`issue-edited-untrusted`. The merge check acts on the same verdict, so it holds an open PR with
+`plan binding: issue-edited-untrusted`, and approving the same plan again does not release it: the
+maintainer merges by hand, or closes the PR and asks for a new plan.
+
+The limits:
+
+- An outside author can hold their own issue: any edit after the plan, a fixed typo or a ticked box
+  included, voids it, and the new plan needs a maintainer's fresh approval.
+- The author's role is read at the time of the check, not of the edit.
+- An issue opened by a bot with no trusted role counts as an outside author's, so the bot's own later
+  edits void its plan.
+- The newest 100 description edits and title renames are read. More than 100 later changes of one
+  kind, all trusted, could hide an untrusted one.
+- What deleting a revision from an edit history does to this read has not been probed.
+- An edit made while the plan is being written is older than the plan comment, so it is not counted.
+
+GitLab's rule, which reads other data, is in [forge.md](forge.md#the-gitlab-mapping), "Edits of the
+title and description".
 
 **Approval on GitLab** (#733, experimental). A GitLab label proves no approval: whoever may edit
 labels can rename one, and a label event shows the label's present name. There `plan-approved` only

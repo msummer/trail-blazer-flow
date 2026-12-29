@@ -76,6 +76,7 @@ forge.sh issue block <number> <number>[,<number>]...
 forge.sh issue close <number>
 forge.sh issue provenance <number>
 forge.sh issue body-edited <number>
+forge.sh issue edits <number>
 forge.sh issue ref <number>
 forge.sh auth check [--host github|gitlab]
 forge.sh auth whoami
@@ -131,6 +132,7 @@ the PATH (see "Own-directory resolution").
 | `issue close` | `<number>` | stdout is not part of the contract |
 | `issue provenance` | `<number>` | one JSON object, `{number, url, is_pull_request, state, created_at, author_login, author_is_bot, labels, body}`: the issue's number and url, whether the number names a pull request, its state, creation time (UTC, `YYYY-MM-DDTHH:MM:SSZ`), the author's login as the forge spells it (`""` when absent; an app's login is expected to be `<slug>[bot]`, not yet probed live for an app-authored issue) and whether it is a bot, the label names as an array, and the body (`""` when absent) |
 | `issue body-edited` | `<number>` | one JSON object, `{number, last_edited_at}`: the issue's number, and the time its body was last edited (`null` for a body never edited). A caller requires the object, the number it asked for and the `last_edited_at` key, so an empty reply or one carrying no issue is never read as "never edited". The call fails (non-zero exit) for a number that names no issue or names a pull request |
+| `issue edits` | `<number>` | one JSON object, `{number, edits}`: the changes of the issue's title and description, oldest first, each `{author:{login}, authorAssociation, createdAt, what}` with `what` `title` or `description`, without the entry that records the issue's creation. `authorAssociation` is the issue's own when the editor is its author, `MISSING` when the forge names no editor (`login` is then `unknown`), and `WRITE_ACCESS` for any other named editor. A caller requires the object and the number it asked for, so an empty reply is never read as "no change". GitHub only (#750): the GitLab backend exits 2, and has the `contentEdits` field instead |
 | `issue ref` | `<number>` | how text on this host names that issue: `#<number>`. `forge.sh` answers it itself, after the backend choice, with no backend run and no host CLI call |
 | `auth whoami` | none | the login the forge CLI is authenticated as, one line |
 | `auth check` | optionally `--host github` or `--host gitlab` | free text a caller discards and never logs (for GitHub, gh's account and token-scope report, passed through unchanged; for GitLab, the one line `gitlab: signed in`); the exit status says whether the forge CLI is installed and authenticated |
@@ -169,8 +171,8 @@ Argument rules, all checked by `forge.sh` before any backend runs:
 - `<number>` and `<n>` (an issue or change number, or a CI run id, included) are digits only. Where
   the verb table says "then", or shows one shape, the arguments come in that order and nothing else
   may follow. `issue label-add` and `issue label-remove` take the number and one label; `issue
-  close`, `issue provenance` and `issue body-edited` take the number alone, and `auth whoami` takes
-  nothing. `change view --branch`, `change edit --branch` and `change checks --branch` refuse a
+  close`, `issue provenance`, `issue body-edited` and `issue edits` take the number alone, and
+  `auth whoami` takes nothing. `change view --branch`, `change edit --branch` and `change checks --branch` refuse a
   branch of digits only (the host would read it as a change number).
 - `--body-file <path>` names a readable regular file whose name does not start with `-`, so it can
   be read neither as a flag nor as standard input. `forge.sh` checks the file and hands the path on;
@@ -384,6 +386,7 @@ files beside it.
 | `issue close` | `gh issue close <number>` |
 | `issue provenance` | `gh api "repos/{owner}/{repo}/issues/<number>" --jq <filter>`, the filter building the one object above from the REST document (`.html_url`, `.pull_request != null`, `.user.login`, `.user.type == "Bot"`, the label names) |
 | `issue body-edited` | `gh api graphql -F owner='{owner}' -F name='{repo}' -F number=<number> -f query=<query> --jq '.data.repository.issue | {number, last_edited_at: .lastEditedAt}'`, the query reading those two fields |
+| `issue edits` | `gh api graphql -F owner='{owner}' -F name='{repo}' -F number=<number> -f query=<query> --jq <filter>`, one call: the query reads the issue's author, `authorAssociation`, `createdAt`, `lastEditedAt` and `editor`, the newest 100 `userContentEdits` and the newest 100 title renames; the filter builds the object above, adds the `lastEditedAt` edit in case the list leaves it out, and has no default for a missing list, so such an answer fails the call |
 | `issue create` | `gh issue create` with the arguments as given (`--title`, `--body` or `--body-file`, each `--label`, `--milestone`) |
 | `auth whoami` | `gh api user --jq '.login'` |
 | `auth check` | `gh auth status`; exit 127 with a stderr message, without calling `gh`, when `gh` is not on the PATH |
@@ -921,7 +924,8 @@ The limits:
 - What happens to the notes of an issue moved or cloned from another project was not looked at.
 - The planner's notice is read just before the comment is posted, so an edit in the seconds between
   is not in it. The next planning run reports it.
-- On GitHub an edit of an issue's title or body is not detected.
+- These are GitLab's note texts and limits. The GitHub rule (#750), which reads other data, is in
+  [safety-model.md](safety-model.md), "Approval provenance".
 
 **Change fields.** `change list` and `change view` accept these fifteen and no other (exit 2):
 
@@ -1044,7 +1048,7 @@ GitLab-specific code; several callers still name `gh` in what they print.
 |---|---|
 | `plan-overlap.sh` | works: it reads each plan comment by its `#note_` url, as `find-implementation-work.sh --issue` names it |
 | `find-planning-work.sh` | works; it reports `counts.labels_unproven: true`, so the planner auto-approves nothing, and under `--carry-over` lists an untrusted addition of `plan-approved` in `untrusted_approval_labels`. An approval or a short approval attempt is not revision feedback, and an attempt that approves nothing gets a `warn:` line. It lists untrusted title and description edits in `untrusted_edits`, with `counts.untrusted_edits` and a `warn:` line each |
-| `find-implementation-work.sh` | reads the approval from a comment (see "Approving a plan") and adds `uncounted_approvals` and `untrusted_edits` and their counts. A plan with an untrusted edit of the title or description since it was posted reads `issue-edited-untrusted`. An approval that passes every check is `covered` and carries a binding line |
+| `find-implementation-work.sh` | reads the approval from a comment (see "Approving a plan") and adds `uncounted_approvals` and its count. `untrusted_edits` and its count are there on both hosts (#750), filled here from `contentEdits`. A plan with an untrusted edit of the title or description since it was posted reads `issue-edited-untrusted`. An approval that passes every check is `covered` and carries a binding line |
 | `harness-status.sh` | works: the issue buckets, with each ready issue whose `covers_plan` is `false` in `waiting_on_human.approvals_not_counted`, with its reason, in place of `ready_to_implement`; a role cache for the run, and the open `claude/*` merge requests with `ci` `passing`, `failing`, `pending` or `none`. Each open merge request costs one read, plus its pipeline list when it has no head pipeline. A merge request that cannot be read (one whose pipelines the user may not view included) fails the whole list: `prs_query_unavailable` and `degraded: true` |
 | `harness-stop.sh` | works through `issue list --direct`; it requires `glab` on the PATH, not `gh`, and reports `stop=unknown` with `reason=glab-not-found`, which halts, without it; its `clear=` line is a `glab api` command for a person to run |
 | `merge-floor.sh` | exits 2 without `glab` on the PATH; with it, runs the same checks as on GitHub, so it passes a good merge request and holds a bad one. With `--dependabot` it always holds on `fail=author`, because the backend marks no author as a bot |
@@ -1183,7 +1187,7 @@ form, exempts `bin/forge-*.sh`, and fails a script that has both a blanket and p
 
 No entry is given for `issue close`, `label list`, `label ensure`, `milestone list`,
 `repo protection`, the `snapshot` verbs, `issue comment-updated`, `issue provenance`,
-`issue body-edited`, `auth whoami`, `change ref` or `backend`: only harness scripts run those, each
+`issue body-edited`, `issue edits`, `auth whoami`, `change ref` or `backend`: only harness scripts run those, each
 under its own entry (`full-auto-order.sh` under `Bash(full-auto-order.sh consume:*)`,
 `cleanup-after-merge.sh` under its own, and so on). `issue ref` has no entry either: nothing calls
 it yet. `repo create` and `repo list` have none either: only `project-kickoff`

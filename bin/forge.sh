@@ -22,6 +22,7 @@
 #   forge.sh issue close <number>
 #   forge.sh issue provenance <number>
 #   forge.sh issue body-edited <number>
+#   forge.sh issue edits <number>
 #   forge.sh issue ref <number>
 #   forge.sh auth check [--host github|gitlab]
 #   forge.sh auth whoami
@@ -101,7 +102,7 @@ script_dir="$(cd "$forge_dir" && pwd)"
 
 usage_err() {
   echo "forge.sh: $1" >&2
-  echo "forge.sh: usage: forge.sh issue list|view|create|authors|label-events|comment-updated|comment|label-add|label-remove|block|close|provenance|body-edited|ref ... | auth check|whoami | repo info|protection|create|list ... | label list|ensure ... | milestone list ... | snapshot branch|checks|tree|blob|issues|changes ... | change list|view|checks|create|edit|update-branch|merge|ref ... | ci runs|run-log ... | backend [--how] (see docs/reference/forge.md)" >&2
+  echo "forge.sh: usage: forge.sh issue list|view|create|authors|label-events|comment-updated|comment|label-add|label-remove|block|close|provenance|body-edited|edits|ref ... | auth check|whoami | repo info|protection|create|list ... | label list|ensure ... | milestone list ... | snapshot branch|checks|tree|blob|issues|changes ... | change list|view|checks|create|edit|update-branch|merge|ref ... | ci runs|run-log ... | backend [--how] (see docs/reference/forge.md)" >&2
   exit 2
 }
 
@@ -543,7 +544,7 @@ case "$group" in
         [ "$#" -eq 3 ] || usage_err "issue close <number>"
         valid_number "$3" || usage_err "issue close: '$3' is not an issue number"
         ;;
-      provenance|body-edited)
+      provenance|body-edited|edits)
         [ "$#" -eq 3 ] || usage_err "issue $verb <number>"
         valid_number "$3" || usage_err "issue $verb needs an issue number, got '$3'"
         ;;
