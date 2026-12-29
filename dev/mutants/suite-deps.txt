@@ -43,7 +43,9 @@ dev/doctor-tests.sh         .claude-plugin/plugin.json
 # by bin/forge-*.sh below) and the opt-in live suite under dev/live/. Its Part 20 also reads the
 # full-auto milestone scope query from skills/issue-cycle/references/full-auto.md and runs it, and
 # the notice command from skills/issue-planner/SKILL.md likewise, and runs bin/check-decision-record.sh
-# and bin/cleanup-after-merge.sh against the fake GitLab.
+# and bin/cleanup-after-merge.sh against the fake GitLab. Part 21 runs bin/plan-overlap.sh, which
+# runs bin/changelog-merge.sh as a sibling.
+dev/planning-tests.sh       bin/changelog-merge.sh
 dev/planning-tests.sh       bin/check-decision-record.sh
 dev/planning-tests.sh       bin/cleanup-after-merge.sh
 dev/planning-tests.sh       bin/find-planning-work.sh
@@ -55,6 +57,7 @@ dev/planning-tests.sh       bin/harness-status.sh
 dev/planning-tests.sh       bin/harness-stop.sh
 dev/planning-tests.sh       bin/reconcile-ledger.sh
 dev/planning-tests.sh       bin/merge-floor.sh
+dev/planning-tests.sh       bin/plan-overlap.sh
 dev/planning-tests.sh       bin/tracker-sync.sh
 dev/planning-tests.sh       bin/setup-labels.sh
 dev/planning-tests.sh       bin/governance-paths.sh

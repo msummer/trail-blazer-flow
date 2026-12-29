@@ -12,7 +12,10 @@
 # tracker projection, bin/tracker-sync.sh, via Part 17 (the real script, with a stub `gh`, `git`
 # and `date` — see build_tracker_env below), and the full-auto order check, bin/full-auto-order.sh,
 # via Part 19 (a copy of the script beside copies of forge.sh and forge-github.sh, with a stub `gh`,
-# `git`, `date` and `sleep` — see build_fao_env below), and the GitLab backend, bin/forge-gitlab.sh,
+# `git`, `date` and `sleep` — see build_fao_env below), and the plan comparison,
+# bin/plan-overlap.sh, via Part 21 (a copy of the script beside canned stand-ins for its three
+# siblings — see build_po_env below; two cases run the real siblings), and the GitLab backend,
+# bin/forge-gitlab.sh,
 # with the opt-in live suite dev/live/gitlab-read.sh, via Part 20 (a fake `glab` that behaves like
 # the server — see build_fake_glab below; other gl- cases run the discovery scripts,
 # bin/harness-status.sh (the owner of the role cache directory), bin/harness-stop.sh,
@@ -49,8 +52,8 @@
 #
 # Every write happens under one `mktemp -d` root, removed via an EXIT trap (but the live suite that
 # Part 20 runs makes, and removes, a temporary directory of its own). Parts 1-17 need no git
-# fixture (Part 18, the forge layer, and Part 20, the GitLab backend, build small real repos — see
-# their own comments) — (#353) bin/harness-status.sh now also shells out to harness-stop.sh, but the canned
+# fixture (Part 18, the forge layer, Part 20, the GitLab backend, and Part 21's two real-sibling
+# cases build small real repos — see their own comments) —(#353) bin/harness-status.sh now also shells out to harness-stop.sh, but the canned
 # build_stub_stop stand-in that shadows it needs none either, so neither script under test ever
 # reaches a real `git` (Parts 16, 17 and 19 do call `git`, through a stub) — so each fixture
 # is just a directory holding a stub `gh` (offline, deterministic) plus the JSON payloads it
@@ -29726,6 +29729,653 @@ case_gl_kickoff() {
 }
 
 # ---------------------------------------------------------------------------------------------
+# Part 21 (#756), against bin/plan-overlap.sh — do two plans name the same files? Most cases run a
+# copy of the script beside canned, call-recording stand-ins for its three siblings, with decoys of
+# all three and a stub `sleep` on PATH (build_po_env). plan-overlap-real runs the script in bin/
+# with its real siblings in a small git repo, and gl-plan-overlap runs it on the fake GitLab.
+
+po_nl=$'\n'
+
+# build_po_env DIR — the stand-ins print DIR/impl-<n>.json, DIR/view-<n>.json and DIR/decl.txt
+# (exit DIR/decl-rc) and log their arguments. impl-once-<n> and view-once-<n> fail one call,
+# impl-fail-<n> and view-fail-<n> every call; backend-fails refuses `forge.sh backend`. The
+# declaration starts as absent.
+build_po_env() {
+  local dir="$1" s
+  mkdir -p "$dir/po" "$dir/tbin" "$dir/work"
+  cp "$root/bin/plan-overlap.sh" "$dir/po/plan-overlap.sh"
+  for s in find-implementation-work.sh forge.sh changelog-merge.sh; do
+    floor_write_script "$dir" "$dir/tbin/$s" 'printf "%s\n" "${0##*/} $*" >> "__DIR__/.decoy-calls"
+exit 99'
+  done
+  floor_write_script "$dir" "$dir/po/find-implementation-work.sh" 'printf "%s\n" "$*" >> "__DIR__/.impl-calls"
+if [ -f "__DIR__/impl-once-$2" ]; then rm -f "__DIR__/impl-once-$2"; exit 1; fi
+if [ -f "__DIR__/impl-fail-$2" ]; then exit 1; fi
+cat "__DIR__/impl-$2.json" 2>/dev/null'
+  floor_write_script "$dir" "$dir/po/forge.sh" 'printf "%s\n" "$*" >> "__DIR__/.forge-calls"
+if [ "$1" = backend ]; then
+  if [ -f "__DIR__/backend-fails" ]; then echo "stand-in: no backend" >&2; exit 2; fi
+  echo github
+  exit 0
+fi
+[ "$1 $2" = "issue view" ] || exit 9
+if [ -f "__DIR__/view-once-$3" ]; then rm -f "__DIR__/view-once-$3"; exit 1; fi
+if [ -f "__DIR__/view-fail-$3" ]; then exit 1; fi
+cat "__DIR__/view-$3.json" 2>/dev/null'
+  floor_write_script "$dir" "$dir/po/changelog-merge.sh" 'printf "%s\n" "$*" >> "__DIR__/.changelog-calls"
+cat "__DIR__/decl.txt"
+exit "$(cat "__DIR__/decl-rc")"'
+  build_stub_sleep "$dir/tbin"
+  po_decl "$dir" 0 changelog=absent
+}
+
+# po_decl DIR RC [LINE...] — what the changelog-merge.sh stand-in prints and exits with.
+po_decl() {
+  local dir="$1" rc="$2"
+  shift 2
+  if [ "$#" -gt 0 ]; then printf '%s\n' "$@" > "$dir/decl.txt"; else : > "$dir/decl.txt"; fi
+  printf '%s\n' "$rc" > "$dir/decl-rc"
+}
+
+# po_url N — issue N's plan comment url.
+po_url() { printf 'https://example.invalid/%s#issuecomment-%s' "$1" "$((7167 + $1))"; }
+
+# po_impl DIR N — a discovery document naming po_url N as issue N's plan.
+po_impl() {
+  jq -n --argjson n "$2" --arg url "$(po_url "$2")" \
+    '{plan_selection:[{number:$n, plan:{url:$url}}]}' > "$1/impl-$2.json"
+}
+
+# po_body DIR N BODY — issue N's plan comment, BODY as given.
+po_body() {
+  po_impl "$1" "$2"
+  jq -n --arg url "$(po_url "$2")" --arg b "$3" '{comments:[{url:$url, body:$b}]}' > "$1/view-$2.json"
+}
+
+# po_text SECTION — a whole plan comment with SECTION under "## Affected areas".
+po_text() {
+  printf '<!-- planner-plan -->\n<!-- harness-version: 4.0.1 - -->\n## Plan\n\n## Summary\nA summary.\n\n## Affected areas\n%s\n\n## Data / schema impact\nNone\n' "$1"
+}
+po_plan() { po_body "$1" "$2" "$(po_text "$3")"; }
+
+# po_item PATH... — one list item per path.
+po_item() {
+  local p out=""
+  for p in "$@"; do out="$out${out:+$po_nl}$(printf -- '- `%s` — change' "$p")"; done
+  printf '%s' "$out"
+}
+
+run_po() {
+  local dir="$1"
+  shift
+  ( cd "$dir/work" && PATH="$dir/tbin:$PATH" "$bash_bin" "$dir/po/plan-overlap.sh" "$@" ) >"$dir/.stdout" 2>"$dir/.stderr"
+  planning_rc=$?
+  planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
+  planning_err="$(cat "$dir/.stderr" 2>/dev/null || true)"
+}
+
+# po_is NAME LINE... — exit 0 and stdout exactly these lines.
+po_is() {
+  local name="$1" expected="" line
+  shift
+  for line in "$@"; do expected="$expected${expected:+$po_nl}$line"; done
+  if [ "$planning_rc" -ne 0 ] || [ "$planning_out" != "$expected" ]; then
+    __ok=0
+    __why="${__why}$name: expected rc 0 and\n$expected\ngot rc $planning_rc\n$planning_out\n"
+  fi
+}
+
+# po_pair DIR SECTION_A SECTION_B — issues 1 and 2 with these sections, compared.
+po_pair() {
+  po_plan "$1" 1 "$2"
+  po_plan "$1" 2 "$3"
+  run_po "$1" 1 2
+}
+# po_over DIR NAME SECTION_A SECTION_B ENTRY_A ENTRY_B PATH — one shared line, an overlap.
+po_over() {
+  po_pair "$1" "$3" "$4"
+  po_is "$2" changelog=absent "shared: 1 2 $5 $6" "pair 1 2 overlap path=$7" verdict=overlap
+}
+# po_apart DIR NAME SECTION_A SECTION_B — disjoint.
+po_apart() {
+  po_pair "$1" "$3" "$4"
+  po_is "$2" changelog=absent 'pair 1 2 disjoint' verdict=disjoint
+}
+
+# plan-overlap-disjoint — two readable plans with no common file: the exact output, one lookup and
+# one fetch per issue, one backend check, one declaration read, no sleep.
+case_po_disjoint() {
+  local dir; dir="$(mk_fixture plan-overlap-disjoint)"
+  build_po_env "$dir"
+  po_pair "$dir" "$(po_item bin/a.sh dev/a-tests.sh)" "$(po_item bin/b.sh dev/b-tests.sh)"
+  po_is disjoint changelog=absent 'pair 1 2 disjoint' verdict=disjoint
+  [ "$(cat "$dir/.impl-calls")" = "--issue 1${po_nl}--issue 2" ] || { __ok=0; __why="${__why}lookups: $(cat "$dir/.impl-calls")\n"; }
+  [ "$(cat "$dir/.forge-calls")" = "backend${po_nl}issue view 1 --json comments${po_nl}issue view 2 --json comments" ] \
+    || { __ok=0; __why="${__why}forge calls: $(cat "$dir/.forge-calls")\n"; }
+  [ "$(cat "$dir/.changelog-calls")" = "--declared" ] || { __ok=0; __why="${__why}declaration calls: $(cat "$dir/.changelog-calls")\n"; }
+  expect_sleep_calls "$dir/tbin" 0
+  [ -z "$planning_err" ] || { __ok=0; __why="${__why}stderr: $planning_err\n"; }
+}
+
+# plan-overlap-shared — a shared production file, then a shared test file beside different
+# production files.
+case_po_shared() {
+  local dir; dir="$(mk_fixture plan-overlap-shared)"
+  build_po_env "$dir"
+  po_over "$dir" production "$(po_item bin/x.sh dev/a-tests.sh)" "$(po_item bin/x.sh dev/b-tests.sh)" \
+    bin/x.sh bin/x.sh bin/x.sh
+  po_over "$dir" test "$(po_item bin/a.sh dev/x-tests.sh)" "$(po_item bin/b.sh dev/x-tests.sh)" \
+    dev/x-tests.sh dev/x-tests.sh dev/x-tests.sh
+}
+
+# plan-overlap-three — every unordered pair, in argument order, and one overlap makes the verdict
+# even when the last pair is disjoint.
+case_po_three() {
+  local dir; dir="$(mk_fixture plan-overlap-three)"
+  build_po_env "$dir"
+  po_plan "$dir" 5 "$(po_item bin/a.sh)"
+  po_plan "$dir" 3 "$(po_item bin/b.sh)"
+  po_plan "$dir" 9 "$(po_item bin/a.sh bin/b.sh)"
+  run_po "$dir" 5 3 9
+  po_is mixed changelog=absent 'pair 5 3 disjoint' 'shared: 5 9 bin/a.sh bin/a.sh' \
+    'pair 5 9 overlap path=bin/a.sh' 'shared: 3 9 bin/b.sh bin/b.sh' 'pair 3 9 overlap path=bin/b.sh' verdict=overlap
+  run_po "$dir" 9 5 3
+  po_is last-disjoint changelog=absent 'shared: 9 5 bin/a.sh bin/a.sh' 'pair 9 5 overlap path=bin/a.sh' \
+    'shared: 9 3 bin/b.sh bin/b.sh' 'pair 9 3 overlap path=bin/b.sh' 'pair 5 3 disjoint' verdict=overlap
+}
+
+# plan-overlap-changelog — the declared file is left out only when both plans spell it exactly as
+# declared, and never with --count-changelog, which makes no declaration call.
+# mutant:756-exempt-one-side — one plan's exact spelling is enough to exempt a match.
+# mutant:756-count-flag-ignored — --count-changelog is accepted and changes nothing.
+# mutant:756-path-exempt — a match left out for the declared file supplies path=.
+case_po_changelog() {
+  local dir; dir="$(mk_fixture plan-overlap-changelog)"
+  build_po_env "$dir"
+  po_decl "$dir" 0 changelog=declared file=CHANGELOG.md 'section=## Unreleased'
+  local head='changelog=declared' file='file=CHANGELOG.md' row other
+  po_pair "$dir" "$(po_item bin/a.sh CHANGELOG.md)" "$(po_item bin/b.sh CHANGELOG.md)"
+  po_is exempt "$head" "$file" 'exempt: 1 2 CHANGELOG.md' 'pair 1 2 disjoint' verdict=disjoint
+  rm -f "${dir:?}/.changelog-calls"
+  run_po "$dir" --count-changelog 1 2
+  po_is counted changelog=counted 'shared: 1 2 CHANGELOG.md CHANGELOG.md' 'pair 1 2 overlap path=CHANGELOG.md' verdict=overlap
+  expect_no_log "$dir/.changelog-calls"
+  po_pair "$dir" "$(po_item CHANGELOG.md bin/x.sh)" "$(po_item CHANGELOG.md bin/x.sh)"
+  po_is exempt-and-real "$head" "$file" 'exempt: 1 2 CHANGELOG.md' 'shared: 1 2 bin/x.sh bin/x.sh' \
+    'pair 1 2 overlap path=bin/x.sh' verdict=overlap
+  # Another spelling or a glob on one side still counts, whichever side it is.
+  # path= is the first plan's form on a tie, so the other spelling shows when it comes first.
+  for row in './CHANGELOG.md CHANGELOG.md' 'changelog.md changelog.md' '*.md CHANGELOG.md'; do
+    other="${row%% *}"
+    po_pair "$dir" "$(po_item CHANGELOG.md)" "$(po_item "$other")"
+    po_is "second side $other" "$head" "$file" "shared: 1 2 CHANGELOG.md $other" 'pair 1 2 overlap path=CHANGELOG.md' verdict=overlap
+    po_pair "$dir" "$(po_item "$other")" "$(po_item CHANGELOG.md)"
+    po_is "first side $other" "$head" "$file" "shared: 1 2 $other CHANGELOG.md" "pair 1 2 overlap path=${row#* }" verdict=overlap
+  done
+  po_decl "$dir" 0 changelog=declared file=docs/CHANGES.md 'section=## Unreleased'
+  po_pair "$dir" "$(po_item docs/CHANGES.md)" "$(po_item docs/)"
+  po_is directory "$head" file=docs/CHANGES.md 'shared: 1 2 docs/CHANGES.md docs/' \
+    'pair 1 2 overlap path=docs/CHANGES.md' verdict=overlap
+}
+
+# plan-overlap-changelog-states — only an exit-0 `declared` with a file exempts anything; every
+# other answer is printed as absent, malformed or error and counts the file.
+case_po_changelog_states() {
+  local dir; dir="$(mk_fixture plan-overlap-changelog-states)"
+  build_po_env "$dir"
+  po_plan "$dir" 1 "$(po_item CHANGELOG.md)"
+  po_plan "$dir" 2 "$(po_item CHANGELOG.md)"
+  local row state rc lines
+  local rows=(
+    'absent|0|changelog=absent'
+    'malformed|1|changelog=malformed reason=no-file'
+    'error|2|'
+    'error|0|changelog=declared section=##'
+    'error|1|changelog=declared file=CHANGELOG.md'
+    'error|1|changelog=absent'
+    'error|0|changelog=malformed'
+  )
+  for row in "${rows[@]}"; do
+    state="${row%%|*}"; row="${row#*|}"; rc="${row%%|*}"; lines="${row#*|}"
+    set -f
+    # shellcheck disable=SC2086
+    po_decl "$dir" "$rc" $lines
+    set +f
+    run_po "$dir" 1 2
+    po_is "$state after rc $rc: $lines" "changelog=$state" 'shared: 1 2 CHANGELOG.md CHANGELOG.md' \
+      'pair 1 2 overlap path=CHANGELOG.md' verdict=overlap
+  done
+}
+
+# plan-overlap-forms — one file written two ways overlaps; a shared text prefix that is not a
+# whole segment does not.
+# mutant:756-one-direction — a match is found only when the second entry sits inside the first.
+# mutant:756-no-boundary — entries match on a text substring, not on whole segments.
+# mutant:756-no-lower — matching keeps the letter case.
+# mutant:756-no-glob-cut — a segment with "*" is compared as written.
+case_po_forms() {
+  local dir; dir="$(mk_fixture plan-overlap-forms)"
+  build_po_env "$dir"
+  po_over "$dir" dot-prefix "$(po_item ./bin/x.sh)" "$(po_item bin/x.sh)" ./bin/x.sh bin/x.sh bin/x.sh
+  po_over "$dir" letter-case "$(po_item Bin/X.sh)" "$(po_item bin/x.sh)" Bin/X.sh bin/x.sh Bin/X.sh
+  po_over "$dir" line-suffix "$(po_item bin/x.sh:120)" "$(po_item bin/x.sh)" bin/x.sh bin/x.sh bin/x.sh
+  po_over "$dir" shortened "$(po_item x.sh)" "$(po_item bin/x.sh)" x.sh bin/x.sh bin/x.sh
+  po_over "$dir" shortened-reversed "$(po_item bin/x.sh)" "$(po_item x.sh)" bin/x.sh x.sh bin/x.sh
+  po_over "$dir" directory-first "$(po_item skills/tracker)" "$(po_item skills/tracker/SKILL.md)" \
+    skills/tracker skills/tracker/SKILL.md skills/tracker/SKILL.md
+  po_over "$dir" directory-second "$(po_item skills/tracker/SKILL.md)" "$(po_item skills/tracker/)" \
+    skills/tracker/SKILL.md skills/tracker/ skills/tracker/SKILL.md
+  po_over "$dir" double-slash "$(po_item bin//x.sh)" "$(po_item bin/x.sh)" bin//x.sh bin/x.sh bin/x.sh
+  po_over "$dir" glob "$(po_item 'bin/forge-*.sh')" "$(po_item bin/forge-github.sh)" \
+    'bin/forge-*.sh' bin/forge-github.sh bin/forge-github.sh
+  po_over "$dir" glob-no-directory "$(po_item '*.sh')" "$(po_item docs/a.md)" '*.sh' docs/a.md docs/a.md
+  po_over "$dir" placeholder "$(po_item 'bin/forge-<name>.sh')" "$(po_item bin/y.sh)" 'bin/forge-*.sh' bin/y.sh bin/y.sh
+  po_over "$dir" brace "$(po_item 'bin/{a,b}.sh')" "$(po_item bin/y.sh)" 'bin/*.sh' bin/y.sh bin/y.sh
+  po_over "$dir" dot-dot "$(po_item a/../b.sh)" "$(po_item docs/a.md)" a/../b.sh docs/a.md docs/a.md
+  po_over "$dir" rename-arrow '- `old/a.md` → `new/b.md` — rename' "$(po_item new/b.md)" new/b.md new/b.md new/b.md
+  po_over "$dir" rename-glued '- old/a.md→new/b.md — rename' "$(po_item new/b.md)" new/b.md new/b.md new/b.md
+  po_over "$dir" no-backticks '- bin/x.sh — change' "$(po_item bin/x.sh)" bin/x.sh bin/x.sh bin/x.sh
+  po_over "$dir" bold '- **bin/x.sh** — change' "$(po_item bin/x.sh)" bin/x.sh bin/x.sh bin/x.sh
+  po_apart "$dir" segment-boundary "$(po_item docs/adr)" "$(po_item docs/adr-notes/x.md)"
+  po_apart "$dir" name-suffix "$(po_item bin/x.sh)" "$(po_item bin/x.sh.bak)"
+}
+
+# plan-overlap-routes — a bracket or parenthesis segment right after "/" stays part of the path.
+case_po_routes() {
+  local dir; dir="$(mk_fixture plan-overlap-routes)"
+  build_po_env "$dir"
+  po_apart "$dir" two-routes "$(po_item 'app/[slug]/page.tsx')" "$(po_item 'app/(auth)/page.tsx')"
+  po_apart "$dir" two-params "$(po_item 'app/[id]/page.tsx')" "$(po_item 'app/[slug]/page.tsx')"
+  po_over "$dir" same-route "$(po_item 'app/[slug]/page.tsx')" "$(po_item 'app/[slug]/page.tsx')" \
+    'app/[slug]/page.tsx' 'app/[slug]/page.tsx' -
+  po_over "$dir" catch-all "$(po_item 'app/[[...slug]]/page.tsx')" "$(po_item 'app/[[...slug]]/page.tsx')" \
+    'app/[[...slug]]/page.tsx' 'app/[[...slug]]/page.tsx' -
+  po_over "$dir" intercept "$(po_item 'app/(..)photo/page.tsx')" "$(po_item 'app/(..)photo/page.tsx')" \
+    'app/(..)photo/page.tsx' 'app/(..)photo/page.tsx' -
+  po_over "$dir" markdown-link '- see [the notes](docs/a.md) — change' "$(po_item docs/a.md)" docs/a.md docs/a.md docs/a.md
+}
+
+# plan-overlap-words — which words of the section are entries.
+case_po_words() {
+  local dir; dir="$(mk_fixture plan-overlap-words)"
+  build_po_env "$dir"
+  local b n
+  b="$(po_item bin/x.sh)"
+  po_over "$dir" bold-run '- **Files: bin/x.sh** — change' "$b" bin/x.sh bin/x.sh bin/x.sh
+  po_over "$dir" italic-underscore '- _bin/x.sh_ — change' "$b" bin/x.sh bin/x.sh bin/x.sh
+  po_over "$dir" trailing-underscore '- see also bin/x.sh_ — change' "$b" bin/x.sh bin/x.sh bin/x.sh
+  po_over "$dir" trailing-dot 'Edit bin/x.sh.' "$b" bin/x.sh bin/x.sh bin/x.sh
+  po_over "$dir" leading-dash '- --bin/x.sh — change' "$b" bin/x.sh bin/x.sh bin/x.sh
+  po_over "$dir" bare-glob '- bin/forge-* — change' "$(po_item bin/forge-github.sh)" 'bin/forge-*' bin/forge-github.sh bin/forge-github.sh
+  po_over "$dir" bare-tree-glob '- **/x.sh — change' "$b" '**/x.sh' bin/x.sh bin/x.sh
+  po_over "$dir" backticked-stars '- `docs/*` — change' "$(po_item docs/a.md)" 'docs/*' docs/a.md docs/a.md
+  # Between backticks a trailing star is a glob, not emphasis.
+  po_over "$dir" backticked-glob '- `bin/a.sh` — see `bin/x.sh*`' "$(po_item bin/y.sh)" 'bin/x.sh*' bin/y.sh bin/y.sh
+  for n in Makefile Dockerfile LICENSE CODEOWNERS; do
+    po_over "$dir" "well-known $n" "- the $n — change" "- the $n — other" "$n" "$n" "$n"
+  done
+  po_over "$dir" dotfile '- .gitignore — change' "$(po_item .gitignore)" .gitignore .gitignore .gitignore
+  po_apart "$dir" skip-words '- `bin/a.sh` — and/or n/a, e.g. this, i.e. that, v4.0.1' \
+    '- `bin/b.sh` — and/or n/a, e.g. this, i.e. that, v4.0.1'
+  # One-word code spans ahead of the first separator count, whatever their shape.
+  po_over "$dir" head-span '- `bin/a.sh` and `templates` — change' "$(po_item templates/x.json)" \
+    templates templates/x.json templates/x.json
+  po_apart "$dir" span-after-dash '- `bin/a.sh` — updates `templates`' "$(po_item templates/x.json)"
+  po_apart "$dir" span-after-hyphen '- `bin/a.sh` - updates `templates`' "$(po_item templates/x.json)"
+  po_apart "$dir" span-after-colon '- `bin/a.sh`: updates `templates`' "$(po_item templates/x.json)"
+  po_apart "$dir" span-after-paren '- `bin/a.sh` (updates `templates`)' "$(po_item templates/x.json)"
+  po_apart "$dir" span-with-blank '- `bin/a.sh` and `run templates` — change' "$(po_item templates/x.json)"
+  po_apart "$dir" span-outside-item "Run \`templates\` first.${po_nl}$(po_item bin/a.sh)" "$(po_item templates/x.json)"
+  po_over "$dir" note-path '- `bin/a.sh` — see `docs/n.md`' "$(po_item docs/n.md)" docs/n.md docs/n.md docs/n.md
+  po_over "$dir" claims "$(po_item bin/a.sh)${po_nl}${po_nl}### Claims this change falsifies${po_nl}${po_nl}- \`docs/n.md\` lines 1-2 — stale" \
+    "$(po_item docs/n.md)" docs/n.md docs/n.md docs/n.md
+  po_over "$dir" nested "- Production:${po_nl}  - \`bin/x.sh\`" "$b" bin/x.sh bin/x.sh bin/x.sh
+  po_over "$dir" numbered '1. `bin/x.sh` and `templates`' "$(po_item templates/x.json)" templates templates/x.json templates/x.json
+  # The section ends at "## Reserve touch list": a file named there is not read.
+  po_body "$dir" 1 "$(printf '<!-- planner-plan -->\n## Affected areas\n- `bin/a.sh`\n\n## Reserve touch list\n- `bin/x.sh`\n')"
+  po_plan "$dir" 2 "$b"
+  run_po "$dir" 1 2
+  po_is reserve-ends changelog=absent 'pair 1 2 disjoint' verdict=disjoint
+  # The trailing word keeps the last line's CRLF whole through the command substitution.
+  po_body "$dir" 1 "$(po_text "$b" | awk '{ printf "%s\r\n", $0 }'; printf 'end')"
+  run_po "$dir" 1 2
+  po_is crlf changelog=absent 'shared: 1 2 bin/x.sh bin/x.sh' 'pair 1 2 overlap path=bin/x.sh' verdict=overlap
+}
+
+# plan-overlap-path — path= is one shared path in a safe character set, at most 200 characters, or
+# "-".
+# mutant:756-path-chars — path= takes any character.
+# mutant:756-path-length — path= takes any length.
+case_po_path() {
+  local dir; dir="$(mk_fixture plan-overlap-path)"
+  build_po_env "$dir"
+  po_over "$dir" longer-wins "$(po_item guide.md)" "$(po_item Docs/Ref/Guide.md)" guide.md Docs/Ref/Guide.md Docs/Ref/Guide.md
+  po_over "$dir" leading-slash "$(po_item /bin/x.sh)" "$(po_item /bin/x.sh)" /bin/x.sh /bin/x.sh bin/x.sh
+  po_over "$dir" glob-directory "$(po_item 'bin/*.sh')" "$(po_item 'bin/*.sh')" 'bin/*.sh' 'bin/*.sh' bin
+  po_over "$dir" longer-unsafe "$(po_item 'app/(g)/x.ts')" "$(po_item x.ts)" 'app/(g)/x.ts' x.ts x.ts
+  po_pair "$dir" "$(po_item 'app/[slug]/p.tsx' bin/x.sh)" "$(po_item 'app/[slug]/p.tsx' bin/x.sh)"
+  po_is unsafe-then-safe changelog=absent 'shared: 1 2 app/[slug]/p.tsx app/[slug]/p.tsx' 'shared: 1 2 bin/x.sh bin/x.sh' \
+    'pair 1 2 overlap path=bin/x.sh' verdict=overlap
+  local p
+  for p in a/../b.sh a..b/x.sh ./-x/y.sh '$HOME/x.sh'; do
+    po_over "$dir" "refused $p" "$(po_item "$p")" "$(po_item "$p")" "$p" "$p" -
+  done
+  local a200 a201
+  a200="d/$(printf 'a%.0s' {1..195}).sh"
+  a201="d/$(printf 'a%.0s' {1..196}).sh"
+  [ "${#a200}" -eq 200 ] && [ "${#a201}" -eq 201 ] || { __ok=0; __why="${__why}fixture lengths: ${#a200} ${#a201}\n"; }
+  po_over "$dir" two-hundred "$(po_item "$a200")" "$(po_item "$a200")" "$a200" "$a200" "$a200"
+  po_over "$dir" two-hundred-one "$(po_item "$a201")" "$(po_item "$a201")" "$a201" "$a201" -
+}
+
+# po_bad DIR NAME REASON — issue 1 is unreadable for REASON; issues 2 and 3 are readable and
+# disjoint.
+po_bad() {
+  run_po "$1" 1 2 3
+  po_is "$2" changelog=absent "unreadable: 1 $3" 'pair 1 2 overlap path=-' 'pair 1 3 overlap path=-' \
+    'pair 2 3 disjoint' verdict=overlap
+}
+po_bad_section() { po_plan "$1" 1 "$4"; po_bad "$1" "$2" "$3"; }
+po_bad_body() { po_body "$1" 1 "$4"; po_bad "$1" "$2" "$3"; }
+# po_marked TEXT — TEXT behind the plan marker.
+po_marked() { printf '<!-- planner-plan -->\n%s\n' "$1"; }
+
+# plan-overlap-unreadable — each reason token; such a plan overlaps every other. The readable
+# controls after them are the near misses of the same rules.
+# mutant:756-no-closing-heading — any "# " or "## " line ends the section.
+# mutant:756-no-fence-parity — fence-like lines before the heading are not counted.
+# mutant:756-no-repeated — the first of two headings is read.
+# mutant:756-no-item-check — a list item without a path is accepted.
+# mutant:756-unreadable-empty — a pair with an unreadable plan is called disjoint.
+case_po_unreadable() {
+  local dir; dir="$(mk_fixture plan-overlap-unreadable)"
+  build_po_env "$dir"
+  po_plan "$dir" 2 "$(po_item bin/b.sh)"
+  po_plan "$dir" 3 "$(po_item bin/c.sh)"
+  local item tail head
+  item="$(po_item bin/a.sh)"
+  head="## Affected areas${po_nl}${item}"
+  tail="## Data / schema impact${po_nl}None"
+
+  rm -f "${dir:?}/impl-1.json"
+  po_bad "$dir" lookup-exit lookup-failed
+  printf 'not json\n' > "$dir/impl-1.json"
+  po_bad "$dir" lookup-bad-json lookup-failed
+  printf '{"plan_selection":[]}\n' > "$dir/impl-1.json"
+  po_bad "$dir" lookup-left-out lookup-failed
+  printf '{"plan_selection":[{"number":1,"plan":null}]}\n' > "$dir/impl-1.json"
+  po_bad "$dir" no-plan no-plan
+  printf '{"plan_selection":[{"number":1,"plan":{"url":null}}]}\n' > "$dir/impl-1.json"
+  po_bad "$dir" null-url plan-missing
+  po_impl "$dir" 1
+  rm -f "${dir:?}/view-1.json"
+  po_bad "$dir" fetch-exit fetch-failed
+  printf '{"message":"no"}\n' > "$dir/view-1.json"
+  po_bad "$dir" fetch-no-comments fetch-failed
+  printf '{"comments":[]}\n' > "$dir/view-1.json"
+  po_bad "$dir" no-comment plan-missing
+  po_bad_body "$dir" no-marker plan-missing "text${po_nl}<!-- planner-plan -->${po_nl}${head}${po_nl}${tail}"
+
+  local c
+  for c in $'\r' $'\001' $'\177' $'\xc2\x85' $'\f'; do
+    po_bad_body "$dir" "control $(printf '%s' "$c" | od -An -tx1 | tr -d ' \n')" control-character \
+      "$(po_marked "a${c}b${po_nl}${head}${po_nl}${tail}")"
+  done
+
+  po_bad_body "$dir" no-heading no-section "$(po_marked "${item}${po_nl}${tail}")"
+  po_bad_body "$dir" suffixed-heading no-section "$(po_marked "## Affected areas (draft)${po_nl}${item}${po_nl}${tail}")"
+  po_bad_body "$dir" deeper-heading no-section "$(po_marked "### Affected areas${po_nl}${item}${po_nl}${tail}")"
+  po_bad_body "$dir" two-headings repeated-section "$(po_marked "${head}${po_nl}${tail}${po_nl}${head}${po_nl}${tail}")"
+  po_bad_body "$dir" fenced-copy repeated-section \
+    "$(po_marked "\`\`\`${po_nl}## Affected areas${po_nl}\`\`\`${po_nl}${head}${po_nl}${tail}")"
+  po_bad_body "$dir" open-fence uncertain-markup "$(po_marked "\`\`\`${po_nl}${head}${po_nl}${tail}")"
+  po_bad_body "$dir" open-tilde-fence uncertain-markup "$(po_marked "  ~~~text${po_nl}${head}${po_nl}${tail}")"
+  po_bad_body "$dir" open-comment uncertain-markup "$(po_marked "<!-- open${po_nl}${head}${po_nl}-->${po_nl}${tail}")"
+  po_bad_body "$dir" second-comment uncertain-markup "$(po_marked "<!-- a --> <!-- b${po_nl}${head}${po_nl}${tail}")"
+  po_bad_section "$dir" comment-inside uncertain-markup "${item}${po_nl}<!--${po_nl}- \`bin/b.sh\`${po_nl}-->"
+  po_bad_section "$dir" stray-heading unexpected-heading "${item}${po_nl}## Notes${po_nl}- \`bin/b.sh\`"
+  po_bad_section "$dir" stray-title unexpected-heading "${item}${po_nl}# Notes${po_nl}- \`bin/b.sh\`"
+  po_bad_body "$dir" unterminated unterminated-section "$(po_marked "${head}")"
+  po_bad_section "$dir" fence-inside fence "${item}${po_nl}\`\`\`${po_nl}x${po_nl}\`\`\`"
+  po_bad_section "$dir" indented-tilde fence "${item}${po_nl}  ~~~"
+  po_bad_section "$dir" table table "| File | Change |${po_nl}| --- | --- |${po_nl}| bin/a.sh | x |"
+  po_bad_section "$dir" indented-table table "${item}${po_nl}  | a |"
+  po_bad_section "$dir" function-only item-without-path '- `helper()` — change'
+  po_bad_section "$dir" later-item item-without-path "${item}${po_nl}- the helper function"
+  po_bad_section "$dir" last-item-after-none item-without-path "- None yet, decide later${po_nl}${item}"
+  po_bad_section "$dir" after-blank item-without-path "- the helper${po_nl}${po_nl}In bin/b.sh."
+  po_bad_section "$dir" after-subheading item-without-path "- the helper${po_nl}### Claims this change falsifies${po_nl}bin/b.sh"
+  po_bad_section "$dir" none-only no-paths '- None'
+  po_bad_section "$dir" prose-only no-paths 'Nothing to change.'
+
+  local row name section
+  for row in none-item lazy-line indented-after-blank fenced-before comment-closed trailing-blanks; do
+    name="$row"
+    section="$item"
+    case "$row" in
+      none-item) po_plan "$dir" 1 "${item}${po_nl}- **None.**" ;;
+      lazy-line) po_plan "$dir" 1 "- the helper${po_nl}in bin/a.sh" ;;
+      indented-after-blank) po_plan "$dir" 1 "- the helper${po_nl}${po_nl}  In bin/a.sh." ;;
+      fenced-before) po_body "$dir" 1 "$(po_marked "\`\`\`sh${po_nl}x${po_nl}\`\`\`${po_nl}${head}${po_nl}${tail}")" ;;
+      comment-closed) po_plan "$dir" 1 "${item}${po_nl}<!-- a note -->" ;;
+      trailing-blanks) po_body "$dir" 1 "$(po_marked "## Affected areas  ${po_nl}${section}${po_nl}## Data / schema impact ${po_nl}None")" ;;
+    esac
+    run_po "$dir" 1 2
+    po_is "readable: $name" changelog=absent 'pair 1 2 disjoint' verdict=disjoint
+  done
+}
+
+# plan-overlap-trust — the body is the comment with exactly the url discovery named: a later plan
+# marker, a longer url with the same start and a quoted plan are never read.
+# mutant:756-url-last-marker — the body is the last comment opening with the plan marker.
+case_po_trust() {
+  local dir; dir="$(mk_fixture plan-overlap-trust)"
+  build_po_env "$dir"
+  po_plan "$dir" 2 "$(po_item bin/b.sh)"
+  po_impl "$dir" 1
+  jq -n --arg url "$(po_url 1)" --arg good "$(po_text "$(po_item bin/a.sh)")" --arg other "$(po_text "$(po_item bin/b.sh)")" \
+    '{comments:[{url:($url + "0"), body:$other}, {url:$url, body:$good}, {url:($url | sub("[0-9]+$"; "9999")), body:$other},
+       {url:($url | sub("[0-9]+$"; "9998")), body:("> quoted\n" + $other)}]}' > "$dir/view-1.json"
+  run_po "$dir" 1 2
+  po_is exact-url changelog=absent 'pair 1 2 disjoint' verdict=disjoint
+}
+
+# plan-overlap-retry — a failed lookup or fetch is tried once more, after one sleep for the whole
+# run, and only for the issues that failed.
+# mutant:756-sleep-per-issue — the sleep runs once for each failed issue.
+case_po_retry() {
+  local dir; dir="$(mk_fixture plan-overlap-retry)"
+  build_po_env "$dir"
+  po_plan "$dir" 1 "$(po_item bin/a.sh)"
+  po_plan "$dir" 2 "$(po_item bin/b.sh)"
+  po_retry_reset() { rm -f "${dir:?}/.impl-calls" "${dir:?}/.forge-calls" "${dir:?}/tbin/.sleep-calls" "${dir:?}"/*-once-* "${dir:?}"/*-fail-*; }
+  po_retry_ok() {
+    po_is "$1" changelog=absent 'pair 1 2 disjoint' verdict=disjoint
+    expect_sleep_calls "$dir/tbin" 1
+    expect_sleep_arg "$dir/tbin" 30
+    expect_log_count "$dir/.impl-calls" '--issue 1' "$2"
+    expect_log_count "$dir/.impl-calls" '--issue 2' "$3"
+    expect_log_count "$dir/.forge-calls" 'issue view 1' "$4"
+    expect_log_count "$dir/.forge-calls" 'issue view 2' "$5"
+  }
+  : > "$dir/impl-once-1"
+  run_po "$dir" 1 2
+  po_retry_ok lookup-once 2 1 1 1
+  po_retry_reset; : > "$dir/view-once-2"
+  run_po "$dir" 1 2
+  po_retry_ok fetch-once 1 1 1 2
+  po_retry_reset; : > "$dir/impl-once-1"; : > "$dir/view-once-2"
+  run_po "$dir" 1 2
+  po_retry_ok two-issues 2 1 1 2
+  po_retry_reset; : > "$dir/impl-once-1"; : > "$dir/view-once-1"
+  run_po "$dir" 1 2
+  po_retry_ok lookup-then-fetch 2 1 2 1
+  po_retry_reset; : > "$dir/impl-once-1"; : > "$dir/tbin/sleep-fails"
+  run_po "$dir" 1 2
+  po_retry_ok sleep-fails 2 1 1 1
+  rm -f "${dir:?}/tbin/sleep-fails"
+
+  po_retry_reset; : > "$dir/impl-fail-1"; : > "$dir/view-fail-2"
+  run_po "$dir" 1 2
+  po_is both-fail changelog=absent 'unreadable: 1 lookup-failed' 'unreadable: 2 fetch-failed' \
+    'pair 1 2 overlap path=-' verdict=overlap
+  expect_sleep_calls "$dir/tbin" 1
+  expect_log_count "$dir/.impl-calls" '--issue 1' 2
+  expect_log_count "$dir/.impl-calls" '--issue 2' 1
+  expect_log_count "$dir/.forge-calls" 'issue view 2' 2
+  expect_log_count "$dir/.forge-calls" 'issue view 1' 0
+
+  po_retry_reset
+  printf '{"plan_selection":[{"number":1,"plan":null}]}\n' > "$dir/impl-1.json"
+  run_po "$dir" 1 2
+  po_is no-plan changelog=absent 'unreadable: 1 no-plan' 'pair 1 2 overlap path=-' verdict=overlap
+  expect_sleep_calls "$dir/tbin" 0
+  expect_log_count "$dir/.impl-calls" '--issue 1' 1
+}
+
+# plan-overlap-internal — an awk that fails or prints nothing, while reading a plan or comparing
+# two: exit 1, nothing on stdout, a reason on stderr.
+case_po_internal() {
+  local dir row body want real_awk; dir="$(mk_fixture plan-overlap-internal)"
+  build_po_env "$dir"
+  po_plan "$dir" 1 "$(po_item bin/a.sh)"
+  po_plan "$dir" 2 "$(po_item bin/b.sh)"
+  real_awk="$(command -v awk)"
+  local rows=(
+    'exit 1|awk failed while reading the plan of issue 1'
+    'exit 0|the plan of issue 1 was not read to the end'
+    '[ -z "${PO_A:-}" ] && exec REAL "$@"; exit 1|awk failed while comparing issues 1 and 2'
+    '[ -z "${PO_A:-}" ] && exec REAL "$@"; exit 0|the comparison of issues 1 and 2 gave no result'
+  )
+  for row in "${rows[@]}"; do
+    body="${row%|*}"; want="${row##*|}"
+    printf '#!%s\n%s\n' "$bash_bin" "${body//REAL/$real_awk}" > "$dir/tbin/awk"
+    chmod +x "$dir/tbin/awk"
+    run_po "$dir" 1 2
+    expect_rc 1
+    expect_empty_out
+    expect_err "plan-overlap.sh: $want"
+  done
+}
+
+# plan-overlap-backend — no usable backend: exit 1, nothing on stdout, nothing queried or slept.
+# mutant:756-no-backend-check — the up-front backend check is dropped.
+case_po_backend() {
+  local dir; dir="$(mk_fixture plan-overlap-backend)"
+  build_po_env "$dir"
+  po_plan "$dir" 1 "$(po_item bin/a.sh)"
+  po_plan "$dir" 2 "$(po_item bin/b.sh)"
+  : > "$dir/backend-fails"
+  run_po "$dir" 1 2
+  expect_rc 1
+  expect_empty_out
+  expect_err 'plan-overlap.sh: no usable forge backend'
+  [ "$(cat "$dir/.forge-calls")" = backend ] || { __ok=0; __why="${__why}forge calls: $(cat "$dir/.forge-calls")\n"; }
+  expect_no_log "$dir/.impl-calls"
+  expect_no_log "$dir/.changelog-calls"
+  expect_sleep_calls "$dir/tbin" 0
+}
+
+# plan-overlap-args — a bad argument list exits 2 with usage, before any call.
+case_po_args() {
+  local dir; dir="$(mk_fixture plan-overlap-args)"
+  build_po_env "$dir"
+  local row
+  for row in '' '1' '1 1' '#12 3' '0 1' '012 1' '1 2x' '-1 2' '1 2 --bogus' '1 2 -h' '--count-changelog 1'; do
+    set -f
+    # shellcheck disable=SC2086
+    run_po "$dir" $row
+    set +f
+    [ "$planning_rc" -eq 2 ] && [ -z "$planning_out" ] || { __ok=0; __why="${__why}'$row': rc $planning_rc, stdout $planning_out\n"; }
+    expect_err 'usage: plan-overlap.sh [--count-changelog] <issue> <issue> [<issue>...]'
+  done
+  expect_no_log "$dir/.impl-calls"
+  expect_no_log "$dir/.forge-calls"
+  expect_no_log "$dir/.changelog-calls"
+  po_plan "$dir" 1 "$(po_item bin/a.sh)"
+  po_plan "$dir" 2 "$(po_item bin/b.sh)"
+  run_po "$dir" 1 --count-changelog 2
+  po_is flag-between changelog=counted 'pair 1 2 disjoint' verdict=disjoint
+}
+
+# plan-overlap-boundaries — siblings come from the script's own directory, never from PATH; the
+# only forge calls are the backend check and issue reads, and no file of the fixture changes.
+# mutant:756-path-sibling — the discovery and forge siblings are looked up on PATH.
+case_po_boundaries() {
+  local dir; dir="$(mk_fixture plan-overlap-boundaries)"
+  build_po_env "$dir"
+  po_plan "$dir" 1 "$(po_item bin/a.sh)"
+  po_plan "$dir" 2 "$(po_item bin/a.sh)"
+  local before after other
+  before="$(cd "$dir" && find . -type f ! -name '.*' -exec cksum {} + | sort)"
+  run_po "$dir" 1 2
+  po_is run changelog=absent 'shared: 1 2 bin/a.sh bin/a.sh' 'pair 1 2 overlap path=bin/a.sh' verdict=overlap
+  after="$(cd "$dir" && find . -type f ! -name '.*' -exec cksum {} + | sort)"
+  [ "$before" = "$after" ] || { __ok=0; __why="${__why}the fixture tree changed\n"; }
+  expect_no_log "$dir/.decoy-calls"
+  other="$(grep -vxE 'backend|issue view [0-9]+ --json comments' "$dir/.forge-calls")"
+  [ -z "$other" ] || { __ok=0; __why="${__why}another forge call: $other\n"; }
+}
+
+# po_declaring_repo DIR ORIGIN — a repo DIR/work with that origin and one commit whose CLAUDE.md
+# declares CHANGELOG.md; prints its path.
+po_declaring_repo() {
+  local dir="$1" repo
+  repo="$(forge_mk_repo "$dir" work "$2")"
+  forge_claude "$repo" $'## Append-only changelog\n\n```\nfile: CHANGELOG.md\nsection: ## Unreleased\n```'
+  forge_git "$dir" -C "$repo" add CLAUDE.md
+  forge_git "$dir" -C "$repo" -c user.name=t -c user.email=t@example.invalid commit -q -m init >/dev/null 2>&1
+  printf '%s' "$repo"
+}
+
+# plan-overlap-real — the script with its real siblings on the GitHub backend.
+case_po_real() {
+  local dir repo n path; dir="$(mk_fixture plan-overlap-real)"
+  build_stub_gh "$dir"
+  repo="$(po_declaring_repo "$dir" https://github.com/o/r.git)"
+  for n in 1 2 3; do
+    path=bin/x.sh
+    [ "$n" -ne 3 ] || path=bin/z.sh
+    jq -n --argjson n "$n" --arg url "$(po_url "$n")" --arg body "$(po_text "$(po_item "$path" CHANGELOG.md)")" \
+      '{number:$n, title:"t", url:"https://example.invalid/\($n)", labels:[],
+        comments:[{body:$body, createdAt:"2026-01-01T00:00:00Z", author:{login:"owner"}, authorAssociation:"OWNER", url:$url}]}' \
+      > "$dir/issue-$n.json"
+  done
+  (
+    cd "$repo" || exit 97
+    unset HARNESS_FORGE
+    HOME="$dir/home" GIT_CONFIG_GLOBAL="$dir/home/.gitconfig" GIT_CONFIG_NOSYSTEM=1 PATH="$dir:$PATH" \
+      "$bash_bin" "$root/bin/plan-overlap.sh" 1 2 3
+  ) >"$dir/.stdout" 2>"$dir/.stderr"
+  planning_rc=$?
+  planning_out="$(cat "$dir/.stdout")"
+  planning_err="$(cat "$dir/.stderr")"
+  po_is real changelog=declared file=CHANGELOG.md \
+    'exempt: 1 2 CHANGELOG.md' 'shared: 1 2 bin/x.sh bin/x.sh' 'pair 1 2 overlap path=bin/x.sh' \
+    'exempt: 1 3 CHANGELOG.md' 'pair 1 3 disjoint' 'exempt: 2 3 CHANGELOG.md' 'pair 2 3 disjoint' verdict=overlap
+  expect_sleep_calls "$dir" 0
+}
+
+# gl-plan-overlap — on GitLab the plan comments are read by their #note_ urls.
+case_gl_plan_overlap() {
+  local dir n repo plan; dir="$(mk_fixture gl-plan-overlap)"
+  gl_change_fixture "$dir"
+  repo="$(po_declaring_repo "$dir" https://gitlab.com/o/r.git)"
+  gl_array "$(gl_issue 1 '["plan-approved"]' "$(gl_alice)")" "$(gl_issue 2 '["plan-approved"]' "$(gl_alice)")" > "$dir/issues.json"
+  for n in 1 2; do
+    plan="$(po_text "$(po_item bin/x.sh CHANGELOG.md "bin/only-$n.sh")" | jq -R -s -c '.')"
+    plan="${plan#\"}"
+    gl_array "$(gl_note "${n}01" "$(gl_bob)" "${plan%\"}" 2026-01-02T10:00:00Z)" > "$dir/notes-$n.json"
+  done
+  gl_repo="$repo"
+  gl_run "$dir" "$root/bin/plan-overlap.sh" 1 2
+  gl_repo=""
+  po_is gitlab changelog=declared file=CHANGELOG.md \
+    'exempt: 1 2 CHANGELOG.md' 'shared: 1 2 bin/x.sh bin/x.sh' 'pair 1 2 overlap path=bin/x.sh' verdict=overlap
+  gl_only_gets "$dir"
+}
+
+# ---------------------------------------------------------------------------------------------
 # name|fn|desc
 cases=(
   "untrusted-comment-no-revision|case_untrusted_no_revision|NONE comment after the plan: no revision, reported in untrusted_comments"
@@ -30544,6 +31194,24 @@ cases=(
   "gl-repo-list|case_gl_repo_list|#725: repo list: one page, a path, a tab and a url a line"
   "gl-contract-repo|case_gl_contract_repo|#725: repo create and repo list on both backends"
   "gl-kickoff|case_gl_kickoff|#725: the dry run of project kickoff on a self-managed host"
+  "plan-overlap-disjoint|case_po_disjoint|#756: two plans with no common file are disjoint, with one read each"
+  "plan-overlap-shared|case_po_shared|#756: a shared production file and a shared test file overlap"
+  "plan-overlap-three|case_po_three|#756: every pair of three, in argument order, and the verdict"
+  "plan-overlap-changelog|case_po_changelog|#756: the declared changelog is left out in its declared spelling only, and counted under --count-changelog"
+  "plan-overlap-changelog-states|case_po_changelog_states|#756: absent, malformed and error exempt nothing"
+  "plan-overlap-forms|case_po_forms|#756: two forms of one path overlap"
+  "plan-overlap-routes|case_po_routes|#756: route segments stay part of a path"
+  "plan-overlap-words|case_po_words|#756: which words of the section are entries"
+  "plan-overlap-path|case_po_path|#756: path= is a safe shared path or -"
+  "plan-overlap-unreadable|case_po_unreadable|#756: each unreadable reason overlaps every plan"
+  "plan-overlap-trust|case_po_trust|#756: the plan body is the comment with exactly the named url"
+  "plan-overlap-retry|case_po_retry|#756: one retry, one sleep for the run"
+  "plan-overlap-backend|case_po_backend|#756: an unusable backend exits 1 with no query"
+  "plan-overlap-internal|case_po_internal|#756: an internal failure exits 1 with no output"
+  "plan-overlap-args|case_po_args|#756: a bad argument list exits 2 with no call"
+  "plan-overlap-boundaries|case_po_boundaries|#756: own-directory siblings only, reads only"
+  "plan-overlap-real|case_po_real|#756: the real siblings on the GitHub backend"
+  "gl-plan-overlap|case_gl_plan_overlap|#756: the real siblings on the fake GitLab"
 )
 
 # MEASURED MUTANTS (#275/#281) — #281 replaced #275's exclusion-based $planC test

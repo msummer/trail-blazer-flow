@@ -503,7 +503,8 @@ issue by number puts it in scope even when it is held:
 - **Plans** for the named issues are written in parallel and approved without waiting for you,
   under the same hard floor. Plans that overlap each other, but none outside the scope (a declared
   changelog, below, aside), can still be approved; the run then sequences them instead.
-- **Issues build in parallel worktrees** when their plans touch different files; ones that
+- **Issues build in parallel worktrees** when their plans touch different files
+  (`plan-overlap.sh` compares their Affected areas); ones that
   overlap go in later waves, each cut after the earlier PRs have merged. A changelog declared
   in an `Append-only changelog` section does not count as overlap: if every change adds a
   changelog entry, add that section to your `CLAUDE.md`, naming the file and the heading new
@@ -1082,10 +1083,6 @@ bypass. Force-pushes and branch deletion are blocked for everyone.)
   OpenAI Codex, ships on the Codex CLI on macOS without merge autonomy: supervised interactive
   sessions since v3.0.0, and scheduled unattended runs (slice iv) since the #429 gate (see
   [Running on Codex](#running-on-codex)); the provider-neutral rename remains future work.
-- **Parallel-mode ergonomics:** worktree-parallel mode (up to 4 implementers at once on issues
-  whose files don't overlap) is currently gated on comparing Affected areas by hand. A small script
-  that diffs two plans' file lists could make the eligibility check mechanical. The final batching
-  call would stay with the orchestrator.
 
 ---
 

@@ -22594,6 +22594,316 @@
       "expect_fail": [
         "gl-no-gh-record"
       ]
+    },
+    {
+      "name": "756-exempt-one-side",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "(A[i] \"\") == (decl \"\") && (B[j] \"\") == (decl \"\")",
+          "to": "((A[i] \"\") == (decl \"\") || (B[j] \"\") == (decl \"\"))"
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-changelog"
+      ]
+    },
+    {
+      "name": "756-count-flag-ignored",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "--count-changelog) count_changelog=true ;;",
+          "to": "--count-changelog) : ;;"
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-args",
+        "plan-overlap-changelog"
+      ]
+    },
+    {
+      "name": "756-path-exempt",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "{ exempt = 1; continue }",
+          "to": "{ exempt = 1; if (path == \"-\") path = decl; continue }"
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-changelog"
+      ]
+    },
+    {
+      "name": "756-one-direction",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": " || index(\"/\" KEY[y] \"/\", \"/\" KEY[x] \"/\")",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-forms",
+        "plan-overlap-path",
+        "plan-overlap-words"
+      ]
+    },
+    {
+      "name": "756-no-boundary",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "index(\"/\" KEY[x] \"/\", \"/\" KEY[y] \"/\") || index(\"/\" KEY[y] \"/\", \"/\" KEY[x] \"/\")",
+          "to": "index(KEY[x], KEY[y]) || index(KEY[y], KEY[x])"
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-forms"
+      ]
+    },
+    {
+      "name": "756-no-lower",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "KEY[x] = tolower(form)",
+          "to": "KEY[x] = form"
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-changelog",
+        "plan-overlap-forms",
+        "plan-overlap-path"
+      ]
+    },
+    {
+      "name": "756-no-glob-cut",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "    if (index(p[i], \"*\")) break\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-changelog",
+        "plan-overlap-forms",
+        "plan-overlap-path",
+        "plan-overlap-words"
+      ]
+    },
+    {
+      "name": "756-no-closing-heading",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "      fail(\"unexpected-heading\")\n",
+          "to": "      last = i; break\n"
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-unreadable"
+      ]
+    },
+    {
+      "name": "756-no-fence-parity",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "  if (fences % 2) fail(\"uncertain-markup\")\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-unreadable"
+      ]
+    },
+    {
+      "name": "756-no-repeated",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "  if (heads > 1) fail(\"repeated-section\")\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-unreadable"
+      ]
+    },
+    {
+      "name": "756-no-item-check",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "  if (bad) fail(\"item-without-path\")\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-unreadable"
+      ]
+    },
+    {
+      "name": "756-unreadable-empty",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "lines=\"pair $a $b overlap path=-\"",
+          "to": "lines=\"pair $a $b disjoint\""
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-retry",
+        "plan-overlap-unreadable"
+      ]
+    },
+    {
+      "name": "756-path-chars",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": " && p ~ /^[A-Za-z0-9._@+\\/-]+$/",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-path",
+        "plan-overlap-routes"
+      ]
+    },
+    {
+      "name": "756-path-length",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": " && length(p) <= 200",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-path"
+      ]
+    },
+    {
+      "name": "756-url-last-marker",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "[.comments[] | select(.url == $url)] as $m",
+          "to": "[[.comments[] | select((.body // \"\") | startswith(\"<!-- planner-plan -->\"))] | last | select(. != null)] as $m"
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-trust"
+      ]
+    },
+    {
+      "name": "756-sleep-per-issue",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "  sleep \"$RETRY_SLEEP\" || true\n  i=0\n",
+          "to": "  i=0\n"
+        },
+        {
+          "from": "        lookup_plan \"$i\"\n        if",
+          "to": "        sleep \"$RETRY_SLEEP\" || true\n        lookup_plan \"$i\"\n        if"
+        },
+        {
+          "from": "      fetch-failed) fetch_plan \"$i\" ;;",
+          "to": "      fetch-failed) sleep \"$RETRY_SLEEP\" || true; fetch_plan \"$i\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-retry"
+      ]
+    },
+    {
+      "name": "756-no-backend-check",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "\"$FORGE\" backend >/dev/null || die \"no usable forge backend — see the forge.sh message above; nothing was queried\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-backend",
+        "plan-overlap-disjoint"
+      ]
+    },
+    {
+      "name": "756-path-sibling",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "DISCOVERY=\"$script_dir/find-implementation-work.sh\"",
+          "to": "DISCOVERY=\"find-implementation-work.sh\""
+        },
+        {
+          "from": "FORGE=\"$script_dir/forge.sh\"",
+          "to": "FORGE=\"forge.sh\""
+        }
+      ],
+      "expect_fail": [
+        "gl-plan-overlap",
+        "plan-overlap-args",
+        "plan-overlap-backend",
+        "plan-overlap-boundaries",
+        "plan-overlap-changelog",
+        "plan-overlap-changelog-states",
+        "plan-overlap-disjoint",
+        "plan-overlap-forms",
+        "plan-overlap-internal",
+        "plan-overlap-path",
+        "plan-overlap-real",
+        "plan-overlap-retry",
+        "plan-overlap-routes",
+        "plan-overlap-shared",
+        "plan-overlap-three",
+        "plan-overlap-trust",
+        "plan-overlap-unreadable",
+        "plan-overlap-words"
+      ]
     }
   ]
 }
