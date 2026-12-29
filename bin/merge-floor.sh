@@ -49,7 +49,8 @@
 #                  backend is usable.)
 #   default branch forge.sh repo info --json defaultBranchRef (retried)            fail=read
 #   fetch          git fetch origin (retried; never fetches pull refs)             fail=fetch
-#   rail           git rev-parse origin/<default> -> base-tip=                     fail=rail
+#   rail           git rev-parse refs/remotes/origin/<default>^{commit}
+#                  -> base-tip=                                                     fail=rail
 #   PR read        one forge.sh change view (retried): head branch/OID, base, body, merge state, author
 #                                                                                   fail=read
 #   branch         the head branch is claude/<n>-<rest>, <rest> only [A-Za-z0-9._/-] with no "..",
@@ -447,7 +448,9 @@ fi
 base_tip=""
 rail_ok=false
 if $default_ok && $fetch_ok; then
-  base_tip="$(git rev-parse "origin/$default_branch" 2>/dev/null)" || base_tip=""
+  # The full ref name: given the short origin/<default>, git takes a tag or a local branch of that
+  # name before the remote-tracking branch.
+  base_tip="$(git rev-parse --verify --quiet "refs/remotes/origin/$default_branch^{commit}" 2>/dev/null)" || base_tip=""
   if is_hex "$base_tip"; then
     rail_ok=true
     add_pass rail

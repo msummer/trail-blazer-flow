@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #746: `merge-floor.sh` reads the default branch's tip as `refs/remotes/origin/<default>`, so a
+  local branch or tag named `origin/<default>` can no longer supply it and pass a pull request that
+  is behind the branch. No consumer step.
 - #756: `plan-overlap.sh` compares the Affected areas of approved plans and names the shared paths
   for each pair; a plan it cannot read overlaps every other. Worktree-parallel mode and full auto's
   waves use it. Consumer step: add `"Bash(plan-overlap.sh:*)"` to `permissions.allow`; on Codex,
