@@ -503,14 +503,14 @@ someone forged a harness-authored record — call either out too).
     `trusted_post_plan` entry whose `covered_by_approval_reason` is
     `"decision-edited-after-approval"` — the edited decision the human needs to re-read before
     re-approving. When `reason` is `closed-after-approval` (#375), also note the issue was closed
-    after that approval and later reopened. When `reason` is `issue-edited-untrusted` (#735, off
-    GitHub only), the comment also names each `untrusted_edits` entry with `after_plan: true` — who
+    after that approval and later reopened. When `reason` is `issue-edited-untrusted` (#735,
+    #750), the comment also names each `untrusted_edits` entry with `after_plan: true` — who
     changed what, and when — and asks the maintainer to check the title and description.
 - **unknown — the verdict is unknown because a forge API call failed**, covering `reason`
-  `approval-unreadable`, `plan-edit-unreadable`, `decision-edit-unreadable` (#230), or
-  `approval-comment-unreadable` (#733), this issue having **no** `plan_selection` entry
-  at all (its issue read failed inside the discovery script), or the discovery script itself
-  exiting non-zero or returning unparseable JSON.
+  `approval-unreadable`, `plan-edit-unreadable`, `decision-edit-unreadable` (#230),
+  `issue-edit-unreadable` (#750) or `approval-comment-unreadable` (#733), this issue having **no**
+  `plan_selection` entry at all (its issue read failed inside the discovery script), or the
+  discovery script itself exiting non-zero or returning unparseable JSON.
   **Retry once before concluding unknown (any of the three triggers above).** An unknown verdict
   is an API failure, not a fact about the approval, so re-check once before concluding it:
   `sleep 30` (the "Resilient dispatch" ladder's first rung, cited above, not its other rungs),
@@ -950,7 +950,7 @@ merely postdates approval (`covered_by_approval_reason: null`) from one uncovere
 itself EDITED after approval or its own edit state could not be read
 (`covered_by_approval_reason: "decision-edited-after-approval"` or `"decision-edit-unreadable"`) —
 name which, since the latter is the more actionable fact for the human re-reading the thread.
-Off GitHub, also report every `untrusted_edits` entry (#735): issue, what, author, association,
+Also report every `untrusted_edits` entry (#735, #750): issue, what, author, association,
 `createdAt` and `after_plan`.
 Report plan-marker quoters (#302) the same way: any comment a `warn:` line named as carrying the
 plan marker without opening with it (`counts.plan_marker_quoters`), quoted verbatim from step 2a's

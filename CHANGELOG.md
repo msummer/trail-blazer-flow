@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #750: on GitHub a plan is void once an issue author without a trusted role edits the title or
+  description after it (new verb `forge.sh issue edits`); an edit history that cannot be read holds
+  the issue. An approved plan whose issue already had such an edit needs a new plan.
 - #787: `plan-overlap.sh` feeds awk without a writer process, so the reason it prints when awk stops
   early no longer depends on timing, and its test case no longer turns the mutant driver red at
   random. No consumer step.

@@ -21,8 +21,9 @@
 #
 # Output (JSON): ready (as before, unchanged shape: {number,title,url}) plus plan_selection — an
 # array with one entry per ready issue that could be fetched, {number, plan, trusted_post_plan,
-# untrusted_post_plan, approval, binding_line, untrusted_approval_labels}, plus, off GitHub only,
-# uncounted_approvals and untrusted_edits (see "The approval off GitHub" below):
+# untrusted_post_plan, approval, binding_line, untrusted_approval_labels, untrusted_edits} (the last:
+# see "The issue's own text" below), plus, off GitHub only, uncounted_approvals (see "The approval
+# off GitHub" below):
 #   plan               : the newest comment that OPENS WITH "<!-- planner-plan -->" (startswith,
 #                         anchored to the comment's first line — #281, superseding #275) AND has a
 #                         trusted authorAssociation (OWNER/MEMBER/COLLABORATOR, ascii_upcase
@@ -127,15 +128,19 @@
 #                 edit of the comment made AFTER approval un-covers it too, not just a later
 #                 revision's own createdAt), every trusted_post_plan comment covered_by_approval
 #                 already marked true has its own REST updated_at no later than approved_at either
-#                 (#230, see below), AND no `closed` event on the issue is at or after that label's
+#                 (#230, see below), no `closed` event on the issue is at or after that label's
 #                 newest application (#375 — a close consumes the approval; a reopened issue needs
-#                 a fresh one); reason is one of covered (covers_plan: true),
+#                 a fresh one), AND no untrusted change of the title or description is as new as
+#                 the plan comment (#750, see "The issue's own text" below); reason is one of
+#                 covered (covers_plan: true),
 #                 approval-label-absent, approval-label-untrusted, plan-after-approval,
 #                 closed-after-approval, no-approval-event,
-#                 no-plan, plan-url-missing, plan-edited-after-approval, decision-edited-after-approval
+#                 no-plan, plan-url-missing, plan-edited-after-approval, decision-edited-after-approval,
+#                 issue-edited-untrusted
 #                 (covers_plan: false), or approval-unreadable / plan-edit-unreadable /
-#                 decision-edit-unreadable (covers_plan: null — the events lookup, the plan
-#                 comment's, or a covered decision comment's updated_at lookup respectively failed,
+#                 decision-edit-unreadable / issue-edit-unreadable (covers_plan: null — the events
+#                 lookup, the plan comment's or a covered decision comment's updated_at lookup, or
+#                 the read of the issue's own changes respectively failed,
 #                 fail-closed, matching find-planning-work.sh's precedent for an unreadable
 #                 authorAssociation). approval-label-absent (#229) fires when the plan-approved
 #                 label is not on the issue's CURRENT label set — this beats every other reason
@@ -157,8 +162,9 @@
 #                 above short-circuiting before the events lookup ever runs, all yield [] — an
 #                 events-readable-but-not-covered issue with a counted addition
 #                 (approval-label-untrusted, plan-after-approval, closed-after-approval,
-#                 plan-edited-after-approval, decision-edited-after-approval, or the plan-edit or a
-#                 covered decision comment's edit lookup itself being unreadable) still yields a
+#                 plan-edited-after-approval, decision-edited-after-approval,
+#                 issue-edited-untrusted, or the plan-edit, a covered decision comment's edit or
+#                 the issue's own change lookup itself being unreadable) still yields a
 #                 non-empty history, just with every binding_line null.
 #   binding_line: derived from approved_at_history[0].binding_line — the literal
 #                 `<!-- harness-plan-binding: issue=<n> plan=<plan.url> approved-at=<approved_at>
@@ -212,10 +218,9 @@
 #                  comment's time. There is no plan-after-approval: an approval is later than its
 #                  plan. A tie in time fails closed, and covered_by_approval needs a comment
 #                  strictly earlier than the approval.
-#   issue-edited-untrusted      false  someone outside TRUSTED_ASSOCIATIONS changed the title or the
-#                  description (#735) as late as the plan comment or later: measured from the plan,
-#                  not the approval, so a new plan clears it and approving the same one again does
-#                  not. A decision-edit-unreadable verdict stays.
+#   issue-edited-untrusted      false  an untrusted change of the title or description, as new as
+#                  the plan comment or newer (see "The issue's own text" below). A
+#                  decision-edit-unreadable verdict stays.
 #   build-not-supported         false  everything else holds, and the backend is not in
 #                  BUILD_BACKENDS
 # An approval is unedited only when `forge.sh issue comment-updated` prints the comment's own
@@ -228,13 +233,22 @@
 # edit-unreadable) or, when the newest is withdrawn, taken back (withdrawn). Each has one warn:
 # line and one place in counts.uncounted_approvals.
 #
-# The issue's own text (#735). Off GitHub untrusted_edits lists, oldest first and whatever the
-# verdict, every title or description change by someone outside TRUSTED_ASSOCIATIONS, from the
-# backend's contentEdits, as {author, association, createdAt, what, after_plan}: after_plan is true
+# The issue's own text (#735, #750). The plan was made from the text the issue had then. An untrusted
+# change of the title or description from the plan comment's own second on voids it: covers_plan
+# false, reason issue-edited-untrusted. It is measured from the plan, not the approval, so a new plan
+# clears it and approving the same one again does not. untrusted_edits lists, oldest first, every
+# untrusted change read, as {author, association, createdAt, what, after_plan}: after_plan is true
 # when the change is not older than the selected plan comment (false with no plan). Each has one
-# warn: line and one place in counts.untrusted_edits. An answer without contentEdits ends the run
-# with nothing on stdout. A trusted author's change never counts. On GitHub neither is read nor
-# published: an edit of the title or body is not detected there.
+# warn: line and one place in counts.untrusted_edits. Who is trusted, and when the changes are read:
+#   - off GitHub: TRUSTED_ASSOCIATIONS. The backend's contentEdits comes with every issue read, so
+#     the list is filled whatever the verdict. An answer without contentEdits ends the run with
+#     nothing on stdout.
+#   - on GitHub: TRUSTED_ASSOCIATIONS, and WRITE_ACCESS, which `forge.sh issue edits` gives a named
+#     editor who is not the issue's author (bin/forge-github.sh derives each role). The verb is
+#     called only for a plan that would otherwise read covered, once and without a retry, so the
+#     list is empty under every other verdict. A failed call, or an answer that cannot be read, is
+#     covers_plan null, reason issue-edit-unreadable, with approved_at still filled, one warn: line
+#     and one place in counts.issue_edit_unreadable.
 #
 # One warn: line per non-covered issue, one distinct ASCII stem per reason — except reason:
 # no-plan, which reuses the existing "no maintainer-authored plan comment" line rather than
@@ -244,9 +258,10 @@
 # approval-label-absent (#229) gets its own distinct stem, "the plan-approved label is not on the
 # issue now"; when it also wins precedence over no-plan, the "no maintainer-authored plan comment"
 # warn still fires too, so nothing about the missing plan comment is hidden by the label check.
-# #230 is the one exception to "per non-covered ISSUE": its decision-edit warns ("decision edit
-# state unreadable" / "was edited … after the plan-approved label") fire once per AFFECTED
-# trusted_post_plan COMMENT, since one issue can have more than one covered decision comment.
+# Two exceptions to "per non-covered ISSUE": #230's decision-edit warns ("decision edit state
+# unreadable" / "was edited … after the plan-approved label") fire once per AFFECTED
+# trusted_post_plan COMMENT, since one issue can have more than one covered decision comment, and an
+# untrusted change of the title or description has one line per change.
 #
 # --issue <n> (new): skip the `ready` query and evaluate exactly one issue via `forge.sh issue view`,
 # regardless of its labels — this fetch still happens no matter what labels the issue carries —
@@ -324,8 +339,9 @@
 # reason), and (#284) ready_query_retried / ready_query_unavailable
 # (true iff the ready query's first attempt failed / iff BOTH attempts failed, see above) and
 # fetch_retries (how many per-issue fetches inside the loop needed a retry, regardless of whether
-# that retry succeeded), and, off GitHub only, uncounted_approvals (#733) and untrusted_edits
-# (#735), each the entries of every issue's list of that name. ready and counts.ready/counts.truncated keep their current names and
+# that retry succeeded), untrusted_edits (#735, #750: the entries of every issue's list of that
+# name), issue_edit_unreadable (#750, one per issue with that reason; 0 off GitHub), and, off GitHub
+# only, uncounted_approvals (#733: likewise the entries of every issue's list). ready and counts.ready/counts.truncated keep their current names and
 # computation — ready_query_unavailable: true still yields counts.truncated: false (a complete,
 # merely empty, document was still printed). #302 adds one more: plan_marker_quoters (how many
 # trusted, post-latest-plan comments carried the plan marker somewhere in their body without
@@ -559,6 +575,7 @@ approval_label_untrusted=0
 closed_after_approval=0
 uncounted_total=0
 untrusted_edits_total=0
+issue_edit_unreadable=0
 for n in $ready_numbers; do
   # Tolerate per-issue failures: one transient gh/API error must not kill the whole
   # discovery run (matters for unattended/scheduled runs). #284: a first failure is retried once
@@ -666,8 +683,9 @@ for n in $ready_numbers; do
               url: (.url // null),
               has_plan_marker: (.body | contains($m)),
               has_harness_marker: ((.body | contains($a)) or (.body | contains($v)) or (.body | contains($e))) } ],
-        # #735 — untrusted changes of the title or description; null on GitHub. No `?` and no
-        # default on .contentEdits: an answer without the key must end the run, never read as none.
+        # #735 — untrusted changes of the title or description; null on GitHub, where they are read
+        # further down (#750). No `?` and no default on .contentEdits: an answer without the key
+        # must end the run, never read as none.
         untrusted_edits: (
           if $byComment then
             [ .contentEdits[]
@@ -1126,6 +1144,29 @@ for n in $ready_numbers; do
   # description from that second on voids it, whenever it was approved. Every earlier reason,
   # decision-edit-unreadable included, keeps winning.
   untrusted_edits=$(printf '%s' "$result" | jq -c '.untrusted_edits // []')
+  # #750 — GitHub's issue read holds no changes, so they are read here, and only for a plan that
+  # would otherwise read covered. One call, not retried. An answer that cannot be read is never
+  # taken as "no change": the verdict is unknown.
+  if [ "$FORGE_BACKEND" = "github" ] && [ "$covers_plan" = "true" ]; then
+    if issue_edits=$("$FORGE" issue edits "$n" 2>/dev/null) && github_edits=$(printf '%s' "$issue_edits" | jq -s -ce --argjson n "$n" --arg plan "$plan_created" --arg trusted "$TRUSTED_ASSOCIATIONS" '
+      (($trusted | split(" ")) + ["WRITE_ACCESS"]) as $ok
+      | .[0]
+      | if .number != $n then error("another issue") else . end
+      | if (.edits | type) != "array" then error("no edits") else . end
+      | [ .edits[]
+          | if (.createdAt | type == "string" and test("\\A\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ\\z")) then . else error("edit time") end
+          | if (.authorAssociation | type) != "string" then error("edit role") else . end
+          | select(((.authorAssociation // "") | ascii_upcase) as $assoc | ($ok | index($assoc)) == null)
+          | {author: (.author.login // "unknown"), association: (.authorAssociation // "MISSING"),
+             createdAt: .createdAt, what: .what, after_plan: (.createdAt >= $plan)} ]'); then
+      untrusted_edits="$github_edits"
+    else
+      covers_plan="null"
+      reason="issue-edit-unreadable"
+      issue_edit_unreadable=$((issue_edit_unreadable+1))
+      echo "warn: issue #$n: could not read who changed the issue's title or description — issue edit state unreadable" >&2
+    fi
+  fi
   if [ "$covers_plan" = "true" ] && [ "$(printf '%s' "$untrusted_edits" | jq 'any(.[]; .after_plan)')" = "true" ]; then
     covers_plan="false"
     reason="issue-edited-untrusted"
@@ -1177,7 +1218,7 @@ for n in $ready_numbers; do
     '{number: $n, plan: $p, trusted_post_plan: $tpp, untrusted_post_plan: $upp, approval: $appr, binding_line: $bl,
       untrusted_approval_labels: $ual}
      + (if $backend == "github" then {} else {uncounted_approvals: $unc} end)
-     + (if $backend == "github" then {} else {untrusted_edits: $ued} end)')
+     + {untrusted_edits: $ued}')
   plan_selection=$(jq -n --argjson arr "$plan_selection" --argjson e "$entry" '$arr + [$e]')
 
   if [ "$plan" = "null" ]; then
@@ -1326,6 +1367,7 @@ jq -n \
   --argjson hmq "$harness_marker_quoters" \
   --argjson unc "$uncounted_total" \
   --argjson ued "$untrusted_edits_total" \
+  --argjson ieu "$issue_edit_unreadable" \
   --arg backend "$FORGE_BACKEND" \
   '{ready: $ready,
     plan_selection: $selection,
@@ -1348,6 +1390,7 @@ jq -n \
              plan_edit_unreadable: $peu,
              decision_edited_after_approval: $deaa,
              decision_edit_unreadable: $deu,
+             issue_edit_unreadable: $ieu,
              approval_label_absent: $ala,
              approval_label_untrusted: $alu,
              closed_after_approval: $caa,
@@ -1357,4 +1400,4 @@ jq -n \
              harness_marker_quoters: $hmq,
              fetch_retries: $fr}}
    | if $backend == "github" then . else .counts.uncounted_approvals = $unc end
-   | if $backend == "github" then . else .counts.untrusted_edits = $ued end'
+   | .counts.untrusted_edits = $ued'

@@ -171,6 +171,15 @@
 #                               backoff sleep that itself fails — pins that find-planning-work.sh's
 #                               retry guards the sleep (`|| true`) so a failing sleep can never
 #                               abort the run under set -euo pipefail
+#   - graphql-<n>.json        : (#750) the whole GraphQL document for issue <n>'s `gh api graphql`
+#                               call (bin/forge-github.sh's `issue edits`); the stub applies that
+#                               call's own --jq filter to it with the real jq. Absent means a
+#                               never-edited issue: no editor, empty edit and rename lists
+#   - reject-edits-<n>        : (optional, presence-only, #750) makes that call exit 1
+#   - edits-answer-<n>        : (optional, #750) that call prints this file as it is, filter and
+#                               all: an answer the verb's own filter could not produce
+#   - .graphql-calls          : (written by the stub, never by a case, #750) one issue number per
+#                               `gh api graphql` call, kept apart from .api-calls
 #   - .sleep-calls            : (written by the stub, never by a case, #246) the call log
 #                               build_stub_sleep's stub `sleep` appends one line to (its own
 #                               arguments, `"$*"`), BEFORE checking sleep-fails — the same
@@ -632,8 +641,12 @@ mk_fixture() {
 # run_implementation). Reverted immediately after recording this (byte-identical, sha256
 # confirmed).
 #
-# `gh api ...` has THREE branches (#192 adds the third), split on whether the URL ($2) contains
-# "/issues/<n>/events" (#174, find-implementation-work.sh's plan-binding lookup),
+# `gh api graphql` (#750, `issue edits`) is answered first and on its own: it logs to
+# .graphql-calls and applies its own --jq filter, found by name, to one whole document
+# (graphql-<n>.json or the never-edited default).
+#
+# A REST `gh api <url>` call has THREE branches (#192 adds the third), split on whether the URL ($2)
+# contains "/issues/<n>/events" (#174, find-implementation-work.sh's plan-binding lookup),
 # "/issues/comments/<id>" (#192, find-implementation-work.sh's plan-comment-edit lookup), or
 # "/issues?" (#202, find-planning-work.sh's author-provenance lookup). The events and issues?
 # branches both apply the SAME jq expression the script under test passed as its own --jq
@@ -654,12 +667,12 @@ mk_fixture() {
 # as the events/issues? branches — it just extracts its own filter argument from a different
 # position (${10}, since `issue list --search ... --json ... --limit ... --jq EXPR` puts more
 # flags before --jq than `gh api URL --paginate --jq EXPR` does), guarded by a loud stub error
-# (not a silent misfire) if a future arg-reordering moves --jq off ${9}/${10}. So all four call
-# shapes now apply the script's own filter with the real jq — three arms inside `api)`, one inside
-# `issue list`. Orthogonal to all four (#217): `issue list` and `issue view` calls ALSO pass their
-# --json field list through validate_json_fields before any of the above ever runs — a distinct
-# validation step, not a fifth jq-filter application (see build_stub_gh's own header comment above
-# for that check's contract).
+# (not a silent misfire) if a future arg-reordering moves --jq off ${9}/${10}. So every one of these
+# call shapes applies the caller's own filter with the real jq — the REST branches and the GraphQL
+# one inside `api)`, and one inside `issue list`. Orthogonal to them (#217): `issue list` and
+# `issue view` calls ALSO pass their --json field list through validate_json_fields before any of
+# the above ever runs — a distinct validation step, not another jq-filter application (see
+# build_stub_gh's own header comment above for that check's contract).
 #
 # LIVE-SHAPE PROBE (measured 2026-09-05, against github.com/msummer/trail-blazer-flow with an
 # authenticated gh): `gh issue list --search "is:open is:issue label:plan-proposed
@@ -1245,17 +1258,18 @@ mk_fixture() {
 # no output regardless of this mutation; impl-plan-marker-quoter-warn-scope never calls
 # find-planning-work.sh at all.
 #
-# CALL LOG (#229): as the very first statement inside the `api)` arm — before any of the three
-# branches above run — the stub appends the raw URL argument ($2) to DIR/.api-calls, one line per
-# `gh api ...` invocation. This is what lets a case PROVE find-implementation-work.sh's #229
-# label pre-filter short-circuits: an issue whose plan-approved label is currently absent must
-# make ZERO `gh api` calls (no events lookup, no plan-comment-edit lookup), and expect_api_calls
+# CALL LOG (#229): for a REST call, before any of the three branches above run, the stub appends
+# the raw URL argument ($2) to DIR/.api-calls, one line per REST `gh api <url>` invocation (the
+# GraphQL call has its own log, .graphql-calls). This is what lets a case PROVE
+# find-implementation-work.sh's #229 label pre-filter short-circuits: an issue whose plan-approved
+# label is currently absent must make ZERO such calls (no events lookup, no plan-comment-edit
+# lookup), and expect_api_calls
 # (below) reads this file to check that mechanically rather than trusting the script's own
 # behaviour. The file is append-only for the lifetime of one fixture directory: a fixture that
 # invokes the stub `gh` more than once within a single case (e.g. --issue mode reusing the
 # prefetched issue still calls the stub for other lookups) accumulates every call across all of
-# them, never truncated between invocations, so a case that expects N calls must count every `gh
-# api` call the run makes, not just the last one. (#246) find-planning-work.sh's own bounded
+# them, never truncated between invocations, so a case that expects N calls must count every REST
+# `gh api` call the run makes, not just the last one. (#246) find-planning-work.sh's own bounded
 # author-association retry means the planner path logs exactly ONE line when the first attempt
 # succeeds, and exactly TWO — one per attempt — whenever the first attempt fails, whether the
 # second attempt then succeeds (the retry-succeeds fixture) or also fails (the permanent
@@ -1501,6 +1515,31 @@ case "$1" in
     esac
     ;;
   api)
+    # #750: the one GraphQL call, `issue edits`. It logs the issue number to its own file, so
+    # .api-calls holds the REST calls only, and applies the caller's own --jq filter with the real jq
+    # to a whole document: graphql-<n>.json, or without that file the never-edited shape.
+    if [ "$2" = "graphql" ]; then
+      n=""; jqf=""; prev=""
+      for a in "$@"; do
+        case "$a" in number=*) n="${a#number=}" ;; esac
+        if [ "$prev" = "--jq" ]; then jqf="$a"; fi
+        prev="$a"
+      done
+      printf '%s\n' "$n" >> "__DIR__/.graphql-calls"
+      if [ -f "__DIR__/reject-edits-$n" ]; then
+        exit 1
+      fi
+      if [ -f "__DIR__/edits-answer-$n" ]; then
+        cat "__DIR__/edits-answer-$n"
+        exit 0
+      fi
+      if [ -f "__DIR__/graphql-$n.json" ]; then
+        jq -c "$jqf" "__DIR__/graphql-$n.json" || exit 1
+        exit 0
+      fi
+      printf '{"data":{"repository":{"issue":{"number":%s,"createdAt":"2000-01-01T00:00:00Z","author":{"login":"owner"},"authorAssociation":"OWNER","lastEditedAt":null,"editor":null,"userContentEdits":{"nodes":[]},"timelineItems":{"nodes":[]}}}}}\n' "$n" | jq -c "$jqf" || exit 1
+      exit 0
+    fi
     printf '%s\n' "$2" >> "__DIR__/.api-calls"
     case "$2" in
       *"/issues/"*"/events"*)
@@ -1801,8 +1840,8 @@ run_status() {
 # expected diagnostic is the per-issue "warn: issue #<n>:" stem.
 # expect_rc — exit code. expect_empty_out — (#211) $planning_out is exactly empty, for a
 # fail-loud path that must produce no stdout at all. expect_api_calls DIR N — (#229) the number of
-# lines in DIR/.api-calls (the stub's `gh api` call log, see build_stub_gh's CALL LOG note above):
-# 0 when the file doesn't exist at all (no `gh api` call was ever made), otherwise its line count;
+# lines in DIR/.api-calls (the stub's REST `gh api` call log, see build_stub_gh's CALL LOG note
+# above): 0 when the file doesn't exist at all (no such call was ever made), otherwise its line count;
 # this is how a case PROVES the label pre-filter short-circuits the events/plan-comment-edit
 # lookups, non-vacuously only because impl-approval-covers-plan asserts a non-zero count too (a
 # positive control — see that case's own comment). Written as a plain if/else, never a `[ -f ...
@@ -1867,6 +1906,15 @@ expect_warn_count() {
 }
 expect_rc() {
   [ "$planning_rc" -eq "$1" ] || { __ok=0; __why="${__why}rc: expected $1, got $planning_rc\n"; }
+}
+# expect_graphql_calls DIR N (#750) — the number of lines in DIR/.graphql-calls, one per `issue
+# edits` call the stub answered; 0 when the file does not exist.
+expect_graphql_calls() {
+  local actual=0
+  if [ -f "$1/.graphql-calls" ]; then
+    actual="$(wc -l < "$1/.graphql-calls" | tr -d ' ')"
+  fi
+  [ "$actual" = "$2" ] || { __ok=0; __why="${__why}graphql calls: expected $2, got $actual\n"; }
 }
 expect_empty_out() {
   [ -z "$planning_out" ] || { __ok=0; __why="${__why}expected empty stdout, got: $planning_out\n"; }
@@ -2954,7 +3002,7 @@ EOF
   expect_no_err "approval unreadable"
   expect_no_err "plan edit state unreadable"
   expect_no_err "plan comment was edited"
-  # #229 positive control: exactly two `gh api` calls (the events lookup, then the plan-comment
+  # #229 positive control: exactly two REST `gh api` calls (the events lookup, then the plan-comment
   # -edit lookup) on a covered path with the plan-approved label present. This is what keeps the
   # zero-call assertions on the label-absent cases below honest — without this control, a stub bug
   # that always writes zero lines to .api-calls would make every "expect_api_calls ... 0" assertion
@@ -5462,7 +5510,7 @@ EOF
 # the per-comment loop would run anyway, 404 on the missing file, and overwrite the correct
 # "plan-edited-after-approval" verdict with "decision-edit-unreadable" — a definitive false (strip
 # plan-approved, post a revision comment, #219's split) silently downgraded to an unknown hold,
-# plus a wasted API call. `expect_api_calls "$dir" 2` (events + the plan comment only) is the
+# plus a wasted API call. `expect_api_calls "$dir" 2` (REST calls: events + the plan comment) is the
 # mechanical, non-inferred proof the decision comment is never reached;
 # `counts.decision_edit_unreadable 0` and `counts.decision_edited_after_approval 0` and the
 # entry's own `covered_by_approval_reason: null` are the non-mechanical corroborating assertions.
@@ -8414,7 +8462,7 @@ EOF
 # both pre-filters at once, in single-issue mode — the plan comment's AND the one covered decision
 # comment's own includesCreatedEdit are both exactly false, with NO comment-<id>.json fixture at
 # all in this directory; the issue still concludes covered with a real binding_line and a covered,
-# unflagged decision entry, on exactly one `gh api` call (the events lookup) — proving `--issue <n>`
+# unflagged decision entry, on exactly one REST `gh api` call (the events lookup) — proving `--issue <n>`
 # mode carries both #240 pre-filters, mechanically, via one expect_api_calls assertion. Measured
 # mutants: (a), (c), (d), (f), and (h) — see the MEASURED MUTANTS (#240) block below.
 case_impl_single_issue_edit_flags_skipped() {
@@ -15875,6 +15923,32 @@ impl_events_filter() {
   printf '\n        .[] | select((.event == "labeled" and .label.name == "plan-approved") or .event == "closed")\n        | "\\(.event) \\(.created_at) \\(.actor.login // "unknown")"\n      '
 }
 
+# gh_edits_line N — the recorded argv of `issue edits N` (#750): the one GraphQL call, its query and
+# its --jq filter byte for byte.
+gh_edits_query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){number createdAt author{login} authorAssociation lastEditedAt editor{login} userContentEdits(first:100){nodes{editedAt editor{login}}} timelineItems(last:100,itemTypes:[RENAMED_TITLE_EVENT]){nodes{... on RenamedTitleEvent{createdAt actor{login}}}}}}}'
+gh_edits_filter() {
+  cat <<'EOF'
+.data.repository.issue as $i
+      | def entry($at; $who; $what):
+          {author: {login: ($who // "unknown")},
+           authorAssociation: (if $who == null then "MISSING"
+                               elif $who == $i.author.login then $i.authorAssociation
+                               else "WRITE_ACCESS" end),
+           createdAt: $at, what: $what};
+      {number: $i.number,
+       edits: ([ $i.userContentEdits.nodes[] | entry(.editedAt; .editor.login; "description") ]
+               + (if $i.lastEditedAt == null then []
+                  else [ entry($i.lastEditedAt; $i.editor.login; "description") ] end)
+               + [ $i.timelineItems.nodes[] | entry(.createdAt; .actor.login; "title") ]
+               | map(select((.createdAt | type) != "string" or .createdAt > $i.createdAt))
+               | unique | sort_by(.createdAt))}
+EOF
+}
+gh_edits_line() {
+  printf '<api><graphql><-F><owner={owner}><-F><name={repo}><-F><number=%s><-f><query=%s><--jq><%s>' \
+    "$1" "$gh_edits_query" "$(gh_edits_filter)"
+}
+
 # impl_ready_search / impl_view_fields — the ready query's search string and the per-issue view's
 # field list, as recorded.
 impl_ready_line='<issue><list><--search><is:open is:issue label:plan-approved -label:pr-open -label:impl-blocked -label:needs-human><--json><number,title,url><--limit><100>'
@@ -15913,9 +15987,9 @@ expect_argv_log() {
 }
 
 # forge-impl-intent-argv — the implementation script's batch pass, run end to end against the
-# recording gh, reaches gh with exactly the calls it always made, in order: the ready search, the
-# per-issue view, the plan-approved events lookup with its exact filter, then the plan comment's and
-# the covered decision comment's updated_at lookups.
+# recording gh, reaches gh with exactly these calls, in order: the ready search, the per-issue view,
+# the plan-approved events lookup with its exact filter, the plan comment's and the covered decision
+# comment's updated_at lookups, then, the plan reading covered, the GraphQL edits lookup (#750).
 # mutant:690-impl-ready-label — drops --without-label impl-blocked from the ready intent.
 # mutant:690-events-labeled — the --added-and-closed filter reads "unlabeled" for "labeled".
 # mutant:690-comment-empty — the comment lookup's filter drops "// empty".
@@ -15929,11 +16003,12 @@ case_forge_impl_intent_argv() {
 $(impl_view_line 1)
 <api><repos/{owner}/{repo}/issues/1/events?per_page=100><--paginate><--jq><$(impl_events_filter)>
 <api><repos/{owner}/{repo}/issues/comments/5007><--jq><.updated_at // empty>
-<api><repos/{owner}/{repo}/issues/comments/7034><--jq><.updated_at // empty>"
+<api><repos/{owner}/{repo}/issues/comments/7034><--jq><.updated_at // empty>
+$(gh_edits_line 1)"
 }
 
 # forge-impl-single-issue-argv — --issue 1 makes the one issue view first and no issue list, then the
-# same events and comment lookups.
+# same events, comment and edits lookups.
 # mutant:690-impl-single-view — the --issue prefetch asks for a different field list.
 # mutant:735-impl-github-field — GitHub is asked for contentEdits.
 case_forge_impl_single_issue_argv() {
@@ -15945,7 +16020,8 @@ case_forge_impl_single_issue_argv() {
   expect_argv_log "$dir" "$(impl_view_line 1)
 <api><repos/{owner}/{repo}/issues/1/events?per_page=100><--paginate><--jq><$(impl_events_filter)>
 <api><repos/{owner}/{repo}/issues/comments/5007><--jq><.updated_at // empty>
-<api><repos/{owner}/{repo}/issues/comments/7034><--jq><.updated_at // empty>"
+<api><repos/{owner}/{repo}/issues/comments/7034><--jq><.updated_at // empty>
+$(gh_edits_line 1)"
 }
 
 # forge-impl-retry-argv — a ready query and a per-issue view that each fail once are retried with an
@@ -15965,7 +16041,8 @@ $(impl_view_line 1)
 $(impl_view_line 1)
 <api><repos/{owner}/{repo}/issues/1/events?per_page=100><--paginate><--jq><$(impl_events_filter)>
 <api><repos/{owner}/{repo}/issues/comments/5007><--jq><.updated_at // empty>
-<api><repos/{owner}/{repo}/issues/comments/7034><--jq><.updated_at // empty>"
+<api><repos/{owner}/{repo}/issues/comments/7034><--jq><.updated_at // empty>
+$(gh_edits_line 1)"
   expect_sleep_calls "$dir" 2
 }
 
@@ -17058,12 +17135,12 @@ case_forge_body_edited_argv() {
   expect_argv "$dir" '<api><graphql><-F><owner={owner}><-F><name={repo}><-F><number=7><-f><query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){number lastEditedAt}}}><--jq><.data.repository.issue | {number, last_edited_at: .lastEditedAt}>'
 }
 
-# forge-reject-identity-verbs (#702) — every shape the three new verbs do not accept exits 2 from
-# forge.sh itself, empty stdout, no CLI call: `auth` with no verb, an unknown auth verb, `auth
-# whoami` with an argument, and `issue provenance` / `issue body-edited` with no number, a
+# forge-reject-identity-verbs (#702) — every shape these verbs do not accept exits 2 from forge.sh
+# itself, empty stdout, no CLI call: `auth` with no verb, an unknown auth verb, `auth whoami` with an
+# argument, and `issue provenance` / `issue body-edited` / `issue edits` (#750) with no number, a
 # non-numeric or negative number, an empty number and an extra argument.
-# mutant:702-forge-provenance-number-unchecked — drops the number check of both new issue verbs.
-# mutant:702-forge-provenance-argc-unchecked — drops the argument-count check of both new issue verbs.
+# mutant:702-forge-provenance-number-unchecked — drops the number check those three issue verbs share.
+# mutant:702-forge-provenance-argc-unchecked — drops the argument-count check they share.
 # mutant:702-forge-auth-verb-unchecked — accepts any auth verb.
 # mutant:702-forge-auth-argc-unchecked — accepts extra arguments after the auth verb.
 case_forge_reject_identity_verbs() {
@@ -17081,6 +17158,11 @@ case_forge_reject_identity_verbs() {
   forge_reject "$dir" issue body-edited x
   forge_reject "$dir" issue body-edited ''
   forge_reject "$dir" issue body-edited 7 8
+  forge_reject "$dir" issue edits
+  forge_reject "$dir" issue edits x
+  forge_reject "$dir" issue edits -1
+  forge_reject "$dir" issue edits ''
+  forge_reject "$dir" issue edits 7 8
 }
 
 # --- #694 verb-level cases: the shapes the skills need. Argument boundaries are read from the
@@ -21912,6 +21994,7 @@ case_gl_unsupported_verbs() {
   for row in \
     "issue provenance 7" \
     "issue body-edited 7" \
+    "issue edits 7" \
     "auth whoami"; do
     # shellcheck disable=SC2086
     gl "$dir" $row
@@ -28330,6 +28413,7 @@ case "\$*" in
   backend) cat "$dir/backend" ;;
   "issue view 1 "*) cat "$dir/issue-1.json" ;;
   "issue label-events 1 plan-approved --added-and-closed") echo "labeled 2026-01-03T00:00:00Z mallory" ;;
+  "issue edits 1") echo '{"number":1,"edits":[]}' ;;
   *) exit 1 ;;
 esac
 EOF
@@ -28941,7 +29025,9 @@ case_gl_comment_status() {
 # gl-comment-github — the same words on GitHub. #1 an OWNER's `approve <plan url>` after the plan is
 # an ordinary post-plan comment, covered by the label. #2 the plan edited, and a comment posted and
 # edited, in the label's own second are all covered. #3 the same comment before approval is revision
-# feedback. No new key appears in any of the three outputs, and the calls are those of the label rule.
+# feedback. uncounted_approvals appears nowhere and the planning and status outputs gain no key; the
+# implementation output holds the untrusted_edits keys, empty here (#750). The REST calls are those
+# of the label rule.
 # mutant:733r-github-comment-rule — GitHub reads the approval from comments too.
 # mutant:733r-github-excluded — GitHub leaves attempts out of trusted_post_plan.
 # mutant:733r-github-ties-strict — a GitHub edit in the label's second is after it.
@@ -28950,8 +29036,7 @@ case_gl_comment_status() {
 # mutant:733r-github-keys — GitHub output carries uncounted_approvals.
 # mutant:733r-github-count — GitHub output carries counts.uncounted_approvals.
 # mutant:733r-github-status — GitHub status carries approvals_not_counted.
-# mutant:735-impl-github-keys — the implementation entry carries untrusted_edits on GitHub.
-# mutant:735-impl-github-count — the implementation counts carry untrusted_edits on GitHub.
+# mutant:750-impl-count-github — the implementation counts carry no untrusted_edits on GitHub.
 # mutant:735-plan-github-keys — the planning document carries the two keys on GitHub.
 case_gl_comment_github() {
   local dir n at=2026-01-03T00:00:00Z; dir="$(mk_fixture gl-comment-github)"
@@ -28979,8 +29064,8 @@ EOF
   expect_jq '.plan_selection | map(.trusted_post_plan | map([.url[-4:], .covered_by_approval]))' '[[["9112",true]],[["9122",true]]]'
   expect_jq '.plan_selection | map(has("uncounted_approvals"))' '[false,false]'
   expect_jq '.counts | has("uncounted_approvals")' 'false'
-  expect_jq '.plan_selection | map(has("untrusted_edits"))' '[false,false]'
-  expect_jq '.counts | has("untrusted_edits")' 'false'
+  expect_jq '.plan_selection | map(.untrusted_edits)' '[[],[]]'
+  expect_jq '.counts.untrusted_edits' '0'
   # One label-events read and one plan edit time each, and for #2 its comment's edit time.
   expect_api_calls "$dir" 5
   run_planning "$dir"
@@ -28992,6 +29077,248 @@ EOF
   expect_rc 0
   expect_jq '.harness_will_handle.ready_to_implement | map(.number)' '[1,2]'
   expect_jq '[(.waiting_on_human | has("approvals_not_counted")), (.counts | has("approvals_not_counted"))]' '[false,false]'
+}
+
+# ---------------------------------------------------------------------------------------------
+# An outside author's changes of their own issue on GitHub (#750): `issue edits` and what
+# find-implementation-work.sh does with it. Every fixture issue is created 2026-01-01T00:00:00Z, its
+# plan posted 2026-01-02T00:00:00Z and approved 2026-01-03T00:00:00Z. The GraphQL documents follow the
+# shapes probed live: edits newest first, a creation record once a body has been edited, both lists
+# empty for a never-edited issue.
+
+# gh_who LOGIN / gh_edit TIME LOGIN / gh_rename TIME LOGIN — an actor (null for an empty LOGIN), a
+# body edit node and a rename node.
+gh_who() { if [ -n "$1" ]; then printf '{"login":"%s"}' "$1"; else printf 'null'; fi; }
+gh_edit() { printf '{"editedAt":"%s","editor":%s}' "$1" "$(gh_who "$2")"; }
+gh_rename() { printf '{"createdAt":"%s","actor":%s}' "$1" "$(gh_who "$2")"; }
+
+# gh_issue_doc N AUTHOR ASSOCIATION LAST_TIME EDITOR NODES RENAMES — one whole GraphQL answer; an
+# empty LAST_TIME is a never-edited body.
+gh_issue_doc() {
+  local last=null
+  if [ -n "$4" ]; then last="\"$4\""; fi
+  printf '{"data":{"repository":{"issue":{"number":%s,"createdAt":"2026-01-01T00:00:00Z","author":{"login":"%s"},"authorAssociation":"%s","lastEditedAt":%s,"editor":%s,"userContentEdits":{"nodes":[%s]},"timelineItems":{"nodes":[%s]}}}}}\n' \
+    "$1" "$2" "$3" "$last" "$(gh_who "$5")" "$6" "$7"
+}
+
+# gh_outsider_doc N TIME — an outside author's issue whose description that author changed once, at
+# TIME.
+gh_outsider_doc() {
+  gh_issue_doc "$1" outsider NONE "$2" outsider "$(gh_edit "$2" outsider),$(gh_edit 2026-01-01T00:00:00Z outsider)" ""
+}
+
+# mk_edit_issue DIR N — issue N, labelled, its plan never edited and its label event after the plan,
+# so nothing but the issue's own changes can uncover it.
+mk_edit_issue() {
+  local dir="$1" n="$2" id
+  id="$(printf '92%02d' "$n")"
+  printf '{"number":%s,"title":"Issue %s","url":"https://example.invalid/%s","comments":[{"body":"<!-- planner-plan -->\\nplan","createdAt":"2026-01-02T00:00:00Z","author":{"login":"owner"},"authorAssociation":"OWNER","url":"https://example.invalid/%s#issuecomment-%s","includesCreatedEdit":false}],"labels":[{"name":"plan-approved"}]}\n' \
+    "$n" "$n" "$n" "$n" "$id" > "$dir/issue-$n.json"
+  printf '[{"event":"labeled","label":{"name":"plan-approved"},"created_at":"2026-01-03T00:00:00Z","actor":{"login":"owner"}}]\n' > "$dir/events-$n.json"
+}
+
+# mk_edit_ready DIR N... — ready.json listing those issues.
+mk_edit_ready() {
+  local dir="$1" n items=""
+  shift
+  for n in "$@"; do
+    items="$items${items:+,}{\"number\":$n,\"title\":\"Issue $n\",\"url\":\"https://example.invalid/$n\"}"
+  done
+  printf '[%s]\n' "$items" > "$dir/ready.json"
+}
+
+# forge-issue-edits-argv (#750) — `issue edits N` is exactly one GraphQL call, with gh's own owner
+# and repo placeholders, the issue number, the query and the filter.
+# mutant:750-gh-edit-window — the body edits are read from the oldest end.
+case_forge_issue_edits_argv() {
+  local dir; dir="$(mk_fixture forge-issue-edits-argv)"
+  build_argv_gh "$dir"
+  forge_run "$dir" "$dir" "set:github" issue edits 7
+  expect_rc 0
+  expect_argv "$dir" "$(gh_edits_line 7)"
+}
+
+# forge-issue-edits-output (#750) — the verb's own filter, run by the stub with the real jq. #1 the
+# creation record is dropped, the newest edit named twice is listed once, an editor GitHub does not
+# name is MISSING, the author keeps the issue's role, another editor is WRITE_ACCESS and the whole
+# list is oldest first; #2 a rename and a description change of one second both stay; #3 a
+# never-edited issue; #4 an edit known only from lastEditedAt. An answer with no edit list, no rename
+# list or no issue fails the call.
+# mutant:750-gh-creation-kept — the creation record stays.
+# mutant:750-gh-duplicate-kept — the newest edit is listed twice.
+# mutant:750-gh-order — the list is newest first.
+# mutant:750-gh-optional-edits — an answer without the edit list reads as no edit.
+# mutant:750-gh-optional-renames — an answer without the rename list reads as no rename.
+case_forge_issue_edits_output() {
+  local dir n doc; dir="$(mk_fixture forge-issue-edits-output)"
+  build_stub_gh "$dir"
+  gh_issue_doc 1 outsider NONE 2026-01-05T00:00:00Z maint \
+    "$(gh_edit 2026-01-05T00:00:00Z maint),$(gh_edit 2026-01-03T00:00:00Z ""),$(gh_edit 2026-01-02T00:00:00Z outsider),$(gh_edit 2026-01-01T00:00:00Z outsider)" \
+    "$(gh_rename 2026-01-04T00:00:00Z outsider),$(gh_rename 2026-01-06T00:00:00Z maint)" > "$dir/graphql-1.json"
+  forge_run "$dir" "$dir" "set:github" issue edits 1
+  expect_rc 0
+  expect_jq '.' '{"number":1,"edits":[{"author":{"login":"outsider"},"authorAssociation":"NONE","createdAt":"2026-01-02T00:00:00Z","what":"description"},{"author":{"login":"unknown"},"authorAssociation":"MISSING","createdAt":"2026-01-03T00:00:00Z","what":"description"},{"author":{"login":"outsider"},"authorAssociation":"NONE","createdAt":"2026-01-04T00:00:00Z","what":"title"},{"author":{"login":"maint"},"authorAssociation":"WRITE_ACCESS","createdAt":"2026-01-05T00:00:00Z","what":"description"},{"author":{"login":"maint"},"authorAssociation":"WRITE_ACCESS","createdAt":"2026-01-06T00:00:00Z","what":"title"}]}'
+  gh_issue_doc 2 owner OWNER 2026-01-02T00:00:00Z owner \
+    "$(gh_edit 2026-01-02T00:00:00Z owner),$(gh_edit 2026-01-01T00:00:00Z owner)" \
+    "$(gh_rename 2026-01-02T00:00:00Z owner)" > "$dir/graphql-2.json"
+  forge_run "$dir" "$dir" "set:github" issue edits 2
+  expect_rc 0
+  expect_jq '.edits | map([.what, .authorAssociation]) | sort' '[["description","OWNER"],["title","OWNER"]]'
+  forge_run "$dir" "$dir" "set:github" issue edits 3
+  expect_rc 0
+  expect_jq '.' '{"number":3,"edits":[]}'
+  gh_issue_doc 4 outsider NONE 2026-01-02T00:00:00Z outsider "" "" > "$dir/graphql-4.json"
+  forge_run "$dir" "$dir" "set:github" issue edits 4
+  expect_rc 0
+  expect_jq '.edits' '[{"author":{"login":"outsider"},"authorAssociation":"NONE","createdAt":"2026-01-02T00:00:00Z","what":"description"}]'
+  doc="$(gh_issue_doc 5 owner OWNER "" "" "" "")"
+  n=5
+  for q in 'del(.data.repository.issue.userContentEdits)' 'del(.data.repository.issue.timelineItems)' '.data.repository.issue = null'; do
+    jq -c "$q" <<<"$doc" > "$dir/graphql-$n.json"
+    forge_run "$dir" "$dir" "set:github" issue edits "$n"
+    [ "$planning_rc" -ne 0 ] || { __ok=0; __why="${__why}$q: exit 0\n"; }
+    [ -z "$planning_out" ] || { __ok=0; __why="${__why}$q: printed $planning_out\n"; }
+    n=$((n+1))
+  done
+}
+
+# impl-issue-edit-rule (#750) — one issue per clause, batch mode. An untrusted change from the plan
+# comment's own second on voids the plan; a change before the plan is only listed; a trusted author,
+# another named editor and the creation record are not listed.
+# mutant:750-impl-role-filter — a trusted change counts.
+# mutant:750-impl-write-access — a named editor who is not the author is untrusted.
+# mutant:750-gh-write-everyone — every named editor has write access.
+# mutant:750-impl-tie — a change in the plan's own second is not after it.
+# mutant:750-impl-from-approval — the time is compared with the approval.
+# mutant:750-gh-renames-dropped — a title change is not listed.
+# mutant:750-gh-list-dropped — only the newest description change is listed.
+# mutant:750-gh-last-dropped — a change named only by lastEditedAt is not listed.
+case_impl_issue_edit_rule() {
+  local dir n; dir="$(mk_fixture impl-issue-edit-rule)"
+  build_stub_gh "$dir"
+  for n in 1 2 3 4 5 6 7 8 9 10 11; do mk_edit_issue "$dir" "$n"; done
+  mk_edit_ready "$dir" 1 2 3 4 5 6 7 8 9 10 11
+  gh_outsider_doc 1 2026-01-01T12:00:00Z > "$dir/graphql-1.json"
+  gh_outsider_doc 2 2026-01-02T00:00:00Z > "$dir/graphql-2.json"
+  gh_outsider_doc 3 2026-01-02T12:00:00Z > "$dir/graphql-3.json"
+  gh_outsider_doc 4 2026-01-04T00:00:00Z > "$dir/graphql-4.json"
+  gh_issue_doc 5 owner OWNER 2026-01-04T00:00:00Z owner \
+    "$(gh_edit 2026-01-04T00:00:00Z owner),$(gh_edit 2026-01-01T00:00:00Z owner)" "" > "$dir/graphql-5.json"
+  gh_issue_doc 6 outsider NONE 2026-01-04T00:00:00Z maint \
+    "$(gh_edit 2026-01-04T00:00:00Z maint),$(gh_edit 2026-01-01T00:00:00Z outsider)" "" > "$dir/graphql-6.json"
+  gh_issue_doc 7 outsider NONE "" "" "" "$(gh_rename 2026-01-02T12:00:00Z outsider)" > "$dir/graphql-7.json"
+  gh_issue_doc 8 outsider NONE 2026-01-04T00:00:00Z "" \
+    "$(gh_edit 2026-01-04T00:00:00Z ""),$(gh_edit 2026-01-01T00:00:00Z outsider)" "" > "$dir/graphql-8.json"
+  gh_issue_doc 9 outsider NONE 2026-01-04T00:00:00Z maint \
+    "$(gh_edit 2026-01-04T00:00:00Z maint),$(gh_edit 2026-01-02T12:00:00Z outsider),$(gh_edit 2026-01-01T00:00:00Z outsider)" "" > "$dir/graphql-9.json"
+  gh_issue_doc 10 outsider NONE 2026-01-04T00:00:00Z outsider "" "" > "$dir/graphql-10.json"
+  gh_issue_doc 11 outsider NONE "" "" "$(gh_edit 2026-01-01T00:00:00Z outsider)" "" > "$dir/graphql-11.json"
+  run_implementation "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.reason)' '["covered","issue-edited-untrusted","issue-edited-untrusted","issue-edited-untrusted","covered","covered","issue-edited-untrusted","issue-edited-untrusted","issue-edited-untrusted","issue-edited-untrusted","covered"]'
+  expect_jq '.plan_selection | map(.approval.covers_plan)' '[true,false,false,false,true,true,false,false,false,false,true]'
+  expect_jq '.plan_selection | map(.binding_line == null)' '[false,true,true,true,false,false,true,true,true,true,false]'
+  expect_jq '.plan_selection[1].approval.approved_at_history | map(.binding_line)' '[null]'
+  expect_jq '.plan_selection | map(.untrusted_edits | map(.after_plan))' '[[false],[true],[true],[true],[],[],[true],[true],[true],[true],[]]'
+  expect_jq '.plan_selection[6].untrusted_edits' '[{"author":"outsider","association":"NONE","createdAt":"2026-01-02T12:00:00Z","what":"title","after_plan":true}]'
+  expect_jq '.plan_selection[7].untrusted_edits | map([.author, .association])' '[["unknown","MISSING"]]'
+  expect_jq '.counts.untrusted_edits' '8'
+  expect_jq '.counts.issue_edit_unreadable' '0'
+  expect_warn_count "was changed by an untrusted author" 8
+  expect_warn_count "that plan cannot be built" 7
+  expect_graphql_calls "$dir" 11
+}
+
+# impl-issue-edit-single (#750) — the same verdicts through `--issue <n>`, the mode the implementer
+# skill and the merge floor use.
+# mutant:750-impl-entry-key-github — the entry carries no untrusted_edits on GitHub.
+case_impl_issue_edit_single() {
+  local dir; dir="$(mk_fixture impl-issue-edit-single)"
+  build_stub_gh "$dir"
+  mk_edit_issue "$dir" 1
+  mk_edit_issue "$dir" 2
+  gh_outsider_doc 1 2026-01-04T00:00:00Z > "$dir/graphql-1.json"
+  run_implementation_args "$dir" --issue 1
+  expect_rc 0
+  expect_jq '.plan_selection[0] | [.approval.covers_plan, .approval.reason, .binding_line]' '[false,"issue-edited-untrusted",null]'
+  expect_jq '.plan_selection[0].untrusted_edits | map(.what)' '["description"]'
+  expect_jq '.counts.untrusted_edits' '1'
+  expect_graphql_calls "$dir" 1
+  run_implementation_args "$dir" --issue 2
+  expect_rc 0
+  expect_jq '.plan_selection[0] | [.approval.covers_plan, .approval.reason, .untrusted_edits]' '[true,"covered",[]]'
+  expect_jq '.plan_selection[0].binding_line != null' 'true'
+  expect_graphql_calls "$dir" 2
+}
+
+# impl-issue-edit-unreadable (#750) — an answer that cannot be read is an unknown verdict, never "no
+# change": #1 a failed call, #2 no issue, #3 another issue's number, #4 a time in another shape, #5
+# an edit with no role, #6 no output at all, #7 edits that are not a list. One call each, no wait.
+# mutant:750-impl-number-check — another issue's answer is read.
+# mutant:750-impl-time-check — a time in another shape is compared as text.
+# mutant:750-impl-role-check — an edit with no role is listed as untrusted.
+# mutant:750-impl-list-check — edits that are not a list read as none.
+# mutant:750-impl-empty-answer — no output reads as no change.
+# mutant:750-impl-failure-as-none — a failed call reads as no change.
+# mutant:750-impl-retried — a failed call is asked again after a wait.
+# mutant:750-impl-not-counted — counts.issue_edit_unreadable stays 0.
+# mutant:750-impl-no-warn — no warn line.
+case_impl_issue_edit_unreadable() {
+  local dir n; dir="$(mk_fixture impl-issue-edit-unreadable)"
+  build_stub_gh "$dir"
+  for n in 1 2 3 4 5 6 7; do mk_edit_issue "$dir" "$n"; done
+  mk_edit_ready "$dir" 1 2 3 4 5 6 7
+  : > "$dir/reject-edits-1"
+  printf '{"data":{"repository":{"issue":null}}}\n' > "$dir/graphql-2.json"
+  gh_outsider_doc 99 2026-01-01T12:00:00Z > "$dir/graphql-3.json"
+  gh_outsider_doc 4 2026-01-04T00:00:00.000Z > "$dir/graphql-4.json"
+  gh_outsider_doc 5 2026-01-04T00:00:00Z | jq -c 'del(.data.repository.issue.authorAssociation)' > "$dir/graphql-5.json"
+  : > "$dir/graphql-6.json"
+  printf '{"number":7,"edits":{}}\n' > "$dir/edits-answer-7"
+  run_implementation "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.reason) | [length, unique]' '[7,["issue-edit-unreadable"]]'
+  expect_jq '.plan_selection | map(.approval.covers_plan) | unique' '[null]'
+  expect_jq '.plan_selection | map(.approval.approved_at) | unique' '["2026-01-03T00:00:00Z"]'
+  expect_jq '.plan_selection | map(.binding_line) | unique' '[null]'
+  expect_jq '.plan_selection | map(.untrusted_edits) | unique' '[[]]'
+  expect_jq '[.counts.issue_edit_unreadable, .counts.untrusted_edits]' '[7,0]'
+  expect_warn_count "issue edit state unreadable" 7
+  expect_graphql_calls "$dir" 7
+  expect_sleep_calls "$dir" 0
+}
+
+# impl-issue-edit-not-called (#750) — a plan that is not otherwise covered costs no edits call and
+# keeps its own reason, though every issue here holds an untrusted change after the plan: #1 label
+# absent, #2 no plan, #3 the plan after the approval, #4 the plan edited after it, #5 a decision
+# comment edited after it, #6 a decision comment whose edit time cannot be read.
+# mutant:750-impl-any-verdict — the edits are read whatever the verdict.
+case_impl_issue_edit_not_called() {
+  local dir n; dir="$(mk_fixture impl-issue-edit-not-called)"
+  build_stub_gh "$dir"
+  for n in 1 2 3 4 5 6; do
+    mk_edit_issue "$dir" "$n"
+    gh_outsider_doc "$n" 2026-01-04T00:00:00Z > "$dir/graphql-$n.json"
+  done
+  mk_edit_ready "$dir" 1 2 3 4 5 6
+  jq -c '.labels = []' "$dir/issue-1.json" > "$dir/issue.tmp" && mv "$dir/issue.tmp" "$dir/issue-1.json"
+  jq -c '.comments = []' "$dir/issue-2.json" > "$dir/issue.tmp" && mv "$dir/issue.tmp" "$dir/issue-2.json"
+  printf '[{"event":"labeled","label":{"name":"plan-approved"},"created_at":"2026-01-01T12:00:00Z","actor":{"login":"owner"}}]\n' > "$dir/events-3.json"
+  jq -c '.comments[0].includesCreatedEdit = true' "$dir/issue-4.json" > "$dir/issue.tmp" && mv "$dir/issue.tmp" "$dir/issue-4.json"
+  printf '{"updated_at":"2026-01-04T00:00:00Z"}\n' > "$dir/comment-9204.json"
+  for n in 5 6; do
+    jq -c --arg u "https://example.invalid/$n#issuecomment-922$n" \
+      '.comments += [{body: "also handle the edge case", createdAt: "2026-01-02T06:00:00Z", author: {login: "owner"}, authorAssociation: "OWNER", url: $u, includesCreatedEdit: true}]' \
+      "$dir/issue-$n.json" > "$dir/issue.tmp" && mv "$dir/issue.tmp" "$dir/issue-$n.json"
+  done
+  printf '{"updated_at":"2026-01-04T00:00:00Z"}\n' > "$dir/comment-9225.json"
+  : > "$dir/reject-comment-9226"
+  run_implementation "$dir"
+  expect_rc 0
+  expect_jq '.plan_selection | map(.approval.reason)' '["approval-label-absent","no-plan","plan-after-approval","plan-edited-after-approval","decision-edited-after-approval","decision-edit-unreadable"]'
+  expect_jq '.plan_selection | map(.untrusted_edits) | unique' '[[]]'
+  expect_jq '[.counts.untrusted_edits, .counts.issue_edit_unreadable]' '[0,0]'
+  expect_graphql_calls "$dir" 0
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -29158,6 +29485,8 @@ case_gl_edits_unreadable() {
 # mutant:735-impl-no-entry-key — the entry carries no untrusted_edits.
 # mutant:735-impl-retry-field — a retried fetch asks for no changes.
 # mutant:735-impl-no-plan-guard — with no plan, an edit counts as after it.
+# mutant:750-impl-every-backend — `issue edits` is asked for off GitHub too (#750), where it is not
+#   implemented.
 case_gl_edits_rule() {
   local dir n before=2026-01-02T12:00:00Z after=2026-01-04T10:00:00Z want_reasons; dir="$(mk_fixture gl-edits-rule)"
   gl_rule_fixture "$dir" 1 2 3 4 5 6 7 8 9 10 11 12 13
@@ -29187,6 +29516,7 @@ case_gl_edits_rule() {
   expect_jq '.plan_selection | map(.untrusted_edits | map(.after_plan))' '[[false],[true],[true],[true],[],[true],[true],[true],[true],[true],[true],[false,true],[false]]'
   expect_jq '.plan_selection[5].untrusted_edits' '[{"author":"dave","association":"NONE","createdAt":"2026-01-04T10:00:00Z","what":"title","after_plan":true}]'
   expect_jq '.counts.untrusted_edits' '13'
+  expect_jq '.counts.issue_edit_unreadable' '0'
   expect_warn_count "was changed by an untrusted author (" 13
   expect_err "warn: issue #1: the description was changed by an untrusted author (dave/NONE, 2026-01-01T10:00:00Z)"
   if grep -qF -- '(dave/NONE, 2026-01-01T10:00:00Z) after the plan' <<<"$planning_err"; then __ok=0; __why="${__why}an edit before the plan was called later\n"; fi
@@ -30614,7 +30944,7 @@ cases=(
   "impl-decision-edit-skipped-when-never-edited|case_impl_decision_edit_skipped_when_never_edited|#240 D-A: covered decision comment includesCreatedEdit:false skips the REST lookup, stays covered"
   "impl-decision-edit-checked-when-flag-true|case_impl_decision_edit_checked_when_flag_true|#240 D-B: covered decision comment includesCreatedEdit:true keeps today's lookup and decision-edited-after-approval"
   "impl-decision-edit-flags-are-per-entry|case_impl_decision_edit_flags_are_per_entry|#240 D-C: two covered decision comments, flags false then true — only the true one is looked up, per-entry verdicts"
-  "impl-single-issue-edit-flags-skipped|case_impl_single_issue_edit_flags_skipped|#240 S-A: --issue <n> mode carries both pre-filters — plan and decision comment both includesCreatedEdit:false, one gh api call total"
+  "impl-single-issue-edit-flags-skipped|case_impl_single_issue_edit_flags_skipped|#240 S-A: --issue <n> mode carries both pre-filters — plan and decision comment both includesCreatedEdit:false, one REST gh api call total"
   "impl-ready-query-retry-succeeds|case_impl_ready_query_retry_succeeds|#284: the ready query fails once then succeeds on the bounded retry — 2 issue-calls, 1 sleep(30), retried true, unavailable false, real content from the second attempt"
   "impl-ready-query-unavailable|case_impl_ready_query_unavailable|#284: the ready query fails on both attempts — one warn line, empty ready and plan_selection, both flags true, exactly 1 sleep, truncated false"
   "impl-fetch-retry-succeeds|case_impl_fetch_retry_succeeds|#284: a per-issue gh issue view fails once then succeeds on the bounded retry — 2 issue-calls, 1 sleep(30), fetch_retries 1, fetch_failures 0, a real plan_selection entry from the second attempt"
@@ -30869,8 +31199,8 @@ cases=(
   "forge-planning-bogus-exits-2|case_forge_planning_bogus_exits_2|find-planning-work.sh exits 2 before any query when the backend is unusable"
   "forge-planning-intent-argv|case_forge_planning_intent_argv|find-planning-work.sh's two list queries reach gh with exactly the search strings, field lists, limit and jq they always carried"
   "forge-planning-decoy-forge-not-run|case_forge_planning_decoy_forge_not_run|find-planning-work.sh runs forge.sh from its own directory only, never a decoy on PATH"
-  "forge-impl-intent-argv|case_forge_impl_intent_argv|find-implementation-work.sh's batch pass reaches gh with exactly the ready search, view, events filter and comment lookups it always made"
-  "forge-impl-single-issue-argv|case_forge_impl_single_issue_argv|--issue N makes one issue view and no issue list, then the same events and comment lookups"
+  "forge-impl-intent-argv|case_forge_impl_intent_argv|find-implementation-work.sh's batch pass reaches gh with exactly the ready search, view, events filter, comment lookups and, on a covered plan, the edits lookup"
+  "forge-impl-single-issue-argv|case_forge_impl_single_issue_argv|--issue N makes one issue view and no issue list, then the same events, comment and edits lookups"
   "forge-impl-retry-argv|case_forge_impl_retry_argv|a retried ready query and a retried issue view repeat their argument lists byte for byte"
   "forge-status-intent-argv|case_forge_status_intent_argv|harness-status.sh's five queries reach gh in order with their exact search strings, field lists and limit"
   "forge-status-retry-argv|case_forge_status_retry_argv|a retried plan-proposed query and a retried open-PR query repeat their argument lists byte for byte"
@@ -30911,7 +31241,9 @@ cases=(
   "forge-whoami-argv|case_forge_whoami_argv|#702: auth whoami is one api user call that prints the login field"
   "forge-provenance-argv|case_forge_provenance_argv|#702: issue provenance is one REST call to the issue's endpoint with the object-building filter as one argument"
   "forge-body-edited-argv|case_forge_body_edited_argv|#702: issue body-edited is one GraphQL call with gh's own owner and repo placeholders and the issue number"
-  "forge-reject-identity-verbs|case_forge_reject_identity_verbs|#702: every shape the three new verbs do not accept exits 2 from forge.sh itself with no CLI call"
+  "forge-reject-identity-verbs|case_forge_reject_identity_verbs|#702: every shape the identity verbs and issue edits do not accept exits 2 from forge.sh itself with no CLI call"
+  "forge-issue-edits-argv|case_forge_issue_edits_argv|#750: issue edits is one GraphQL call with its query and filter byte for byte"
+  "forge-issue-edits-output|case_forge_issue_edits_output|#750: the edits filter derives each role, drops the creation record, lists each change once, oldest first, and fails on an unreadable answer"
   "forge-issue-comment-body-file-argv|case_forge_issue_comment_body_file_argv|#694: issue comment --body-file hands the path on as one argument"
   "forge-issue-create-full-argv|case_forge_issue_create_full_argv|#694: issue create passes --body-file and a closing --milestone through in order"
   "forge-issue-list-milestone-argv|case_forge_issue_list_milestone_argv|#694: issue list --direct puts --milestone first as one argument and accepts --state all"
@@ -31260,6 +31592,10 @@ cases=(
   "gl-comment-planning|case_gl_comment_planning|#733: an approval attempt is not feedback"
   "gl-comment-status|case_gl_comment_status|#733: status lists approvals that do not count as waiting on a person"
   "gl-comment-github|case_gl_comment_github|#733: on GitHub an approval line is an ordinary comment"
+  "impl-issue-edit-rule|case_impl_issue_edit_rule|#750: an outside author's title or description change as new as the plan voids it on GitHub"
+  "impl-issue-edit-single|case_impl_issue_edit_single|#750: --issue N gives the same void and covered verdicts"
+  "impl-issue-edit-unreadable|case_impl_issue_edit_unreadable|#750: an edits answer that cannot be read is an unknown verdict, one call and no wait"
+  "impl-issue-edit-not-called|case_impl_issue_edit_not_called|#750: a plan not otherwise covered makes no edits call and keeps its own reason"
   "gl-refused-approval|case_gl_refused_approval|#733: issue comment posts no text whose first word is approve or approved"
   "gl-label-list|case_gl_label_list|#721: label list: the fields, the colour and a parent group's label; an unknown field and --limit 0 exit 2"
   "gl-label-limit|case_gl_label_limit|#721: label list is paged, then cut to --limit, 30 by default"
