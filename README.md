@@ -426,10 +426,11 @@ These floors apply in every mode, and autonomous mode can't loosen any of them. 
 exception: a [full-auto run](#full-auto-one-run-a-named-scope) relaxes the overlap clause between
 its own in-scope plans, and for a declared changelog.)
 
-- **It never auto-approves a plan** that has a BLOCKING question no human has answered, is stale, overlaps another
-  plan's files, touches schema or security (unless your policy explicitly opts that in), comes
-  from an issue opened by someone who isn't a maintainer, or carries `no-auto-approve` or
-  `test-ratchet`.
+- **It never auto-approves a plan** that has a BLOCKING question no human has answered, is stale,
+  overlaps another plan's files (a pending plan the harness
+  [cannot read](docs/reference/workflow.md) counts as overlapping), touches schema or security
+  (unless your policy explicitly opts that in), comes from an issue opened by someone who isn't a
+  maintainer, or carries `no-auto-approve` or `test-ratchet`.
 - **It never merges a PR** unless the verifier passed it (checked against three separate records),
   CI is green on the head commit, the branch contains the latest default branch (or the integration
   branch, on a run that names one), the approval still

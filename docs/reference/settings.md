@@ -42,13 +42,14 @@ naming the grant.
 integration branch (#761). It merges the change's base branch (the default branch, or an integration
 branch) into the pull request's own branch (the verb takes no `--rebase`), never touches the base
 branch itself, and is refused for a change whose head is an integration branch.
-`Bash(changelog-merge.sh:*)` is used by a full-auto run's approval overlap check
-(`changelog-merge.sh --declared`, read-only) and by that fallback's changelog route (item 12): the
+`Bash(changelog-merge.sh:*)` is used by that fallback's changelog route (item 12): the
 script builds the merge-from-base commit, and the orchestrator pushes it with the existing
-`Bash(git push:*)` grant, never forced. `Bash(plan-overlap.sh:*)` is used by the implementer's
-worktree-parallel eligibility check and by a full-auto run's waves (#756; see
-[workflow.md](workflow.md), "Overlap check"). It is read-only and reads the same declaration by
-running `changelog-merge.sh` itself; without the grant the run builds sequentially.
+`Bash(git push:*)` grant, never forced. `Bash(plan-overlap.sh:*)` is used by the planner's overlap
+flag and auto-approval check (#784), the implementer's worktree-parallel eligibility check and a
+full-auto run's waves (#756; see [workflow.md](workflow.md), "Overlap check"). It is read-only and
+reads the "Append-only changelog" declaration by running `changelog-merge.sh` itself. Without the
+grant a run builds sequentially, and auto-approves no plan while another is pending; in a full-auto
+run that applies while a plan outside the scope is pending.
 `Bash(integration-base.sh:*)` (#761) covers the reader of the "Integration branches" section
 (item 16). It writes nothing in the working tree or on the forge; the one change it makes is the
 remote-tracking update of the ref it fetches. In a repository with the section, a run calls it to

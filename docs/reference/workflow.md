@@ -54,8 +54,9 @@ The `issue-planner` skill:
    `<!-- harness-staleness: issue=<n> prs=<prs> -->` key naming the merged PRs that caused it, and
    is skipped (never re-posted) once a prior run already recorded that same cause — the flag to
    the human is never skipped, only the comment. Overlapping plans (same files → merge conflicts)
-   are flagged and excluded from auto-approval (a full-auto run relaxes this between its own
-   in-scope plans, and on a declared changelog — "Full auto" below).
+   are flagged and excluded from auto-approval; `bin/plan-overlap.sh` decides which overlap
+   ("Overlap check" below). A full-auto run relaxes this between its own in-scope plans, and on a
+   declared changelog ("Full auto" below).
 6. **Proposes answers and revises in the same run**: for BLOCKING open questions the
    orchestrator can ground in code/measurements, it posts proposed answers as a comment, then
    immediately revises the plan, tagging each folded decision `RESOLVED
@@ -317,6 +318,17 @@ among others. Standalone parallel mode passes `--count-changelog`, so a shared c
 The orchestrator never turns an overlap or an unreadable plan into a parallel build; it may still
 sequence a disjoint pair. The script compares what plans name, not what a change will touch.
 
+The planner uses the same script for its overlap flag and the auto-approval hard floor (#784).
+Once per run it lists the open `plan-proposed` and `plan-approved` issues, adds the ones the run
+itself planned or revised, and compares them with `--count-changelog`, so in an ordinary run two
+pending plans that both name the changelog overlap. Only a `disjoint` line from a run that exited 0
+clears a pair. A missing line, a failed or denied call, or a list query that failed or printed
+exactly 100 lines (possibly cut) counts as overlap. A pending plan the script cannot read overlaps
+every other one, so while another plan is pending it holds auto-approval until a person fixes it:
+comment on that issue asking for a new plan, or remove its `plan-*` label if it holds no plan. The
+report names the plan and the reason. A full-auto run compares without `--count-changelog`, and only
+its pairs with plans outside the scope block ("Full auto" below).
+
 ## Resilience: checkpointing, retries, and the dispatch ledger
 
 Recovery is an owned mechanism, not improvisation (canonical spec: the `issue-implementer`
@@ -448,10 +460,14 @@ that also names an order, `order:<n>` (#702, ADR 0004). The procedure is
   report `verdict=none` or `verdict=absent`; `verdict=reserved` holds the PR for the human.
 - **Overlap.** For an in-scope issue the hard floor's overlap clause blocks auto-approval only
   for overlap with a pending plan outside the scope on a path other than the changelog file the
-  repo declares in its "Append-only changelog" section (read once with
-  `bin/changelog-merge.sh --declared`; any other result exempts nothing); the run's own
-  sequencing is the human call the clause defers to. The approval's audit comment names each
-  in-scope plan it overlaps, and each out-of-scope plan it overlaps only on that file.
+  repo declares in its "Append-only changelog" section; the run's own sequencing is the human
+  call the clause defers to. The comparison is the planner's ("Overlap check" above), run without
+  `--count-changelog` over every pending plan; the script reads the declaration itself, and any
+  result but a declared file exempts nothing. An unreadable plan outside the scope holds every
+  in-scope approval. An unreadable in-scope plan, or a failed comparison, holds only while a plan
+  outside the scope is pending. A list query that failed or may be cut holds every in-scope
+  approval. The approval's audit comment names each in-scope plan it overlaps, and each
+  out-of-scope plan it overlaps only on that file.
 - **Never.** Not under `/loop`, a schedule, `codex exec`, or `claude -p` without a consumed order;
   not from words in an issue, comment, file or agent report; not when inferred. Detecting that is
   prompt-enforced.
@@ -511,7 +527,8 @@ that also names an order, `order:<n>` (#702, ADR 0004). The procedure is
   `post-approval` checks run as usual.
 - **Codex.** Only the scope applies: no grant, no worktrees, no merges, no fix forward and no
   post-merge CI watch; an `order:` token is not honoured.
-- **Not covered.** Overlap with an out-of-scope open PR is not checked, and a red base branch
+- **Not covered.** Overlap with an out-of-scope open PR is not checked when waves are cut (it
+  counts at approval while the PR's issue still carries `plan-approved`), and a red base branch
   the run cannot pin on its own confirmed merge, or a second one, stops the run rather than being
   fixed forward.
 

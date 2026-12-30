@@ -52,7 +52,7 @@
 │   ├── governance-paths.sh        # merge floor's governance-path classifier + doctor's --check validator + tracker's --paths display read (#331)
 │   ├── merge-floor.sh             # read-only, fail-closed merge floor for one PR: every mechanical check of the issue-cycle merge pass, one verdict + evidence (#550)
 │   ├── full-auto-order.sh         # fail-closed full-auto order check (ADR 0004, #702): `check` is read-only; `consume` writes only the consumption comment and the close, after a full pass; `issue-cycle`'s full-auto order route calls `consume` only
-│   ├── plan-overlap.sh            # read-only comparison of two or more approved plans' Affected areas: disjoint or the shared entries per pair, failing closed (#756)
+│   ├── plan-overlap.sh            # read-only comparison of two or more pending or approved plans' Affected areas: disjoint or the shared entries per pair, failing closed (#756)
 │   ├── integration-base.sh        # the only reader of CLAUDE.md's "Integration branches" section: the declaration at the default branch's tip, each issue's base branch and whether a branch is ready, failing closed (#761)
 │   ├── integration-setup.sh       # on a person's request only: creates integration/<name> at the default tip when origin lacks it and opens the pull request declaring it, with create-only pushes (#761)
 │   ├── reserve-paths.sh           # read-only Autonomy reserve matcher: the diff's reserved paths for the verifier, and the doctor's --check validator + schema-path scan (#552)

@@ -382,13 +382,40 @@ find one:
   implementer's standing drift caveat covers small drift) or pull the approval and ask for a
   revision. At most one such comment per issue per run.
 
-**Flag overlapping plans.** Compare the "Affected areas" sections of the plans you just posted —
-against each other and against any other pending plans (`plan-proposed` / `plan-approved`
-issues). If two plans touch the same files, say so in the summary: the implementer cuts every
-branch from its run's base branch, so overlapping changes will conflict at PR time (across two
-bases, at the next sync), and the human may want to approve and merge them one at a time. Overlap also disqualifies a plan from
-auto-approval (step 6) — sequencing overlapping work is a human call (a full-auto grant narrows
-this; see 6b's overlap clause).
+**Flag overlapping plans.** `plan-overlap.sh`, not your own reading of the plans, decides whether
+two pending plans name the same files. Run this once per planner run, after step 5, when every plan
+comment of the run is posted; steps 6b and 7 use its output. List the pending plans:
+
+```bash
+forge.sh issue list --direct --state open --label plan-proposed --limit 100 --json number --jq '.[].number'
+forge.sh issue list --direct --state open --label plan-approved --limit 100 --json number --jq '.[].number'
+```
+
+The compared set is every number either query prints plus every issue this run posted or revised a
+plan for (by number: a label listing can trail a label edit by seconds). Name each number once —
+an issue often carries both labels, and the script refuses a repeated number. An issue with an open
+PR, on hold, escalated or left out for another base still counts. A query that fails, or prints
+exactly 100 lines (possibly cut), makes the comparison a failed one. If both queries worked and the
+set holds fewer than two issues, nothing overlaps: skip the call. With two or more, run, from the
+main checkout, with a 10-minute timeout:
+
+```bash
+plan-overlap.sh --count-changelog <n> <n>...
+```
+
+`--count-changelog` makes the declared changelog count like any other file. The form without it is
+for a full-auto grant only: under one, run that form instead (`references/full-auto.md`
+"Authority"). Stderr lines saying that the `plan-approved` label is not on an issue are expected for
+unapproved plans.
+
+Only a `pair <a> <b> disjoint` line from a run that exited 0 means two plans do not overlap. Each of
+these counts as overlap: an `overlap` pair, a missing line, a non-zero exit, a denied or timed-out
+call, and a failed comparison as above. You may treat a `disjoint` pair as overlapping, but never
+clear a pair by reading the plans. Overlap matters because the implementer cuts every branch from
+its run's base branch, so overlapping changes will conflict at PR time (across two bases, at the
+next sync), and the human may want to approve and merge them one at a time. Overlap also
+disqualifies a plan from auto-approval (step 6) — sequencing overlapping work is a human call (a
+full-auto grant narrows this; see 6b's overlap clause).
 
 ### 5. Propose answers and revise (orchestrator judgment step)
 
@@ -466,8 +493,10 @@ floor; it can only add conditions.
   quoted bullet settles is not covered either — the grant is void by the repo's own rule at that
   point — and ambiguity resolves the same way it does under 6b's policy conditions: the answer is
   no. This skill only ever reads the grant label; it never applies, restores, or re-applies it;
-- the plan is not stale (step 4) and does not overlap another pending plan's Affected areas (under
-  a full-auto grant, as `references/full-auto.md` "Authority" loosens it);
+- the plan is not stale (step 4), and every pair it forms with another pending plan is `disjoint`
+  in step 4's comparison. While another plan is pending, an unreadable plan holds the approval,
+  whether it is this plan or any other pending one; a failed or denied comparison holds every plan.
+  Under a full-auto grant, `references/full-auto.md` "Authority" loosens this clause;
 - the plan's "Data / schema impact" is "None" **unless** the policy explicitly opts schema work
   in;
 - the plan's "Risks & considerations" flags nothing security-sensitive (auth, permissions,
@@ -485,8 +514,8 @@ floor; it can only add conditions.
 post or revise a plan for. Fetch it fresh (`forge.sh issue view <n> --json number,title,url,labels,comments`)
 and read the plan from the comment whose `url` equals `plan_url`; skip it, with the reason in
 step 7, if that comment is gone or the fetched `labels` already carry `plan-approved`. Otherwise
-judge every hard-floor clause above against that plan now — staleness via step 4, overlap against
-every other pending plan (as the overlap clause reads under a grant), labels from this fetch, `trusted_author` from the item; an earlier-run
+judge every hard-floor clause above against that plan now — staleness via step 4, overlap by step
+4's comparison (as the overlap clause reads under a grant), labels from this fetch, `trusted_author` from the item; an earlier-run
 `RESOLVED (orchestrator-proposed):` decision counts exactly like a this-run one. Pass: approve and
 audit below, binding to `plan_url`, and say it is a carry-over. Fail: write nothing to the forge and
 report the failing clause in step 7; the next run re-evaluates it.
@@ -535,7 +564,10 @@ Report a short table of what you did: issue number, title, action (planned / rev
 auto-revised with proposed answers / auto-approved), the comment URL, and the open-question
 count split BLOCKING / ADVISORY. Note any issues you skipped and why, any stale or overlapping
 plans and what you did about them, and whether discovery reported `truncated: true` (more
-issues exist than the query limit returned — run again after this batch). Plans whose questions
+issues exist than the query limit returned — run again after this batch). From step 4's comparison,
+give each overlapping pair with its `shared:` lines, and each `unreadable:` line with its reason and
+the remedy: comment on that issue asking for a new plan, or remove its `plan-*` label if it holds no
+plan. Name a failed comparison, and for a denied call the missing grant, `Bash(plan-overlap.sh:*)`. Plans whose questions
 are all ADVISORY can be approved as-is (the defaults are accepted); say so explicitly so the
 human doesn't assume another round is needed. When `counts.labels_unproven` is `true`, also give
 each plan's ready-made line `approve <url>`, `<url>` being what step 2c's comment printed (#733).
