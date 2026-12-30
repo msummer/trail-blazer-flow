@@ -265,7 +265,10 @@ mapped to it, while a run without one leaves those issues out and reports them
    closed without merging, `cleanup-after-merge.sh`'s follow-up quarantine still reaches it (#334)
    — keyed on a trusted, PR-keyed orphan-notice marker rather than the label — see "Returning to
    a laptop" and `CHANGELOG.md` (the archived v2.7.6 migration notes, #334).
-7. **Watches CI** (`forge.sh change checks --branch <branch> --watch`). Red CI caused by the PR itself gets **one bounded
+7. **Watches CI** (`forge.sh change checks --branch <branch> --watch --commit <sha>`, the commit
+   just pushed). On GitLab a `head-not-shown` answer is no CI result: the watch runs once more, and
+   a second one records CI as unknown, with no fix attempt and no `ci-red-after-fix`. Red CI caused
+   by the PR itself gets **one bounded
    fix attempt** (implementer → mechanical checks → verifier → push; the PR isn't merged, so
    this is as safe as the kickback loop) — once that re-verification passes, its verdict is
    archived too, and the PR body's verifier status line and `Mutation probe:` line are refreshed

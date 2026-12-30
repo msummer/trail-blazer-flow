@@ -89,11 +89,16 @@
 #   change checks N --json F     the head pipeline and its jobs (below); `none` for no pipeline
 #   change checks N --text       the same as name, bucket and link lines; exit 0, 8 pending, 1 failed
 #                                or canceled, the lines on stderr when not 0
-#   change checks --branch B --watch
+#   change checks --branch B --watch [--commit SHA]
 #                                reads every 10 seconds until the pipeline row is not pending, then
 #                                prints the lines; exit 0 when every row is pass or skipping, else 1.
 #                                No pipeline is read again up to 6 times, 10 seconds apart, before
-#                                it counts as no checks (exit 1, a message on stderr)
+#                                it counts as no checks (exit 1, a message on stderr). With --commit,
+#                                a read is judged only when the merge request's sha is SHA; any other
+#                                read is followed by a 2-second wait, at most 30 of them over the
+#                                whole watch, then exit 1, stdout empty, `head-not-shown:` on stderr.
+#                                30 times 2 seconds is the choice `change update-branch` makes, not a
+#                                measurement. Without --commit the head shown is the one judged
 #   ci runs --workflow W --commit SHA --event push --limit N --json F [--jq J]
 #                                GET projects/:id/pipelines?sha=SHA&source=push&order_by=id&sort=desc
 #                                &per_page=100, paged. W is not used: GitLab has no named workflows.
@@ -337,7 +342,8 @@
 # its push shown, `change merge` did not merge (not open, moved, not mergeable, or a PUT that left it
 # unmerged or unreadable), `repo create` found no git repository or an `origin` already, got another
 # namespace, lost or could not read its POST, got another path or visibility back, or could not set
-# `origin`, or `change checks --text` or `--watch` saw a failed or canceled check;
+# `origin`, `change checks --text` or `--watch` saw a failed or canceled check, or `--watch --commit`
+# did not see that commit shown as the head;
 # 2 a usage error, an unsupported field, a verb not implemented, an approval text given to `issue
 # comment`, or a number `issue block` does not take; 6 a verb or merge method not supported on this
 # backend; 8 `change checks --text` with a check pending; 127 `auth check` without glab.
@@ -1389,17 +1395,28 @@ change_view() {
   emit "$doc" "$have_jq" "$jqf"
 }
 
-# watch_checks BRANCH: reads the change of BRANCH until its pipeline row is not pending. GitLab may
-# not have made the pipeline of a new merge request yet, so no pipeline is read again up to 6 times,
-# 10 seconds apart, before it counts as no checks. A read that shows a pipeline starts that count
-# again. A pending pipeline has no limit. 6 is a choice, not a measurement.
+# watch_checks BRANCH [SHA]: reads the change of BRANCH until its pipeline row is not pending.
+# GitLab may not have made the pipeline of a new merge request yet, so no pipeline is read again up
+# to 6 times, 10 seconds apart, before it counts as no checks. A read that shows a pipeline starts
+# that count again. A pending pipeline has no limit. 6 is a choice, not a measurement.
+# GitLab can also still show the old head just after a push, so with SHA no read is judged, the
+# first or a later one, unless its .sha is SHA. Each other read is followed by a 2-second wait, at
+# most 30 over the whole watch; the count never starts again. 30 times 2 seconds is the choice
+# `change update-branch` makes, not a measurement.
 watch_checks() {
-  local branch="$1" change number rows nones=0
+  local branch="$1" want="${2:-}" change number rows shown nones=0 hidden=0
   need_host
   change="$(branch_change "$branch")" || exit 1
   number="$(jq -r '.iid | floor' <<<"$change" | tr -d '\r')"
   while :; do
     change="$(read_change "$number")" || exit 1
+    if [ -n "$want" ] && ! jq -e --arg sha "$want" '.sha == $sha' <<<"$change" >/dev/null 2>&1; then
+      shown="$(jq -r "$CHANGE_DEFS"'.sha | printable' <<<"$change" | tr -d '\r')"
+      [ "$hidden" -lt 30 ] || fail "head-not-shown: merge request $number shows $shown as its head, not $want, after 30 more reads"
+      hidden=$((hidden + 1))
+      sleep 2 || fail "could not wait for the next read"
+      continue
+    fi
     rows="$(change_rows "$change" "$number")" || exit 1
     if [ "$rows" = "none" ]; then
       [ "$nones" -lt 6 ] || fail "no checks reported on the '$branch' branch"
@@ -1417,7 +1434,7 @@ watch_checks() {
 change_checks() {
   local number fields="" change rows rc out
   if [ "$1" = "--branch" ]; then
-    watch_checks "$2"
+    watch_checks "$2" "${5:-}"
     return 0
   fi
   number="$1"

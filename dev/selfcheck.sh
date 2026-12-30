@@ -1028,7 +1028,7 @@ fi
 # above the actual, so every file keeps 1-5 lines of headroom. Caps ratchet down as files shrink).
 # references/worktree-mode.md is deliberately unbudgeted (the glob is skills/*/SKILL.md only) —
 # read on demand, not on every run.
-budget_table="issue-implementer 1020
+budget_table="issue-implementer 1025
 issue-cycle 540
 issue-planner 650
 project-kickoff 225

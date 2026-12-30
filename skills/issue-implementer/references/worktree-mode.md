@@ -55,7 +55,9 @@ Three rules keep one sick worktree from stalling the swarm:
 - **Backoff waits go last.** Run the ladder's `sleep` for a dead worktree only after every other
   worktree's ready work in that round is drained — a 240s wait must never be why another
   worktree's PR is late.
-- **Defer the CI watch.** `forge.sh change checks --branch <branch> --watch` blocks for as long as CI takes; run inline it
+- **Defer the CI watch.** `forge.sh change checks --branch <branch> --watch --commit <sha>` blocks
+  for as long as CI takes (`<sha>` is the literal output of `git -C <worktree> rev-parse HEAD`,
+  taken after that worktree's push); run inline it
   would serialize the whole swarm behind one repo's slowest check. Open the PR, record the watch
   as pending, and drain the pending watches one at a time once no implementer dispatch is in
   flight (the round's batch has returned and its reports are handled) — each with its single bounded CI-fix attempt exactly per the issue-implementer skill's

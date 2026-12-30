@@ -8619,7 +8619,7 @@
       "filter": "forge-reject-part6-change",
       "edits": [
         {
-          "from": "[ \"$#\" -eq 5 ] || usage_err \"change checks --branch",
+          "from": "[ \"$#\" -eq 5 ] || [ \"$#\" -eq 7 ] || usage_err \"change checks --branch",
           "to": "[ \"$#\" -ge 5 ] || usage_err \"change checks --branch"
         }
       ],
@@ -24812,6 +24812,231 @@
       ],
       "expect_fail": [
         "intsetup-foreign"
+      ]
+    },
+    {
+      "name": "776-watch-commit-dropped",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-watch-commit",
+      "edits": [
+        {
+          "from": "watch_checks \"$2\" \"${5:-}\"",
+          "to": "watch_checks \"$2\""
+        }
+      ],
+      "expect_fail": [
+        "gl-watch-commit"
+      ]
+    },
+    {
+      "name": "776-watch-head-once",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-watch-commit",
+      "edits": [
+        {
+          "from": "      continue\n    fi\n    rows=",
+          "to": "      continue\n    else\n      want=\"\"\n    fi\n    rows="
+        }
+      ],
+      "expect_fail": [
+        "gl-watch-commit"
+      ]
+    },
+    {
+      "name": "776-watch-head-short",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-watch-commit",
+      "edits": [
+        {
+          "from": "[ \"$hidden\" -lt 30 ]",
+          "to": "[ \"$hidden\" -lt 29 ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-watch-commit"
+      ]
+    },
+    {
+      "name": "776-watch-head-long",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-watch-commit",
+      "edits": [
+        {
+          "from": "[ \"$hidden\" -lt 30 ]",
+          "to": "[ \"$hidden\" -lt 31 ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-watch-commit"
+      ]
+    },
+    {
+      "name": "776-watch-head-endless",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-watch-commit",
+      "edits": [
+        {
+          "from": "hidden=$((hidden + 1))",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "gl-watch-commit"
+      ]
+    },
+    {
+      "name": "776-watch-head-reset",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-watch-commit",
+      "edits": [
+        {
+          "from": "      continue\n    fi\n    rows=",
+          "to": "      continue\n    fi\n    hidden=0\n    rows="
+        }
+      ],
+      "expect_fail": [
+        "gl-watch-commit"
+      ]
+    },
+    {
+      "name": "776-watch-head-seconds",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-watch-commit",
+      "edits": [
+        {
+          "from": "sleep 2 || fail",
+          "to": "sleep 3 || fail"
+        }
+      ],
+      "expect_fail": [
+        "gl-watch-commit"
+      ]
+    },
+    {
+      "name": "776-watch-head-sleep-status",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-watch-commit",
+      "edits": [
+        {
+          "from": "sleep 2 || fail \"could not wait for the next read\"",
+          "to": "sleep 2"
+        }
+      ],
+      "expect_fail": [
+        "gl-watch-commit"
+      ]
+    },
+    {
+      "name": "776-watch-head-token",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-watch-commit",
+      "edits": [
+        {
+          "from": "fail \"head-not-shown: ",
+          "to": "fail \"head not shown: "
+        }
+      ],
+      "expect_fail": [
+        "gl-watch-commit"
+      ]
+    },
+    {
+      "name": "776-watch-head-raw",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-watch-commit",
+      "edits": [
+        {
+          "from": "'.sha | printable' <<<\"$change\"",
+          "to": "'.sha' <<<\"$change\""
+        }
+      ],
+      "expect_fail": [
+        "gl-watch-commit"
+      ]
+    },
+    {
+      "name": "776-watch-head-nones-count",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-watch-commit",
+      "edits": [
+        {
+          "from": "hidden=$((hidden + 1))",
+          "to": "hidden=$((hidden + 1)); nones=$((nones + 1))"
+        }
+      ],
+      "expect_fail": [
+        "gl-watch-commit"
+      ]
+    },
+    {
+      "name": "776-watch-head-nones-reset",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-watch-commit",
+      "edits": [
+        {
+          "from": "hidden=$((hidden + 1))",
+          "to": "hidden=$((hidden + 1)); nones=0"
+        }
+      ],
+      "expect_fail": [
+        "gl-watch-commit"
+      ]
+    },
+    {
+      "name": "776-gh-watch-commit-passed",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-change-checks-watch",
+      "edits": [
+        {
+          "from": "exec gh pr checks \"$4\" --watch",
+          "to": "exec gh pr checks \"$4\" --watch \"${@:6}\""
+        }
+      ],
+      "expect_fail": [
+        "forge-change-checks-watch"
+      ]
+    },
+    {
+      "name": "776-forge-watch-commit-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$6\" = \"--commit\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "776-forge-watch-commit-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "valid_commit \"$7\" ||",
+          "to": "true ||"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
       ]
     }
   ]

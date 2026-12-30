@@ -17690,14 +17690,20 @@ case_forge_change_checks_text() {
 
 # forge-change-checks-watch (#694) — `change checks --branch B --watch` is `pr checks B --watch`
 # with the CLI's stdout, stderr and status untouched: its no-checks answer stays in its own words
-# and on its own stream, and pending's status 8 is the caller's.
+# and on its own stream, and pending's status 8 is the caller's. `--commit <sha>` is accepted and
+# never reaches the CLI (#776).
 # mutant:694-gh-watch-dropped — --watch is not passed on.
 # mutant:694-gh-watch-merged-streams — the CLI's stderr is folded into stdout.
+# mutant:776-gh-watch-commit-passed — --commit is passed on to the CLI.
 case_forge_change_checks_watch() {
   local dir; dir="$(mk_fixture forge-change-checks-watch)"
   local stem="no checks reported on the 'claude/12-thing' branch"
+  local sha
   build_argv_gh "$dir"
   forge_call "$dir" '<pr><checks><claude/12-thing><--watch>' change checks --branch claude/12-thing --watch
+  for sha in "$forge_sha40" "$forge_sha64"; do
+    forge_call "$dir" '<pr><checks><claude/12-thing><--watch>' change checks --branch claude/12-thing --watch --commit "$sha"
+  done
   forge_fake_gh "$dir" 1 "" "$stem"$'\n'
   forge_run "$dir" "$dir" "set:github" change checks --branch claude/12-thing --watch
   expect_rc 1
@@ -18050,7 +18056,8 @@ case_forge_reject_part6_issue() {
 #   view by number: an empty --jq, another flag for --jq, --jq with no filter, an extra argument;
 #   checks: --text misspelt, a non-numeric number with --text, --jq on the --json form; --branch
 #     with no --watch, another flag for --watch, an all-digit, dash-led or malformed branch, an
-#     extra argument;
+#     extra argument; after --watch (#776), --commit with no value, another flag in its place, a sha
+#     of 39 or 41 digits or in upper case, an argument after the sha;
 #   create: no body file, --title not first or empty, --body in place of --body-file, a missing
 #     body file, --head misspelt, without a value or with a malformed branch, an extra argument;
 #   edit: no arguments, a number, another flag, a missing body file, an extra argument, --branch
@@ -18093,6 +18100,8 @@ case_forge_reject_part6_issue() {
 # mutant:694-forge-commit-nonhex — a pin need not be lower-case hexadecimal.
 # mutant:761-forge-base-flag-unchecked — the pair after --head need not be --base.
 # mutant:761-forge-base-value-unchecked — the branch after --head's pair is not checked.
+# mutant:776-forge-watch-commit-flag — the sixth argument of the --branch form need not be --commit.
+# mutant:776-forge-watch-commit-unchecked — any --commit value is accepted.
 case_forge_reject_part6_change() {
   local dir m p; dir="$(mk_fixture forge-reject-part6-change)"
   build_argv_gh "$dir"
@@ -18108,6 +18117,12 @@ case_forge_reject_part6_change() {
   forge_reject "$dir" change checks --branch -x --watch
   forge_reject "$dir" change checks --branch 'a b' --watch
   forge_reject "$dir" change checks --branch b --watch extra
+  forge_reject "$dir" change checks --branch b --watch --commit
+  forge_reject "$dir" change checks --branch b --watch --head "$forge_sha40"
+  for p in "${forge_sha40%?}" "${forge_sha40}0" ABCDEF0123456789ABCDEF0123456789ABCDEF01; do
+    forge_reject "$dir" change checks --branch b --watch --commit "$p"
+  done
+  forge_reject "$dir" change checks --branch b --watch --commit "$forge_sha40" extra
   forge_reject "$dir" change create --title t
   forge_reject "$dir" change create --bogus t --body-file body
   forge_reject "$dir" change create --title '' --body-file body
@@ -23615,16 +23630,16 @@ case_gl_checks_text() {
   gl_fails "unreadable" "fake-glab: HTTP 503"
 }
 
-# gl_watch_sleep DIR — DIR/sleep records its argument; call n replaces changes.json with
-# step-<n>.json when that exists, fails when sleep-fails does, and from the tenth call every read is
-# refused, so a loop that does not end by itself ends.
+# gl_watch_sleep DIR [LIMIT] — DIR/sleep records its argument; call n replaces changes.json with
+# step-<n>.json when that exists, fails when sleep-fails does, and from call LIMIT (10 when not
+# given) every read is refused, so a loop that does not end by itself ends.
 gl_watch_sleep() {
-  printf '#!%s\nd=%q\n' "$bash_bin" "$1" > "$1/sleep"
+  printf '#!%s\nd=%q\nlimit=%q\n' "$bash_bin" "$1" "${2:-10}" > "$1/sleep"
   cat >> "$1/sleep" <<'EOF'
 echo "$*" >> "$d/.sleep-calls"
 n="$(grep -c '' "$d/.sleep-calls")"
 [ ! -f "$d/step-$n.json" ] || cp "$d/step-$n.json" "$d/changes.json"
-if [ "$n" -ge 10 ]; then
+if [ "$n" -ge "$limit" ]; then
   for site in changes change jobs change-pipelines; do : > "$d/reject-$site"; done
 fi
 [ ! -f "$d/sleep-fails" ] || exit 1
@@ -23632,11 +23647,12 @@ exit 0
 EOF
   chmod +x "$1/sleep"
 }
-# gl_watch DIR NAME RC SLEEPS — `change checks --watch` exits RC after SLEEPS waits of 10 seconds.
+# gl_watch DIR NAME RC SLEEPS [COMMIT] — `change checks --watch`, with `--commit COMMIT` when given,
+# exits RC after waits whose arguments are SLEEPS, in order.
 gl_watch() {
   local got
   rm -f "${1:?}/.sleep-calls" "$1"/reject-*
-  gl "$1" change checks --branch claude/12-thing --watch
+  gl "$1" change checks --branch claude/12-thing --watch ${5:+--commit "$5"}
   [ "$planning_rc" -eq "$3" ] || { __ok=0; __why="${__why}$2: rc expected $3, got $planning_rc ($planning_err)\n"; }
   got="$(cat "$1/.sleep-calls" 2>/dev/null | tr '\n' ' ')"
   [ "$got" = "$4" ] || { __ok=0; __why="${__why}$2: sleep calls expected '$4', got '$got'\n"; }
@@ -23733,6 +23749,113 @@ case_gl_checks_watch() {
   gl_watch "$dir" "a failed wait" 1 '10 '
   gl_no_out 1 "a failed wait"
   expect_err "could not wait"
+}
+
+# gl-watch-commit — with --commit SHA, --watch judges nothing until the merge request's sha is SHA.
+# The old head is merge request 5 at gl_other with a failed pipeline 9 of that commit; the new one is
+# at gl_head with pipeline 10. Every read is compared, each other one is followed by a 2-second wait,
+# at most 30 over the whole watch, and then the verb exits 1 with head-not-shown and no table. Such
+# a read neither counts toward nor restarts the wait for a first pipeline. Without --commit the old
+# head is judged.
+# mutant:776-watch-commit-dropped — the commit is not passed to the watch.
+# mutant:776-watch-head-once — the commit is forgotten once shown.
+# mutant:776-watch-head-short — one wait fewer for the head.
+# mutant:776-watch-head-long — one wait more for the head.
+# mutant:776-watch-head-endless — the waits for the head are not counted.
+# mutant:776-watch-head-reset — a shown head starts the count again.
+# mutant:776-watch-head-seconds — the wait for the head is not 2 seconds.
+# mutant:776-watch-head-sleep-status — a failed wait for the head is carried on past.
+# mutant:776-watch-head-token — the message lacks head-not-shown.
+# mutant:776-watch-head-raw — a control character of the shown head is printed as it is.
+# mutant:776-watch-head-nones-count — a hidden head counts toward the wait for a first pipeline.
+# mutant:776-watch-head-nones-reset — a hidden head restarts the wait for a first pipeline.
+case_gl_watch_commit() {
+  local dir old running failed_ done_ bare odd table old_table twos thirty; dir="$(mk_fixture gl-watch-commit)"
+  gl_change_fixture "$dir"
+  gl_watch_sleep "$dir" 40
+  gl_array "$(gl_job 1 build failed)" > "$dir/jobs-9.json"
+  gl_array "$(gl_job 3 build success)" > "$dir/jobs-10.json"
+  gl_one "$dir" "{\"sha\":\"$gl_other\",\"head_pipeline\":$(gl_pipeline 9 failed "$gl_other")}"
+  old="$(cat "$dir/changes.json")"
+  gl_one "$dir" "{\"head_pipeline\":$(gl_pipeline 10 running)}"
+  running="$(cat "$dir/changes.json")"
+  gl_one "$dir" "{\"head_pipeline\":$(gl_pipeline 10 failed)}"
+  failed_="$(cat "$dir/changes.json")"
+  gl_one "$dir" "{\"head_pipeline\":$(gl_pipeline 10 success)}"
+  done_="$(cat "$dir/changes.json")"
+  gl_one "$dir"
+  bare="$(cat "$dir/changes.json")"
+  gl_one "$dir" '{"sha":"ab\u001bcd"}'
+  odd="$(cat "$dir/changes.json")"
+  table=$'pipeline\tpass\thttps://gitlab.com/o/r/-/pipelines/10\nbuild\tpass\thttps://gitlab.com/o/r/-/jobs/3'
+  old_table=$'pipeline\tfail\thttps://gitlab.com/o/r/-/pipelines/9\nbuild\tfail\thttps://gitlab.com/o/r/-/jobs/1'
+  twos='2 2 2 2 2 2 2 2 2 2 '
+  thirty="$twos$twos$twos"
+
+  printf '%s\n' "$old" > "$dir/changes.json"
+  printf '%s\n' "$done_" > "$dir/step-2.json"
+  gl_watch "$dir" "the old head failed, then the new one" 0 '2 2 ' "$gl_head"
+  gl_out "$table"
+
+  printf '%s\n' "$old" > "$dir/changes.json"
+  printf '%s\n' "$bare" > "$dir/step-2.json"
+  printf '%s\n' "$done_" > "$dir/step-3.json"
+  gl_watch "$dir" "the new head with no pipeline at first" 0 '2 2 10 ' "$gl_head"
+  gl_out "$table"
+  rm -f "${dir:?}"/step-*.json
+
+  printf '%s\n' "$old" > "$dir/changes.json"
+  printf '%s\n' "$failed_" > "$dir/step-1.json"
+  gl_watch "$dir" "the new head failed" 1 '2 ' "$gl_head"
+  gl_out $'pipeline\tfail\thttps://gitlab.com/o/r/-/pipelines/10\nbuild\tpass\thttps://gitlab.com/o/r/-/jobs/3'
+
+  printf '%s\n' "$running" > "$dir/changes.json"
+  printf '%s\n' "$old" > "$dir/step-1.json"
+  printf '%s\n' "$done_" > "$dir/step-2.json"
+  gl_watch "$dir" "the old head shown again" 0 '10 2 ' "$gl_head"
+  gl_out "$table"
+  rm -f "${dir:?}"/step-*.json
+
+  printf '%s\n' "$old" > "$dir/changes.json"
+  printf '%s\n' "$done_" > "$dir/step-30.json"
+  gl_watch "$dir" "the new head on the last read" 0 "$thirty" "$gl_head"
+  gl_out "$table"
+  rm -f "${dir:?}"/step-*.json
+
+  printf '%s\n' "$old" > "$dir/changes.json"
+  gl_watch "$dir" "the new head never shown" 1 "$thirty" "$gl_head"
+  gl_no_out 1 "never shown"
+  grep -qxF -- "forge-gitlab.sh: head-not-shown: merge request 5 shows $gl_other as its head, not $gl_head, after 30 more reads" <<<"$planning_err" \
+    || { __ok=0; __why="${__why}never shown: stderr: $planning_err\n"; }
+
+  printf '%s\n' "$old" > "$dir/changes.json"
+  printf '%s\n' "$running" > "$dir/step-20.json"
+  printf '%s\n' "$old" > "$dir/step-21.json"
+  gl_watch "$dir" "hidden, shown, hidden again" 1 "$twos${twos}10 $twos" "$gl_head"
+  gl_no_out 1 "hidden again"
+  expect_err "head-not-shown"
+  rm -f "${dir:?}"/step-*.json
+
+  printf '%s\n' "$bare" > "$dir/changes.json"
+  printf '%s\n' "$old" > "$dir/step-3.json"
+  printf '%s\n' "$bare" > "$dir/step-10.json"
+  gl_watch "$dir" "a hidden head amid no pipeline" 1 '10 10 10 2 2 2 2 2 2 2 10 10 10 ' "$gl_head"
+  expect_err "no checks reported on the 'claude/12-thing' branch"
+  rm -f "${dir:?}"/step-*.json
+
+  printf '%s\n' "$odd" > "$dir/changes.json"
+  gl_watch "$dir" "a shown head with a control character" 1 "$thirty" "$gl_head"
+  expect_err "shows ab?cd as its head"
+
+  printf '%s\n' "$old" > "$dir/changes.json"
+  : > "$dir/sleep-fails"
+  gl_watch "$dir" "a failed wait for the head" 1 '2 ' "$gl_head"
+  gl_no_out 1 "a failed wait for the head"
+  expect_err "could not wait"
+  rm -f "${dir:?}/sleep-fails"
+
+  gl_watch "$dir" "no --commit" 1 ''
+  gl_out "$old_table"
 }
 
 # gl-ci-runs — the push pipelines of one commit: each status, the limit, --jq, and the same filters
@@ -24370,7 +24493,8 @@ case_gl_contract_checks() {
   gl_contract_change_fixture "$dir"
   gl_contract "$dir" change checks 5 --json name,state,bucket
   gl_same "--json"
-  for row in "change checks 5 --text" "change checks --branch claude/12-thing --watch"; do
+  for row in "change checks 5 --text" "change checks --branch claude/12-thing --watch" \
+    "change checks --branch claude/12-thing --watch --commit $gl_head"; do
     # shellcheck disable=SC2086
     gl_contract "$dir" $row
     gl_side="$(cut -f1,2 <<<"$gl_side")"
@@ -33452,6 +33576,7 @@ cases=(
   "gl-checks-failed-pipeline|case_gl_checks_failed_pipeline|#721: a failed pipeline with passing jobs is not green"
   "gl-checks-text|case_gl_checks_text|#721: change checks --text: lines, streams and exit statuses"
   "gl-checks-watch|case_gl_checks_watch|#721: change checks --watch polls to the pipeline's end"
+  "gl-watch-commit|case_gl_watch_commit|#776: change checks --watch --commit judges only the head asked for"
   "gl-ci-runs|case_gl_ci_runs|#721: ci runs: push pipelines of one commit"
   "gl-ci-run-log|case_gl_ci_run_log|#721: ci run-log: the failed jobs' traces, all or nothing"
   "gl-status|case_gl_status|#721: harness-status lists GitLab merge requests with their CI word"

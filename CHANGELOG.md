@@ -21,6 +21,8 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #776: on GitLab the CI watch waits for the commit just pushed to show as the merge request's head,
+  so a CI-fix push is no longer judged by the old pipeline. No consumer step.
 - #781: the contract's item 12 now says that a release which retitles the declared changelog heading
   should leave a fresh, empty one in the same commit. No new grant or setting.
 

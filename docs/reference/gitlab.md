@@ -216,3 +216,7 @@ rule of its own name.
   with no CI therefore waits that long on every merge request. A pipeline that takes longer to appear
   is still reported as no checks. How long GitLab takes has not been measured, so the length is a
   choice.
+- **The CI watch can give up on a push that does not show.** Just after a push GitLab can still show
+  the old head, so a watch that is given the pushed commit (`--commit`, as the implementer's is)
+  waits for it to show: up to 30 more reads, 2 seconds apart. When it still does not show, the watch
+  fails with `head-not-shown`. That says nothing about CI: watch again, or look at the merge request.
