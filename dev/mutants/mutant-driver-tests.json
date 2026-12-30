@@ -36,6 +36,7 @@
         "fail-swapped-member",
         "footer-format",
         "jobs-line",
+        "launch-slow-first",
         "multi-edit-sequential",
         "pass-exact",
         "pool-refill",
@@ -85,7 +86,9 @@
         }
       ],
       "expect_fail": [
-        "declared-order"
+        "declared-order",
+        "launch-slow-first",
+        "launch-pooled"
       ]
     },
     {
@@ -1061,7 +1064,7 @@
       "filter": "shard-",
       "edits": [
         {
-          "from": "    if [ -z \"$sh_found\" ] ||",
+          "from": "    if [ -z \"$sh_u\" ] ||",
           "to": "    if true ||"
         }
       ],
@@ -1078,7 +1081,7 @@
       "filter": "shard-",
       "edits": [
         {
-          "from": " || [ \"${sh_gcount[$sh_found]}\" -ge \"$shard_group_cap\" ]; then",
+          "from": " || [ \"${sh_ucount[$sh_u]}\" -ge \"${sh_gcap[$sh_g]}\" ]; then",
           "to": "; then"
         }
       ],
@@ -1095,8 +1098,8 @@
       "filter": "shard-",
       "edits": [
         {
-          "from": "if [ \"${sh_load[$sh_k]}\" -lt \"${sh_load[$sh_best]}\" ]; then",
-          "to": "if [ \"$sh_k\" -eq $(( (sh_g % shard_n) + 1 )) ]; then"
+          "from": "if [ -z \"$sh_best\" ] || [ \"$sh_after\" -lt \"$sh_bestload\" ]; then",
+          "to": "if [ \"$sh_k\" -eq $(( (sh_u % shard_n) + 1 )) ]; then"
         }
       ],
       "expect_fail": [
@@ -1125,12 +1128,8 @@
       "filter": "shard-",
       "edits": [
         {
-          "from": "for sh_pos in \"${!sel[@]}\"; do\n    sh_ridx=\"${sel[$sh_pos]}\"",
-          "to": "for sh_pos in \"${!rec_name[@]}\"; do\n    sh_ridx=\"$sh_pos\""
-        },
-        {
-          "from": "  for sh_pos in \"${!sel[@]}\"; do\n    if [ \"${sh_gshard[${sh_rgroup[$sh_pos]}]}\" = \"$shard_i\" ]; then\n      shard_sel+=(\"${sel[$sh_pos]}\")",
-          "to": "  for sh_pos in \"${!rec_name[@]}\"; do\n    if [ \"${sh_gshard[${sh_rgroup[$sh_pos]}]}\" = \"$shard_i\" ]; then\n      shard_sel+=(\"$sh_pos\")"
+          "from": "  sh_set=(\"${sel[@]}\")",
+          "to": "  sh_set=(\"${!rec_name[@]}\")"
         }
       ],
       "expect_fail": [
@@ -1174,8 +1173,8 @@
       "filter": "shard-",
       "edits": [
         {
-          "from": "printf -v \"$sh_var\" '%s' \"$sh_found\"",
-          "to": "[ -n \"${!sh_var:-}\" ] || printf -v \"$sh_var\" '%s' \"$sh_found\""
+          "from": "      sh_gunit[$sh_g]=\"$sh_u\"",
+          "to": "      [ -n \"${sh_gunit[$sh_g]:-}\" ] || sh_gunit[$sh_g]=\"$sh_u\""
         }
       ],
       "expect_fail": [
@@ -1211,6 +1210,255 @@
       ],
       "expect_fail": [
         "shard-interleaved"
+      ]
+    },
+    {
+      "name": "drv-cost-ignored",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "cost-",
+      "edits": [
+        {
+          "from": "        sh_c=\"${cost_val[$cost_at]}\"\n",
+          "to": "        :\n"
+        }
+      ],
+      "expect_fail": [
+        "cost-place",
+        "cost-line",
+        "cost-whole"
+      ]
+    },
+    {
+      "name": "drv-cost-listedfirst",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "cost-",
+      "edits": [
+        {
+          "from": "      [ \"${sh_ugroup[$sh_u]}\" != \"$sh_g\" ] || sh_order+=(\"$sh_u\")",
+          "to": "      :"
+        },
+        {
+          "from": "    [ -n \"${sh_glisted[${sh_ugroup[$sh_u]}]}\" ] || sh_order+=(\"$sh_u\")",
+          "to": "    sh_order+=(\"$sh_u\")"
+        }
+      ],
+      "expect_fail": [
+        "cost-line",
+        "cost-place",
+        "cost-whole"
+      ]
+    },
+    {
+      "name": "drv-cost-surcharge",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "cost-",
+      "edits": [
+        {
+          "from": "        *) sh_after=$(( sh_after + ${sh_gcost[$sh_g]} )) ;;",
+          "to": "        *) ;;"
+        }
+      ],
+      "expect_fail": [
+        "cost-baseline",
+        "cost-line"
+      ]
+    },
+    {
+      "name": "drv-cost-cap",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "cost-",
+      "edits": [
+        {
+          "from": "    [ \"$sh_cap\" -ge \"$shard_unit_floor\" ] || sh_cap=\"$shard_unit_floor\"",
+          "to": "    sh_cap=\"$shard_unit_floor\""
+        }
+      ],
+      "expect_fail": [
+        "cost-whole"
+      ]
+    },
+    {
+      "name": "drv-cost-default",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "cost-",
+      "edits": [
+        {
+          "from": "        cost_default=\"$c_secs\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "cost-line"
+      ]
+    },
+    {
+      "name": "drv-cost-number",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "cost-",
+      "edits": [
+        {
+          "from": "if [[ ! \"$c_secs\" =~ $re_secs ]]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "cost-malformed"
+      ]
+    },
+    {
+      "name": "drv-cost-shape",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "cost-",
+      "edits": [
+        {
+          "from": "elif [[ ! \"$c_suite\" =~ $re_suite ]] || [ -n \"$c_rest\" ]; then",
+          "to": "elif false; then"
+        }
+      ],
+      "expect_fail": [
+        "cost-malformed"
+      ]
+    },
+    {
+      "name": "drv-cost-dup",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "cost-",
+      "edits": [
+        {
+          "from": "      if [ -n \"$cost_at\" ]; then\n        add_err",
+          "to": "      if false; then\n        add_err"
+        }
+      ],
+      "expect_fail": [
+        "cost-malformed"
+      ]
+    },
+    {
+      "name": "drv-cost-dupdefault",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "cost-",
+      "edits": [
+        {
+          "from": "elif [ \"$cost_default_seen\" -eq 1 ]; then",
+          "to": "elif false; then"
+        }
+      ],
+      "expect_fail": [
+        "cost-malformed"
+      ]
+    },
+    {
+      "name": "drv-cost-defaultfield",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "cost-",
+      "edits": [
+        {
+          "from": "      if [ -n \"$c_filt\" ]; then",
+          "to": "      if false; then"
+        }
+      ],
+      "expect_fail": [
+        "cost-malformed"
+      ]
+    },
+    {
+      "name": "drv-cost-crlf",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "cost-",
+      "edits": [
+        {
+          "from": "    cost_line=\"${cost_line%$'\\r'}\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "cost-malformed"
+      ]
+    },
+    {
+      "name": "drv-launch-order",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "launch-",
+      "edits": [
+        {
+          "from": "    [ \"${base_suite[$bk]}\" = \"${cost_suite[$c]}\" ] && [ \"${base_filter[$bk]}\" = \"${cost_filter[$c]}\" ] || continue",
+          "to": "    continue"
+        }
+      ],
+      "expect_fail": [
+        "launch-slow-first"
+      ]
+    },
+    {
+      "name": "drv-launch-scan",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "launch-",
+      "edits": [
+        {
+          "from": "\"${job_state[${launch_order[$next_scan]}]}\" != \"pending\"",
+          "to": "\"${job_state[$next_scan]}\" != \"pending\""
+        }
+      ],
+      "expect_fail": [
+        "launch-pooled"
+      ]
+    },
+    {
+      "name": "drv-time-zero",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "time-",
+      "edits": [
+        {
+          "from": "\"$(( SECONDS - started ))\"",
+          "to": "\"0\""
+        }
+      ],
+      "expect_fail": [
+        "time-lines"
+      ]
+    },
+    {
+      "name": "drv-time-mutants",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "time-",
+      "edits": [
+        {
+          "from": "tm_g=\"${job_dep[$idx]:-$idx}\"",
+          "to": "tm_g=\"$idx\""
+        }
+      ],
+      "expect_fail": [
+        "time-lines"
+      ]
+    },
+    {
+      "name": "drv-time-dead",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "time-",
+      "edits": [
+        {
+          "from": "  if [ -f \"$resdir/$idx.secs\" ]; then",
+          "to": "  if true; then"
+        }
+      ],
+      "expect_fail": [
+        "time-lines"
       ]
     }
   ]

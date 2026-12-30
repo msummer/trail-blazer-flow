@@ -76,7 +76,7 @@
 │   ├── mutant-driver.sh          # checked-in mutant driver: applies dev/mutants/*.json's recorded edits to a scratch copy and re-runs each record's suite (#359)
 │   ├── mutant-driver-tests.sh    # the driver's own negative-test harness, over synthetic targets/suites (not run by the gate)
 │   ├── live/                     # checks against a real host, never run in CI: gitlab-read.sh, the opt-in suite for the GitLab verbs and probes (#720, #723), and gitlab-end-to-end.md, the run sheet for the two end-to-end runs (#726)
-│   └── mutants/                  # machine-readable mutant registries the driver reads — {name,target,suite,filter,edits,expect_fail} per record, plus suite-deps.txt, the change-based selection dependency map (#464)
+│   └── mutants/                  # machine-readable mutant registries the driver reads — {name,target,suite,filter,edits,expect_fail} per record, plus suite-deps.txt, the change-based selection dependency map (#464), and group-costs.txt, the slow groups' costs that balance the shards (#768)
 ├── docs/
 │   ├── reference/                # the detailed spec: workflow, CLAUDE.md contract, settings, safety model
 │   └── adr/                      # architecture decision records: direction the spec doesn't cover yet

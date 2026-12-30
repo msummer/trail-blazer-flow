@@ -309,12 +309,18 @@ hand before pushing any change to a registry `target`, a registry `suite`, or th
 `selfcheck-macos-driver` job (#471), weekly and on manual dispatch only; never on a pull
 request. Sharding (#526): `--shard <i>/<n>` (or `MUTANT_DRIVER_SHARD=<i>/<n>`; the flag wins)
 partitions whatever set the run would otherwise run — after the name filter, any skip-self (below)
-and any change-based selection — by cutting each `(suite, filter)` group into units of at most 2
-records and giving each unit to the shard with the fewest records so far, so every record runs in
-exactly one shard; units of one group in one shard share a baseline, and a group whose units land in
-different shards runs its baseline once in each (#753). A malformed spec exits 2 before any suite
-runs. Change-based selection (#464): a
-post-merge ubuntu run passes
+and any change-based selection — by estimated cost: each `(suite, filter)` group is cut into units
+whose cap is a quarter of one shard's fair share, or 2 records if that is more, the units of the
+groups `dev/mutants/group-costs.txt` lists are placed first, and each unit goes to the shard whose
+estimated load is lowest after taking it, so every record runs in exactly one shard; units of one
+group in one shard share a baseline, and a group whose units land in different shards runs its
+baseline once in each (#753). A second shard line gives the shard's baseline count and estimated
+cost. A malformed spec exits 2 before any suite runs. Group costs (#768): `dev/mutants/group-costs.txt` lists the slow
+groups' seconds per suite run and a default for the rest; a listed group's jobs also launch first.
+It changes only placement and launch order, never which records run or their verdicts, and a
+malformed or duplicate line exits 2 before any suite runs. Every run that executes a job prints one
+`time <runs> <seconds> <suite> [<filter>]` line per group, which is what the file is refreshed from.
+Change-based selection (#464): a post-merge ubuntu run passes
 `MUTANT_DRIVER_SINCE=<the pushed range's base>` (a `--changed-from <file>` flag, reading
 repo-relative changed paths from a file, is also accepted and wins over the env var), and the
 driver then runs only the records whose `target`, `suite`, or registry file a changed path names,
@@ -350,7 +356,9 @@ fixture tree is never touched, that a same-named decoy earlier on `PATH` is neve
 `dev/selfcheck-tests.sh`'s own), the rolling pool's refill and baseline gating, change-based
 selection (`--changed-from`, `MUTANT_DRIVER_SINCE`, `dev/mutants/suite-deps.txt` validation and
 matching, and each full-run fallback), sharding (the partition's union and balance, the cap on a
-unit and the baselines a split group costs, spec validation, its composition with selection, and its no-op default), the verdict (an exact match
+unit and the baselines a split group costs, spec validation, its composition with selection, and its
+no-op default), group costs (placement by cost, the baseline surcharge, the second shard line and
+cost-file validation), the launch order of listed groups, the `time` lines, the verdict (an exact match
 and a non-empty strict subset of `expect_fail` pass, the latter with its `recorded` line; a
 survivor and a failing case outside `expect_fail` fail), `MUTANT_DRIVER_SKIP_SELF` (which records
 the skip drops and its count line, the exit 0 when nothing is left, its composition with the

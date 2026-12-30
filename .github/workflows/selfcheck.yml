@@ -103,8 +103,8 @@ jobs:
   selfcheck-driver:
     # The mutant driver, kept out of the selfcheck parts (#526) and sharded eight ways: each shard
     # is a parallel job running a deterministic slice of the records (dev/mutant-driver.sh --shard,
-    # which cuts each (suite, filter) group into units of at most 2 records, so one slow group can
-    # be spread over shards). Declared against selfcheck in dev/selfcheck.sh 4.9's
+    # which balances the shards by the costs in dev/mutants/group-costs.txt and can spread one slow
+    # group over shards). Declared against selfcheck in dev/selfcheck.sh 4.9's
     # split_jobs, so together with the three part jobs it must still run every dev/*.sh exactly once.
     # Post-merge, nightly and manual dispatch only — never a pull request, and not in selfcheck's
     # `needs:`, so the required `selfcheck` check is unaffected.
