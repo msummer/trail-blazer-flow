@@ -25038,6 +25038,97 @@
       "expect_fail": [
         "forge-reject-part6-change"
       ]
+    },
+    {
+      "name": "784-proposed-state-all",
+      "target": "skills/issue-planner/SKILL.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-pending",
+      "edits": [
+        {
+          "from": "--state open --label plan-proposed",
+          "to": "--state all --label plan-proposed"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-pending"
+      ]
+    },
+    {
+      "name": "784-approved-state-all",
+      "target": "skills/issue-planner/SKILL.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-pending",
+      "edits": [
+        {
+          "from": "--state open --label plan-approved",
+          "to": "--state all --label plan-approved"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-pending"
+      ]
+    },
+    {
+      "name": "784-pending-one-label",
+      "target": "skills/issue-planner/SKILL.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-pending",
+      "edits": [
+        {
+          "from": "--label plan-approved --limit 100",
+          "to": "--label plan-proposed --limit 100"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-pending"
+      ]
+    },
+    {
+      "name": "784-proposed-limit",
+      "target": "skills/issue-planner/SKILL.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-pending",
+      "edits": [
+        {
+          "from": "--label plan-proposed --limit 100",
+          "to": "--label plan-proposed --limit 30"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-pending-cut"
+      ]
+    },
+    {
+      "name": "784-approved-limit",
+      "target": "skills/issue-planner/SKILL.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-contract-pending",
+      "edits": [
+        {
+          "from": "--label plan-approved --limit 100",
+          "to": "--label plan-approved --limit 30"
+        }
+      ],
+      "expect_fail": [
+        "gl-contract-pending-cut"
+      ]
+    },
+    {
+      "name": "784-approved-only",
+      "target": "bin/plan-overlap.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "plan-overlap",
+      "edits": [
+        {
+          "from": "if $p == null then \"none\"",
+          "to": "if $p == null or .plan_selection[0].approval.reason == \"approval-label-absent\" then \"none\""
+        }
+      ],
+      "expect_fail": [
+        "plan-overlap-real",
+        "gl-plan-overlap"
+      ]
     }
   ]
 }

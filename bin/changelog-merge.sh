@@ -12,9 +12,8 @@
 #                                            — a well-formed section (exit 0)
 #       changelog=malformed / reason=<token> — a malformed section (exit 1)
 #     Not inside a git repository, an unreadable HEAD, or any argument after --declared: a stderr
-#     message only, exit 2. Full auto runs it before an approval's overlap check, and
-#     bin/plan-overlap.sh runs it (without --count-changelog) to leave the declared file out of the
-#     build overlap test.
+#     message only, exit 2. bin/plan-overlap.sh runs it (without --count-changelog) to leave the
+#     declared file out of its comparisons.
 #
 #   changelog-merge.sh <base-tip> <head-oid> <head-branch>
 #     <base-tip> is the tip of the run's base branch (the default branch, or an integration branch)

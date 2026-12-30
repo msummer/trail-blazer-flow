@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 #
-# plan-overlap.sh — do approved plans name the same files? (#756) The mechanical half of the
-# eligibility check for worktree-parallel mode and full auto's waves: it compares the "Affected
-# areas" sections of two or more issues' plan comments, pair by pair. Read-only, fail-closed: what
-# it cannot read with certainty counts as overlapping everything. The orchestrator still makes the
-# batching call, and may sequence a pair this script calls disjoint.
+# plan-overlap.sh — do pending or approved plans name the same files? (#756) It compares the
+# "Affected areas" sections of two or more issues' plan comments, pair by pair, for the planner's
+# auto-approval floor (#784), for worktree-parallel mode and for full auto. Read-only,
+# fail-closed: what it cannot read with certainty counts as overlapping everything. The
+# orchestrator may still treat a pair this script calls disjoint as overlapping.
 #
 # USAGE: plan-overlap.sh [--count-changelog] <issue> <issue> [<issue>...]
 #   <issue>            two or more distinct issue numbers, [1-9][0-9]*.
-#   --count-changelog  exempt no file: the declared changelog counts like any other (standalone
-#                      worktree-parallel mode). Without it, full auto's wave rule applies.
+#   --count-changelog  exempt no file: the declared changelog counts like any other. The planner
+#                      without a full-auto grant and standalone worktree-parallel mode pass it.
+#                      Without it, the declared file is left out (see COMPARISON): full auto's
+#                      approval check and its waves.
 #
 # EXIT CODES: 0 = the comparison ran (either verdict); 1 = it could not run (no usable forge
 # backend, jq or awk missing, awk failing, a pair's entries not listed) with a reason on stderr and

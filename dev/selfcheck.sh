@@ -1030,7 +1030,7 @@ fi
 # read on demand, not on every run.
 budget_table="issue-implementer 1025
 issue-cycle 540
-issue-planner 650
+issue-planner 685
 project-kickoff 225
 test-ratchet 205
 harness-setup 215

@@ -100,10 +100,10 @@ change (`integration-branch.md` states what a base is; this is how full auto pic
 
 A stop here is the one under `integration-branch.md`'s "Choosing the base": journalled as
 `reason=preflight`, with the lock released. On an integration base, check the base out before the
-first `changelog-merge.sh --declared` and before `plan-overlap.sh`, because both read the
-"Append-only changelog" declaration from `HEAD`. Waves, the overlap test, the changelog route, the
-post-merge CI watch and fix forward all use the base; what `integration-branch.md` lists as not
-running there does not run. The order script is the same on any base.
+first `plan-overlap.sh`, which reads the "Append-only changelog" declaration from `HEAD`. Waves,
+the overlap test, the changelog route, the post-merge CI watch and fix forward all use the base;
+what `integration-branch.md` lists as not running there does not run. The order script is the same
+on any base.
 
 ## Authority
 
@@ -124,13 +124,23 @@ policy: a declared "Plan auto-approval policy" or "Merge autonomy policy" still 
   Overlap with another in-scope plan does not block:
   this run's own sequencing is the human call the clause defers to — overlapping issues never
   share a wave, and rule (c) below holds an issue behind an in-scope open PR it overlaps.
-  Before step 6b's first evaluation in this run (carry-over candidates included), run
-  `changelog-merge.sh --declared` once from the main checkout. On `changelog=declared`, the one
-  repo-relative path on its `file=` line is left out of the comparison against out-of-scope
-  plans (any other spelling of it, a glob or a directory, still counts, as in rule (b)); any
-  other result (`changelog=absent`, `changelog=malformed`, exit 2, a crash) exempts nothing. The
-  approval's audit comment names each out-of-scope pending plan the approved plan overlaps only
-  on that file. Outside a full-auto grant the clause is unchanged in every mode.
+  The comparison is `issue-planner` step 4's, run without `--count-changelog`, over every pending
+  plan in and out of the scope. The script reads the changelog declaration itself and leaves out
+  the declared file in its declared spelling only (any other spelling of it, a glob or a
+  directory, still counts, as in rule (b)); any `changelog=` value other than `declared` exempts
+  nothing. For an in-scope plan only its pairs with out-of-scope issues decide, and each must be
+  `disjoint`. When both lists were read and no out-of-scope plan is pending, the clause blocks
+  nothing.
+  - An unreadable out-of-scope plan holds every in-scope approval.
+  - An unreadable in-scope plan holds its own approval, and only while an out-of-scope plan is
+    pending.
+  - A failed comparison (a non-zero exit, a denied or timed-out call) holds every in-scope
+    approval, and only while an out-of-scope plan is pending.
+  - A list query that failed, or printed exactly 100 lines, holds every in-scope approval.
+
+  The approval's audit comment names each out-of-scope pending plan that shares an `exempt:` line
+  with the approved plan, and each in-scope plan with an `overlap` pair with it. Outside a
+  full-auto grant the clause is unchanged in every mode.
 - **Merge.** Step 3's activation (1) holds for harness PRs of in-scope issues only, under the
   implied-policy rules: never Dependabot, never `--allow-no-ci`. Activation (2), the lifted
   merge denies (both of them), is unchanged: guard (c) is loud, and the grant never touches
@@ -345,7 +355,7 @@ says (on the order route that includes the order's url, issuer and creation date
 invocation's scope as typed beside the scope as ordered); each wave, listed from the run journal's
 wave records (its issues, parallel or sequential, and which issues were left out of it or had
 waited, with why); `plan-overlap.sh`'s `changelog=` line, and the `shared:` and `unreadable:`
-lines behind each sequenced issue; each update-branch pair, a
+lines behind each sequenced issue and each plan the overlap clause held; each update-branch pair, a
 changelog-route pair marked as such; and the issues not dispatched, with why. `stage-skipped` lines from `reconcile-ledger.sh` for out-of-scope issues are reported as
 "outside the full-auto scope", not escalated; the same lines for in-scope issues escalate as
 usual.
@@ -370,11 +380,11 @@ post-merge CI watch), the normal Codex kickback budget, and one report line sayi
 - Detecting an unattended run is prompt-enforced; nothing mechanical tells a `/loop` iteration
   apart. The order route's script proves the order, not that the current run is a headless
   `claude -p` run rather than a `/loop` iteration; that stays this skill's determination.
-- The overlap loosening means in-scope plans all auto-approve, but where every plan names a
-  shared file other than a declared changelog every wave holds one issue; without an "Append-only
-  changelog" section, a shared changelog is such a file. The changelog route settles only a
-  single contiguous insertion at the top or bottom of the declared section; anything else holds
-  the PR for the human.
+- The overlap loosening means overlap between in-scope plans blocks no approval, but where every
+  plan names a shared file other than a declared changelog every wave holds one issue; without an
+  "Append-only changelog" section, a shared changelog is such a file. The changelog route settles
+  only a single contiguous insertion at the top or bottom of the declared section; anything else
+  holds the PR for the human.
 - A later-wave issue's plan was written before the earlier merges (the implementer's drift
   caveat applies).
 - Nothing mechanical makes a run write the wave record, and the record says that a wave was cut,
@@ -383,7 +393,9 @@ post-merge CI watch), the normal Codex kickback budget, and one report line sayi
   nothing mechanical holds a later stage to what it printed.
 - A held issue with a `plan-proposed` or `plan-approved` label is outside a `milestone:` scope, so
   its plan can block auto-approval of an in-scope plan that overlaps it.
-- Overlap with an out-of-scope open PR, a held issue's included, is not checked.
+- An unreadable out-of-scope plan holds every in-scope approval.
+- Overlap with an out-of-scope open PR, a held issue's included, is not checked when waves are
+  cut. It counts at approval while the PR's issue still carries `plan-approved`.
 - Approval identity is the session's own account; only the audit comment and the journal tell a
   full-auto approval from a manual one. On the order route the run's account is still the
   owner's, and the order's issuer is a separate bot account.

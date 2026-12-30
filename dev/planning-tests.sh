@@ -27,8 +27,9 @@
 # bin/harness-status.sh (the owner of the role cache directory), bin/harness-stop.sh,
 # bin/merge-floor.sh, bin/cleanup-after-merge.sh, bin/tracker-sync.sh and
 # bin/check-decision-record.sh end to end on it; the gl-contract-scope cases run the full-auto
-# milestone scope query of skills/issue-cycle/references/full-auto.md on both backends) — not
-# this repo's own gate (that's dev/selfcheck.sh +
+# milestone scope query of skills/issue-cycle/references/full-auto.md on both backends, and the
+# gl-contract-pending cases the two pending-plan list commands of skills/issue-planner/SKILL.md) —
+# not this repo's own gate (that's dev/selfcheck.sh +
 # dev/selfcheck-tests.sh) and not the consumer doctor's harness (dev/doctor-tests.sh). Builds
 # throwaway fixture directories under mktemp, with a stub `gh` on PATH, and runs the REAL script(s)
 # under test against each (since #217, six cases run the stub `gh` directly rather than either
@@ -20659,7 +20660,8 @@ case_fao_self_authored_plain_user() {
 # the change write verbs, and gl-contract-repo's own stub for repo create and repo list), so they pin
 # the documented contract, not a live gh.
 # The gl-contract-scope cases run the milestone scope query they read from
-# skills/issue-cycle/references/full-auto.md.
+# skills/issue-cycle/references/full-auto.md, and the gl-contract-pending cases the two
+# pending-plan list commands they read from skills/issue-planner/SKILL.md.
 #
 # build_fake_glab DIR — an executable DIR/glab that accepts only
 # `api <path> --method GET [--paginate]` and the one write shape,
@@ -22796,6 +22798,90 @@ case_gl_contract_scope_cut() {
     if [ "$n" -le 90 ]; then expected="$expected$n held"$'\n'; else expected="$expected$n in"$'\n'; fi
   done
   [ "$gl_side" = "${expected%$'\n'}" ] || { __ok=0; __why="${__why}scope: $gl_side\n"; }
+}
+
+# gl_pending_queries — reads the planner skill's two pending-plan list commands, so the documented
+# commands are what run, into $gl_pending_proposed and $gl_pending_approved. Exactly two lines of the
+# skill may start with "forge.sh issue list --direct ", the plan-proposed one first, and neither may
+# hold a dollar sign or a backtick.
+gl_pending_proposed=""
+gl_pending_approved=""
+gl_pending_queries() {
+  local doc="$root/skills/issue-planner/SKILL.md" lines count
+  lines="$(sed -n 's/^\(forge\.sh issue list --direct .*\)$/\1/p' "$doc")"
+  count="$(grep -c . <<<"$lines")"
+  case "$count:$lines" in
+    *'$'*|*'`'*) ;;
+    2:*)
+      gl_pending_proposed="${lines%%$'\n'*}"
+      gl_pending_approved="${lines#*$'\n'}"
+      return 0 ;;
+  esac
+  __ok=0; __why="${__why}the planner skill holds no two plain pending-plan queries: $lines\n"
+  return 1
+}
+
+# gl_pending_run DIR LINE — LINE, split by the shell's own quoting, through gl_contract.
+gl_pending_run() {
+  local dir="$1" line="$2"
+  eval "set -- $line"
+  shift
+  gl_contract "$dir" "$@"
+}
+
+# gl-contract-pending — the planner skill's two list commands print, on both backends, the open
+# issues carrying plan-proposed and the open issues carrying plan-approved, whatever else they
+# carry. The GitLab document also holds an issue with no plan label and a closed issue with both
+# plan labels. The GitHub stub filters nothing, so its document is written already filtered before
+# each command.
+# mutant:784-proposed-state-all — the plan-proposed command asks for closed issues too.
+# mutant:784-approved-state-all — the plan-approved command asks for closed issues too.
+# mutant:784-pending-one-label — both commands ask for the same label.
+case_gl_contract_pending() {
+  local dir; dir="$(mk_fixture gl-contract-pending)"
+  build_fake_glab "$dir"
+  build_contract_gh "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_issue 31 '["plan-proposed"]' "$(gl_alice)")" \
+    "$(gl_issue 32 '["plan-proposed","plan-approved"]' "$(gl_alice)")" \
+    "$(gl_issue 33 '["plan-approved","pr-open"]' "$(gl_alice)")" \
+    "$(gl_issue 34 '["plan-approved","no-plan"]' "$(gl_alice)")" \
+    "$(gl_issue 35 '["enhancement"]' "$(gl_alice)")" \
+    "$(gl_issue 36 '["plan-proposed","plan-approved"]' "$(gl_alice)" closed)" > "$dir/issues.json"
+  gl_pending_queries || return
+  printf '[{"number":31},{"number":32}]\n' > "$dir/issue-list.json"
+  gl_pending_run "$dir" "$gl_pending_proposed"
+  gl_same "plan-proposed"
+  [ "$gl_side" = '31
+32' ] || { __ok=0; __why="${__why}plan-proposed: $gl_side\n"; }
+  printf '[{"number":32},{"number":33},{"number":34}]\n' > "$dir/issue-list.json"
+  gl_pending_run "$dir" "$gl_pending_approved"
+  gl_same "plan-approved"
+  [ "$gl_side" = '32
+33
+34' ] || { __ok=0; __why="${__why}plan-approved: $gl_side\n"; }
+}
+
+# gl-contract-pending-cut — of 101 open issues carrying both plan labels, each of the planner's list
+# commands prints 100 lines, the count the skill reads as possibly cut. GitLab's backend applies the
+# limit. The GitHub stub ignores --limit, so its document holds the first 100 only.
+# mutant:784-proposed-limit — a smaller limit cuts the plan-proposed answer short.
+# mutant:784-approved-limit — a smaller limit cuts the plan-approved answer short.
+case_gl_contract_pending_cut() {
+  local dir n line expected=""; dir="$(mk_fixture gl-contract-pending-cut)"
+  build_fake_glab "$dir"
+  build_contract_gh "$dir"
+  gl_team "$dir"
+  gl_issue 1 '["plan-proposed","plan-approved"]' "$(gl_alice)" \
+    | jq -c '. as $i | [ range(1; 102) as $n | $i + {iid: $n} ]' > "$dir/issues.json"
+  jq -c '.[0:100] | map({number: .iid})' "$dir/issues.json" > "$dir/issue-list.json"
+  gl_pending_queries || return
+  for ((n = 1; n <= 100; n++)); do expected="$expected$n"$'\n'; done
+  for line in "$gl_pending_proposed" "$gl_pending_approved"; do
+    gl_pending_run "$dir" "$line"
+    gl_same "$line"
+    [ "$gl_side" = "${expected%$'\n'}" ] || { __ok=0; __why="${__why}$line: $gl_side\n"; }
+  done
 }
 
 # gl-contract-view — the same for `issue view`.
@@ -31449,7 +31535,10 @@ po_declaring_repo() {
   printf '%s' "$repo"
 }
 
-# plan-overlap-real — the script with its real siblings on the GitHub backend.
+# plan-overlap-real — the script with its real siblings on the GitHub backend. The issues carry
+# plan-proposed and not plan-approved, so each plan is read although none is approved.
+# mutant:784-approved-only — a plan of an issue without plan-approved reads as no plan; this case
+#   and gl-plan-overlap fail.
 case_po_real() {
   local dir repo n path; dir="$(mk_fixture plan-overlap-real)"
   build_stub_gh "$dir"
@@ -31458,7 +31547,7 @@ case_po_real() {
     path=bin/x.sh
     [ "$n" -ne 3 ] || path=bin/z.sh
     jq -n --argjson n "$n" --arg url "$(po_url "$n")" --arg body "$(po_text "$(po_item "$path" CHANGELOG.md)")" \
-      '{number:$n, title:"t", url:"https://example.invalid/\($n)", labels:[],
+      '{number:$n, title:"t", url:"https://example.invalid/\($n)", labels:[{name:"plan-proposed"}],
         comments:[{body:$body, createdAt:"2026-01-01T00:00:00Z", author:{login:"owner"}, authorAssociation:"OWNER", url:$url}]}' \
       > "$dir/issue-$n.json"
   done
@@ -31477,12 +31566,13 @@ case_po_real() {
   expect_sleep_calls "$dir" 0
 }
 
-# gl-plan-overlap — on GitLab the plan comments are read by their #note_ urls.
+# gl-plan-overlap — on GitLab the plan comments are read by their #note_ urls. Issue 2 carries
+# plan-proposed and not plan-approved, and its plan is read all the same.
 case_gl_plan_overlap() {
   local dir n repo plan; dir="$(mk_fixture gl-plan-overlap)"
   gl_change_fixture "$dir"
   repo="$(po_declaring_repo "$dir" https://gitlab.com/o/r.git)"
-  gl_array "$(gl_issue 1 '["plan-approved"]' "$(gl_alice)")" "$(gl_issue 2 '["plan-approved"]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_array "$(gl_issue 1 '["plan-approved"]' "$(gl_alice)")" "$(gl_issue 2 '["plan-proposed"]' "$(gl_alice)")" > "$dir/issues.json"
   for n in 1 2; do
     plan="$(po_text "$(po_item bin/x.sh CHANGELOG.md "bin/only-$n.sh")" | jq -R -s -c '.')"
     plan="${plan#\"}"
@@ -33543,6 +33633,8 @@ cases=(
   "gl-contract-scope-held|case_gl_contract_scope_held|#740: the full-auto scope query marks held issues, and reads labels when called"
   "gl-contract-scope-all-held|case_gl_contract_scope_all_held|#740: the full-auto scope query on a milestone of held issues only"
   "gl-contract-scope-cut|case_gl_contract_scope_cut|#740: the full-auto scope query's limit counts held and in lines together"
+  "gl-contract-pending|case_gl_contract_pending|#784: the planner's two pending-plan list commands, on both backends"
+  "gl-contract-pending-cut|case_gl_contract_pending_cut|#784: each pending-plan list command prints at most 100 lines"
   "gl-contract-view|case_gl_contract_view|#720: issue view: the same keys and values on both backends"
   "gl-contract-authors|case_gl_contract_authors|#720: issue authors: the same lines on both backends"
   "gl-contract-events|case_gl_contract_events|#720: issue label-events: the same lines on both backends"
