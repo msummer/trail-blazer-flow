@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 #
-# cleanup-after-merge.sh [--fix]
+# cleanup-after-merge.sh [--fix] [--base integration/<name>]   (in either order)
+#   --base is the run's base branch (#761): the sync step and the messages use it in place of the
+#   default branch. A missing value, or one that is not an integration branch name, exits 2 before
+#   anything runs. Label hygiene does not depend on it: a PR counts as merged whatever it merged
+#   into.
 # Run after the human merges PR(s) opened by the issue-implementer skill. The planner /
 # implementer / cycle skills also run it as part of their pre-flight, so manual runs are
 # optional in the steady state.
 #
-# Every forge/git pre-flight lookup this script makes (the default branch via `forge.sh repo
-# info`, the current branch via `git branch --show-current`, the PR list via `forge.sh change
+# Every forge/git pre-flight lookup this script makes (without --base, the default branch via
+# `forge.sh repo info`, the current branch via `git branch --show-current`, the PR list via `forge.sh change
 # list`, issues labelled pr-open via `forge.sh issue list --direct` (open, and, since #370, a
 # second closed-issue query), the multi-PR comment-marker lookup via `forge.sh issue view --json
 # comments`, follow-up candidates via `forge.sh issue list --without-label`, and each matched
@@ -21,12 +25,13 @@
 # before any output; an unusable one exits 2) the script never aborts before printing output, and
 # always reaches the "== follow-ups from rejected PRs ==" section and the closing reminder, even
 # when one or more writes failed; a run with at least one failed write prints one extra summary
-# WARN line just before the reminder. Exit status stays 0 regardless, apart from that exit 2.
+# WARN line just before the reminder. Exit status stays 0 regardless, apart from that exit 2
+# and the one for a bad --base value.
 #
-#   1. Best-effort fast-forward of the default branch (only if currently checked out, and only
-#      when the default-branch and current-branch lookups above both succeeded): a diverged
-#      local branch, a missing upstream, or a network blip is reported (WARN) and the script
-#      continues — it never aborts the run.
+#   1. Best-effort fast-forward of the base branch, the default branch or --base's (only if
+#      currently checked out, and only when the lookups it needs succeeded): a diverged local
+#      branch, a missing upstream, or a network blip is reported (WARN) and the script continues —
+#      it never aborts the run.
 #   2. Deletes local claude/<n>-<slug> branches whose PRs are MERGED. A merged branch still
 #      held by a worktree can't be deleted (-D refuses); that's reported (SKIP) and skipped,
 #      never fatal — same for any other delete failure (WARN, with git's stderr).
@@ -144,7 +149,36 @@
 set -euo pipefail
 export LC_ALL=C
 FIX=false
-[[ "${1:-}" == "--fix" ]] && FIX=true
+BASE=""
+# bin/integration-base.sh's branch grammar.
+INTEGRATION_RE='^integration/[A-Za-z0-9][A-Za-z0-9._-]*$'
+
+# valid_integration_branch NAME
+valid_integration_branch() {
+  [ "${#1}" -le 100 ] || return 1
+  [[ "$1" =~ $INTEGRATION_RE ]] || return 1
+  case "$1" in
+    *..*|*.|*.lock) return 1 ;;
+  esac
+  return 0
+}
+
+# --fix and --base <branch>, in any order. A missing or bad --base value ends the run before any
+# forge or git call; any other argument is ignored.
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --fix) FIX=true ;;
+    --base)
+      if [ "$#" -lt 2 ] || ! valid_integration_branch "$2"; then
+        echo "cleanup-after-merge.sh: --base needs a branch name of the form integration/<name>; nothing was synced, pruned or repaired" >&2
+        exit 2
+      fi
+      BASE="$2"
+      shift
+      ;;
+  esac
+  shift
+done
 
 AUDIT_MARKER='<!-- harness-audit -->'
 
@@ -209,11 +243,16 @@ change_ref() {
   printf '%s' "${ref:-$1}"
 }
 
-default_branch_known=true
-default_branch="$("$FORGE" repo info --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null | tr -d '\r' || true)"
-if [[ -z "$default_branch" ]]; then
-  default_branch_known=false
-  default_branch=main  # message text only — the sync step below is skipped regardless
+# base_branch is the branch the sync step pulls and the messages name: --base, or else the default
+# branch, which only then is looked up.
+base_known=true
+base_branch="$BASE"
+if [[ -z "$base_branch" ]]; then
+  base_branch="$("$FORGE" repo info --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null | tr -d '\r' || true)"
+fi
+if [[ -z "$base_branch" ]]; then
+  base_known=false
+  base_branch=main  # message text only — the sync step below is skipped regardless
 fi
 
 current_known=true
@@ -224,17 +263,17 @@ else
   current_known=false
 fi
 
-echo "== sync ${default_branch} =="
-if ! $default_branch_known; then
-  echo "WARN    could not determine the default branch (gh repo view failed — rate limit, auth, or network?) — skipping sync; the branch name '${default_branch}' above (and in messages below) is a guess and may be wrong."
+echo "== sync ${base_branch} =="
+if ! $base_known; then
+  echo "WARN    could not determine the default branch (gh repo view failed — rate limit, auth, or network?) — skipping sync; the branch name '${base_branch}' above (and in messages below) is a guess and may be wrong."
 elif ! $current_known; then
   echo "WARN    could not determine the current branch (git branch --show-current failed) — skipping sync; branch and label hygiene below are unaffected."
-elif [[ "$current" == "$default_branch" ]]; then
+elif [[ "$current" == "$base_branch" ]]; then
   if ! git pull --ff-only; then
-    echo "WARN    could not fast-forward ${default_branch} (diverged, no upstream, or network) — continuing; branch and label hygiene below are unaffected, but this checkout is NOT synced."
+    echo "WARN    could not fast-forward ${base_branch} (diverged, no upstream, or network) — continuing; branch and label hygiene below are unaffected, but this checkout is NOT synced."
   fi
 else
-  echo "On '${current}', not '${default_branch}' — skipping pull (switch manually first)."
+  echo "On '${current}', not '${base_branch}' — skipping pull (switch manually first)."
 fi
 
 echo
@@ -250,7 +289,7 @@ else
     state=$("$FORGE" change view --branch "$b" --json state --jq .state 2>/dev/null | tr -d '\r' || echo "NO_PR")
     if [[ "$state" == "MERGED" ]]; then
       if [[ "$b" == "$current" ]]; then
-        echo "SKIP    $b — currently checked out; switch to ${default_branch} and re-run"
+        echo "SKIP    $b — currently checked out; switch to ${base_branch} and re-run"
       # -D because squash/rebase merges leave the branch tip unreachable from main
       elif err=$(git branch -D "$b" 2>&1 >/dev/null); then
         echo "deleted $b (PR merged)"
@@ -655,4 +694,4 @@ if [[ "$write_failures" -gt 0 ]]; then
 fi
 
 echo
-echo "Reminder: the verification suite should be re-run on merged ${default_branch} — two green PRs can still compose badly. The implementer/cycle skills do this automatically in pre-flight (baseline refresh) when ${default_branch} has moved past .claude/BASELINE.md."
+echo "Reminder: the verification suite should be re-run on merged ${base_branch} — two green PRs can still compose badly. The implementer/cycle skills do this automatically in pre-flight (baseline refresh) when ${base_branch} has moved past .claude/BASELINE.md."

@@ -160,6 +160,12 @@ it:
 cleanup-after-merge.sh --fix
 ```
 
+When `CLAUDE.md` has an "Integration branches" section, or the invocation asks for an integration
+base, first read `../issue-cycle/references/integration-branch.md` (relative to this SKILL.md's
+directory): it chooses the run's **base branch** and says which issues to leave out. On an
+integration base the command above takes `--base <base>`, and the base takes the default branch's
+place in this step.
+
 This fast-forwards the default branch (when checked out), prunes local `claude/*` branches
 whose PRs merged, repairs stale `pr-open` labels on open issues (each fix is audited with an
 issue comment), and sweeps the whole backlog of closed issues still carrying the label
@@ -342,9 +348,11 @@ e. **No label change is needed** — the issue is already `plan-proposed` and st
 **Handle stale plans, don't just report them.** For each *other* pending plan (`plan-proposed` /
 `plan-approved` issues you did not just touch), check whether PRs merged since that plan was
 posted changed files in its "Affected areas" (compare the plan comment's timestamp against
-`forge.sh change list --state merged --json mergedAt,files,number,title --limit 30`, or spot-check the
-obvious recent merges). A plan written against code that has since changed may cite stale line
-numbers or vanished functions. When you find one:
+`forge.sh change list --state merged --json mergedAt,files,number,title,baseRefName --limit 30`, or
+spot-check the obvious recent merges). In a repo with an "Integration branches" section, a merged PR
+counts only when its `baseRefName` is the plan's own base (`integration-branch.md`). A plan written
+against code that has since changed may cite stale line numbers or vanished functions. When you
+find one:
 
 - **`plan-proposed` and stale** → post a normal comment **carrying no marker at all,
   deliberately** naming the merged PRs and the affected files, e.g. *"Staleness note: PRs #12 and
@@ -377,8 +385,8 @@ numbers or vanished functions. When you find one:
 **Flag overlapping plans.** Compare the "Affected areas" sections of the plans you just posted —
 against each other and against any other pending plans (`plan-proposed` / `plan-approved`
 issues). If two plans touch the same files, say so in the summary: the implementer cuts every
-branch from the default branch, so overlapping changes will conflict at PR time, and the human
-may want to approve and merge them one at a time. Overlap also disqualifies a plan from
+branch from its run's base branch, so overlapping changes will conflict at PR time (across two
+bases, at the next sync), and the human may want to approve and merge them one at a time. Overlap also disqualifies a plan from
 auto-approval (step 6) — sequencing overlapping work is a human call (a full-auto grant narrows
 this; see 6b's overlap clause).
 

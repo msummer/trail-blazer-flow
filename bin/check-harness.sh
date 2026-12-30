@@ -42,8 +42,9 @@
 # `not reserved:` line in the section leaves them out on purpose), and, only in autonomous mode,
 # each settings file's `permissions.defaultMode` value (a validated bare word only — never an
 # allow/deny entry from any of the three files), the verification baseline
-# (.claude/BASELINE.md, machine-local — an abbreviated recorded commit SHA of 7+ hex characters
-# is accepted as a prefix), the scratch roots bin/harness-scratch.sh has recorded for this checkout
+# (.claude/BASELINE.md, machine-local — compared with the tip on origin of the branch its
+# `- branch:` line names, else of the default branch; an abbreviated recorded commit SHA of 7+ hex
+# characters is accepted as a prefix), the scratch roots bin/harness-scratch.sh has recorded for this checkout
 # (#742, on both providers — run by a FIXED path via its read-only `status` mode: their number and
 # total size, a WARN above SCRATCH_WARN_GB or when a size cannot be read), whether the template's
 # branch-scoped deny entries actually cover this repo's default branch, whether any of the three settings files disables all hooks (silently
@@ -2057,16 +2058,20 @@ fi  # end of Claude Code-only checks
 
 # --- verification baseline ------------------------------------------------------
 # BASELINE.md records THIS machine's last known-green run of the verification commands
-# on the default branch (commit SHA + per-command results). It is machine-local
-# state: gitignored, written by harness-setup, refreshed by the implementer/cycle skills.
-# harness-setup and the implementer/cycle refresh both still write the full 40-char SHA; the
-# doctor merely tolerates an abbreviated recorded value of at least 7 hex characters, treating it
-# as a prefix of the remote tip.
+# on one branch (commit SHA, branch and per-command results): the default branch, or an integration
+# branch a run was based on (#761). It is machine-local state: gitignored, written by
+# harness-setup, refreshed by the implementer/cycle skills. harness-setup and the
+# implementer/cycle refresh both still write the full 40-char SHA; the doctor merely tolerates an
+# abbreviated recorded value of at least 7 hex characters, treating it as a prefix of the tip of
+# the recorded branch on origin, or of the default branch when no '- branch:' line is there.
 baseline="$claude_dir/BASELINE.md"
 if [ -f "$baseline" ]; then
   recorded="$(sed -nE 's/^- commit:[[:space:]]*([0-9a-f]+).*/\1/p' "$baseline" | head -1)"
+  recorded_branch="$(sed -nE 's/^- branch:[[:space:]]*([^[:space:]]+).*/\1/p' "$baseline" | head -1)"
+  compare_branch="${recorded_branch:-$default_branch}"
+  # The full ref name: a tag or a local branch may be called origin/<name>.
   current=""
-  [ -n "$default_branch" ] && current="$(git rev-parse "origin/$default_branch" 2>/dev/null || true)"
+  [ -n "$compare_branch" ] && current="$(git rev-parse --verify --quiet "refs/remotes/origin/$compare_branch^{commit}" 2>/dev/null || true)"
   # A case statement isn't usable directly in an elif condition, so compute both booleans first.
   baseline_short=false; baseline_matches=false
   if [ -n "$recorded" ] && [ -n "$current" ]; then
@@ -2081,7 +2086,7 @@ if [ -f "$baseline" ]; then
   elif $baseline_short; then
     wrn "BASELINE.md's '- commit:' value ('$recorded') is under 7 hex characters and cannot reliably identify a commit — re-run the harness-setup skill to re-record it with the full SHA"
   elif [ -n "$current" ] && ! $baseline_matches; then
-    wrn "verification baseline is behind origin/$default_branch (recorded ${recorded:0:12}, remote at ${current:0:12}) — the next implementer/cycle run refreshes it"
+    wrn "verification baseline is behind origin/$compare_branch (recorded ${recorded:0:12}, remote at ${current:0:12}) — the next implementer/cycle run refreshes it"
   else
     ok "verification baseline recorded (BASELINE.md at ${recorded:0:12})"
   fi

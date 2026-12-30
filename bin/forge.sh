@@ -44,7 +44,7 @@
 #   forge.sh change checks <number> --json <fields>
 #   forge.sh change checks <number> --text
 #   forge.sh change checks --branch <branch> --watch
-#   forge.sh change create --title <text> --body-file <path> [--head <branch>]
+#   forge.sh change create --title <text> --body-file <path> [--head <branch>] [--base <branch>]
 #   forge.sh change edit [--branch <branch>] --body-file <path>
 #   forge.sh change update-branch <number>
 #   forge.sh change merge <number> --squash|--merge|--rebase --match-head-commit <sha>
@@ -70,9 +70,15 @@
 # `change merge` also reads the Claude Code settings files and refuses (exit 5, the backend not
 # run) while one of them denies merging, or when it cannot tell — see refuse_denied_merge below.
 #
+# `change update-branch` and `change merge` also refuse (exit 5, no write) a change whose head is an
+# `integration/*` branch. Only a repository with an origin/integration/* ref is asked about the head,
+# through the backend's `change view`; a head that cannot be read exits 1 with no write — see
+# refuse_integration_head below.
+#
 # Exit codes: 0 success; 2 usage error; 3 no usable backend (a bad HARNESS_FORGE value, a malformed
 # `## Forge` section, an unknown or absent origin host, or a backend file that is not installed);
-# 5 `change merge` refused by the settings check; any other status is the backend's own
+# 5 `change merge` refused by the settings check, or `change merge` or `change update-branch` refused
+# for an integration-branch head; any other status is the backend's own
 # (`auth check` adds 127: the forge CLI is not installed; the GitLab backend exits 6 for a verb
 # that is not supported on it).
 #
@@ -680,14 +686,19 @@ case "$group" in
         fi
         ;;
       create)
-        [ "$#" -eq 6 ] || [ "$#" -eq 8 ] || usage_err "change create --title <text> --body-file <path> [--head <branch>]"
+        [ "$#" -eq 6 ] || [ "$#" -eq 8 ] || [ "$#" -eq 10 ] || usage_err "change create --title <text> --body-file <path> [--head <branch>] [--base <branch>]"
         [ "$3" = "--title" ] || usage_err "change create: expected --title first"
         [ -n "$4" ] || usage_err "change create: the title is empty"
         [ "$5" = "--body-file" ] || usage_err "change create: expected --body-file after the title"
         valid_body_file "$6" || usage_err "change create: --body-file '$6' is not a readable file"
-        if [ "$#" -eq 8 ]; then
-          [ "$7" = "--head" ] || usage_err "change create: '$7' is not --head"
+        # The first pair is --head, or --base when it is the only one; --base comes last.
+        if [ "$#" -ge 8 ]; then
+          [ "$7" = "--head" ] || { [ "$#" -eq 8 ] && [ "$7" = "--base" ]; } || usage_err "change create: '$7' is not --head, or --base as the only pair left"
           valid_branch "$8" || usage_err "change create: '$8' is not an acceptable branch name"
+        fi
+        if [ "$#" -eq 10 ]; then
+          [ "$9" = "--base" ] || usage_err "change create: '$9' is not --base"
+          valid_branch "${10}" || usage_err "change create: '${10}' is not an acceptable branch name"
         fi
         ;;
       edit)
@@ -956,7 +967,35 @@ if [ "$group" = "backend" ]; then
   exit 0
 fi
 
+# --- the integration-head check (#761) ------------------------------------------------------
+
+# refuse_integration_head VERB NUMBER — exit 5, with nothing written, when the head branch of change
+# NUMBER is an integration branch: bringing it up to date writes to that branch, and merging it takes
+# unfinished work to another branch, so both are a person's. The head is read only where the clone
+# has an origin/integration/* ref, or git could not say: with none, and outside a git repository, no
+# forge call is added. A head that cannot be read exits 1.
+refuse_integration_head() {
+  local verb="$1" number="$2" refs head
+  git rev-parse --git-dir >/dev/null 2>&1 || return 0
+  if refs="$(git for-each-ref --count=1 refs/remotes/origin/integration/ 2>/dev/null)"; then
+    [ -n "$refs" ] || return 0
+  fi
+  head="$("$backend_file" change view "$number" --json headRefName --jq .headRefName)" || head=""
+  head="${head%$'\r'}"
+  if [ -z "$head" ]; then
+    echo "forge.sh: change $verb: could not read the head branch of change $number, so nothing was written" >&2
+    exit 1
+  fi
+  case "$head" in
+    integration/*)
+      echo "forge.sh: change $verb refused: the head of change $number is an integration branch, which only a person updates or merges; nothing was written" >&2
+      exit 5
+      ;;
+  esac
+}
+
 case "$group ${2:-}" in
+  "change update-branch"|"change merge") refuse_integration_head "$2" "$3" ;;
   "issue ref")
     printf '#%s\n' "$3"
     exit 0

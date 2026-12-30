@@ -66,18 +66,21 @@ generic subagents need:
    same plan still qualifies (#174, extended #213) — all of these mechanical checks are run by
    `bin/merge-floor.sh`, a read-only, fail-closed script whose header is the contract, and each of
    these reads (the PR read, the archive read, the discovery run, `gh pr checks`, the
-   default-branch lookup, and the up-to-date rail's `git fetch origin`, which answers by exiting
-   0 with its output unread, so any non-zero exit is the transient failure), like the skill's
+   default-branch lookup, and the up-to-date rail's two fetches of `origin`, which answer by
+   exiting 0 with their output unread, so any non-zero exit is the transient failure), like the skill's
    merge-landed read, gets one bounded retry on transient failure before the PR is held, never on
    a determinate answer — pending or failing checks, no checks, a base mismatch, and any
    non-`MERGED` state all count as an answer, never retried; the script's other reads
-   (`harness-stop.sh`, `git rev-parse`, `git merge-base`, `governance-paths.sh` and the two
-   lessons reads) are not retried by the script (`harness-stop.sh` retries its own query once)
+   (`harness-stop.sh`, `git rev-parse`, `git for-each-ref`, `git merge-base`,
+   `governance-paths.sh`, `integration-base.sh` and the two lessons reads) are not retried by the
+   script (`harness-stop.sh` retries its own query once, and `integration-base.sh` its issue read)
    (#245, #277, #287, #300, #319) — CI
-   green on the head commit, its head mechanically checked to contain the default branch's
+   green on the head commit, its head mechanically checked to contain the base branch's
    current tip (`git merge-base --is-ancestor`) immediately before each PR's own merge attempt,
-   otherwise held with "PR is behind `<default>` at `<short-sha>` — update the branch and let CI
-   re-run" (#234, review F4 — because merges are sequential, every PR queued behind the first one
+   otherwise held with "PR is behind `<base>` at `<short-sha>` — update the branch and let CI
+   re-run" (the base is the default branch, or the integration branch a run passes as `--base`,
+   item 16; the floor also holds a PR whose base, the run's base and the base declared for its
+   issue differ, or whose head carries another integration branch's commits) (#234, review F4 — because merges are sequential, every PR queued behind the first one
    in a pass holds this way by construction, expected rather than an error, outside the serial
    merge train — item 9's "Autonomy mode" runs the update-branch fallback there instead) — each
    merge pinned to the head OID that rail compared (`forge.sh change merge … --match-head-commit`,
@@ -174,7 +177,8 @@ generic subagents need:
    when one is missing, so an unattended cycle doesn't discover the missing grant only after a
    merge. Because the dispatch ledger lives in each run's context only, the next run's merge pass
    re-runs these same commands once, immediately before its first merge, and stops before merging
-   anything if that recheck comes back anything but `verified`.
+   anything if that recheck comes back anything but `verified`. A run on an integration base (item
+   16) runs neither.
 
 6. **Test-suite ratchet policy** (optional) — a section titled exactly "Test-suite ratchet
    policy" stating the measurement command the `test-ratchet` skill (standalone, and as the
@@ -485,7 +489,9 @@ generic subagents need:
     the tracker's display-only read uses the working tree and never decides a merge. When the PR
     and the base tip have a single merge base, the paths classified are the PR's own: the diff
     starts at that merge base (the base tip itself whenever the PR is up to date), so a
-    governance change that reached the default branch after the PR branched does not hold it.
+    governance change that reached the base branch after the PR branched does not hold it. The base
+    tip is the run's base branch's (the default branch's, or an integration branch's, item 16), so a
+    rule added on the default branch applies on an integration branch only once it is synced.
     With no single merge base (unrelated histories, or a criss-cross with several), the diff
     starts at the base tip instead, so it also lists the base's own changes and can hold the PR
     on them; the floor holds such a PR as `behind` anyway. A
@@ -705,10 +711,18 @@ generic subagents need:
         milestone: v5.0.0 = integration/v5.0.0
         ```
 
-    **No run uses the section yet.** Planning, implementation, the merge floor and cleanup still
-    work on the default branch for every issue, declared or not. Building and merging on the
-    declared branch comes in a later change. What acts on the section today is the push guard and
-    the doctor, both below.
+    **Running on a declared branch.** A run takes its base from its own invocation,
+    `integration:<milestone title>` or plain words, once, at its step 0: `list` must hold the title
+    and `ready` must pass, or the run stops (`reason=preflight`). That run cuts each issue's branch
+    from the base, opens its PRs against it (`forge.sh change create --base`) and merges into it
+    under the same floor (`merge-floor.sh <pr> --base <branch>`), and handles only the issues
+    mapped to it. A run that names no base works on the default branch and leaves the mapped issues
+    out, reporting each by number and branch. The procedure is
+    `skills/issue-cycle/references/integration-branch.md`. The forge closes no issue on a merge into
+    another branch, so `cleanup-after-merge.sh --fix` closes it from the PR's closing keyword. A
+    full-auto run takes no integration base. The final pull request into the default branch is a
+    person's: its head is `integration/<name>`, which the floor holds and `forge.sh change merge`
+    refuses.
 
     Each line of the block is `milestone: <title> = <branch>`. Blank lines and lines starting with
     `#` are ignored. `<title>` is 1 to 100 characters, words of letters, digits, `.`, `_` and `-`
@@ -797,16 +811,18 @@ merged silently.
 
 ## The BASELINE.md contract (machine-local)
 
-`.claude/BASELINE.md` records the last **known-green** run of the verification commands on the
-default branch: the full commit SHA it ran on, the date, and each command's outcome ("pytest:
-631 passed"). It is what makes "the suite was green at N before my change" a checkable fact
+`.claude/BASELINE.md` records the last **known-green** run of the verification commands on one
+branch, the default branch or a run's integration base (item 16): the full commit SHA it ran on
+(`- commit:`), the branch (`- branch:`, read as the default branch when the line is missing), the
+date, and each command's outcome ("pytest: 631 passed"). It is what makes "the suite was green at N before my change" a checkable fact
 across sessions rather than a memory of one chat. Written by `harness-setup`, refreshed
-automatically by the implementer/cycle pre-flight whenever the default branch moves past the
-recorded commit (green → new baseline; red → the run stops, because a broken main makes every
+automatically by the implementer/cycle pre-flight whenever the run's base branch has moved past
+the recorded commit or is another branch than the recorded one (green → new baseline; red → the
+run stops, because a broken base makes every
 failure unattributable — that's also the mechanical "two green PRs can still compose badly"
 check — except that a full-auto run fixes forward one red it can pin on its own merge,
 [workflow.md](workflow.md)'s "Full auto"). It is **machine-local state, not a project document**: keep it gitignored
 (`harness-setup` adds the entry; the doctor warns if it's missing or tracked), and never edit
 it by hand. `harness-setup` and the implementer/cycle refresh both always write the full SHA; the
-doctor's compare against it tolerates an abbreviated recorded value of 7 or more hex characters
-as a prefix of the current tip.
+doctor's compare against it, with the recorded branch's tip on `origin`, tolerates an
+abbreviated recorded value of 7 or more hex characters as a prefix of that tip.

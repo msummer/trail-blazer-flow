@@ -149,13 +149,13 @@ installed), run each verification command and record the outcome — e.g. "pytes
   ```markdown
   # Verification baseline (harness-maintained)
 
-  The last known-green run of the project's verification commands on the default branch,
+  The last known-green run of the project's verification commands on the branch named below,
   on THIS machine. Written by harness-setup; refreshed automatically by the
-  issue-implementer / issue-cycle pre-flight whenever the default branch moves past the
-  recorded commit. Machine-local — keep it gitignored. Do not edit by hand.
+  issue-implementer / issue-cycle pre-flight whenever the run's base branch moves past the
+  recorded commit, or is another branch. Machine-local — keep it gitignored. Do not edit by hand.
 
-  - commit: <full 40-char SHA of the default-branch commit the suite ran on>
-  - branch: <default branch>
+  - commit: <full 40-char SHA of the commit the suite ran on>
+  - branch: <default branch, the one this skill runs on>
   - date: <YYYY-MM-DD>
   - results:
     - `<command>`: <outcome, with counts where the tool reports them>

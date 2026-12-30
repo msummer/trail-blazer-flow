@@ -8664,7 +8664,7 @@
       "filter": "forge-reject-part6-change",
       "edits": [
         {
-          "from": "[ \"$#\" -eq 6 ] || [ \"$#\" -eq 8 ] || usage_err \"change create",
+          "from": "[ \"$#\" -eq 6 ] || [ \"$#\" -eq 8 ] || [ \"$#\" -eq 10 ] || usage_err \"change create",
           "to": "[ \"$#\" -ge 6 ] || usage_err \"change create"
         }
       ],
@@ -8739,7 +8739,7 @@
       "filter": "forge-reject-part6-change",
       "edits": [
         {
-          "from": "[ \"$7\" = \"--head\" ] || usage_err",
+          "from": "[ \"$7\" = \"--head\" ] || { [ \"$#\" -eq 8 ] && [ \"$7\" = \"--base\" ]; } || usage_err",
           "to": "true || usage_err"
         }
       ],
@@ -19884,8 +19884,8 @@
       "filter": "gl-change-create",
       "edits": [
         {
-          "from": "[ \"$#\" -le 4 ] || head=\"$6\"",
-          "to": "[ \"$#\" -le 4 ] || head=\"\""
+          "from": "--head) head=\"$2\" ;;",
+          "to": "--head) ;;"
         }
       ],
       "expect_fail": [
@@ -23805,6 +23805,563 @@
       ],
       "expect_fail": [
         "intbase-ready"
+      ]
+    },
+    {
+      "name": "761-floor-run-base-default",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-p",
+      "edits": [
+        {
+          "from": "run_base=\"${base_arg:-$default_branch}\"",
+          "to": "run_base=\"$default_branch\""
+        }
+      ],
+      "expect_fail": [
+        "intmerge-pass",
+        "intmerge-pr-mismatch"
+      ]
+    },
+    {
+      "name": "761-floor-base-tip-default",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-pass",
+      "edits": [
+        {
+          "from": "base_tip=\"$(git rev-parse --verify --quiet \"refs/remotes/origin/$base_arg^{commit}\" 2>/dev/null)\" || base_tip=\"\"",
+          "to": "base_tip=\"$default_tip\""
+        }
+      ],
+      "expect_fail": [
+        "intmerge-pass"
+      ]
+    },
+    {
+      "name": "761-floor-base-tip-short-ref",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-pass",
+      "edits": [
+        {
+          "from": "\"refs/remotes/origin/$base_arg^{commit}\"",
+          "to": "\"origin/$base_arg^{commit}\""
+        }
+      ],
+      "expect_fail": [
+        "intmerge-pass"
+      ]
+    },
+    {
+      "name": "761-floor-run-base-evidence",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-pass",
+      "edits": [
+        {
+          "from": "ev run-base \"$base_arg\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "intmerge-pass"
+      ]
+    },
+    {
+      "name": "761-floor-ib-argv",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-pass",
+      "edits": [
+        {
+          "from": "for-issues \"$issue_n\" --at \"$default_branch\" \"$default_tip\"",
+          "to": "for-issues \"$issue_n\""
+        }
+      ],
+      "expect_fail": [
+        "intmerge-pass"
+      ]
+    },
+    {
+      "name": "761-floor-declared-dropped",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-not-run-base",
+      "edits": [
+        {
+          "from": "declared_base_check || base_held=true",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "intmerge-not-run-base"
+      ]
+    },
+    {
+      "name": "761-floor-declared-none-with-base",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-not-run-base",
+      "edits": [
+        {
+          "from": "[ \"$verdict\" = \"integration=none\" ] && ! $have_base",
+          "to": "[ \"$verdict\" = \"integration=none\" ]"
+        }
+      ],
+      "expect_fail": [
+        "intmerge-not-run-base"
+      ]
+    },
+    {
+      "name": "761-floor-verdict-any",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-unestablished",
+      "edits": [
+        {
+          "from": "\"0 integration=none\"|\"0 integration=declared\") ;;",
+          "to": "*) ;;"
+        }
+      ],
+      "expect_fail": [
+        "intmerge-unestablished"
+      ]
+    },
+    {
+      "name": "761-floor-verdict-exit",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-unestablished",
+      "edits": [
+        {
+          "from": "\"0 integration=none\"|\"0 integration=declared\") ;;",
+          "to": "*\" integration=none\"|*\" integration=declared\") ;;"
+        }
+      ],
+      "expect_fail": [
+        "intmerge-unestablished"
+      ]
+    },
+    {
+      "name": "761-floor-integration-fetch",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-refs",
+      "edits": [
+        {
+          "from": "git fetch origin \"$INTEGRATION_REFSPEC\"",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "intmerge-refs"
+      ]
+    },
+    {
+      "name": "761-floor-integration-fetch-real",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-foreign-real",
+      "edits": [
+        {
+          "from": "git fetch origin \"$INTEGRATION_REFSPEC\"",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "intmerge-foreign-real"
+      ]
+    },
+    {
+      "name": "761-floor-default-tip-unread",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-refs",
+      "edits": [
+        {
+          "from": "elif $have_base; then\n      base_held=true",
+          "to": "elif false; then\n      base_held=true"
+        }
+      ],
+      "expect_fail": [
+        "intmerge-refs"
+      ]
+    },
+    {
+      "name": "761-floor-behind-names-default",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-behind",
+      "edits": [
+        {
+          "from": "msg=\"PR is behind $(c \"$run_base\") at",
+          "to": "msg=\"PR is behind $(c \"$default_branch\") at"
+        }
+      ],
+      "expect_fail": [
+        "intmerge-behind"
+      ]
+    },
+    {
+      "name": "761-floor-base-grammar",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-usage-errors",
+      "edits": [
+        {
+          "from": "valid_integration_branch \"$2\" || die_usage",
+          "to": "true || die_usage"
+        }
+      ],
+      "expect_fail": [
+        "floor-usage-errors"
+      ]
+    },
+    {
+      "name": "761-floor-base-dependabot",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-usage-errors",
+      "edits": [
+        {
+          "from": "if $have_base && $dependabot; then die_usage",
+          "to": "if false; then die_usage"
+        }
+      ],
+      "expect_fail": [
+        "floor-usage-errors"
+      ]
+    },
+    {
+      "name": "761-floor-foreign-dropped",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-foreign",
+      "edits": [
+        {
+          "from": "foreign_commit_check || base_held=true",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "intmerge-foreign",
+        "intmerge-foreign-real"
+      ]
+    },
+    {
+      "name": "761-floor-foreign-harness-only",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-foreign",
+      "edits": [
+        {
+          "from": "if $rail_ok; then\n    foreign_commit_check",
+          "to": "if $rail_ok && $harness_ok; then\n    foreign_commit_check"
+        }
+      ],
+      "expect_fail": [
+        "intmerge-foreign"
+      ]
+    },
+    {
+      "name": "761-floor-foreign-merge-base-error",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-foreign",
+      "edits": [
+        {
+          "from": "if [ \"$rc\" -eq 1 ] && [ -z \"$shared\" ]; then continue; fi",
+          "to": "if [ \"$rc\" -ne 0 ]; then continue; fi"
+        }
+      ],
+      "expect_fail": [
+        "intmerge-foreign"
+      ]
+    },
+    {
+      "name": "761-floor-foreign-ancestor-error",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-foreign",
+      "edits": [
+        {
+          "from": "[ \"$rc\" -ne 0 ] || continue\n",
+          "to": "[ \"$rc\" -ne 0 ] && [ \"$rc\" -ne 128 ] || continue\n"
+        }
+      ],
+      "expect_fail": [
+        "intmerge-foreign"
+      ]
+    },
+    {
+      "name": "761-floor-foreign-list-error",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-foreign",
+      "edits": [
+        {
+          "from": "add_fail base \"could not list the origin/integration/* branches\"\n    return 1",
+          "to": "return 0"
+        }
+      ],
+      "expect_fail": [
+        "intmerge-foreign"
+      ]
+    },
+    {
+      "name": "761-floor-foreign-first-shared",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-foreign",
+      "edits": [
+        {
+          "from": "done <<<\"$shared\"",
+          "to": "done <<<\"${shared%%$'\\n'*}\""
+        }
+      ],
+      "expect_fail": [
+        "intmerge-foreign"
+      ]
+    },
+    {
+      "name": "761-floor-foreign-on-default",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-foreign-real",
+      "edits": [
+        {
+          "from": "--is-ancestor \"$m\" \"$base_tip\"",
+          "to": "--is-ancestor \"$m\" \"$default_tip\""
+        }
+      ],
+      "expect_fail": [
+        "intmerge-foreign-real"
+      ]
+    },
+    {
+      "name": "761-floor-lessons-base-default",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intmerge-lessons",
+      "edits": [
+        {
+          "from": "-U3 \"$base_tip\" \"$head_oid\"",
+          "to": "-U3 \"$default_tip\" \"$head_oid\""
+        }
+      ],
+      "expect_fail": [
+        "intmerge-lessons"
+      ]
+    },
+    {
+      "name": "761-forge-base-alone-refused",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intverb-create-base",
+      "edits": [
+        {
+          "from": "[ \"$7\" = \"--head\" ] || { [ \"$#\" -eq 8 ] && [ \"$7\" = \"--base\" ]; }",
+          "to": "[ \"$7\" = \"--head\" ]"
+        }
+      ],
+      "expect_fail": [
+        "intverb-create-base"
+      ]
+    },
+    {
+      "name": "761-forge-base-after-head-refused",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intverb-create-base",
+      "edits": [
+        {
+          "from": "|| [ \"$#\" -eq 10 ] || usage_err \"change create",
+          "to": "|| usage_err \"change create"
+        }
+      ],
+      "expect_fail": [
+        "intverb-create-base"
+      ]
+    },
+    {
+      "name": "761-forge-base-flag-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "[ \"$9\" = \"--base\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "761-forge-base-value-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-change",
+      "edits": [
+        {
+          "from": "valid_branch \"${10}\" || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-change"
+      ]
+    },
+    {
+      "name": "761-forge-head-check-dropped",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intverb-head",
+      "edits": [
+        {
+          "from": "\"change update-branch\"|\"change merge\") refuse_integration_head \"$2\" \"$3\" ;;",
+          "to": "\"change update-branch\"|\"change merge\") ;;"
+        }
+      ],
+      "expect_fail": [
+        "intverb-head"
+      ]
+    },
+    {
+      "name": "761-forge-head-check-dropped-gitlab",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intverb-both-backends",
+      "edits": [
+        {
+          "from": "\"change update-branch\"|\"change merge\") refuse_integration_head \"$2\" \"$3\" ;;",
+          "to": "\"change update-branch\"|\"change merge\") ;;"
+        }
+      ],
+      "expect_fail": [
+        "intverb-both-backends"
+      ]
+    },
+    {
+      "name": "761-forge-head-check-merge-only",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intverb-head",
+      "edits": [
+        {
+          "from": "\"change update-branch\"|\"change merge\") refuse_integration_head",
+          "to": "\"change merge\") refuse_integration_head"
+        }
+      ],
+      "expect_fail": [
+        "intverb-head"
+      ]
+    },
+    {
+      "name": "761-forge-head-always-read",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intverb-head",
+      "edits": [
+        {
+          "from": "[ -n \"$refs\" ] || return 0\n",
+          "to": ":\n"
+        }
+      ],
+      "expect_fail": [
+        "intverb-head"
+      ]
+    },
+    {
+      "name": "761-forge-head-outside-repo",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intverb-head",
+      "edits": [
+        {
+          "from": "git rev-parse --git-dir >/dev/null 2>&1 || return 0\n",
+          "to": ":\n"
+        }
+      ],
+      "expect_fail": [
+        "intverb-head"
+      ]
+    },
+    {
+      "name": "761-forge-head-list-failure-skips",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intverb-head",
+      "edits": [
+        {
+          "from": "refs/remotes/origin/integration/ 2>/dev/null)\"",
+          "to": "refs/remotes/origin/integration/ 2>/dev/null || true)\""
+        }
+      ],
+      "expect_fail": [
+        "intverb-head"
+      ]
+    },
+    {
+      "name": "761-forge-head-unread-goes-on",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intverb-head",
+      "edits": [
+        {
+          "from": "if [ -z \"$head\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "intverb-head"
+      ]
+    },
+    {
+      "name": "761-forge-head-exit",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intverb-head",
+      "edits": [
+        {
+          "from": "which only a person updates or merges; nothing was written\" >&2\n      exit 5",
+          "to": "which only a person updates or merges; nothing was written\" >&2\n      exit 1"
+        }
+      ],
+      "expect_fail": [
+        "intverb-head"
+      ]
+    },
+    {
+      "name": "761-gl-create-base-ignored",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-create",
+      "edits": [
+        {
+          "from": "--base) base=\"$2\" ;;",
+          "to": "--base) ;;"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-create"
+      ]
+    },
+    {
+      "name": "761-gl-create-base-needs-default",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-change-create",
+      "edits": [
+        {
+          "from": "[ -n \"$target\" ] || fail \"the project has no default branch",
+          "to": "[ -n \"$(jq -r '.default_branch // \"\"' <<<\"$repo\")\" ] || fail \"the project has no default branch"
+        }
+      ],
+      "expect_fail": [
+        "gl-change-create"
       ]
     }
   ]

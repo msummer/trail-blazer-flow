@@ -49,8 +49,9 @@ diff as a first round and say so in Notes.
 # Process
 
 1. **Read `CLAUDE.md`** for the project's conventions and definition of done.
-2. **Read the diff.** Use `git diff <default-branch>...HEAD` and `git diff <default-branch>...HEAD --stat`,
-   then Read the changed files in full where the diff lacks context.
+2. **Read the diff.** Use `git diff <base-branch>...HEAD` and `git diff <base-branch>...HEAD --stat`,
+   where `<base-branch>` is the one your prompt's `Base branch:` line names, or the repo's default
+   branch when it has none. Then Read the changed files in full where the diff lacks context.
 3. **Check, in order:**
    a. **Plan conformance** — walk the plan's implementation steps; confirm each is actually done
       in the code (not just claimed). Confirm every "Verified fact" and `RESOLVED:` decision the

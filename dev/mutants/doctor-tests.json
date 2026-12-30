@@ -4214,6 +4214,51 @@
       "expect_fail": [
         "codex-setup-rules-gated"
       ]
+    },
+    {
+      "name": "761-doctor-baseline-branch",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "baseline-integration-branch",
+      "edits": [
+        {
+          "from": "compare_branch=\"${recorded_branch:-$default_branch}\"",
+          "to": "compare_branch=\"$default_branch\""
+        }
+      ],
+      "expect_fail": [
+        "baseline-integration-branch"
+      ]
+    },
+    {
+      "name": "761-doctor-baseline-short-ref",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "baseline-integration-branch",
+      "edits": [
+        {
+          "from": "\"refs/remotes/origin/$compare_branch^{commit}\"",
+          "to": "\"origin/$compare_branch^{commit}\""
+        }
+      ],
+      "expect_fail": [
+        "baseline-integration-branch"
+      ]
+    },
+    {
+      "name": "761-doctor-baseline-no-fallback",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "baseline-no-branch-line",
+      "edits": [
+        {
+          "from": "compare_branch=\"${recorded_branch:-$default_branch}\"",
+          "to": "compare_branch=\"$recorded_branch\""
+        }
+      ],
+      "expect_fail": [
+        "baseline-no-branch-line"
+      ]
     }
   ]
 }

@@ -17,9 +17,10 @@
 #     build overlap test.
 #
 #   changelog-merge.sh <base-tip> <head-oid> <head-branch>
-#     <base-tip> is the default branch's tip and <head-oid> the PR's head (each 40 or 64 lowercase
-#     hex characters; both as the merge floor prints base-tip= and head-oid=), <head-branch> the PR's
-#     head branch (`claude/<digits>-<rest>`). Builds a new commit whose first parent is <head-oid>
+#     <base-tip> is the tip of the run's base branch (the default branch, or an integration branch)
+#     and <head-oid> the PR's head (each 40 or 64 lowercase hex characters; both as the merge floor
+#     prints base-tip= and head-oid=), <head-branch> the PR's head branch
+#     (`claude/<digits>-<rest>`). Builds a new commit whose first parent is <head-oid>
 #     and whose second is <base-tip>, and prints it for the caller to push. Stdout is written only once
 #     the result is known, and its LAST line is always the verdict:
 #       file=<path>                          \

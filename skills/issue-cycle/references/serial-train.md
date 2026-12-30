@@ -9,6 +9,10 @@ and adds the update-branch fallback and the post-merge CI watch below. Merge aut
 (`SKILL.md`'s "Rules"); this file restates no floor command — the floor is the
 `merge-floor.sh` run in step 3.
 
+"Base branch" below is the run's base: the default branch, or the integration branch
+`integration-branch.md` (next to this file) chose. On an integration base, `merge-floor.sh` and
+`cleanup-after-merge.sh --fix` both take `--base <base>`.
+
 ## Scope and activation
 
 Active only when "Autonomy mode" declares `mode: autonomous` **and** step 3's activation (1)
@@ -57,9 +61,9 @@ in order:
    recheck if this is the run's first merge attempt, and fills the `merged` column and emits the
    merge status line.
 3. After a confirmed merge, run the "One at a time" rule's `cleanup-after-merge.sh --fix` +
-   baseline refresh + guard (e) as step 3 already defines. Then confirm the local default branch
+   baseline refresh + guard (e) as step 3 already defines. Then confirm the local base branch
    contains the merge: read `forge.sh change view <pr> --json mergeCommit --jq .mergeCommit.oid |
-   tr -d '\r'`, then `git merge-base --is-ancestor <that oid> <default-branch>` must exit 0. Any other
+   tr -d '\r'`, then `git merge-base --is-ancestor <that oid> <base-branch>` must exit 0. Any other
    answer (including a failed fetch that left both local refs on the old tip) is a train-stopping
    event: the post-merge re-verification ran on a stale tip.
 4. Before the next issue, every stage this issue reached must have a ledger outcome.
@@ -166,7 +170,7 @@ Dependabot and human PRs are never updated.
 
 Optional, and only for a repo whose `CLAUDE.md` declares a "Post-merge CI" section
 (`docs/reference/claude-md-contract.md`, item 13): its PR checks do not run every suite, so a
-merge can turn the default branch red where no pull request could show it. No section means no
+merge can turn the base branch red where no pull request could show it. No section means no
 watch and no pre-first-merge check, silently, and the train runs exactly as written above. The
 train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this.
 
@@ -184,7 +188,7 @@ train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this.
 - **When.** After every merge this run confirms (Phase A or Phase B), once the "One at a time"
   refresh is green, guard (e) has passed and the merge-commit ancestry check has passed. For a
   Phase A merge, read the oid first (`forge.sh change view <pr> --json mergeCommit --jq
-  .mergeCommit.oid | tr -d '\r'`) and run the same `git merge-base --is-ancestor <oid> <default-branch>` check;
+  .mergeCommit.oid | tr -d '\r'`) and run the same `git merge-base --is-ancestor <oid> <base-branch>` check;
   anything but exit 0 is train-stopping, as in Phase B.
 - **Poll.** One call per declared workflow:
   `forge.sh ci runs --workflow "<name>" --commit <oid> --event push --limit 20 --json databaseId,status,conclusion,url --jq '.[] | "\(.databaseId) \(.status) \(if .conclusion == "" then "-" else .conclusion end) \(.url)"'`
@@ -221,8 +225,8 @@ train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this.
 - One journal record is written: the `reason=post-merge-ci` call above.
 - The run adds no label, posts no issue or PR comment, files no issue, writes no file and never
   sets the stop switch.
-- "What waits on the human" names the default branch, the commit, the state, the run URLs and
-  the last poll's lines, plus the way out: push a fix or revert so a new default-branch tip's
+- "What waits on the human" names the base branch, the commit, the state, the run URLs and
+  the last poll's lines, plus the way out: push a fix or revert so a new base-branch tip's
   push run is green. The next run's pre-first-merge check keeps later runs from merging on top
   of the red tip until then.
 
@@ -232,7 +236,7 @@ train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this.
   (`!<pr>`, not `#<pr>`, on GitLab), and one for the pre-first-merge check:
   `post-merge-ci: base <first 12 of tip> <state> <run urls>`.
 - **Limits.** Classification is prompt-enforced. A declared workflow that does not run on every
-  push to the default branch (path filters, skip-ci commits) leaves the result `pending` and
+  push to the base branch (path filters, skip-ci commits) leaves the result `pending` and
   stops the run. A flaky red is not re-run (no forge verb re-runs a CI run).
 
 ## Ledger and report

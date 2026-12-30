@@ -6,7 +6,7 @@ description: >
   plans", or similar. Finds issues labelled plan-approved (excluding pr-open / impl-blocked /
   needs-human), processes them ONE AT A TIME (never in parallel — they share a working tree), and
   for each:
-  branches off the default branch, dispatches a single `implementer` subagent to write and verify
+  branches off the run's base branch (normally the default branch), dispatches a single `implementer` subagent to write and verify
   the code, then commits, pushes, and opens a PR for review. Never merges.
 ---
 
@@ -352,8 +352,13 @@ git status --porcelain         # see the dirty-tree rules below
 git fetch origin
 ```
 A denied `forge.sh auth check` means the settings lack the `forge.sh` entries: STOP (journal `reason=preflight`), name `check-harness.sh`.
-Determine the repo's default branch (e.g. via `forge.sh repo info --json defaultBranchRef`); use it
-everywhere this doc says "the default branch".
+Determine the repo's default branch (e.g. via `forge.sh repo info --json defaultBranchRef`). The
+run's **base branch** is that branch, or, when `CLAUDE.md` has an "Integration branches" section or
+the invocation asks for an integration base, what `../issue-cycle/references/integration-branch.md`
+(relative to this SKILL.md's directory) chooses — read it then; it also says which issues to leave
+out. Everywhere this doc says "the default branch" or `<default-branch>`, read the base branch,
+except "never push to the default branch", which covers both. Every dispatch prompt carries
+`Base branch: <branch>`.
 
 **Dirty tree → crash recovery or stop.** If `git status --porcelain` is non-empty (ignoring
 `.claude/LESSONS.md`, harness bookkeeping):
@@ -392,20 +397,24 @@ forge.sh issue list --direct --state open --label building --limit 100 --json nu
 ```
 then `forge.sh issue label-remove <n> building` for each number printed.
 
-**Sync & hygiene:** run `cleanup-after-merge.sh --fix` (fast-forwards the default branch when
+**Sync & hygiene:** run `cleanup-after-merge.sh --fix`, adding `--base <base>` on an integration
+base (fast-forwards the default branch, or the base, when
 checked out — check it out first if you aren't on it and the tree is clean; prunes merged
 `claude/*` branches; repairs stale `pr-open` labels on open issues with audited comments, and
 sweeps closed issues still carrying it, label-only — no comment).
 
 **Baseline refresh.** Read `.claude/BASELINE.md` (machine-local: a `- commit:` line with the last
-known-green default-branch SHA, plus per-command results). If missing, warn the user to run the
-harness-setup skill and proceed — CLAUDE.md's verification commands still apply. If the default
-branch tip now differs from the recorded commit, re-establish it **before implementing
-anything**: on the clean default branch, run the project's verification commands from CLAUDE.md.
+known-green SHA, a `- branch:` line with the branch it ran on, plus per-command results). If
+missing, warn the user to run the harness-setup skill and proceed — CLAUDE.md's verification
+commands still apply. If the base branch tip now differs from the recorded commit, or `- branch:`
+names another branch than the base (no such line means the default branch), re-establish it
+**before implementing anything**: on the clean base branch, run the project's verification
+commands from CLAUDE.md.
 
 **Green** → rewrite `.claude/BASELINE.md` with the new commit SHA (the full 40-char SHA, from
-`git rev-parse HEAD`), today's date, and each command's outcome (e.g. "pytest: 631 passed").
-**Red** → STOP the whole run (journal `reason=red-baseline`) and report prominently; fixing main
+`git rev-parse HEAD`), `- branch: <base>`, today's date, and each command's outcome (e.g. "pytest:
+631 passed").
+**Red** → STOP the whole run (journal `reason=red-baseline`) and report prominently; fixing the base
 is the human's call (bar one full-auto fix forward: `issue-cycle`'s `references/full-auto.md`).
 
 Then install dependencies using the project's setup command from CLAUDE.md (e.g. `pnpm install`);
@@ -598,7 +607,8 @@ c. **Dispatch the `implementer` subagent** (Claude Code: Task tool; Codex: `spaw
    - the instruction *"Implement this approved plan on the current branch following your process
      and constraints. Return your report."*
    - the dispatch attempt number ("Dispatch attempt: `<k>`", starting at 1), "Harness version:
-     `<version>`" (step 0's printed value) and the `Scratch root:` line ("Scratch root" above).
+     `<version>`" (step 0's printed value), the `Scratch root:` line ("Scratch root" above) and the
+     `Base branch: <branch>` line (step 0).
    If a BLOCKING question has no answer anywhere in the thread, do NOT dispatch — escalate per
    "Durable escalation" above (stage `2c`, reason `blocking-question-unanswered`), quoting the
    unanswered question as the evidence, then move to the next issue (step 2g). If the dispatch
@@ -629,7 +639,7 @@ e. **Dispatch the `verifier` subagent** (Claude Code: Task tool; Codex: `spawn_a
    itself fails. Its prompt must contain: the issue, the full approved plan (Acceptance criteria
    + Verified facts + `RESOLVED:` decisions), the implementer's report, the dispatch attempt
    number, "Harness version: `<version>`" (step 0's printed value), the `Scratch root:` line,
-   `git diff <default-branch>...HEAD --stat` (three-dot, from the merge base; non-empty
+   the `Base branch:` line, `git diff <default-branch>...HEAD --stat` (three-dot, from the merge base; non-empty
    because of step 2c's checkpoint), the reserve match (`reserve-paths.sh`'s stdout, verbatim; it
    reads CLAUDE.md's `## Autonomy reserve` section at the merge base) plus the plan's "Reserve
    touch list" (or that it has none), which feed the verifier's `## Reserve touch check`, and
@@ -795,7 +805,7 @@ git status --porcelain   # review this list
 ```bash
 git commit -m "feat: <concise title> (#<number>)"   # use the project's commit convention
 git push -u origin "claude/<number>-<slug>"
-forge.sh change create --title "<concise title> (#<number>)" --body-file <tempfile>
+forge.sh change create --title "<concise title> (#<number>)" --body-file <tempfile>   # --base <base> on an integration base
 forge.sh issue label-add <number> pr-open
 forge.sh issue label-remove <number> building   # its own call, never combined with pr-open
 ```
