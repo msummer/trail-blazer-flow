@@ -696,6 +696,58 @@ generic subagents need:
     the last-edit time. The order binds to the repository the forge CLI resolves (`GH_REPO` can
     point it elsewhere than `origin`).
 
+16. **Integration branches** (optional) — a section titled exactly "Integration branches" at any
+    heading depth, the heading starting in column 0, whose first fenced block (a backtick fence
+    opened at column 0) maps milestone titles to long-lived branches (#761,
+    [ADR 0005](../adr/0005-integration-branches.md)):
+
+        ```
+        milestone: v5.0.0 = integration/v5.0.0
+        ```
+
+    **No run uses the section yet.** Planning, implementation, the merge floor and cleanup still
+    work on the default branch for every issue, declared or not. Building and merging on the
+    declared branch comes in a later change. What acts on the section today is the push guard and
+    the doctor, both below.
+
+    Each line of the block is `milestone: <title> = <branch>`. Blank lines and lines starting with
+    `#` are ignored. `<title>` is 1 to 100 characters, words of letters, digits, `.`, `_` and `-`
+    separated by single spaces. `<branch>` is `integration/` and one segment that starts with a
+    letter or digit and holds only letters, digits, `.`, `_` and `-`, at most 100 characters in
+    all, with no `..` and no trailing `.` or `.lock`. Each title and each branch appears once.
+    A section that breaks these rules is malformed, with one token: `no-fence`, `unknown-key`,
+    `no-entries`, `bad-title`, `bad-branch`, `duplicate-title`, `duplicate-branch`,
+    `repeated-section` or `ambiguous-markup`.
+
+    The heading counts only where the reader is sure of the markup, and a section that is there but
+    doubtful is malformed, never absent. A section wholly inside a closed HTML comment or a closed
+    fence, with no doubtful line in it, is absent, so commenting it out removes it. A line the reader
+    cannot be sure of (the same shapes as for item 15) makes the section `ambiguous-markup` when a
+    heading-shaped line is at or after it, when it is inside the section before the block closes, or
+    when it is met inside a comment or fence that already holds a heading-shaped line. So does a
+    comment or fence that is never closed around a heading-shaped line.
+
+    The only reader is `bin/integration-base.sh`. `list` reads `CLAUDE.md` from the default
+    branch's tip on `origin`, by the commit's sha, after fetching that one ref, so a working-tree
+    edit, a local branch or a tag never supplies the section; a `CLAUDE.md` symlink is followed one
+    hop, as in item 10. It prints `integration=none`, `declared` with one `map: <branch> <title>`
+    line per entry, `malformed` or `unreadable`. `for-issues <n>...` prints each issue's branch: the
+    one mapped to its milestone's title, else the default branch. `ready <branch>` says whether the
+    branch is on `origin` and its own `CLAUDE.md` reads as declared. `--check <file>` parses a
+    plain file. The script's header holds the full grammar of arguments, output and exit codes. It
+    needs the `Bash(integration-base.sh:*)` grant in `templates/repo-settings.json`.
+
+    **The push guard** treats every `integration/*` destination like the default branch in a
+    repository that has the heading (see [safety-model.md](safety-model.md)). **The doctor**
+    reports each declared branch: whether it is on `origin`, whether its own `CLAUDE.md` holds the
+    section, whether CI runs on pull requests against it (from the `on:` triggers in
+    `.github/workflows`: yes, no or could not tell; always the last on GitLab) and whether it is
+    protected (a WARN on Claude Code and a FAIL on Codex when it is not). A malformed section is one
+    WARN naming the token; with no section the doctor prints nothing about it.
+    `check-harness.sh --integration-branch integration/<name>` prints that report for one branch,
+    declared or not. Protect each integration branch as you protect the default branch: branch
+    protection is what stops a push the hook does not see.
+
 The subagents read `CLAUDE.md` at the start of every task — it is the real input that makes
 the harness work well in a given repo. Too little and they're guessing; too much and the
 contract above drowns in restatement of what the file system, manifests, and linter config

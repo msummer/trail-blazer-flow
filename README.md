@@ -564,6 +564,7 @@ item, including every hard floor, are in
 | 13 | `Post-merge CI` | Optional | The workflows the serial merge train (Autonomous mode or full auto) waits for after each merge, and how long, so a red that only post-merge CI shows stops the run (full auto fixes it forward once). Needs the `Bash(forge.sh ci runs:*)` grant ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
 | 14 | `Forge` | Optional | `host: github` (or `gitlab`), for a repo whose `origin` host is not github.com or gitlab.com (GitHub Enterprise, a self-managed GitLab, an SSH host alias), read by `bin/forge.sh`. GitLab support is experimental; see [Running on GitLab](#running-on-gitlab) |
 | 15 | `Full auto orders` | Optional | The GitHub App bot logins (`issuer: <slug>[bot]`) whose order issue can start a headless full-auto run for one scope, and how old an order may be (`max-age-hours:`), read by `bin/full-auto-order.sh` ([claude-md-contract.md](docs/reference/claude-md-contract.md)). Needs the `Bash(full-auto-order.sh consume:*)` grant |
+| 16 | `Integration branches` | Optional | Maps a milestone title to a long-lived `integration/<name>` branch. Today only the push guard and the doctor act on it: no run builds on the branch yet ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
 
 Example policy sections:
 
@@ -914,6 +915,10 @@ those by hand.
 `"Bash(plan-overlap.sh:*)"` to `permissions.allow` (#756); without the grant a full-auto or
 worktree-parallel run builds one issue at a time. On Codex, re-run `bin/codex-setup.sh`. On GitHub,
 an approved plan whose issue an outside author edited after the plan needs a new plan (#750).
+
+**v4.1.0 → the next release** — re-copy the permissions block from `templates/repo-settings.json`,
+or add `"Bash(integration-base.sh:*)"` to `permissions.allow` (#761). On Codex, re-run
+`bin/codex-setup.sh`.
 
 </details>
 

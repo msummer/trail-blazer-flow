@@ -15,8 +15,10 @@
 # via Part 19 (a copy of the script beside copies of forge.sh and forge-github.sh, with a stub `gh`,
 # `git`, `date` and `sleep` — see build_fao_env below), and the plan comparison,
 # bin/plan-overlap.sh, via Part 21 (a copy of the script beside canned stand-ins for its three
-# siblings — see build_po_env below; two cases run the real siblings), and the GitLab backend,
-# bin/forge-gitlab.sh,
+# siblings — see build_po_env below; two cases run the real siblings), the reader of the
+# "Integration branches" section, bin/integration-base.sh, via Part 22 (--check on plain files, and
+# a copy of the script in a real clone of a bare origin with a stub `gh` and `sleep` — see ib_env
+# below), and the GitLab backend, bin/forge-gitlab.sh,
 # with the opt-in live suite dev/live/gitlab-read.sh, via Part 20 (a fake `glab` that behaves like
 # the server — see build_fake_glab below; other gl- cases run the discovery scripts,
 # bin/harness-status.sh (the owner of the role cache directory), bin/harness-stop.sh,
@@ -54,8 +56,8 @@
 # Every write happens under one `mktemp -d` root, removed via an EXIT trap (but the live suite that
 # Part 20 runs makes, and removes, a temporary directory of its own). Parts 1-17 need no git
 # fixture, except Part 16's two floor-rail-shadow cases (those two, Part 18, the forge layer, Part
-# 19's real-repository cases, Part 20, the GitLab backend, and Part 21's two real-sibling cases
-# build small real repos — see their own comments) —(#353) bin/harness-status.sh now also shells out to harness-stop.sh, but the canned
+# 19's real-repository cases, Part 20, the GitLab backend, Part 21's two real-sibling cases and Part
+# 22's repository cases build small real repos — see their own comments) —(#353) bin/harness-status.sh now also shells out to harness-stop.sh, but the canned
 # build_stub_stop stand-in that shadows it needs none either, so neither script under test ever
 # reaches a real `git` (Parts 16, 17 and 19 do call `git`, through a stub except in their
 # real-repository cases) — so each fixture
@@ -30801,6 +30803,682 @@ case_gl_plan_overlap() {
 
 # ---------------------------------------------------------------------------------------------
 # name|fn|desc
+# Part 20, the milestone field (#761): `issue view` and `issue list` give null or {number, title}.
+
+# gl-milestone-view — null and a milestone, number being the iid, not the id.
+# mutant:761-gl-milestone-id — the number is the milestone's global id.
+case_gl_milestone_view() {
+  local dir; dir="$(mk_fixture gl-milestone-view)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_issue 7 '[]' "$(gl_alice)")" > "$dir/issues.json"
+  gl "$dir" issue view 7 --json number,milestone
+  expect_rc 0
+  gl_out '{"number":7,"milestone":null}'
+  gl_set "$dir/issues.json" '.[0].milestone = {id: 501, iid: 3, project_id: 7, title: "v5.0.0"}'
+  gl "$dir" issue view 7 --json milestone
+  expect_rc 0
+  gl_out '{"milestone":{"number":3,"title":"v5.0.0"}}'
+  gl "$dir" issue list --state open --json number,milestone
+  expect_rc 0
+  gl_out '[{"number":7,"milestone":{"number":3,"title":"v5.0.0"}}]'
+}
+
+# gl-milestone-shape — a milestone of another shape, or no milestone key, fails a call that asks for
+# the field, and only that one: the issue is still listed when it is not asked for.
+# mutant:761-gl-milestone-unchecked — the shape is not checked when the field is asked for.
+# mutant:761-gl-milestone-drops — an unasked milestone with no iid drops the whole issue.
+case_gl_milestone_shape() {
+  local dir edit; dir="$(mk_fixture gl-milestone-shape)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  for edit in '.[0].milestone = "v5"' '.[0].milestone = {title: "v5"}' '.[0].milestone = {iid: 3}' \
+      '.[0].milestone = {iid: 3, title: 5}' 'del(.[0].milestone)'; do
+    gl_array "$(gl_issue 7 '[]' "$(gl_alice)")" > "$dir/issues.json"
+    gl_set "$dir/issues.json" "$edit"
+    gl "$dir" issue view 7 --json milestone
+    gl_no_out 1 "$edit"
+    expect_err "GitLab returned an issue milestone this backend cannot read"
+    gl "$dir" issue list --state open --json number
+    expect_rc 0
+    gl_out '[{"number":7}]'
+  done
+}
+
+# gl-contract-milestone — null and a milestone read the same on both backends, apart from the extra
+# keys GitHub's object carries.
+case_gl_contract_milestone() {
+  local dir; dir="$(mk_fixture gl-contract-milestone)"
+  gl_contract_issue "$dir"
+  gl_set "$dir/issue-view.json" '.milestone = null'
+  gl_contract "$dir" issue view 7 --json milestone
+  gl_same "no milestone"
+  gl_set "$dir/issues.json" '.[0].milestone = {id: 501, iid: 3, title: "v5.0.0"}'
+  gl_set "$dir/issue-view.json" '.milestone = {number: 3, title: "v5.0.0", description: "", dueOn: null}'
+  gl_contract "$dir" issue view 7 --json milestone
+  gl_side="$(jq -cS '.milestone | {number, title}' <<<"$gl_side")"
+  planning_out="$(jq -cS '.milestone | {number, title}' <<<"$planning_out")"
+  gl_same "a milestone"
+}
+
+# ---------------------------------------------------------------------------------------------
+# Part 22 (#761), against bin/integration-base.sh — the reader of the CLAUDE.md "Integration
+# branches" section. Every fixture name starts "intbase-". The grammar and Markdown rules run through
+# --check on plain files. The other modes run a COPY of the script beside copies of forge.sh and
+# forge-github.sh, in a real clone of a bare origin (HOME and the git config isolated), with a stub
+# gh that answers `repo view` and `issue view` and logs every call, a stub sleep, and a decoy
+# forge.sh on PATH. A case that needs a git or awk failure puts its own stub in DIR/tbin.
+
+# ib_section LINE... — a CLAUDE.md whose section holds LINEs in its block, between two sections.
+ib_section() {
+  printf '# Project\n\n## Verification\n\nText.\n\n## Integration branches\n\nBranches.\n\n```\n'
+  printf '%s\n' "$@"
+  printf '```\n\n## Other\n\nText.\n'
+}
+
+# ib_check FILE_TEXT — `integration-base.sh --check` on a file holding FILE_TEXT (printf %b), outside
+# any repository, with git and gh replaced by recorders.
+ib_check() {
+  local dir="$ib_dir"
+  printf '%b' "$1" > "$dir/CLAUDE.md"
+  ( cd "$dir" && PATH="$dir/trap:$PATH" "$bash_bin" "$root/bin/integration-base.sh" --check "$dir/CLAUDE.md" ) >"$dir/.stdout" 2>"$dir/.stderr"
+  planning_rc=$?
+  planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
+  planning_err="$(cat "$dir/.stderr" 2>/dev/null || true)"
+}
+
+# ib_check_env NAME — sets ib_dir, with a git, gh and forge.sh that only record that they ran.
+ib_check_env() {
+  local tool
+  ib_dir="$(mk_fixture "$1")"
+  mkdir -p "$ib_dir/trap"
+  for tool in git gh forge.sh; do
+    floor_write_script "$ib_dir" "$ib_dir/trap/$tool" 'echo "${0##*/} $*" >> "__DIR__/.trapped"
+exit 99'
+  done
+}
+
+# ib_is NAME RC TEXT — the last run exited RC with stdout exactly TEXT.
+ib_is() {
+  [ "$planning_rc" -eq "$2" ] && [ "$planning_out" = "$3" ] \
+    || { __ok=0; __why="${__why}$1: expected rc $2 and\n$3\ngot rc $planning_rc\n$planning_out\n$planning_err\n"; }
+}
+
+# ib_token NAME TOKEN TEXT — --check prints "malformed TOKEN" and exits 0.
+ib_token() {
+  ib_check "$3"
+  ib_is "$1" 0 "malformed $2"
+}
+
+# ib_block LINE... — ib_section as a %b argument.
+ib_block() {
+  local out
+  out="$(ib_section "$@")"
+  printf '%s' "${out//$'\n'/\\n}"
+}
+
+# intbase-check-entries — absent, one entry and several, in file order, with blank and comment lines
+# and surrounding blanks ignored; no git and no forge call.
+# mutant:761-ib-comment-lines — a comment line in the block is an unknown key.
+case_intbase_check_entries() {
+  ib_check_env intbase-check-entries
+  ib_check '# Project\n\nText about Integration branches.\n'
+  ib_is absent 0 "absent"
+  ib_check "$(ib_block 'milestone: v5.0.0 = integration/v5.0.0')"
+  ib_is one 0 "declared 1
+map: integration/v5.0.0 v5.0.0"
+  ib_check "$(ib_block '# a comment' '' '  milestone:  Big release 2 =  integration/big_2.x  ' 'milestone: v6=integration/v6')"
+  ib_is two 0 "declared 2
+map: integration/big_2.x Big release 2
+map: integration/v6 v6"
+  [ ! -e "$ib_dir/.trapped" ] || { __ok=0; __why="${__why}--check ran: $(cat "$ib_dir/.trapped")\n"; }
+}
+
+# intbase-check-no-fence — a heading with no closed column-0 backtick fence in its section.
+# mutant:761-ib-no-fence — an unclosed or absent block is parsed anyway.
+case_intbase_check_no_fence() {
+  ib_check_env intbase-check-no-fence
+  ib_token prose no-fence '## Integration branches\n\nProse.\n'
+  ib_token next-section no-fence '## Integration branches\n\n## Other\n\n```\nmilestone: a = integration/a\n```\n'
+  ib_token tilde no-fence '## Integration branches\n\n~~~\nmilestone: a = integration/a\n~~~\n'
+  ib_token indented no-fence '## Integration branches\n\n  ```\n  milestone: a = integration/a\n  ```\n'
+  ib_token unclosed no-fence '## Integration branches\n\n```\nmilestone: a = integration/a\n'
+}
+
+case_intbase_check_unknown_key() {
+  ib_check_env intbase-check-unknown-key
+  ib_token other-key unknown-key "$(ib_block 'branch: integration/a')"
+  ib_token prose-line unknown-key "$(ib_block 'milestone: a = integration/a' 'just words')"
+}
+
+case_intbase_check_no_entries() {
+  ib_check_env intbase-check-no-entries
+  ib_token empty no-entries "$(ib_block '')"
+  ib_token comments no-entries "$(ib_block '# nothing yet')"
+}
+
+# intbase-check-bad-title — the title grammar and its 100-character bound.
+# mutant:761-ib-title-length — a title of any length is accepted.
+case_intbase_check_bad_title() {
+  local t
+  ib_check_env intbase-check-bad-title
+  t="$(printf '%0100d' 0)"
+  ib_token empty bad-title "$(ib_block 'milestone:  = integration/a')"
+  ib_token double-space bad-title "$(ib_block 'milestone: a  b = integration/a')"
+  ib_token odd-char bad-title "$(ib_block 'milestone: a/b = integration/a')"
+  ib_token long bad-title "$(ib_block "milestone: ${t}0 = integration/a")"
+  ib_check "$(ib_block "milestone: $t = integration/a")"
+  ib_is at-bound 0 "declared 1
+map: integration/a $t"
+}
+
+# intbase-check-bad-branch — the branch grammar, its bound, "..", a trailing "." and ".lock".
+# mutant:761-ib-branch-suffix — ".." only is refused: a trailing "." or ".lock" is accepted.
+# mutant:761-ib-branch-prefix — any first segment is accepted.
+case_intbase_check_bad_branch() {
+  local b n
+  ib_check_env intbase-check-bad-branch
+  n="$(printf '%088d' 0)"
+  for b in feature/a integration/ integration/a/b integration/.a integration/-a integration/a..b \
+           integration/a. integration/a.lock 'integration/a b' "integration/${n}0"; do
+    ib_token "$b" bad-branch "$(ib_block "milestone: a = $b")"
+  done
+  ib_token no-equals bad-branch "$(ib_block 'milestone: a')"
+  ib_check "$(ib_block "milestone: a = integration/$n")"
+  ib_is at-bound 0 "declared 1
+map: integration/$n a"
+}
+
+# mutant:761-ib-duplicate-title — a title may repeat.
+case_intbase_check_duplicate_title() {
+  ib_check_env intbase-check-duplicate-title
+  ib_token again duplicate-title "$(ib_block 'milestone: a = integration/a' 'milestone: a = integration/b')"
+}
+
+# mutant:761-ib-duplicate-branch — a branch may repeat.
+case_intbase_check_duplicate_branch() {
+  ib_check_env intbase-check-duplicate-branch
+  ib_token again duplicate-branch "$(ib_block 'milestone: a = integration/a' 'milestone: b = integration/a')"
+}
+
+# intbase-check-repeated — two visible headings.
+# mutant:761-ib-repeated — the first of two sections wins.
+case_intbase_check_repeated() {
+  ib_check_env intbase-check-repeated
+  ib_token siblings repeated-section "$(ib_block 'milestone: a = integration/a')\n## Integration branches\n"
+  ib_token nested repeated-section "## Integration branches\n\n\`\`\`\nmilestone: a = integration/a\n\`\`\`\n### Integration branches\n"
+}
+
+# intbase-check-hidden — a section wholly inside a closed comment or a closed fence, with no doubtful
+# line in it, is absent.
+case_intbase_check_hidden() {
+  local body='## Integration branches\n\n```\nmilestone: a = integration/a\n```\n'
+  ib_check_env intbase-check-hidden
+  ib_check "<!--\n$body-->\n"
+  ib_is comment 0 absent
+  ib_check '<!-- ## Integration branches -->\n'
+  ib_is one-line 0 absent
+  ib_check "~~~\n$body~~~\n"
+  ib_is tilde 0 absent
+  ib_check "\`\`\`\`\n$body\`\`\`\`\n"
+  ib_is backticks 0 absent
+  ib_check '```\n## Integration branches\n```\n'
+  ib_is plain-fence 0 absent
+  ib_check "<!--\n$body-->\n\n$body"
+  ib_is after-comment 0 "declared 1
+map: integration/a a"
+}
+
+# intbase-check-doubt — doubtful markup before or inside a heading-shaped section is malformed, never
+# absent; after the block it changes nothing.
+# mutant:761-ib-doubt-ignored — a doubtful line is ignored.
+# mutant:761-ib-unclosed-hidden — a comment or fence never closed around the heading reads as absent.
+# mutant:761-ib-nul-dropped — a NUL byte vanishes instead of being doubt.
+# mutant:761-ib-doubt-hidden — a doubtful line forgets the heading already inside the comment or fence.
+# mutant:761-ib-closer-text — text after the closer of a comment is not doubt.
+case_intbase_check_doubt() {
+  local body='## Integration branches\n\n```\nmilestone: a = integration/a\n```\n' tok=ambiguous-markup
+  ib_check_env intbase-check-doubt
+  ib_token html-before $tok "<div>\n$body"
+  ib_token inline-fence-before $tok "see \`\`\`x\`\`\` here\n$body"
+  ib_token html-inside $tok '## Integration branches\n<br>\n```\nmilestone: a = integration/a\n```\n'
+  ib_token in-block $tok '## Integration branches\n```\nmilestone: a = integration/a\001\n```\n'
+  ib_token second-heading $tok "$body<div>\n## Integration branches\n"
+  ib_token open-comment $tok "<!--\n$body"
+  ib_token open-fence $tok "~~~\n$body"
+  ib_token doubt-in-comment $tok '<!--\n## Integration branches\n\001\n```\nmilestone: a = integration/a\n```\n'
+  ib_token closer-after-heading $tok "<!--\n$body<!-- note --> see above\n"
+  ib_token doubt-in-open-fence $tok "~~~\n$body\001\n"
+  ib_token text-after-closer $tok "<!--\n--> x\n$body"
+  ib_token nul-before $tok "a\0000b\n$body"
+  ib_token cr-before $tok "a\rb\n$body"
+  ib_check "$body\n<div>\n"
+  ib_is after 0 "declared 1
+map: integration/a a"
+  ib_check '## Integration branches\r\n\r\n```\r\nmilestone: a = integration/a\r\n```\r\n'
+  ib_is crlf 0 "declared 1
+map: integration/a a"
+}
+
+# intbase-check-usage — a --check file that cannot be read exits 2 with empty stdout.
+case_intbase_check_usage() {
+  ib_check_env intbase-check-usage
+  ( cd "$ib_dir" && "$bash_bin" "$root/bin/integration-base.sh" --check "$ib_dir/none" ) >"$ib_dir/.stdout" 2>"$ib_dir/.stderr"
+  planning_rc=$?
+  planning_out="$(cat "$ib_dir/.stdout")"
+  planning_err="$(cat "$ib_dir/.stderr")"
+  ib_is missing 2 ""
+  expect_err "integration-base.sh: cannot read the file"
+}
+
+# intbase-awk — an awk that fails, and one that stops early at each of the three reads, is never
+# "absent": --check exits 2.
+# mutant:761-ib-awk-sentinel — a pass-1 answer cut short is read as far as it goes.
+case_intbase_awk() {
+  local mode call
+  ib_check_env intbase-awk
+  mkdir -p "$ib_dir/awkbin"
+  floor_write_script "$ib_dir" "$ib_dir/awkbin/awk" 'n="$(cat "__DIR__/awk-n" 2>/dev/null || echo 0)"
+n=$((n + 1)); echo "$n" > "__DIR__/awk-n"
+if [ "$n" = "$(cat "__DIR__/awk-bad")" ]; then
+  case "$(cat "__DIR__/awk-mode")" in
+    fail) exit 2 ;;
+    short) [ "$n" != 2 ] || echo "T1:text"; [ "$n" = 2 ] || cat >/dev/null; exit 0 ;;
+  esac
+fi
+exec /usr/bin/awk "$@"'
+  ib_section 'milestone: a = integration/a' > "$ib_dir/CLAUDE.md"
+  for mode in fail short; do
+    for call in 1 2 3; do
+      printf '0' > "$ib_dir/awk-n"
+      printf '%s' "$call" > "$ib_dir/awk-bad"
+      printf '%s' "$mode" > "$ib_dir/awk-mode"
+      ( cd "$ib_dir" && PATH="$ib_dir/awkbin:$PATH" "$bash_bin" "$root/bin/integration-base.sh" --check "$ib_dir/CLAUDE.md" ) >"$ib_dir/.stdout" 2>"$ib_dir/.stderr"
+      planning_rc=$?
+      planning_out="$(cat "$ib_dir/.stdout")"
+      planning_err="$(cat "$ib_dir/.stderr")"
+      ib_is "$mode at awk call $call" 2 ""
+    done
+  done
+}
+
+# ib_git DIR ARGS... — git in the fixture with an isolated configuration and identity.
+ib_git() {
+  local dir="$1"
+  shift
+  HOME="$dir/home" XDG_CONFIG_HOME="$dir/home/.config" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid \
+    git "$@"
+}
+
+# ib_env NAME [LINE...] — sets ib_dir: DIR/origin.git (main), DIR/seed (the clone commits are pushed
+# from) and DIR/work (the clone the script runs in). With LINEs, main's CLAUDE.md declares them in
+# its section; with none, it has no section.
+ib_env() {
+  local name="$1" dir
+  shift
+  ib_dir="$(mk_fixture "$name")"
+  dir="$ib_dir"
+  mkdir -p "$dir/home" "$dir/bin" "$dir/tbin"
+  cp "$root/bin/integration-base.sh" "$root/bin/forge.sh" "$root/bin/forge-github.sh" "$dir/bin/"
+  chmod +x "$dir/bin/integration-base.sh" "$dir/bin/forge.sh" "$dir/bin/forge-github.sh"
+  build_stub_sleep "$dir/tbin"
+  floor_write_script "$dir" "$dir/tbin/forge.sh" ': > "__DIR__/.decoy-ran"
+exit 99'
+  floor_write_script "$dir" "$dir/tbin/gh" 'printf "%s\n" "$*" >> "__DIR__/.gh-calls"
+if [ -f "__DIR__/reject-$1-$2-once" ]; then rm -f "__DIR__/reject-$1-$2-once"; exit 1; fi
+case "$1 $2" in
+  "repo view") [ ! -f "__DIR__/reject-repo" ] || exit 1; cat "__DIR__/repo.json" ;;
+  "issue view") [ ! -f "__DIR__/reject-issue-$3" ] || exit 1; cat "__DIR__/issue-$3.json" ;;
+  *) exit 1 ;;
+esac'
+  printf '{"defaultBranchRef":{"name":"main"}}\n' > "$dir/repo.json"
+  ib_git "$dir" init -q --bare "$dir/origin.git"
+  ib_git "$dir" init -q "$dir/seed"
+  ib_git "$dir" -C "$dir/seed" symbolic-ref HEAD refs/heads/main
+  ib_git "$dir" -C "$dir/seed" remote add origin "$dir/origin.git"
+  if [ "$#" -gt 0 ]; then
+    ib_section "$@" > "$dir/seed/CLAUDE.md"
+  else
+    printf '# Project\n\n## Verification\n\nText.\n' > "$dir/seed/CLAUDE.md"
+  fi
+  ib_commit "$dir" main
+  ib_git "$dir" -C "$dir/origin.git" symbolic-ref HEAD refs/heads/main
+  ib_git "$dir" clone -q "$dir/origin.git" "$dir/work" 2>/dev/null
+}
+
+# ib_commit DIR BRANCH — commits everything in DIR/seed and pushes it to BRANCH on origin.
+ib_commit() {
+  ib_git "$1" -C "$1/seed" add -A
+  ib_git "$1" -C "$1/seed" commit -q --allow-empty -m c
+  ib_git "$1" -C "$1/seed" push -q -f origin "HEAD:refs/heads/$2"
+}
+
+# ib_tip BRANCH — origin's sha of BRANCH.
+ib_tip() { ib_git "$ib_dir" -C "$ib_dir/origin.git" rev-parse "refs/heads/$1"; }
+
+# ib_run ARGS... — the fixture's copy of the script in DIR/work.
+ib_run() {
+  local dir="$ib_dir"
+  rm -f "$dir/.gh-calls" "$dir/tbin/.sleep-calls"
+  (
+    cd "${ib_cwd:-$dir/work}" || exit 97
+    unset GITLAB_HOST GITLAB_URI GITLAB_URL
+    export HOME="$dir/home" XDG_CONFIG_HOME="$dir/home/.config" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+    HARNESS_FORGE="${ib_forge-github}" PATH="$dir/tbin:$PATH" "$bash_bin" "$dir/bin/integration-base.sh" "$@"
+  ) >"$dir/.stdout" 2>"$dir/.stderr"
+  planning_rc=$?
+  planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
+  planning_err="$(cat "$dir/.stderr" 2>/dev/null || true)"
+}
+
+# ib_fail NAME VERDICT REASON — rc 1 and exactly the two lines.
+ib_fail() {
+  ib_is "$1" 1 "integration=$2
+reason=$3"
+  [ ! -e "$ib_dir/.decoy-ran" ] || { __ok=0; __why="${__why}$1: the decoy forge.sh ran\n"; }
+}
+
+# intbase-list-none — no section: the header only; without a CLAUDE.md, no file= line.
+case_intbase_list_none() {
+  ib_env intbase-list-none
+  ib_run list
+  ib_is none 0 "integration=none
+default-branch=main
+tip=$(ib_tip main)
+file=CLAUDE.md"
+  rm -f "$ib_dir/seed/CLAUDE.md"
+  ib_commit "$ib_dir" main
+  ib_run list
+  ib_is no-file 0 "integration=none
+default-branch=main
+tip=$(ib_tip main)"
+}
+
+# intbase-list-declared — the exact output, from a section pushed after the clone was made (so only
+# the script's own fetch can see it), with the closing fence's line number; one forge call.
+# mutant:761-ib-no-fetch — the default branch is not fetched.
+# mutant:761-ib-forge-path — forge.sh is looked up on PATH, so the decoy runs.
+case_intbase_list_declared() {
+  ib_env intbase-list-declared
+  ib_section 'milestone: v5.0.0 = integration/v5.0.0' 'milestone: Next = integration/next' > "$ib_dir/seed/CLAUDE.md"
+  ib_commit "$ib_dir" main
+  ib_run list
+  ib_is declared 0 "integration=declared
+default-branch=main
+tip=$(ib_tip main)
+file=CLAUDE.md
+fence-end=14
+map: integration/v5.0.0 v5.0.0
+map: integration/next Next"
+  [ "$(cat "$ib_dir/.gh-calls")" = "repo view --json defaultBranchRef" ] || { __ok=0; __why="${__why}gh calls: $(cat "$ib_dir/.gh-calls")\n"; }
+  expect_sleep_calls "$ib_dir/tbin" 0
+  [ -z "$planning_err" ] || { __ok=0; __why="${__why}stderr: $planning_err\n"; }
+  [ ! -e "$ib_dir/.decoy-ran" ] || { __ok=0; __why="${__why}the decoy forge.sh ran\n"; }
+}
+
+# intbase-list-malformed — a malformed section at the tip, for list and for-issues; a NUL byte in the
+# file of that tree is doubt, not a byte the read drops.
+# mutant:761-ib-tree-nul — a NUL byte vanishes from the file read from the tree.
+case_intbase_list_malformed() {
+  ib_env intbase-list-malformed 'branch: x'
+  ib_run list
+  ib_fail list malformed unknown-key
+  ib_run for-issues 1
+  ib_fail for-issues malformed unknown-key
+  { printf 'a\0b\n'; ib_section 'milestone: a = integration/a'; } > "$ib_dir/seed/CLAUDE.md"
+  ib_commit "$ib_dir" main
+  ib_run list
+  ib_fail nul-in-tree malformed ambiguous-markup
+}
+
+# intbase-list-shadow — a local branch and a tag named origin/main, and a working-tree edit, never
+# supply the section: main's own tip has none.
+# mutant:761-ib-full-ref — resolves the unqualified origin/<default>.
+case_intbase_list_shadow() {
+  local kind dir
+  for kind in branch tag; do
+    ib_env "intbase-list-shadow-$kind"
+    dir="$ib_dir"
+    ib_section 'milestone: forged = integration/forged' > "$dir/work/CLAUDE.md"
+    ib_git "$dir" -C "$dir/work" commit -q -a -m forged
+    ib_git "$dir" -C "$dir/work" "$kind" origin/main
+    ib_run list
+    ib_is "$kind" 0 "integration=none
+default-branch=main
+tip=$(ib_tip main)
+file=CLAUDE.md"
+  done
+}
+
+# intbase-list-symlink — CLAUDE.md as a symlink in the tree is followed one hop, into a directory
+# too, and file= names the target; an absolute, parent or missing target, or a target that is itself a
+# link, is unreadable.
+# mutant:761-ib-symlink-path — file= names CLAUDE.md, not the file read.
+# mutant:761-ib-symlink-hops — a target that is itself a link is read as the file.
+case_intbase_list_symlink() {
+  local dir link
+  ib_env intbase-list-symlink
+  dir="$ib_dir"
+  mkdir -p "$dir/seed/docs"
+  ib_section 'milestone: a = integration/a' > "$dir/seed/docs/AGENTS.md"
+  rm -f "$dir/seed/CLAUDE.md"
+  ln -s ./docs/AGENTS.md "$dir/seed/CLAUDE.md"
+  ib_commit "$dir" main
+  ib_run list
+  ib_is followed 0 "integration=declared
+default-branch=main
+tip=$(ib_tip main)
+file=docs/AGENTS.md
+fence-end=13
+map: integration/a a"
+  for link in /etc/hosts ../outside.md missing.md; do
+    rm -f "$dir/seed/CLAUDE.md"
+    ln -s "$link" "$dir/seed/CLAUDE.md"
+    ib_commit "$dir" main
+    ib_run list
+    ib_fail "$link" unreadable symlink
+  done
+  ib_section 'milestone: a = integration/a' > "$dir/seed/real.md"
+  ln -s real.md "$dir/seed/hop.md"
+  rm -f "$dir/seed/CLAUDE.md"
+  ln -s hop.md "$dir/seed/CLAUDE.md"
+  ib_commit "$dir" main
+  ib_run list
+  ib_fail link-to-link unreadable symlink
+}
+
+# intbase-retry — a failed default branch read is tried once more after one 30 s sleep; a second
+# failure is reason=default-branch. A bad branch name in the answer is the same.
+# mutant:761-ib-no-retry — the read is not retried.
+case_intbase_retry() {
+  ib_env intbase-retry
+  : > "$ib_dir/reject-repo-view-once"
+  ib_run list
+  expect_rc 0
+  expect_sleep_calls "$ib_dir/tbin" 1
+  expect_sleep_arg "$ib_dir/tbin" 30
+  : > "$ib_dir/reject-repo"
+  ib_run list
+  ib_fail spent unreadable default-branch
+  expect_sleep_calls "$ib_dir/tbin" 1
+  rm -f "$ib_dir/reject-repo"
+  printf '{"defaultBranchRef":{"name":"-x"}}\n' > "$ib_dir/repo.json"
+  ib_run list
+  ib_fail bad-name unreadable default-branch
+}
+
+# ib_git_fails SUBCOMMAND — a git on PATH that fails SUBCOMMAND (matched on the first two words) and
+# passes everything else to the real git.
+ib_git_fails() {
+  local real
+  real="$(command -v git)"
+  floor_write_script "$ib_dir" "$ib_dir/tbin/git" "case \"\$1 \$2\" in \"$1\"*) exit 1 ;; esac
+exec \"$real\" \"\$@\""
+}
+
+# intbase-unreadable-git — a failed fetch (retried), tip and tree read each name their own reason.
+case_intbase_unreadable_git() {
+  ib_env intbase-unreadable-git
+  ib_git_fails "fetch "
+  ib_run list
+  ib_fail fetch unreadable fetch
+  expect_sleep_calls "$ib_dir/tbin" 1
+  ib_git_fails "rev-parse --verify"
+  ib_run list
+  ib_fail tip unreadable tip
+  ib_git_fails "cat-file -p"
+  ib_run list
+  ib_fail claude-md unreadable claude-md
+}
+
+# intbase-unreadable-parse — a failing awk is reason=parse, never none.
+case_intbase_unreadable_parse() {
+  ib_env intbase-unreadable-parse 'milestone: a = integration/a'
+  floor_write_script "$ib_dir" "$ib_dir/tbin/awk" 'exit 2'
+  ib_run list
+  ib_fail list unreadable parse
+}
+
+# intbase-for-issues — one line per issue in the order given: the mapped branch by exact title, else
+# the default branch (no milestone, an undeclared one, another case).
+# mutant:761-ib-issue-default — every issue gets the default branch.
+case_intbase_for_issues() {
+  ib_env intbase-for-issues 'milestone: v5.0.0 = integration/v5.0.0' 'milestone: Big one = integration/big'
+  printf '{"milestone":{"number":1,"title":"v5.0.0"}}\n' > "$ib_dir/issue-1.json"
+  printf '{"milestone":null}\n' > "$ib_dir/issue-2.json"
+  printf '{"milestone":{"number":2,"title":"big one"}}\n' > "$ib_dir/issue-3.json"
+  printf '{"milestone":{"number":3,"title":"Big one","description":"d","dueOn":null}}\n' > "$ib_dir/issue-4.json"
+  ib_run for-issues 4 1 2 3
+  ib_is mapped 0 "integration=declared
+default-branch=main
+tip=$(ib_tip main)
+file=CLAUDE.md
+fence-end=14
+issue: 4 integration/big
+issue: 1 integration/v5.0.0
+issue: 2 main
+issue: 3 main"
+  [ "$(sed -n 2p "$ib_dir/.gh-calls")" = "issue view 4 --json milestone" ] || { __ok=0; __why="${__why}gh calls: $(cat "$ib_dir/.gh-calls")\n"; }
+}
+
+# intbase-for-issues-none — with no section each issue is on the default branch, with no issue read.
+# mutant:761-ib-none-reads — issues are read although nothing is declared.
+case_intbase_for_issues_none() {
+  ib_env intbase-for-issues-none
+  ib_run for-issues 7 8
+  ib_is none 0 "integration=none
+default-branch=main
+tip=$(ib_tip main)
+file=CLAUDE.md
+issue: 7 main
+issue: 8 main"
+  [ "$(cat "$ib_dir/.gh-calls")" = "repo view --json defaultBranchRef" ] || { __ok=0; __why="${__why}gh calls: $(cat "$ib_dir/.gh-calls")\n"; }
+}
+
+# intbase-for-issues-unreadable — one unreadable issue, after one retry, leaves no issue line; a
+# reply without a milestone key or of another shape is unreadable too.
+# mutant:761-ib-issue-unreadable — an unreadable issue is taken as having no milestone.
+case_intbase_for_issues_unreadable() {
+  local bad
+  ib_env intbase-for-issues-unreadable 'milestone: a = integration/a'
+  printf '{"milestone":null}\n' > "$ib_dir/issue-1.json"
+  : > "$ib_dir/reject-issue-2"
+  ib_run for-issues 1 2
+  ib_fail rejected unreadable issue
+  expect_sleep_calls "$ib_dir/tbin" 1
+  rm -f "$ib_dir/reject-issue-2"
+  for bad in '{}' '{"milestone":"a"}' '{"milestone":{"title":1}}' '[]' '' '{"milestone":null} {"milestone":null}'; do
+    printf '%s\n' "$bad" > "$ib_dir/issue-2.json"
+    ib_run for-issues 1 2
+    ib_fail "$bad" unreadable issue
+  done
+}
+
+# intbase-for-issues-at — --at reads the named commit, with no forge read of the branch and no fetch.
+# mutant:761-ib-at-fetches — --at reads the default branch's tip anyway.
+case_intbase_for_issues_at() {
+  local old
+  ib_env intbase-for-issues-at 'milestone: a = integration/old'
+  old="$(ib_tip main)"
+  ib_section 'milestone: a = integration/new' > "$ib_dir/seed/CLAUDE.md"
+  ib_commit "$ib_dir" main
+  ib_git_fails "fetch "
+  printf '{"milestone":{"title":"a"}}\n' > "$ib_dir/issue-1.json"
+  ib_run for-issues 1 --at trunk "$old"
+  ib_is at 0 "integration=declared
+default-branch=trunk
+tip=$old
+file=CLAUDE.md
+fence-end=13
+issue: 1 integration/old"
+  [ "$(cat "$ib_dir/.gh-calls")" = "issue view 1 --json milestone" ] || { __ok=0; __why="${__why}gh calls: $(cat "$ib_dir/.gh-calls")\n"; }
+}
+
+# intbase-ready — ready only when the branch is on origin and its own file reads as declared; each
+# other state has its reason, and no forge call is made.
+# mutant:761-ib-ready-undeclared — a branch without the section is ready.
+# mutant:761-ib-ready-missing — a missing branch is reported unreadable.
+case_intbase_ready() {
+  ib_env intbase-ready
+  ib_run ready integration/a
+  ib_fail missing not-ready missing
+  expect_sleep_calls "$ib_dir/tbin" 0
+  ib_commit "$ib_dir" integration/a
+  ib_run ready integration/a
+  ib_fail no-section not-ready undeclared-on-branch
+  ib_section 'branch: x' > "$ib_dir/seed/CLAUDE.md"
+  ib_commit "$ib_dir" integration/a
+  ib_run ready integration/a
+  ib_fail malformed not-ready undeclared-on-branch
+  ib_section 'milestone: a = integration/a' > "$ib_dir/seed/CLAUDE.md"
+  ib_commit "$ib_dir" integration/a
+  ib_run ready integration/a
+  ib_is ready 0 "integration=ready"
+  [ ! -e "$ib_dir/.gh-calls" ] || { __ok=0; __why="${__why}gh was called: $(cat "$ib_dir/.gh-calls")\n"; }
+  ib_git "$ib_dir" -C "$ib_dir/work" remote set-url origin "$ib_dir/nowhere.git"
+  ib_run ready integration/a
+  ib_fail ls-remote unreadable branch
+  expect_sleep_calls "$ib_dir/tbin" 1
+}
+
+# intbase-no-write — every mode leaves the working tree, the index and the local branches as they
+# were.
+case_intbase_no_write() {
+  local before
+  ib_env intbase-no-write 'milestone: a = integration/a'
+  ib_commit "$ib_dir" integration/a
+  printf 'edited\n' >> "$ib_dir/work/CLAUDE.md"
+  printf '{"milestone":null}\n' > "$ib_dir/issue-1.json"
+  before="$(cd "$ib_dir/work" && cat CLAUDE.md && ls -A && cksum < .git/index && ib_git "$ib_dir" for-each-ref refs/heads refs/tags)"
+  ib_run list
+  expect_rc 0
+  ib_run for-issues 1
+  expect_rc 0
+  ib_run ready integration/a
+  expect_rc 0
+  [ "$before" = "$(cd "$ib_dir/work" && cat CLAUDE.md && ls -A && cksum < .git/index && ib_git "$ib_dir" for-each-ref refs/heads refs/tags)" ] \
+    || { __ok=0; __why="${__why}the working tree, index or a local ref changed\n"; }
+}
+
+# intbase-usage — bad arguments and a broken environment exit 2 with empty stdout.
+case_intbase_usage() {
+  local args
+  ib_env intbase-usage
+  for args in '' 'nope' 'list x' 'for-issues' 'for-issues 0' 'for-issues 01' 'for-issues x' \
+      'for-issues 1 --at main' 'for-issues 1 --at main abc' 'for-issues 1 --at -x 0123456789012345678901234567890123456789' \
+      'ready' 'ready main' 'ready integration/a..b' '--check'; do
+    # shellcheck disable=SC2086
+    ib_run $args
+    ib_is "[$args]" 2 ""
+    expect_err "integration-base.sh: "
+  done
+  ib_cwd="$ib_dir/home" ib_run list
+  ib_is outside 2 ""
+  ib_forge=nonsense ib_run list
+  ib_is no-backend 2 ""
+}
+
 cases=(
   "untrusted-comment-no-revision|case_untrusted_no_revision|NONE comment after the plan: no revision, reported in untrusted_comments"
   "contributor-comment-no-revision|case_contributor_no_revision|CONTRIBUTOR comment after the plan: no revision, reported"
@@ -31644,6 +32322,37 @@ cases=(
   "plan-overlap-boundaries|case_po_boundaries|#756: own-directory siblings only, reads only"
   "plan-overlap-real|case_po_real|#756: the real siblings on the GitHub backend"
   "gl-plan-overlap|case_gl_plan_overlap|#756: the real siblings on the fake GitLab"
+  "gl-milestone-view|case_gl_milestone_view|#761: the GitLab milestone field is null or {number, title}, number the iid"
+  "gl-milestone-shape|case_gl_milestone_shape|#761: a milestone of another shape fails only a call that asks for it"
+  "gl-contract-milestone|case_gl_contract_milestone|#761: issue view milestone reads the same on both backends"
+  "intbase-check-entries|case_intbase_check_entries|#761: --check: absent, one and several entries, no git or forge call"
+  "intbase-check-no-fence|case_intbase_check_no_fence|#761: no closed column-0 backtick fence is no-fence"
+  "intbase-check-unknown-key|case_intbase_check_unknown_key|#761: another line is unknown-key"
+  "intbase-check-no-entries|case_intbase_check_no_entries|#761: a block with no entry is no-entries"
+  "intbase-check-bad-title|case_intbase_check_bad_title|#761: the title grammar is bad-title"
+  "intbase-check-bad-branch|case_intbase_check_bad_branch|#761: the branch grammar is bad-branch"
+  "intbase-check-duplicate-title|case_intbase_check_duplicate_title|#761: a title given twice"
+  "intbase-check-duplicate-branch|case_intbase_check_duplicate_branch|#761: a branch given twice"
+  "intbase-check-repeated|case_intbase_check_repeated|#761: two sections are repeated-section"
+  "intbase-check-hidden|case_intbase_check_hidden|#761: a section in a closed comment or fence is absent"
+  "intbase-check-doubt|case_intbase_check_doubt|#761: doubtful markup before or inside the section is ambiguous-markup"
+  "intbase-check-usage|case_intbase_check_usage|#761: an unreadable --check file exits 2"
+  "intbase-awk|case_intbase_awk|#761: a failing or short awk is never absent"
+  "intbase-list-none|case_intbase_list_none|#761: list with no section"
+  "intbase-list-declared|case_intbase_list_declared|#761: list reads the fetched default tip and prints the entries"
+  "intbase-list-malformed|case_intbase_list_malformed|#761: a malformed section at the tip"
+  "intbase-list-shadow|case_intbase_list_shadow|#761: a local branch or tag named origin/main supplies nothing"
+  "intbase-list-symlink|case_intbase_list_symlink|#761: a CLAUDE.md symlink is followed one hop; other links are unreadable"
+  "intbase-retry|case_intbase_retry|#761: one retry, then default-branch"
+  "intbase-unreadable-git|case_intbase_unreadable_git|#761: fetch, tip and claude-md each have their reason"
+  "intbase-unreadable-parse|case_intbase_unreadable_parse|#761: a failing awk is reason=parse"
+  "intbase-for-issues|case_intbase_for_issues|#761: each issue's branch by its milestone title"
+  "intbase-for-issues-none|case_intbase_for_issues_none|#761: no section: the default branch, no issue read"
+  "intbase-for-issues-unreadable|case_intbase_for_issues_unreadable|#761: an unreadable issue prints no issue line"
+  "intbase-for-issues-at|case_intbase_for_issues_at|#761: --at reads that commit with no fetch"
+  "intbase-ready|case_intbase_ready|#761: ready and its four results"
+  "intbase-no-write|case_intbase_no_write|#761: nothing in the tree, index or local refs changes"
+  "intbase-usage|case_intbase_usage|#761: usage and environment errors exit 2 with empty stdout"
 )
 
 # MEASURED MUTANTS (#275/#281) — #281 replaced #275's exclusion-based $planC test

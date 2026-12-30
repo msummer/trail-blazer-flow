@@ -244,7 +244,7 @@
 # other status, an unknown one too, is pending.
 #
 # Issue fields accepted by --json, and no other: number, title, body, url, state, stateReason,
-# author, labels, comments, blockedBy, contentEdits.
+# author, labels, comments, blockedBy, contentEdits, milestone.
 #   number        the issue's iid (for `issue view`, it must be the number asked for)
 #   title, body   title; description, or ""
 #   url           web_url
@@ -271,6 +271,9 @@
 #                 because GitLab writes no separate note for other text changed in the same edit.
 #                 login is the username when it is only letters, digits, `.`, `_` and `-`, else
 #                 `unknown`. No note text is printed. GitHub's backend has no such field.
+#   milestone     null, or {number, title} of the issue's milestone, number being its iid. Asked for,
+#                 a milestone of any other shape, or an answer with no `milestone` key, fails the
+#                 verb; not asked for, it is not judged.
 #
 # After paging, `issue list` filters again here (state, every --label present, no --without-label
 # present, an exact milestone title), then cuts to --limit (30 when absent; 0 is refused). A label
@@ -682,7 +685,7 @@ check_fields() {
   done
 }
 
-ISSUE_FIELDS="number title body url state stateReason author labels comments blockedBy contentEdits"
+ISSUE_FIELDS="number title body url state stateReason author labels comments blockedBy contentEdits milestone"
 
 # render_issues ARRAY FIELDS: the raw issues as the contract's issue objects, cut to FIELDS. Notes
 # and state events are read only when a field needs them, and only for the issues in ARRAY.
@@ -690,6 +693,13 @@ ISSUE_FIELDS="number title body url state stateReason author labels comments blo
 # authors of the parts asked for.
 render_issues() {
   local raw="$1" fields="$2" numbers n answer line stream="" ids roles="{}"
+  # A milestone is judged only when it is asked for: null, or an object with an iid and a title. An
+  # answer with no milestone key is unreadable too, since it would read as "no milestone".
+  if wants "$fields" milestone; then
+    jq -e "$JQ_DEFS"'all(.[]; has("milestone") and (.milestone == null or ((.milestone | type) == "object"
+          and (.milestone.iid | posint) and (.milestone.title | type) == "string")))' <<<"$raw" >/dev/null 2>&1 \
+      || fail "GitLab returned an issue milestone this backend cannot read"
+  fi
   if wants "$fields" comments || wants "$fields" contentEdits || wants "$fields" stateReason; then
     numbers="$(jq -r '.[].iid | floor' <<<"$raw" | tr -d '\r')" || fail "could not read the issue numbers"
     for n in $numbers; do
@@ -770,7 +780,9 @@ render_issues() {
             labels: [ .labels[] | {name: .} ],
             blockedBy: (.description | blocked_numbers | {nodes: map({number: .}), totalCount: length}),
             comments: (.web_url as $web | $notes[$k] // [] | comments($web; $roles)),
-            contentEdits: ($edits[$k] // [] | content_edits($roles)) }
+            contentEdits: ($edits[$k] // [] | content_edits($roles)),
+            # Built for every issue, asked for or not, so it must yield one value for any shape.
+            milestone: (.milestone | if type == "object" then {number: (.iid | if type == "number" then floor else null end), title: .title} else null end) }
         | with_entries(select(.key as $x | $f | index($x))) ]' <<<"$raw
 $roles
 $stream" 2>/dev/null || fail "could not build the answer (an unreadable timestamp, for one)"

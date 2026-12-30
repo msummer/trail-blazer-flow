@@ -348,7 +348,7 @@ is_hex() {
 # and, for the entry named exactly NAME, te_mode, te_type and te_sha. Returns 1 when the listing
 # itself fails. A name git quotes in the listing is matched in its quoted form, so it equals a NAME
 # only when NAME is that quoted text. (Twin of bin/reserve-paths.sh's tree_entry: no bin/ script
-# sources another, so the two copies are kept identical by hand.)
+# sources another, so the two copies are kept identical by hand; bin/integration-base.sh holds a third.)
 tree_entry() {
   local listing rest line meta name tail
   te_found="no"
@@ -383,7 +383,8 @@ tree_entry() {
 # (run_floor's local, seen here through dynamic scope), or leaves claude_found=no when that tree has
 # no entry named exactly CLAUDE.md. Follows a symlink ONE hop, inside the base tree (see this file's
 # header); every other shape is an error_out. Twin of bin/reserve-paths.sh's
-# read_claude_md_at_base, kept identical by hand.
+# read_claude_md_at_base, kept identical by hand; bin/integration-base.sh holds a third copy that
+# also records the path it read and turns NUL bytes into a control character.
 read_claude_md_at_base() {
   local src_sha target shown reason dir file treeish ty
   claude_found="no"

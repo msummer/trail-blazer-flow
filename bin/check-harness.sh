@@ -75,6 +75,16 @@
 # reserve check on both providers, and the governance check too on Claude, so neither can PASS. An untracked CLAUDE.md is not reported, with or without commits; an
 # uncommitted or staged-only link, or a repo with no commits, is not probed.
 #
+# Integration branches (#761, both providers): when CLAUDE.md declares an "Integration branches" section
+# (read with bin/integration-base.sh --check, run by a FIXED path), each declared branch gets four
+# lines — whether it is on origin, whether its own CLAUDE.md holds the section (both from
+# integration-base.sh ready, which fetches that branch's ref), whether CI runs on pull requests against
+# it (yes, no or could not tell; always the last on GitLab), and whether it is protected (the same lookup
+# as the default branch: WARN on Claude Code, FAIL under --provider codex). A malformed section is one
+# WARN naming the token; with no section, no line is printed. --integration-branch integration/<name>
+# prints that report for the named branch, declared or not, after the remote, forge, jq and default
+# branch lines only, and stops before the two automatic fixes.
+#
 # --provider codex (#410, default: claude) runs a different, additive check set after the shared
 # preamble above instead of the settings/toolchain/policy-activation checks below (all skipped on
 # Codex — wrapped in one unindented `if [ "$provider" = claude ]; then … fi`): a Codex version
@@ -110,7 +120,8 @@
 # script first and then does the audit.
 #
 # Exit 0 = no FAILs (WARNs allowed). Exit 1 = at least one FAIL. Exit 2 = usage error
-# (--provider requires claude or codex; see -h/--help).
+# (--provider requires claude or codex, --integration-branch a name of the form integration/<name>;
+# see -h/--help).
 set -uo pipefail
 export LC_ALL=C
 pass=0; warn=0; fail=0
@@ -228,19 +239,343 @@ verification_candidates() {
   printf '%s\n' "$1" | grep -o "${bt}[^${bt}]*${bt}" | tr -d "$bt"
 }
 
+# --- integration branches (#761, ADR 0005) -------------------------------------------------------
+# The report for the branches the "Integration branches" section of CLAUDE.md declares (item 16 of the
+# contract), and for one named branch under --integration-branch. The section is read by
+# bin/integration-base.sh, run by a FIXED path beside this script; nothing read from a workflow file or
+# from CLAUDE.md is executed or expanded.
+
+# valid_integration_branch NAME — bin/integration-base.sh's branch grammar.
+valid_integration_branch() {
+  local re='^integration/[A-Za-z0-9][A-Za-z0-9._-]*$'
+  [ "${#1}" -le 100 ] || return 1
+  [[ "$1" =~ $re ]] || return 1
+  case "$1" in
+    *..*|*.|*.lock) return 1 ;;
+  esac
+  return 0
+}
+
+# protection_lookup BRANCH — $prot, BRANCH's protection document, and $prot_src: classic, ruleset, or
+# empty when neither shows protection. Reads $repo_slug. The two sources and the rule types that count
+# are described at the branch protection section below.
+protection_lookup() {
+  local branch="$1" rules rules_n
+  prot=""
+  prot_src=""
+  if [ -n "$repo_slug" ] && prot="$("$FORGE" repo protection "$repo_slug" "$branch" 2>/dev/null)"; then
+    prot_src=classic
+  elif [ -n "$repo_slug" ] && $jq_ready && rules="$("$FORGE" repo protection "$repo_slug" "$branch" --rules 2>/dev/null)"; then
+    rules_n="$(printf '%s' "$rules" | jq_lf -r '
+      if type == "array" then
+        [.[] | objects | select(
+          .type == "pull_request" or
+          .type == "required_status_checks" or
+          .type == "update"
+        )] | length
+      else
+        0
+      end
+    ' 2>/dev/null || true)"
+    case "$rules_n" in
+      ''|*[!0-9]*) rules_n=0 ;;
+    esac
+    if [ "$rules_n" -gt 0 ]; then
+      prot="$(printf '%s' "$rules" | jq_lf -c '
+        [.[] | objects | select(.type == "required_status_checks")] as $rsc
+        | [.[] | objects | select(.type == "pull_request")] as $pr
+        | (if ($rsc|length) > 0 then {required_status_checks: {strict: any($rsc[]; .parameters.strict_required_status_checks_policy == true), contexts: ([$rsc[] | .parameters.required_status_checks[]? | .context // empty] | unique)}} else {} end)
+        + (if ($pr|length) > 0 then {required_pull_request_reviews: ($pr[0].parameters // {})} else {} end)
+      ' 2>/dev/null || true)"
+      prot_src=ruleset
+    fi
+  fi
+}
+
+# workflow_pr_verdict FILE BRANCH — yes, no or unknown: does the GitHub Actions workflow FILE run on a
+# pull request into BRANCH? Only certain shapes of the top-level `on` key are read. yes: pull_request
+# with no filter, or with a branches list holding BRANCH, "**", "integration/*" or "integration/**".
+# no: no pull_request trigger, or a branches list of other literal names. Everything else is unknown: a
+# negated or unreadable list item, another glob beside no match, any other filter under pull_request
+# (paths, types, branches-ignore), pull_request_target, anchors, flow mappings, tabs.
+workflow_pr_verdict() {
+  local out
+  out="$(awk -v want="$2" '
+    BEGIN {
+      sq = sprintf("%c", 39)
+      keyre = "^(\"[A-Za-z0-9_-]+\"|" sq "[A-Za-z0-9_-]+" sq "|[A-Za-z0-9_-]+)[ \t]*:([ \t]+|$)"
+      onre = "^(on|\"on\"|" sq "on" sq ")[ \t]*:([ \t]|$)"
+      child = -1
+      deep = -1
+    }
+    function trim(s) {
+      sub(/^[ \t]+/, "", s)
+      sub(/[ \t]+$/, "", s)
+      return s
+    }
+    function uncomment(s,   i, c, q) {
+      q = ""
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (q != "") {
+          if (c == q) q = ""
+        } else if (c == "\"" || c == sq) q = c
+        else if (c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t]/)) return substr(s, 1, i - 1)
+      }
+      return s
+    }
+    # one scalar of a list: its text, or "?" when it is not a plain or simply quoted one
+    function item(s,   v) {
+      v = trim(s)
+      if (v ~ "^\"[^\"]*\"$" || v ~ ("^" sq "[^" sq "]*" sq "$")) return substr(v, 2, length(v) - 2)
+      if (v ~ "^[A-Za-z0-9._/][A-Za-z0-9._/*+-]*$") return v
+      return "?"
+    }
+    function branch(v) {
+      v = item(v)
+      nbranch++
+      if (v == "?" || substr(v, 1, 1) == "!") unsure = 1
+      else if (v == want || v == "**" || v == "integration/*" || v == "integration/**") matched = 1
+      else if (v !~ "^[A-Za-z0-9._/-]+$") other_glob = 1
+    }
+    function trigger(v) {
+      v = item(v)
+      if (v == "pull_request") plain_pr = 1
+      else if (v == "pull_request_target" || v !~ /^[A-Za-z_]+$/) bad = 1
+    }
+    # each item of a one-line [a, b] list, given to branch() or trigger()
+    function flow(v, kind,   n, i, part) {
+      if (v !~ /^\[.*\]$/) { bad = 1; return }
+      n = split(substr(v, 2, length(v) - 2), part, ",")
+      for (i = 1; i <= n; i++) {
+        if (kind == "branch") branch(part[i])
+        else trigger(part[i])
+      }
+    }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      if (line ~ /^[ \t]*(#.*)?$/) next
+      match(line, /[^ \t]/)
+      lead = RSTART - 1
+      if (lead == 0 && !(inon && substr(line, 1, 1) == "-")) {
+        inon = 0
+        if (line ~ onre) {
+          if (seen) bad = 1
+          seen = 1
+          sub(/^[^:]*:/, "", line)
+          v = trim(uncomment(line))
+          if (v == "") inon = 1
+          else if (v ~ /^[A-Za-z_]+$/) trigger(v)
+          else flow(v, "trigger")
+        }
+        next
+      }
+      if (!inon) next
+      if (substr(line, 1, lead) ~ /\t/) { bad = 1; next }
+      s = trim(uncomment(substr(line, lead + 1)))
+      if (child < 0) { child = lead; seq = (s ~ /^-/) }
+      if (lead < child) { bad = 1; next }
+      if (lead == child) {
+        inpr = 0
+        if (seq) {
+          if (s ~ /^-[ \t]+/) { sub(/^-[ \t]+/, "", s); trigger(s) }
+          else bad = 1
+          next
+        }
+        if (!match(s, keyre)) { bad = 1; next }
+        v = trim(substr(s, RLENGTH + 1))
+        key = substr(s, 1, RLENGTH)
+        sub(/[ \t]*:[ \t]*$/, "", key)
+        gsub("[\"" sq "]", "", key)
+        if (key == "pull_request_target") bad = 1
+        if (key == "pull_request") {
+          if (block_pr || v != "") bad = 1
+          block_pr = 1
+          inpr = 1
+          deep = -1
+        }
+        next
+      }
+      if (!inpr) next
+      if (deep < 0) deep = lead
+      if (s ~ /^-([ \t]|$)/) {
+        if (!inbr || lead < deep) { bad = 1; next }
+        sub(/^-[ \t]*/, "", s)
+        branch(s)
+        next
+      }
+      if (lead != deep) { bad = 1; next }
+      inbr = 0
+      if (!match(s, keyre)) { bad = 1; next }
+      v = trim(substr(s, RLENGTH + 1))
+      key = substr(s, 1, RLENGTH)
+      sub(/[ \t]*:[ \t]*$/, "", key)
+      gsub("[\"" sq "]", "", key)
+      if (key != "branches") { filtered = 1; next }
+      if (has_branches) bad = 1
+      has_branches = 1
+      if (v == "") inbr = 1
+      else flow(v, "branch")
+    }
+    END {
+      if (!seen || bad) out = "unknown"
+      else if (plain_pr) out = "yes"
+      else if (!block_pr) out = "no"
+      else if (filtered) out = "unknown"
+      else if (!has_branches) out = "yes"
+      else if (unsure || !nbranch) out = "unknown"
+      else if (matched) out = "yes"
+      else if (other_glob) out = "unknown"
+      else out = "no"
+      print out
+    }' "$1" 2>/dev/null)" || out=unknown
+  case "$out" in
+    yes|no) printf '%s' "$out" ;;
+    *) printf 'unknown' ;;
+  esac
+}
+
+# integration_ci_verdict BRANCH — yes when any workflow file says yes; no when there is at least one
+# and every one says no; else unknown (a repository with no workflow file may run CI elsewhere).
+integration_ci_verdict() {
+  local f any=false unsure=false
+  for f in "$root/.github/workflows"/*.yml "$root/.github/workflows"/*.yaml; do
+    [ -f "$f" ] || continue
+    any=true
+    case "$(workflow_pr_verdict "$f" "$1")" in
+      yes) printf 'yes'; return 0 ;;
+      no) ;;
+      *) unsure=true ;;
+    esac
+  done
+  if ! $any || $unsure; then printf 'unknown'; else printf 'no'; fi
+}
+
+# integration_check — reads the working-tree CLAUDE.md with integration-base.sh --check: $ic_state
+# (absent, declared, malformed or unreadable), $ic_token when malformed, $ic_branches when declared. A
+# CLAUDE.md with no heading of the section's shape is absent without running anything.
+integration_check() {
+  local ib out
+  ic_state=absent
+  ic_token=""
+  ic_branches=""
+  [ -f "$root/CLAUDE.md" ] && has_policy_section "Integration branches" || return 0
+  ic_state=unreadable
+  ib="${FORGE%/forge.sh}/integration-base.sh"
+  out="$("$ib" --check "$root/CLAUDE.md" 2>/dev/null)" || return 0
+  case "$out" in
+    absent) ic_state=absent ;;
+    "malformed "*) ic_state=malformed; ic_token="${out#malformed }" ;;
+    "declared "*)
+      ic_state=declared
+      ic_branches="$(printf '%s\n' "$out" | awk '$1 == "map:" { print $2 }')"
+      ;;
+  esac
+}
+
+# integration_section_warn — the one line for a section that is there but not usable.
+integration_section_warn() {
+  case "$ic_state" in
+    malformed) wrn "integration branches: the 'Integration branches' section of CLAUDE.md is malformed ($ic_token) — no branch in it counts as declared until it is fixed (CLAUDE.md contract, item 16)" ;;
+    unreadable) wrn "integration branches: could not validate the 'Integration branches' section of CLAUDE.md" ;;
+  esac
+}
+
+# integration_branch_report BRANCH DECLARED — whether BRANCH is on origin, whether its own CLAUDE.md
+# holds the section (both from integration-base.sh ready), whether CI runs on pull requests against it,
+# and whether it is protected. DECLARED is yes when this checkout's section lists BRANCH; for any other
+# branch, not holding the section is information only.
+integration_branch_report() {
+  local b="$1" declared="$2" ib out ci
+  ib="${FORGE%/forge.sh}/integration-base.sh"
+  out="$("$ib" ready "$b" 2>/dev/null || true)"
+  case "$out" in
+    integration=ready)
+      ok "integration branch $b: exists on origin"
+      ok "integration branch $b: its own CLAUDE.md holds the section"
+      ;;
+    *reason=missing)
+      wrn "integration branch $b: not on origin — create it from the default branch"
+      wrn "integration branch $b: its own CLAUDE.md was not checked (no such branch on origin)"
+      ;;
+    *reason=undeclared-on-branch)
+      ok "integration branch $b: exists on origin"
+      if [ "$declared" = yes ]; then
+        wrn "integration branch $b: its own CLAUDE.md does not hold the section — bring the default branch's declaration onto the branch"
+      else
+        ok "integration branch $b: its own CLAUDE.md does not hold the section (this checkout does not declare the branch)"
+      fi
+      ;;
+    *)
+      wrn "integration branch $b: could not check that it is on origin"
+      wrn "integration branch $b: could not check its own CLAUDE.md"
+      ;;
+  esac
+
+  ci=unknown
+  $on_gitlab || ci="$(integration_ci_verdict "$b")"
+  case "$ci" in
+    yes) ok "integration branch $b: CI runs on pull requests against it" ;;
+    no) wrn "integration branch $b: CI does not run on pull requests against it — no workflow in .github/workflows names it under pull_request" ;;
+    *) wrn "integration branch $b: could not tell whether CI runs on pull requests against it — check your CI's triggers" ;;
+  esac
+
+  if $gh_ready && [ -z "${repo_slug:-}" ]; then
+    repo_slug="$("$FORGE" repo info --json nameWithOwner --jq .nameWithOwner 2>/dev/null | tr -d '\r' || true)"
+  fi
+  if ! $gh_ready || [ -z "${repo_slug:-}" ]; then
+    if [ "$provider" = codex ]; then
+      bad "integration branch $b: could not check branch protection (gh not ready) — on Codex this is a FAIL"
+    else
+      wrn "integration branch $b: could not check branch protection (gh not ready)"
+    fi
+    return 0
+  fi
+  protection_lookup "$b"
+  case "$prot_src" in
+    classic) ok "integration branch $b: branch protection enabled" ;;
+    ruleset) ok "integration branch $b: branch protection enabled (via rulesets)" ;;
+    *)
+      if [ "$provider" = codex ]; then
+        bad "integration branch $b: no branch protection detected (or no admin scope to check) — on Codex this is a FAIL: push-guard.sh and branch protection are all that stand between an allowed git push and $b; require a PR before merging"
+      else
+        wrn "integration branch $b: no branch protection detected (or no admin scope to check) — recommended: require a PR before merge, as on the default branch"
+      fi
+      ;;
+  esac
+}
+
+# finish — the summary and the exit status.
+finish() {
+  echo
+  echo "== summary: $pass pass, $warn warn, $fail fail =="
+  if [ "$fail" -gt 0 ]; then
+    echo "Fix the FAIL items above before running the planner/implementer skills."
+    exit 1
+  fi
+  if [ "$warn" -gt 0 ]; then
+    echo "WARN items are advisory — the harness-setup skill helps resolve them."
+  fi
+  exit 0
+}
+
 # --- arguments (#410) -----------------------------------------------------------
 # --provider selects the check set: claude (default, unchanged) or codex. Parsed before any
 # check runs, so a usage error (exit 2) never leaves a partial report on stdout.
 usage() {
   cat <<'EOF'
-usage: check-harness.sh [--provider claude|codex]
+usage: check-harness.sh [--provider claude|codex] [--integration-branch integration/<name>]
        check-harness.sh -h|--help
 
 --provider selects which checks run: claude (default) or codex.
+--integration-branch reports on that one branch, declared or not: only the remote, forge, jq and
+default branch lines and the branch's own report. It changes no file of the repository.
 EOF
 }
 
 provider=claude
+integration_only=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --provider)
@@ -250,6 +585,15 @@ while [ $# -gt 0 ]; do
         exit 2
       fi
       provider="$2"
+      shift 2
+      ;;
+    --integration-branch)
+      if [ $# -lt 2 ] || ! valid_integration_branch "$2"; then
+        echo "check-harness.sh: --integration-branch needs a branch name of the form integration/<name>" >&2
+        usage >&2
+        exit 2
+      fi
+      integration_only="$2"
       shift 2
       ;;
     -h|--help)
@@ -368,6 +712,19 @@ if [ -n "$default_branch" ]; then
   ok "default branch: $default_branch"
 else
   wrn "could not determine the default branch via gh (remote/auth issue?)"
+fi
+
+# --- one integration branch only (--integration-branch) ------------------------
+# Stops here, before either automatic fix below, so this mode changes no file of the repository.
+if [ -n "$integration_only" ]; then
+  integration_check
+  integration_section_warn
+  integration_declared=no
+  if grep -qxF -- "$integration_only" <<<"$ic_branches"; then
+    integration_declared=yes
+  fi
+  integration_branch_report "$integration_only" "$integration_declared"
+  finish
 fi
 
 # --- lifecycle labels ---------------------------------------------------------
@@ -1791,34 +2148,7 @@ fi
 # from $rules is echoed except the integer contexts count.
 if $gh_ready && [ -n "$default_branch" ]; then
   repo_slug="$("$FORGE" repo info --json nameWithOwner --jq .nameWithOwner 2>/dev/null | tr -d '\r' || true)"
-  prot_src=""
-  if [ -n "$repo_slug" ] && prot="$("$FORGE" repo protection "$repo_slug" "$default_branch" 2>/dev/null)"; then
-    prot_src=classic
-  elif [ -n "$repo_slug" ] && $jq_ready && rules="$("$FORGE" repo protection "$repo_slug" "$default_branch" --rules 2>/dev/null)"; then
-    rules_n="$(printf '%s' "$rules" | jq_lf -r '
-      if type == "array" then
-        [.[] | objects | select(
-          .type == "pull_request" or
-          .type == "required_status_checks" or
-          .type == "update"
-        )] | length
-      else
-        0
-      end
-    ' 2>/dev/null || true)"
-    case "$rules_n" in
-      ''|*[!0-9]*) rules_n=0 ;;
-    esac
-    if [ "$rules_n" -gt 0 ]; then
-      prot="$(printf '%s' "$rules" | jq_lf -c '
-        [.[] | objects | select(.type == "required_status_checks")] as $rsc
-        | [.[] | objects | select(.type == "pull_request")] as $pr
-        | (if ($rsc|length) > 0 then {required_status_checks: {strict: any($rsc[]; .parameters.strict_required_status_checks_policy == true), contexts: ([$rsc[] | .parameters.required_status_checks[]? | .context // empty] | unique)}} else {} end)
-        + (if ($pr|length) > 0 then {required_pull_request_reviews: ($pr[0].parameters // {})} else {} end)
-      ' 2>/dev/null || true)"
-      prot_src=ruleset
-    fi
-  fi
+  protection_lookup "$default_branch"
   if [ -n "$prot_src" ]; then
     if [ "$prot_src" = ruleset ]; then
       ok "branch protection enabled on $default_branch (via rulesets)"
@@ -1866,14 +2196,13 @@ elif [ "$provider" = codex ]; then
   bad "branch protection: could not check (gh not ready or default branch unknown) — push-guard.sh and branch protection are all that stand between an allowed git push and the default branch; run gh auth login and re-run"
 fi
 
+# --- integration branches (#761) ------------------------------------------------
+# Nothing at all when the section is absent.
+integration_check
+integration_section_warn
+for integration_b in $ic_branches; do
+  integration_branch_report "$integration_b" yes
+done
+
 # --- summary --------------------------------------------------------------------
-echo
-echo "== summary: $pass pass, $warn warn, $fail fail =="
-if [ "$fail" -gt 0 ]; then
-  echo "Fix the FAIL items above before running the planner/implementer skills."
-  exit 1
-fi
-if [ "$warn" -gt 0 ]; then
-  echo "WARN items are advisory — the harness-setup skill helps resolve them."
-fi
-exit 0
+finish

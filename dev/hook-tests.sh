@@ -9606,6 +9606,212 @@ case_push_lit_deny_over_cap() {
   expect_push_deny_exact "$PCAP_LINE"
 }
 
+# --- hooks/push-guard.sh: integration branches (#761) --------------------------------------------
+# A destination starting integration/ is denied when a checkout the hook reads has a CLAUDE.md with
+# the "Integration branches" heading: the session checkout, the main checkout behind it, or the
+# segment's resolved -C target. Without the heading the same commands get no opinion.
+
+# mk_int_claude DIR yes|no — writes DIR/CLAUDE.md with the section's heading, or without it.
+mk_int_claude() {
+  mkdir -p "$1"
+  case "$2" in
+    yes) printf '# Project\n\n## Integration branches\n\nText.\n' > "$1/CLAUDE.md" ;;
+    *) printf '# Project\n\n## Verification\n\nText.\n' > "$1/CLAUDE.md" ;;
+  esac
+}
+
+# mk_int_repo DIR CURRENT yes|no — an ordinary checkout on CURRENT, default branch main.
+mk_int_repo() {
+  mk_fixture_repo "$1" main "$2"
+  mk_int_claude "$1" "$3"
+}
+
+# expect_push_deny_integration DEST — a deny whose line names DEST as a declared integration branch.
+# Refuses an empty DEST (the empty-needle convention).
+expect_push_deny_integration() {
+  if [ -z "$1" ]; then
+    __ok=0; __why="${__why}expect_push_deny_integration called with an empty DEST (needle_required)\n"
+    return
+  fi
+  expect_push_deny
+  case "$push_err" in
+    *"denies pushing to \"$1\" (a declared integration branch:"*) ;;
+    *) __ok=0; __why="${__why}stderr does not name '$1' as a declared integration branch: '$push_err'\n" ;;
+  esac
+}
+
+# pd_int_spelling NAME — sets int_cmd and int_current for one push spelling.
+pd_int_spelling() {
+  int_current=claude/1-x
+  case "$1" in
+    plain) int_cmd='git push origin integration/v5' ;;
+    head-colon) int_cmd='git push origin HEAD:integration/v5' ;;
+    plus) int_cmd='git push origin +HEAD:integration/v5' ;;
+    refs-heads) int_cmd='git push origin claude/1-x:refs/heads/integration/v5' ;;
+    delete) int_cmd='git push origin :integration/v5' ;;
+    delete-opt) int_cmd='git push origin --delete integration/v5' ;;
+    bare) int_cmd='git push'; int_current=integration/v5 ;;
+    head-on-branch) int_cmd='git push origin HEAD'; int_current=integration/v5 ;;
+    config) int_cmd='git push' ;;
+  esac
+}
+INT_SPELLINGS="plain head-colon plus refs-heads delete delete-opt bare head-on-branch config"
+
+# pd_int_fixture DIR SPELLING yes|no — the checkout for one spelling, then the hook's run on it.
+pd_int_run() {
+  local dir="$1"
+  pd_int_spelling "$2"
+  mk_int_repo "$dir" "$int_current" "$3"
+  if [ "$2" = config ]; then
+    printf '[remote "origin"]\n\tpush = HEAD:integration/v5\n' > "$dir/.git/config"
+  fi
+  run_push_guard "$(mk_push_cmd_cwd "$int_cmd" "$dir")"
+}
+
+# mutant:761-int-arm-dropped — an integration/ destination is never a deny member.
+pd_int_deny() {
+  pd_int_run "$tmpbase/repo-int-deny-$1" "$1" yes
+  expect_push_deny_integration integration/v5
+}
+case_pd_int_plain() { pd_int_deny plain; }
+case_pd_int_head_colon() { pd_int_deny head-colon; }
+case_pd_int_plus() { pd_int_deny plus; }
+case_pd_int_refs_heads() { pd_int_deny refs-heads; }
+case_pd_int_delete() { pd_int_deny delete; }
+case_pd_int_delete_opt() { pd_int_deny delete-opt; }
+case_pd_int_bare() { pd_int_deny bare; }
+case_pd_int_head_on_branch() { pd_int_deny head-on-branch; }
+case_pd_int_config() {
+  pd_int_deny config
+  case "$push_err" in
+    *'via remote.origin.push in .git/config)'*) ;;
+    *) __ok=0; __why="${__why}the config route is not named: '$push_err'\n" ;;
+  esac
+}
+# Every spelling above, in the same checkout without the heading.
+# mutant:761-int-no-heading-condition — denies every integration/ destination, declared or not.
+case_pd_int_noop_undeclared() {
+  local sp
+  for sp in $INT_SPELLINGS; do
+    pd_int_run "$tmpbase/repo-int-noop-$sp" "$sp" no
+    [ "$push_rc" -eq 0 ] && [ -z "$push_err" ] || { __ok=0; __why="${__why}$sp without the heading: rc $push_rc, $push_err\n"; }
+  done
+}
+
+# The -C worktree spelling, the session declaring: deny; not declaring: no opinion.
+case_pd_int_c_worktree() {
+  local dir="$tmpbase/int-cwt/repo" decl
+  for decl in yes no; do
+    rm -rf "$tmpbase/int-cwt"
+    mk_int_repo "$dir" main "$decl"
+    mk_fixture_worktree "$tmpbase/int-cwt/repo" "$tmpbase/int-cwt/repo-wt-1" main claude/1-x
+    run_push_guard "$(mk_push_cmd_cwd 'git -C ../repo-wt-1 push origin integration/v5' "$dir")"
+    if [ "$decl" = yes ]; then
+      expect_push_deny_integration integration/v5
+    else
+      expect_push_no_opinion
+    fi
+  done
+}
+
+# Only the main checkout behind the session's worktree holds the heading.
+# mutant:761-int-main-root-dropped — the main checkout behind a worktree is not read.
+case_pd_int_main_checkout() {
+  local main="$tmpbase/int-main/repo" wt="$tmpbase/int-main/repo-wt-1"
+  mk_fixture_worktree "$main" "$wt" main claude/1-x
+  mk_int_claude "$main" yes
+  mk_int_claude "$wt" no
+  run_push_guard "$(mk_push_cmd_cwd 'git push origin integration/v5' "$wt")"
+  expect_push_deny_integration integration/v5
+}
+
+# Only the session's worktree holds the heading.
+# mutant:761-int-session-root-dropped — the session checkout itself is not read.
+case_pd_int_session_worktree() {
+  local main="$tmpbase/int-swt/repo" wt="$tmpbase/int-swt/repo-wt-1"
+  mk_fixture_worktree "$main" "$wt" main claude/1-x
+  mk_int_claude "$main" no
+  mk_int_claude "$wt" yes
+  run_push_guard "$(mk_push_cmd_cwd 'git push origin integration/v5' "$wt")"
+  expect_push_deny_integration integration/v5
+}
+
+# Only the resolved -C target holds the heading; it applies to that segment alone, so a later segment
+# against the session, and one against a second target without the heading, get no opinion.
+# mutant:761-int-target-dropped — the resolved -C target is not read.
+# mutant:761-int-target-sticky — a target's answer carries over to the next segment.
+case_pd_int_c_target() {
+  local base="$tmpbase/int-tgt"
+  mk_int_repo "$base/repo" claude/1-x no
+  mk_int_repo "$base/other-wt-1" claude/1-x yes
+  mk_int_repo "$base/plain-wt-2" claude/1-x no
+  run_push_guard "$(mk_push_cmd_cwd "git -C $base/other-wt-1 push origin integration/v5" "$base/repo")"
+  expect_push_deny_integration integration/v5
+  run_push_guard "$(mk_push_cmd_cwd "git -C $base/other-wt-1 push origin claude/1-x && git push origin integration/v5" "$base/repo")"
+  expect_push_no_opinion
+  run_push_guard "$(mk_push_cmd_cwd "git -C $base/other-wt-1 push origin claude/1-x && git -C $base/plain-wt-2 push origin integration/v5" "$base/repo")"
+  expect_push_no_opinion
+}
+
+# A CLAUDE.md that cannot be read answers no, with nothing on stderr: a directory of that name, and,
+# unless run as root, a file without read permission.
+case_pd_int_unreadable() {
+  local dir="$tmpbase/repo-int-unreadable"
+  mk_fixture_repo "$dir" main claude/1-x
+  mkdir -p "$dir/CLAUDE.md"
+  run_push_guard "$(mk_push_cmd_cwd 'git push origin integration/v5' "$dir")"
+  expect_push_no_opinion
+  if [ "$(id -u)" -ne 0 ]; then
+    rmdir "$dir/CLAUDE.md"
+    mk_int_claude "$dir" yes
+    chmod 000 "$dir/CLAUDE.md"
+    run_push_guard "$(mk_push_cmd_cwd 'git push origin integration/v5' "$dir")"
+    expect_push_no_opinion
+    chmod 644 "$dir/CLAUDE.md"
+  fi
+}
+
+# Only a destination that starts integration/ counts, and a push of the lane branch gets no opinion
+# even while the integration branch is checked out.
+case_pd_int_near_miss() {
+  local dir="$tmpbase/repo-int-near" cmd
+  mk_int_repo "$dir" integration/v5 yes
+  for cmd in 'git push origin integration-notes' 'git push origin integrations/v5' \
+             'git push origin feature/integration/v5' 'git push origin claude/1-x' \
+             'git push -u origin "claude/1-x"'; do
+    run_push_guard "$(mk_push_cmd_cwd "$cmd" "$dir")"
+    [ "$push_rc" -eq 0 ] && [ -z "$push_err" ] || { __ok=0; __why="${__why}[$cmd]: rc $push_rc, $push_err\n"; }
+  done
+}
+
+# The heading is matched as a whole line: other text after it, a line that is not a heading and an
+# indented one do not count, while the line inside a comment does (an extra match only adds a deny).
+# mutant:761-int-heading-anchor — a longer heading counts too.
+case_pd_int_heading_shape() {
+  local dir="$tmpbase/repo-int-shape" body
+  mk_fixture_repo "$dir" main claude/1-x
+  for body in '## Integration branches plan' 'Integration branches' '  ## Integration branches' '## integration branches'; do
+    printf '# Project\n\n%s\n' "$body" > "$dir/CLAUDE.md"
+    run_push_guard "$(mk_push_cmd_cwd 'git push origin integration/v5' "$dir")"
+    [ "$push_rc" -eq 0 ] && [ -z "$push_err" ] || { __ok=0; __why="${__why}[$body]: rc $push_rc, $push_err\n"; }
+  done
+  printf '<!--\n### Integration branches\r\n-->\n' > "$dir/CLAUDE.md"
+  run_push_guard "$(mk_push_cmd_cwd 'git push origin integration/v5' "$dir")"
+  expect_push_deny_integration integration/v5
+}
+
+# The destination is command text, so the line prints only its plain characters, at most 100.
+# mutant:761-int-shown-raw — the destination is printed as typed.
+case_pd_int_shown() {
+  local dir="$tmpbase/repo-int-shown" long
+  mk_int_repo "$dir" claude/1-x yes
+  run_push_guard "$(mk_push_cmd_cwd 'git push origin integration/a%b^c' "$dir")"
+  expect_push_deny_integration 'integration/a?b?c'
+  long="integration/$(printf '%0120d' 0)"
+  run_push_guard "$(mk_push_cmd_cwd "git push origin $long" "$dir")"
+  expect_push_deny_integration "${long:0:100}"
+}
+
 cases=(
   "status-rel|case_status_rel|allow: relative sibling path, status"
   "status-abs|case_status_abs|allow: absolute path, status"
@@ -11634,6 +11840,24 @@ cases=(
   "canary-planner|case_canary_planner|deny: gh --version, Codex-shaped bare planner, through hooks/planner-guard.sh"
   "canary-planner-ns|case_canary_planner_ns|deny: gh --version, Claude-shaped namespaced planner, through hooks/planner-guard.sh"
   "canary-main-session|case_canary_main_session|gh --version, Codex-shaped main session, through all five runners: git-c-guard.sh silent, agent-boundary.sh/push-guard.sh/claude-dir-guard.sh/planner-guard.sh all no opinion"
+  "push-int-plain|case_pd_int_plain|#761: deny a push of an integration branch in a declaring repo"
+  "push-int-head-colon|case_pd_int_head_colon|#761: deny HEAD:integration/..."
+  "push-int-plus|case_pd_int_plus|#761: deny +HEAD:integration/..."
+  "push-int-refs-heads|case_pd_int_refs_heads|#761: deny src:refs/heads/integration/..."
+  "push-int-delete|case_pd_int_delete|#761: deny :integration/..."
+  "push-int-delete-opt|case_pd_int_delete_opt|#761: deny --delete integration/..."
+  "push-int-bare|case_pd_int_bare|#761: deny a bare push while on the integration branch"
+  "push-int-head-on-branch|case_pd_int_head_on_branch|#761: deny push origin HEAD while on the integration branch"
+  "push-int-config|case_pd_int_config|#761: deny a config push route to an integration branch"
+  "push-int-noop-undeclared|case_pd_int_noop_undeclared|#761: without the heading, every one of those spellings is no opinion"
+  "push-int-c-worktree|case_pd_int_c_worktree|#761: a -C worktree push, with and without the heading"
+  "push-int-main-checkout|case_pd_int_main_checkout|#761: the heading only in the main checkout behind a worktree denies"
+  "push-int-session-worktree|case_pd_int_session_worktree|#761: the heading only in the session's worktree denies"
+  "push-int-c-target|case_pd_int_c_target|#761: the heading only in the -C target denies that segment and no other"
+  "push-int-unreadable|case_pd_int_unreadable|#761: an unreadable CLAUDE.md is no opinion, with a quiet stderr"
+  "push-int-near-miss|case_pd_int_near_miss|#761: integration-notes and a lane push on the integration branch are no opinion"
+  "push-int-heading-shape|case_pd_int_heading_shape|#761: only the whole heading line declares; inside a comment it still does"
+  "push-int-shown|case_pd_int_shown|#761: the deny line prints the destination's plain characters only, at most 100"
 )
 
 matched=0
