@@ -6273,6 +6273,126 @@
         "push-lit-deny-opener",
         "push-lit-deny-quoted"
       ]
+    },
+    {
+      "name": "761-int-arm-dropped",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-int-plain",
+      "edits": [
+        {
+          "from": "integration/*) if declares_integration",
+          "to": "integration-off/*) if declares_integration"
+        }
+      ],
+      "expect_fail": [
+        "push-int-plain"
+      ]
+    },
+    {
+      "name": "761-int-no-heading-condition",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-int-noop-undeclared",
+      "edits": [
+        {
+          "from": "integration/*) if declares_integration; then",
+          "to": "integration/*) if true; then"
+        }
+      ],
+      "expect_fail": [
+        "push-int-noop-undeclared"
+      ]
+    },
+    {
+      "name": "761-int-main-root-dropped",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-int-main-checkout",
+      "edits": [
+        {
+          "from": "|| has_integration_heading \"$session_main_root\"; then",
+          "to": "|| false; then"
+        }
+      ],
+      "expect_fail": [
+        "push-int-main-checkout"
+      ]
+    },
+    {
+      "name": "761-int-session-root-dropped",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-int-session-worktree",
+      "edits": [
+        {
+          "from": "if has_integration_heading \"$session_root\" ||",
+          "to": "if false ||"
+        }
+      ],
+      "expect_fail": [
+        "push-int-session-worktree"
+      ]
+    },
+    {
+      "name": "761-int-target-dropped",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-int-c-target",
+      "edits": [
+        {
+          "from": "  target_root=\"$dir\"\n",
+          "to": "  :\n"
+        }
+      ],
+      "expect_fail": [
+        "push-int-c-target"
+      ]
+    },
+    {
+      "name": "761-int-target-sticky",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-int-c-target",
+      "edits": [
+        {
+          "from": "  target_root=\"\"\n  target_declares=\"\"\n",
+          "to": "  target_root=\"${target_root:-}\"\n  target_declares=\"${target_declares:-}\"\n"
+        }
+      ],
+      "expect_fail": [
+        "push-int-c-target"
+      ]
+    },
+    {
+      "name": "761-int-heading-anchor",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-int-heading-shape",
+      "edits": [
+        {
+          "from": "Integration branches[[:space:]]*$'",
+          "to": "Integration branches'"
+        }
+      ],
+      "expect_fail": [
+        "push-int-heading-shape"
+      ]
+    },
+    {
+      "name": "761-int-shown-raw",
+      "target": "hooks/push-guard.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "push-int-shown",
+      "edits": [
+        {
+          "from": "    integration_shown=\"${integration_shown//[!A-Za-z0-9._\\/-]/?}\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "push-int-shown"
+      ]
     }
   ]
 }

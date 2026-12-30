@@ -1120,7 +1120,7 @@
       "filter": "protection-ruleset",
       "edits": [
         {
-          "from": "  elif [ -n \"$repo_slug\" ] && $jq_ready && rules=\"$(\"$FORGE\" repo protection \"$repo_slug\" \"$default_branch\" --rules 2>/dev/null)\"; then",
+          "from": "  elif [ -n \"$repo_slug\" ] && $jq_ready && rules=\"$(\"$FORGE\" repo protection \"$repo_slug\" \"$branch\" --rules 2>/dev/null)\"; then",
           "to": "  elif false; then"
         }
       ],
@@ -1140,8 +1140,8 @@
       "filter": "protection-ruleset",
       "edits": [
         {
-          "from": "  elif [ -n \"$repo_slug\" ] && $jq_ready && rules=\"$(\"$FORGE\" repo protection \"$repo_slug\" \"$default_branch\" --rules 2>/dev/null)\"; then",
-          "to": "  elif [ -n \"$repo_slug\" ] && $jq_ready && rules=\"$(\"$FORGE\" repo protection \"$repo_slug\" \"$default_branch\" --rules 2>/dev/null)\" || true; then"
+          "from": "  elif [ -n \"$repo_slug\" ] && $jq_ready && rules=\"$(\"$FORGE\" repo protection \"$repo_slug\" \"$branch\" --rules 2>/dev/null)\"; then",
+          "to": "  elif [ -n \"$repo_slug\" ] && $jq_ready && rules=\"$(\"$FORGE\" repo protection \"$repo_slug\" \"$branch\" --rules 2>/dev/null)\" || true; then"
         }
       ],
       "expect_fail": [
@@ -2896,8 +2896,8 @@
       "filter": "doctor-forge-argv",
       "edits": [
         {
-          "from": "prot=\"$(\"$FORGE\" repo protection \"$repo_slug\" \"$default_branch\" 2>/dev/null)\"",
-          "to": "prot=\"$(\"$FORGE\" repo protection \"$default_branch\" \"$repo_slug\" 2>/dev/null)\""
+          "from": "prot=\"$(\"$FORGE\" repo protection \"$repo_slug\" \"$branch\" 2>/dev/null)\"",
+          "to": "prot=\"$(\"$FORGE\" repo protection \"$branch\" \"$repo_slug\" 2>/dev/null)\""
         }
       ],
       "expect_fail": [
@@ -2912,8 +2912,8 @@
       "filter": "doctor-forge-argv",
       "edits": [
         {
-          "from": "repo protection \"$repo_slug\" \"$default_branch\" --rules 2>/dev/null)\"; then\n    rules_n",
-          "to": "repo protection \"$repo_slug\" \"$default_branch\" 2>/dev/null)\"; then\n    rules_n"
+          "from": "repo protection \"$repo_slug\" \"$branch\" --rules 2>/dev/null)\"; then\n    rules_n",
+          "to": "repo protection \"$repo_slug\" \"$branch\" 2>/dev/null)\"; then\n    rules_n"
         }
       ],
       "expect_fail": [
@@ -3958,6 +3958,261 @@
       ],
       "expect_fail": [
         "changelog-merge-empty-section"
+      ]
+    },
+    {
+      "name": "761-doctor-absent-report",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-absent",
+      "edits": [
+        {
+          "from": "  ic_state=absent\n  ic_token=\"\"\n  ic_branches=\"\"\n",
+          "to": "  ic_state=absent\n  ic_token=\"\"\n  ic_branches=\"integration/v5\"\n"
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-absent"
+      ]
+    },
+    {
+      "name": "761-doctor-report-dropped",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-declared",
+      "edits": [
+        {
+          "from": "  integration_branch_report \"$integration_b\" yes\n",
+          "to": "  :\n"
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-declared"
+      ]
+    },
+    {
+      "name": "761-doctor-protection-default",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-declared",
+      "edits": [
+        {
+          "from": "  protection_lookup \"$b\"\n",
+          "to": "  protection_lookup \"$default_branch\"\n"
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-declared"
+      ]
+    },
+    {
+      "name": "761-doctor-unprotected-pass",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-unprotected",
+      "edits": [
+        {
+          "from": "        wrn \"integration branch $b: no branch protection detected",
+          "to": "        ok \"integration branch $b: no branch protection detected"
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-unprotected"
+      ]
+    },
+    {
+      "name": "761-doctor-codex-warn",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-codex",
+      "edits": [
+        {
+          "from": "        bad \"integration branch $b: no branch protection detected",
+          "to": "        wrn \"integration branch $b: no branch protection detected"
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-codex"
+      ]
+    },
+    {
+      "name": "761-doctor-unsynced-pass",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-unsynced",
+      "edits": [
+        {
+          "from": "        wrn \"integration branch $b: its own CLAUDE.md does not hold the section — bring",
+          "to": "        ok \"integration branch $b: its own CLAUDE.md does not hold the section — bring"
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-unsynced"
+      ]
+    },
+    {
+      "name": "761-doctor-malformed-silent",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-malformed",
+      "edits": [
+        {
+          "from": "    malformed) wrn \"integration branches:",
+          "to": "    malformed) : \"integration branches:"
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-malformed"
+      ]
+    },
+    {
+      "name": "761-doctor-flag-no-stop",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-flag",
+      "edits": [
+        {
+          "from": "  integration_branch_report \"$integration_only\" \"$integration_declared\"\n  finish\n",
+          "to": "  integration_branch_report \"$integration_only\" \"$integration_declared\"\n"
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-flag"
+      ]
+    },
+    {
+      "name": "761-doctor-flag-declared-lost",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-flag",
+      "edits": [
+        {
+          "from": "    integration_declared=yes\n",
+          "to": "    integration_declared=no\n"
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-flag"
+      ]
+    },
+    {
+      "name": "761-doctor-flag-undeclared-warn",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-flag-undeclared",
+      "edits": [
+        {
+          "from": "      if [ \"$declared\" = yes ]; then\n        wrn \"integration branch",
+          "to": "      if true; then\n        wrn \"integration branch"
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-flag-undeclared"
+      ]
+    },
+    {
+      "name": "761-doctor-name-unchecked",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-flag-name",
+      "edits": [
+        {
+          "from": "if [ $# -lt 2 ] || ! valid_integration_branch \"$2\"; then",
+          "to": "if [ $# -lt 2 ]; then"
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-flag-name"
+      ]
+    },
+    {
+      "name": "761-doctor-ci-exact",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-ci-yes",
+      "edits": [
+        {
+          "from": "else if (v == want || v == \"**\"",
+          "to": "else if (v == \"**\""
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-ci-yes"
+      ]
+    },
+    {
+      "name": "761-doctor-ci-no-as-yes",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-ci-no",
+      "edits": [
+        {
+          "from": "else if (matched) out = \"yes\"",
+          "to": "else if (matched || nbranch) out = \"yes\""
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-ci-no"
+      ]
+    },
+    {
+      "name": "761-doctor-ci-negation",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-ci-unknown",
+      "edits": [
+        {
+          "from": "if (v == \"?\" || substr(v, 1, 1) == \"!\") unsure = 1",
+          "to": "if (v == \"?\") unsure = 1"
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-ci-unknown"
+      ]
+    },
+    {
+      "name": "761-doctor-ci-filtered",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-ci-unknown",
+      "edits": [
+        {
+          "from": "if (key != \"branches\") { filtered = 1; next }",
+          "to": "if (key != \"branches\") next"
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-ci-unknown"
+      ]
+    },
+    {
+      "name": "761-doctor-gitlab-ci",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "integration-doctor-gitlab",
+      "edits": [
+        {
+          "from": "  $on_gitlab || ci=\"$(integration_ci_verdict \"$b\")\"\n",
+          "to": "  ci=\"$(integration_ci_verdict \"$b\")\"\n"
+        }
+      ],
+      "expect_fail": [
+        "integration-doctor-gitlab"
+      ]
+    },
+    {
+      "name": "761-cx-gated-dropped",
+      "target": "templates/codex.rules",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "codex-setup-rules-gated",
+      "edits": [
+        {
+          "from": "host_executable(name = \"integration-base.sh\", paths = [\"@PLUGIN_BIN@/integration-base.sh\"])\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "codex-setup-rules-gated"
       ]
     }
   ]

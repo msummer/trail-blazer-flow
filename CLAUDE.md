@@ -140,7 +140,8 @@ rows run in that pool like every other row. The suite runs in CI, but
 it is not part of `dev/selfcheck.sh` itself; run it by hand whenever `bin/check-harness.sh`,
 `bin/forge.sh`, `bin/forge-github.sh`, `bin/forge-gitlab.sh`, `bin/check-decision-record.sh`, `bin/governance-paths.sh`, `bin/reserve-paths.sh`,
 `bin/changelog-merge.sh`, `bin/codex-setup.sh`, `bin/codex-scheduled-run.sh`,
-`bin/harness-scratch.sh` (the doctor's scratch-root cases run it), or this file's
+`bin/harness-scratch.sh` (the doctor's scratch-root cases run it), `bin/integration-base.sh` (the
+doctor's integration-branch cases run it), or this file's
 "Append-only changelog" section changes.
 
 `dev/hook-tests.sh` is a separate negative-test harness for all five plugin-shipped `PreToolUse`
@@ -187,7 +188,8 @@ but it is not part of `dev/selfcheck.sh` itself; run it by hand whenever
 scripts, `bin/find-planning-work.sh` and `bin/find-implementation-work.sh`, for their
 consumer, `bin/harness-status.sh`, for the merge floor, `bin/merge-floor.sh`, for the tracker
 projection, `bin/tracker-sync.sh`, for the full-auto order check, `bin/full-auto-order.sh`, for the
-plan comparison, `bin/plan-overlap.sh`, and for
+plan comparison, `bin/plan-overlap.sh`, for the "Integration branches" reader,
+`bin/integration-base.sh`, and for
 the forge layer, `bin/forge.sh`, `bin/forge-github.sh`
 (the route to `gh` of the planning script, the implementation script, `bin/harness-status.sh` and
 the doctor) and `bin/forge-gitlab.sh`: it builds
@@ -237,7 +239,12 @@ in the environment, never in CI; it sits under `dev/live/` because assertion 4.9
 call-recording stand-ins for its three siblings, with decoys on `PATH` and a stub `sleep`: the
 output grammar, the declared changelog, two forms of one path, the `path=` field, every unreadable
 reason, plan selection by exact url, the retry rule and the argument and backend refusals; one case
-runs the real siblings in a small git repo and one on the fake GitLab. The `gh` stub
+runs the real siblings in a small git repo and one on the fake GitLab. Part 22 runs a copy of
+`bin/integration-base.sh` beside copies of `bin/forge.sh` and `bin/forge-github.sh`: the section's
+grammar, Markdown rules and every malformed token on plain files, and on real git repos (a bare
+origin and a clone) each unreadable reason, the retry rule, the symlink rule, `for-issues` and
+`ready`, a local branch and a tag named `origin/main` that supply nothing, and that it changes no
+file of the tree. The `gh` stub
 validates every `--json` field list a call
 sends against `gh`'s own documented field set, a family of `reject-<site>(-once)` fixture
 markers pins a bounded-retry-then-fail-closed shape at each script's batch `gh` call sites (the
@@ -251,7 +258,7 @@ whenever `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`,
 `bin/harness-status.sh`, `bin/merge-floor.sh`, `bin/tracker-sync.sh`, `bin/full-auto-order.sh`,
 `bin/check-decision-record.sh`, `bin/cleanup-after-merge.sh`,
 `bin/forge.sh`, `bin/forge-github.sh`, `bin/forge-gitlab.sh`, `dev/live/gitlab-read.sh`,
-`bin/plan-overlap.sh`, `bin/changelog-merge.sh`,
+`bin/plan-overlap.sh`, `bin/changelog-merge.sh`, `bin/integration-base.sh`,
 `skills/issue-cycle/references/full-auto.md`, or `templates/tracker/index.html` changes. It reads the repository's own
 `origin` host unless `HARNESS_FORGE` is set, so run it from a checkout whose origin is on
 github.com, or with `HARNESS_FORGE=github` (the mutant driver sets it for every suite run).
@@ -399,8 +406,8 @@ This repo deliberately does **not** aim to pass `bin/check-harness.sh` — that 
   `bin/harness-status.sh` and `bin/reconcile-ledger.sh`
   resolve their own sibling scripts with PATH first, falling back to their own directory (but
   `bin/harness-status.sh` never looks `bin/forge.sh` up on PATH), while
-  `bin/merge-floor.sh` and `bin/plan-overlap.sh` resolve their siblings from their own directory
-  only, and
+  `bin/merge-floor.sh`, `bin/plan-overlap.sh` and `bin/integration-base.sh` resolve their siblings
+  from their own directory only, and
   `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`, `bin/harness-status.sh`,
   `bin/check-harness.sh` and `bin/cleanup-after-merge.sh` run `bin/forge.sh`, which runs its
   backend, from their own directory only. Scripts
@@ -520,6 +527,7 @@ bin/harness-stop.sh
 bin/forge.sh
 bin/forge-*.sh
 bin/full-auto-order.sh
+bin/integration-base.sh
 skills/issue-cycle/references/full-auto.md
 hooks/
 ```

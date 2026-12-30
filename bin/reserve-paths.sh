@@ -88,7 +88,8 @@
 #     path (no leading '/', no empty, `.` or `..` segment, no control character) naming a plain
 #     file of that same tree, which is then read. A link that is absolute, escapes, is missing,
 #     names another symlink, a symlinked directory or a directory is an error, never `absent`.
-#     bin/governance-paths.sh reads its CLAUDE.md the same way, so the two stay identical by hand.
+#     bin/governance-paths.sh reads its CLAUDE.md the same way, so the two stay identical by hand;
+#     bin/integration-base.sh holds a third copy.
 #   - No entry named exactly CLAUDE.md (a file tracked as claude.md is not read), or an entry that
 #     is not a file or a symlink, is `absent` and an error respectively.
 #

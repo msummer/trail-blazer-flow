@@ -21,6 +21,10 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #761: an optional `Integration branches` section in `CLAUDE.md` (ADR 0005), with its reader,
+  push protection and doctor report; no run builds on such a branch yet. Consumer step: add the
+  `Bash(integration-base.sh:*)` grant; on Codex re-run `codex-setup.sh`.
+
 ## v4.1.1
 
 The mutant driver balances its CI shards by recorded cost. This changes only this repository's own

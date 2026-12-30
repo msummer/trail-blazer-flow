@@ -12,13 +12,14 @@ backends: GitHub (`bin/forge-github.sh`), which implements every verb, and GitLa
 (`bin/forge-gitlab.sh`), experimental, which implements some of the read verbs, `repo create` and
 `repo list`, the write verbs for issues and labels, and `change create`, `change edit`,
 `change update-branch` and `change merge` (with `--squash` only; see "The GitLab mapping").
-Thirteen scripts are on the layer:
+Fourteen scripts are on the layer:
 `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`, `bin/harness-status.sh`, the doctor,
 `bin/check-harness.sh`, the merge path, `bin/merge-floor.sh` and `bin/check-decision-record.sh`, the
 post-merge cleanup, `bin/cleanup-after-merge.sh`, the tracker projection, `bin/tracker-sync.sh`, the
 Codex wrapper, `bin/codex-scheduled-run.sh`, label setup, `bin/setup-labels.sh`, and the stop switch,
 `bin/harness-stop.sh`, the full-auto order check, `bin/full-auto-order.sh`, and the plan
-comparison, `bin/plan-overlap.sh`. No `bin/` script but the backends runs a host's own CLI.
+comparison, `bin/plan-overlap.sh`, and the reader of the "Integration branches" section,
+`bin/integration-base.sh`. No `bin/` script but the backends runs a host's own CLI.
 The GitHub backend issues the same `gh` argument lists the script used to issue inline, retries
 included (the retries stay in the caller). A new verb, argument value or output shape is recorded
 here in the same pull request that adds it.
@@ -289,6 +290,9 @@ only surfaced inside a query would be read as an outage and reported as an empty
 fails, printing forge.sh's message and their own line, and query nothing (`harness-status.sh` runs
 neither discovery script nor the stop check either). `plan-overlap.sh` runs it after it has checked
 its arguments and exits 1, not 2 (its usage error), with empty stdout when it fails.
+`integration-base.sh` runs it in `list`, and in `for-issues` without `--at`, after it has checked
+its arguments, and exits 2 with empty stdout when it fails; `ready`, `--check` and
+`for-issues --at` do not run it.
 `merge-floor.sh` runs the check after its stop
 check, so a set stop switch still reads `floor=stop` (exit 3), and exits 2 with empty stdout when it
 fails; `check-decision-record.sh` runs it after it has read the CLAUDE.md declaration and before it
@@ -362,7 +366,8 @@ searched. An empty `CLAUDE_CONFIG_DIR` counts as unset.
 `forge.sh` runs `forge-<name>.sh` from its own directory only, and `find-planning-work.sh`,
 `find-implementation-work.sh`, `harness-status.sh`, `check-harness.sh`, `merge-floor.sh`,
 `check-decision-record.sh`, `cleanup-after-merge.sh`, `tracker-sync.sh`, `codex-scheduled-run.sh`,
-`setup-labels.sh`, `harness-stop.sh`, `full-auto-order.sh` and `plan-overlap.sh` each run `forge.sh` from
+`setup-labels.sh`, `harness-stop.sh`, `full-auto-order.sh`, `plan-overlap.sh` and `integration-base.sh`
+each run `forge.sh` from
 their own directory only (`harness-status.sh` finds its other siblings on the PATH first, never
 `forge.sh`): a same-named file earlier on the PATH, such as one a
 subagent wrote into the workspace, is never run. A fixture that copies a script copies the forge
@@ -677,9 +682,9 @@ experimental in GitLab's source, so an instance without it fails the read. All o
 comes from a reading of its schema and source. The live suite's probes A1 to A3 have since checked
 on real comments what an untouched comment, a reaction and an edit set; the rest has not been checked.
 
-**Fields.** `issue list` and `issue view` accept these eleven and no other (exit 2): `number`,
+**Fields.** `issue list` and `issue view` accept these twelve and no other (exit 2): `number`,
 `title`, `body`, `url`, `state`, `stateReason`, `author`, `labels`, `comments`, `blockedBy`,
-`contentEdits` (this backend only). `repo info` accepts
+`contentEdits` (this backend only), `milestone`. `repo info` accepts
 `nameWithOwner`, `url`, `defaultBranchRef` and, on this backend only, five project settings the
 doctor reads: `mergeMethod` (`merge_method`), `squashOption` (`squash_option`), `autocloseIssues`
 (`autoclose_referenced_issues`), `pipelinesMustSucceed` (`only_allow_merge_if_pipeline_succeeds`)
@@ -697,6 +702,7 @@ and `ciConfigPath` (`ci_config_path`), each `null` when GitLab does not return i
 | `blockedBy` | `{nodes: [{number}], totalCount}` from the description (see "The blocked-by line"); with no line, empty `nodes` and 0 |
 | `comments` | the notes that are not system notes, oldest first, each `{author:{login}, authorAssociation, body, createdAt, url}`: `body` byte for byte, `url` `<web_url>#note_<id>` |
 | `contentEdits` | the system notes that record a change of the title or description, oldest first (time, then note id), each `{author:{login}, authorAssociation, createdAt, what}`, `what` `title` or `description`; no note text (see "Edits of the title and description") |
+| `milestone` | `null`, or `{number, title}`: `number` is the milestone's `iid`. Asked for, any other shape, or an answer with no `milestone` key, fails the verb |
 | `nameWithOwner`, `url`, `defaultBranchRef` | `path_with_namespace` (which may have more than two parts, in a nested group), `web_url`, `{name: default_branch or ""}` |
 
 A comment carries **no `includesCreatedEdit`** key, so `find-implementation-work.sh` asks
@@ -1047,6 +1053,7 @@ GitLab-specific code; several callers still name `gh` in what they print.
 | Caller | Behaviour |
 |---|---|
 | `plan-overlap.sh` | works: it reads each plan comment by its `#note_` url, as `find-implementation-work.sh --issue` names it |
+| `integration-base.sh` | works: `for-issues` reads each issue's milestone through `issue view --json milestone` |
 | `find-planning-work.sh` | works; it reports `counts.labels_unproven: true`, so the planner auto-approves nothing, and under `--carry-over` lists an untrusted addition of `plan-approved` in `untrusted_approval_labels`. An approval or a short approval attempt is not revision feedback, and an attempt that approves nothing gets a `warn:` line. It lists untrusted title and description edits in `untrusted_edits`, with `counts.untrusted_edits` and a `warn:` line each |
 | `find-implementation-work.sh` | reads the approval from a comment (see "Approving a plan") and adds `uncounted_approvals` and its count. `untrusted_edits` and its count are there on both hosts (#750), filled here from `contentEdits`. A plan with an untrusted edit of the title or description since it was posted reads `issue-edited-untrusted`. An approval that passes every check is `covered` and carries a binding line |
 | `harness-status.sh` | works: the issue buckets, with each ready issue whose `covers_plan` is `false` in `waiting_on_human.approvals_not_counted`, with its reason, in place of `ready_to_implement`; a role cache for the run, and the open `claude/*` merge requests with `ci` `passing`, `failing`, `pending` or `none`. Each open merge request costs one read, plus its pipeline list when it has no head pipeline. A merge request that cannot be read (one whose pipelines the user may not view included) fails the whole list: `prs_query_unavailable` and `degraded: true` |

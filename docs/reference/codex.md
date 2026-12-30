@@ -114,8 +114,8 @@ rule, and otherwise leaves it to the sandbox. `templates/codex.rules` has three 
 - **Gated** — the harness scripts that reach `gh` (through `forge.sh` or `harness-status.sh`)
   or write inside `.git` (`changelog-merge.sh`, `check-decision-record.sh`, `check-harness.sh`, `cleanup-after-merge.sh`,
   `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh`, `harness-lock.sh`, `harness-scratch.sh`,
-  `harness-status.sh`, `harness-stop.sh`, `merge-floor.sh`, `plan-overlap.sh`, `reconcile-ledger.sh`,
-  `setup-labels.sh`, `tracker-sync.sh`) each get an `allow` rule on their
+  `harness-status.sh`, `harness-stop.sh`, `integration-base.sh`, `merge-floor.sh`, `plan-overlap.sh`,
+  `reconcile-ledger.sh`, `setup-labels.sh`, `tracker-sync.sh`) each get an `allow` rule on their
   bare name — `forge.sh` one rule per verb instead (the settings template's `forge.sh` allow
   entries, plus `forge.sh repo create` and `forge.sh repo list`; see
   [forge.md](forge.md#permissions)), never a bare-name rule that would grant every verb — **plus** a
@@ -846,8 +846,8 @@ Report the resolved root once, in the run summary.
   `changelog-merge.sh`, `check-decision-record.sh`, `check-harness.sh`, `cleanup-after-merge.sh`,
   `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh` (per verb, see "Rules"),
   `harness-lock.sh`, `harness-scratch.sh`, `harness-status.sh`,
-  `harness-stop.sh`, `merge-floor.sh`, `plan-overlap.sh`, `reconcile-ledger.sh`, `setup-labels.sh`,
-  `tracker-sync.sh`.
+  `harness-stop.sh`, `integration-base.sh`, `merge-floor.sh`, `plan-overlap.sh`, `reconcile-ledger.sh`,
+  `setup-labels.sh`, `tracker-sync.sh`.
 - **Ungated** (run sandboxed): `harness-version.sh`, `governance-paths.sh`, `reserve-paths.sh`,
   and `codex-setup.sh`, whose write mode runs once from a normal terminal, never in-session, while
   its read-only `--check` runs in-session.

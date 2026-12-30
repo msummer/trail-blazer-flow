@@ -44,7 +44,8 @@ dev/doctor-tests.sh         .claude-plugin/plugin.json
 # full-auto milestone scope query from skills/issue-cycle/references/full-auto.md and runs it, and
 # the notice command from skills/issue-planner/SKILL.md likewise, and runs bin/check-decision-record.sh
 # and bin/cleanup-after-merge.sh against the fake GitLab. Part 21 runs bin/plan-overlap.sh, which
-# runs bin/changelog-merge.sh as a sibling.
+# runs bin/changelog-merge.sh as a sibling. Part 22 runs bin/integration-base.sh.
+dev/planning-tests.sh       bin/integration-base.sh
 dev/planning-tests.sh       bin/changelog-merge.sh
 dev/planning-tests.sh       bin/check-decision-record.sh
 dev/planning-tests.sh       bin/cleanup-after-merge.sh

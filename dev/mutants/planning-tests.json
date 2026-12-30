@@ -20814,8 +20814,8 @@
       "filter": "gl-edits-field",
       "edits": [
         {
-          "from": "blockedBy contentEdits\"",
-          "to": "blockedBy\""
+          "from": "blockedBy contentEdits milestone\"",
+          "to": "blockedBy milestone\""
         }
       ],
       "expect_fail": [
@@ -23354,6 +23354,457 @@
       ],
       "expect_fail": [
         "plan-overlap-internal"
+      ]
+    },
+    {
+      "name": "761-gl-milestone-id",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-milestone-view",
+      "edits": [
+        {
+          "from": "then {number: (.iid | if type",
+          "to": "then {number: (.id | if type"
+        }
+      ],
+      "expect_fail": [
+        "gl-milestone-view"
+      ]
+    },
+    {
+      "name": "761-gl-milestone-unchecked",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-milestone-shape",
+      "edits": [
+        {
+          "from": "  if wants \"$fields\" milestone; then\n",
+          "to": "  if false; then\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-milestone-shape"
+      ]
+    },
+    {
+      "name": "761-gl-milestone-drops",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-milestone-shape",
+      "edits": [
+        {
+          "from": "(.iid | if type == \"number\" then floor else null end)",
+          "to": "(.iid | numbers | floor)"
+        }
+      ],
+      "expect_fail": [
+        "gl-milestone-shape"
+      ]
+    },
+    {
+      "name": "761-ib-comment-lines",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-check-entries",
+      "edits": [
+        {
+          "from": "      ''|'#'*) continue ;;\n",
+          "to": "      '') continue ;;\n"
+        }
+      ],
+      "expect_fail": [
+        "intbase-check-entries"
+      ]
+    },
+    {
+      "name": "761-ib-no-fence",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-check-no-fence",
+      "edits": [
+        {
+          "from": "if (!done) { print \"MAL no-fence\"; exit }",
+          "to": "if (0) { print \"MAL no-fence\"; exit }"
+        }
+      ],
+      "expect_fail": [
+        "intbase-check-no-fence"
+      ]
+    },
+    {
+      "name": "761-ib-title-length",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-check-bad-title",
+      "edits": [
+        {
+          "from": "valid_title() {\n  [ \"${#1}\" -le 100 ] || return 1\n",
+          "to": "valid_title() {\n"
+        }
+      ],
+      "expect_fail": [
+        "intbase-check-bad-title"
+      ]
+    },
+    {
+      "name": "761-ib-branch-suffix",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-check-bad-branch",
+      "edits": [
+        {
+          "from": "    *..*|*.|*.lock) return 1 ;;\n",
+          "to": "    *..*) return 1 ;;\n"
+        }
+      ],
+      "expect_fail": [
+        "intbase-check-bad-branch"
+      ]
+    },
+    {
+      "name": "761-ib-branch-prefix",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-check-bad-branch",
+      "edits": [
+        {
+          "from": "BRANCH_RE='^integration/",
+          "to": "BRANCH_RE='^[a-z]+/"
+        }
+      ],
+      "expect_fail": [
+        "intbase-check-bad-branch"
+      ]
+    },
+    {
+      "name": "761-ib-duplicate-title",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-check-duplicate-title",
+      "edits": [
+        {
+          "from": "ib_token=duplicate-title; return 0 ;;",
+          "to": "ib_token=\"$ib_token\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "intbase-check-duplicate-title"
+      ]
+    },
+    {
+      "name": "761-ib-duplicate-branch",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-check-duplicate-branch",
+      "edits": [
+        {
+          "from": "ib_token=duplicate-branch; return 0 ;;",
+          "to": "ib_token=\"$ib_token\" ;;"
+        }
+      ],
+      "expect_fail": [
+        "intbase-check-duplicate-branch"
+      ]
+    },
+    {
+      "name": "761-ib-repeated",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-check-repeated",
+      "edits": [
+        {
+          "from": "if (heads > 1) { print \"MAL repeated-section\"; exit }",
+          "to": "if (0) { print \"MAL repeated-section\"; exit }"
+        }
+      ],
+      "expect_fail": [
+        "intbase-check-repeated"
+      ]
+    },
+    {
+      "name": "761-ib-doubt-ignored",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-check-doubt",
+      "edits": [
+        {
+          "from": "if (dl && (hh || (insec && !done && !closed))) {",
+          "to": "if (0) {"
+        }
+      ],
+      "expect_fail": [
+        "intbase-check-doubt"
+      ]
+    },
+    {
+      "name": "761-ib-unclosed-hidden",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-check-doubt",
+      "edits": [
+        {
+          "from": "    else if (hidden) print \"Z\" opened \":1\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "intbase-check-doubt"
+      ]
+    },
+    {
+      "name": "761-ib-nul-dropped",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-check-doubt",
+      "edits": [
+        {
+          "from": "content=\"$(tr '\\000' '\\001' < \"$check_file\" 2>/dev/null)\"",
+          "to": "content=\"$(cat \"$check_file\" 2>/dev/null)\""
+        }
+      ],
+      "expect_fail": [
+        "intbase-check-doubt"
+      ]
+    },
+    {
+      "name": "761-ib-doubt-hidden",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-check-doubt",
+      "edits": [
+        {
+          "from": "((hh || hidden) + 0)",
+          "to": "(hh + 0)"
+        }
+      ],
+      "expect_fail": [
+        "intbase-check-doubt"
+      ]
+    },
+    {
+      "name": "761-ib-closer-text",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-check-doubt",
+      "edits": [
+        {
+          "from": "      incomment = 0\n      return (substr($0, i + 3) !~ /^[[:space:]]*$/)\n",
+          "to": "      incomment = 0\n      return 0\n"
+        }
+      ],
+      "expect_fail": [
+        "intbase-check-doubt"
+      ]
+    },
+    {
+      "name": "761-ib-tree-nul",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-list-malformed",
+      "edits": [
+        {
+          "from": "git cat-file blob \"$src_sha\" 2>/dev/null | tr '\\000' '\\001'",
+          "to": "git cat-file blob \"$src_sha\" 2>/dev/null"
+        }
+      ],
+      "expect_fail": [
+        "intbase-list-malformed"
+      ]
+    },
+    {
+      "name": "761-ib-symlink-hops",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-list-symlink",
+      "edits": [
+        {
+          "from": "        100644|100755) src_sha=\"$te_sha\" ;;\n",
+          "to": "        100644|100755|120000) src_sha=\"$te_sha\" ;;\n"
+        }
+      ],
+      "expect_fail": [
+        "intbase-list-symlink"
+      ]
+    },
+    {
+      "name": "761-ib-awk-sentinel",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-awk",
+      "edits": [
+        {
+          "from": "    if (!whole) exit\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "intbase-awk"
+      ]
+    },
+    {
+      "name": "761-ib-no-fetch",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-list-declared",
+      "edits": [
+        {
+          "from": "  retry_read attempt_fetch || unreadable fetch\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "intbase-list-declared"
+      ]
+    },
+    {
+      "name": "761-ib-forge-path",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-list-declared",
+      "edits": [
+        {
+          "from": "FORGE=\"$script_dir/forge.sh\"",
+          "to": "FORGE=\"forge.sh\""
+        }
+      ],
+      "expect_fail": [
+        "intbase-list-declared"
+      ]
+    },
+    {
+      "name": "761-ib-full-ref",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-list-shadow",
+      "edits": [
+        {
+          "from": "\"refs/remotes/origin/$1^{commit}\"",
+          "to": "\"origin/$1^{commit}\""
+        }
+      ],
+      "expect_fail": [
+        "intbase-list-shadow"
+      ]
+    },
+    {
+      "name": "761-ib-symlink-path",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-list-symlink",
+      "edits": [
+        {
+          "from": "      claude_path=\"$target\"\n",
+          "to": "      claude_path=\"CLAUDE.md\"\n"
+        }
+      ],
+      "expect_fail": [
+        "intbase-list-symlink"
+      ]
+    },
+    {
+      "name": "761-ib-no-retry",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-retry",
+      "edits": [
+        {
+          "from": "  \"$1\" && return 0\n  sleep \"$RETRY_SLEEP\" || true\n  \"$1\"\n",
+          "to": "  \"$1\"\n"
+        }
+      ],
+      "expect_fail": [
+        "intbase-retry"
+      ]
+    },
+    {
+      "name": "761-ib-issue-default",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-for-issues",
+      "edits": [
+        {
+          "from": "${issue_branch:-$default_branch}",
+          "to": "$default_branch"
+        }
+      ],
+      "expect_fail": [
+        "intbase-for-issues",
+        "intbase-for-issues-at"
+      ]
+    },
+    {
+      "name": "761-ib-none-reads",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-for-issues-none",
+      "edits": [
+        {
+          "from": "  if [ \"$ib_state\" = \"declared\" ]; then\n    retry_read",
+          "to": "  if true; then\n    retry_read"
+        }
+      ],
+      "expect_fail": [
+        "intbase-for-issues-none"
+      ]
+    },
+    {
+      "name": "761-ib-issue-unreadable",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-for-issues-unreadable",
+      "edits": [
+        {
+          "from": "retry_read attempt_issue || unreadable issue",
+          "to": "retry_read attempt_issue || true"
+        }
+      ],
+      "expect_fail": [
+        "intbase-for-issues-unreadable"
+      ]
+    },
+    {
+      "name": "761-ib-at-fetches",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-for-issues-at",
+      "edits": [
+        {
+          "from": "if [ -n \"$at_sha\" ]; then\n",
+          "to": "if false; then\n"
+        }
+      ],
+      "expect_fail": [
+        "intbase-for-issues-at"
+      ]
+    },
+    {
+      "name": "761-ib-ready-undeclared",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-ready",
+      "edits": [
+        {
+          "from": "  [ \"$ib_state\" = \"declared\" ] || fail_with not-ready undeclared-on-branch\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "intbase-ready"
+      ]
+    },
+    {
+      "name": "761-ib-ready-missing",
+      "target": "bin/integration-base.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intbase-ready",
+      "edits": [
+        {
+          "from": "    2) ls_found=no ;;\n",
+          "to": "    2) return 1 ;;\n"
+        }
+      ],
+      "expect_fail": [
+        "intbase-ready"
       ]
     }
   ]

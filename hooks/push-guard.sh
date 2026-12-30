@@ -19,6 +19,8 @@
 #     main and master (PUSH_DEFAULT_BRANCH_FALLBACK, pinned against the settings template by gate 4.40(a)(b)),
 #     or a destination built at run time (#517); --all and --mirror; and a push with no refspec or one remote
 #     argument whose config routes (remote.<name>.push, push.default) resolve to such a destination;
+#   - a push whose resolved destination starts with integration/, by the same refspec and config routes, when
+#     a checkout the push reaches declares the CLAUDE.md "Integration branches" section (#761);
 #   - a push segment whose target repository it cannot resolve (#292): a -C value outside the <name>-wt-<n>
 #     shape (PATH_ERE) that is not lexically the session checkout, an attached -C<path>, two or more -C,
 #     --git-dir, --work-tree, a GIT_DIR, GIT_WORK_TREE or GIT_COMMON_DIR assignment; and, in the same
@@ -70,6 +72,11 @@
 # conditional include is followed: a union); cfg_parse_file() holds the resolution rules, the depth cap, the
 # cycle guard and the budgets. Any failure at any step leaves the branch values and the config-derived
 # variables empty, never an error; the depth-0 line cap is a deliberate deny, not a failure.
+# Integration branches (#761). For a destination starting integration/, and only then, this hook also reads
+# CLAUDE.md, for the heading line alone, from the session checkout, from the main checkout behind it (the
+# common git dir without /.git) and from the segment's resolved -C target; any one of them holding the
+# heading is enough. The entries of the section are not read, so every integration/ branch of such a
+# repository is treated alike. A CLAUDE.md that is absent or cannot be read answers no.
 # A resolved -C target (#269). A push (or, #448, alias-candidate) segment carrying exactly one DETACHED `-C
 # <path>` token whose value satisfies PATH_ERE (byte-identical to hooks/git-c-guard.sh's predicate, pinned by
 # gate 4.42) is ALSO resolved: the named directory itself, one level only (never walking upward the way git does
@@ -86,7 +93,8 @@
 # fed to resolve_repo() with MAX_DEPTH 1 (so it never reaches dirname's argv or any process argv), to `grep`
 # only as data through a here-string (never a piped writer, gate 1.7), and to `[ -f ]` / `[ -d ]` builtins;
 # it is never eval'd or opened for writing (literal_text() reads a redirect or tee target as a string inside awk
-# and never opens it). An include target taken from the CONTENT of a config file already
+# and never opens it). The same resolved -C directory also has its CLAUDE.md read (#761), through a
+# `[ -f ]`/`[ -r ]`-guarded redirect into grep, for one fixed heading pattern. An include target taken from the CONTENT of a config file already
 # read is resolved by parameter expansion only (`~/` against $HOME, an absolute path as is, anything else joined
 # onto the including file's directory with ${path%/*}; never dirname, cd or realpath) and fed only to a
 # `[ -f ]`-guarded read redirect, so it can only be opened for reading. Content parsed from an included file
@@ -165,7 +173,8 @@
 # one session upward walk (at most 64 levels, each an `[ -f ]` probe, plus up to 63 `dirname` forks), one
 # config line's comment-strip plus up to three cfg_trim() calls (at most CFG_TOPLEVEL_MAX_LINE_CHARS or
 # CFG_INCLUDE_MAX_LINE_CHARS characters, quadratic only in that capped length), one include open, up to two
-# `grep` processes plus a depth-1 resolve's file stats, one refspec_dest() subshell, one word-split of a
+# `grep` processes plus a depth-1 resolve's file stats, up to three CLAUDE.md heading greps (#761, each linear
+# in its file), one refspec_dest() subshell, one word-split of a
 # segment's remaining tokens, the `read` of a single config line (linear in its length), or, for a Codex push,
 # the one `tail -c` + jq + awk pass over the rollout tail (bounded by PUSH_TRANSCRIPT_TAIL_BYTES). Not closed:
 # T_prefix is unsampled (though counted by the wall clock); the single config-line `read` inside U_max is spent
@@ -198,6 +207,10 @@ PATH_ERE='^([A-Za-z]:/|/|\.\./)([A-Za-z0-9._ +-]+/)*[A-Za-z0-9._+-]+-wt-[0-9]+/?
 PUSH_OPTS_WITH_VALUE="-o --push-option --repo --receive-pack --exec"
 PUSH_ALL_REFS_OPTS="--all --mirror"
 PUSH_DENY_STEM="trail-blazer-flow push guard:"
+# INTEGRATION_HEADING_ERE (#761): the heading of the CLAUDE.md "Integration branches" section, the same
+# line shape bin/integration-base.sh reads. A checkout whose CLAUDE.md holds such a line, anywhere, declares
+# the section to this hook (see "Repo resolution"): an extra match can only add a deny.
+INTEGRATION_HEADING_ERE='^#+[[:space:]]+Integration branches[[:space:]]*$'
 # PUSH_TEXT_SUFFIXES (#763): the only suffixes literal_text() accepts for a file the command writes. Scripts,
 # hooks, config files and suffixless names are left out on purpose, so writing a push into one stays judged.
 PUSH_TEXT_SUFFIXES="md markdown txt log"
@@ -288,6 +301,13 @@ PUSH_WORKDIR_KEYS="workdir working_directory"
 # printf piped into `grep -q` (#255, gate 1.7): that early-exit reader can send the writer SIGPIPE and, under
 # `set -uo pipefail`, turn a genuine match into a reported pipeline failure.
 is_c_target_path() { grep -qE "$PATH_ERE" <<<"$1"; }
+
+# has_integration_heading DIR (#761): DIR/CLAUDE.md is a readable regular file holding the heading. Read
+# through an input redirect on grep, never a pipe; any failure answers no.
+has_integration_heading() {
+  [ -n "$1" ] && [ -f "$1/CLAUDE.md" ] && [ -r "$1/CLAUDE.md" ] || return 1
+  grep -qE "$INTEGRATION_HEADING_ERE" 2>/dev/null < "$1/CLAUDE.md"
+}
 
 # pg_bytes STRING (#517) sets pg_n to STRING's length in BYTES (C locale, whatever locale the hook runs under);
 # mirrors hooks/claude-dir-guard.sh's cdg_bytes.
@@ -1345,6 +1365,13 @@ resolve_repo "$resolve_cwd" 64
 # the session itself never resolved a gitdir.
 session_root=""
 [ -n "$gitdir" ] && session_root="$dir"
+# #761: the main checkout behind the session's checkout, the common git dir without its /.git (the session
+# checkout itself when it is not a worktree). Saved here because apply_c_target()'s resolve_repo() call
+# overwrites $common. session_declares caches the answer of the two session reads (declares_integration()).
+session_main_root=""
+[ -n "$gitdir" ] && session_main_root="${common%/.git}"
+session_declares=""
+member_integration=""
 session_default_branch="$default_branch"
 session_current_branch="$current_branch"
 session_cfg_push_lines="$cfg_push_lines"
@@ -1382,6 +1409,8 @@ apply_session_repo() {
   deny_set="$PUSH_DEFAULT_BRANCH_FALLBACK"
   [ -n "$default_branch" ] && deny_set="$deny_set $default_branch"
   default_display="${default_branch:-fallback}"
+  target_root=""
+  target_declares=""
 }
 
 # apply_c_target CPATH (#269) -- CPATH is the tokenizer's emitted -C value for the segment about to be
@@ -1405,6 +1434,7 @@ apply_c_target() {
   esac
   resolve_repo "$start" 1
   [ -n "$gitdir" ] || { apply_session_repo; return 0; }
+  target_root="$dir"
   resolved_current="$current_branch"
   resolved_cfg_push_lines="$cfg_push_lines"
   resolved_cfg_alias_lines="$cfg_alias_lines"
@@ -1424,11 +1454,35 @@ apply_c_target() {
 }
 
 # --- verdict helpers -------------------------------------------------------------------------
+# declares_integration (#761) -- true iff the session checkout, the main checkout behind it, or this
+# segment's resolved -C target declares the "Integration branches" section.
+declares_integration() {
+  if [ -z "$session_declares" ]; then
+    session_declares=no
+    if has_integration_heading "$session_root" || has_integration_heading "$session_main_root"; then
+      session_declares=yes
+    fi
+  fi
+  [ "$session_declares" = yes ] && return 0
+  if [ -z "$target_declares" ]; then
+    target_declares=no
+    if has_integration_heading "$target_root"; then target_declares=yes; fi
+  fi
+  [ "$target_declares" = yes ]
+}
+
+# is_deny_member BRANCH -- a member of deny_set, or (#761) an integration/ branch where the section is
+# declared; the second sets member_integration=1 for the deny line. The CLAUDE.md reads happen only for an
+# integration/ destination, so every other push does no new work.
 is_deny_member() {
+  member_integration=""
   case " $deny_set " in
     *" $1 "*) return 0 ;;
-    *) return 1 ;;
   esac
+  case "$1" in
+    integration/*) if declares_integration; then member_integration=1; return 0; fi ;;
+  esac
+  return 1
 }
 
 # refspec_dest TOKEN — prints the branch-name destination TOKEN resolves to, or empty if TOKEN
@@ -1865,6 +1919,17 @@ if [ -z "$deny_dest" ] && [ "$saw_push" = 1 ]; then
 fi
 
 if [ -n "$deny_dest" ]; then
+  # #761: an integration/ destination is command or config text that is no member of a fixed set, so what
+  # is echoed is its first 100 characters with anything outside a branch name's plain set replaced by "?".
+  if [ -n "$member_integration" ] && { [ "$deny_kind" = dest ] || [ "$deny_kind" = config ]; }; then
+    integration_shown="${deny_dest:0:100}"
+    integration_shown="${integration_shown//[!A-Za-z0-9._\/-]/?}"
+    integration_via=""
+    [ "$deny_kind" != config ] || integration_via=", via $deny_via in $deny_src"
+    printf '%s denies pushing to "%s" (a declared integration branch: CLAUDE.md has an "Integration branches" section, so every integration/ destination counts as one%s) — open a PR from a claude/<n>-<slug> branch instead; see README.md'"'"'s Safety model\n' \
+      "$PUSH_DENY_STEM" "$integration_shown" "$integration_via" >&2
+    exit 2
+  fi
   case "$deny_kind" in
     allrefs)
       printf '%s denies "%s" (pushes every ref, including the default branch: %s) — open a PR from a claude/<n>-<slug> branch instead; see README.md'"'"'s Safety model\n' \

@@ -469,6 +469,8 @@ mk_repo() {
   chmod +x "$dir/bin/reserve-paths.sh"
   cp "$root/bin/harness-scratch.sh" "$dir/bin/harness-scratch.sh"
   chmod +x "$dir/bin/harness-scratch.sh"
+  cp "$root/bin/integration-base.sh" "$dir/bin/integration-base.sh"
+  chmod +x "$dir/bin/integration-base.sh"
   cp "$root/bin/forge.sh" "$dir/bin/forge.sh"
   chmod +x "$dir/bin/forge.sh"
   cp "$root/bin/forge-github.sh" "$dir/bin/forge-github.sh"
@@ -6527,6 +6529,7 @@ case_codex_setup_rules_content() {
 # mutant:689-cx-forge-blanket — replacing one forge.sh verb rule with a one-token ["forge.sh"] rule
 #   leaves the name sets equal but fails the rule-set and no-blanket-rule checks.
 # mutant:694-cx-forge-rule-dropped — one added forge.sh verb rule is deleted.
+# mutant:761-cx-gated-dropped — the integration-base.sh host_executable line is missing.
 case_codex_setup_rules_gated() {
   local plugin repo rules
   plugin="$(mk_cx_plugin cx-rules-gated-plugin 2.9.0)"
@@ -6542,7 +6545,8 @@ case_codex_setup_rules_gated() {
     | sed -E 's/^host_executable\(name = "([a-z-]+\.sh)"/\1/' | sort -u)"
   want_names="$(printf '%s\n' changelog-merge.sh check-decision-record.sh check-harness.sh cleanup-after-merge.sh \
     find-implementation-work.sh find-planning-work.sh forge.sh harness-lock.sh harness-scratch.sh \
-    harness-status.sh harness-stop.sh merge-floor.sh plan-overlap.sh reconcile-ledger.sh setup-labels.sh tracker-sync.sh | sort -u)"
+    harness-status.sh harness-stop.sh integration-base.sh merge-floor.sh plan-overlap.sh reconcile-ledger.sh setup-labels.sh tracker-sync.sh \
+    | sort -u)"
   [ "$sh_names" = "$want_names" ] || { __ok=0; __why="${__why}allow-rule .sh names != the listed scripts\ngot:\n$sh_names\n"; }
   [ "$hx_names" = "$want_names" ] || { __ok=0; __why="${__why}host_executable names != the listed scripts\ngot:\n$hx_names\n"; }
   local n
@@ -11242,6 +11246,369 @@ case_scratch_roots_codex() {
 }
 
 # name|fn|desc
+# --- integration branches (#761) ---------------------------------------------------------------
+# The doctor's report for the "Integration branches" section and for --integration-branch. The
+# fixture's origin is a bare repository beside it, so bin/integration-base.sh's ls-remote and fetch
+# are real; gh is a stub.
+
+int_section_text() {
+  printf '\n## Integration branches\n\n```\n%s\n```\n' "$1"
+}
+
+# mk_int_origin DIR NAME OWN — commits DIR/CLAUDE.md, with the declaration of integration/v5
+# appended, to main on a new bare origin. OWN: declared (integration/v5 holds the section), bare (it
+# was cut before the section) or missing (no such branch).
+mk_int_origin() {
+  local dir="$1" origin="$tmpbase/$2-origin.git" own="$3"
+  (
+    cd "$dir" &&
+    git init -q --bare "$origin" &&
+    { git remote get-url origin >/dev/null 2>&1 || git remote add origin "$origin"; } &&
+    git remote set-url origin "$origin" &&
+    git config user.name "doctor-tests" &&
+    git config user.email "doctor-tests@example.invalid" &&
+    git config commit.gpgsign false &&
+    git symbolic-ref HEAD refs/heads/main &&
+    git add CLAUDE.md &&
+    git commit -q -m base || exit 1
+    if [ "$own" = bare ]; then git push -q origin HEAD:refs/heads/integration/v5 || exit 1; fi
+    int_section_text 'milestone: v5.0.0 = integration/v5' >> CLAUDE.md
+    git commit -q -a -m declare &&
+    git push -q origin HEAD:refs/heads/main || exit 1
+    if [ "$own" = declared ]; then git push -q origin HEAD:refs/heads/integration/v5 || exit 1; fi
+  ) >/dev/null 2>&1
+}
+
+mk_int_doctor() {
+  local dir
+  dir="$(mk_repo "$1" base verbatim)"
+  mk_int_origin "$dir" "$1" "$2"
+  printf '%s' "$dir"
+}
+
+int_workflow() {
+  mkdir -p "$1/.github/workflows"
+  printf '%b' "$2" > "$1/.github/workflows/${3:-ci.yml}"
+}
+
+# int_gh GHDIR MODE — the healthy stub gh, with integration/v5's protection answered by MODE
+# (classic, ruleset or none) and every api path logged to GHDIR/api-calls.
+int_gh() {
+  local ghdir="$1" mode="$2"
+  build_stub_gh "$ghdir" main "" healthy
+  mv "$ghdir/gh" "$ghdir/gh-inner"
+  {
+    printf '#!%s\n' "$bash_bin"
+    printf 'here=%q\nmode=%q\n' "$ghdir" "$mode"
+    cat <<'EOF'
+if [ "$1" = api ]; then
+  printf '%s\n' "$2" >> "$here/api-calls"
+  case "$2" in
+    repos/acme/demo/branches/integration/v5/protection)
+      if [ "$mode" = classic ]; then cat "$here/gh-protection.json"; exit 0; fi
+      exit 1 ;;
+    "repos/acme/demo/rules/branches/integration/v5?per_page=100")
+      if [ "$mode" = ruleset ]; then echo '[{"type":"pull_request","parameters":{}}]'; exit 0; fi
+      exit 1 ;;
+  esac
+fi
+exec "$here/gh-inner" "$@"
+EOF
+  } > "$ghdir/gh"
+  chmod +x "$ghdir/gh"
+}
+
+# int_line TEXT — one report line of integration/v5.
+int_line() { expect "integration branch integration/v5: $1"; }
+
+# integration-doctor-absent — no section, then one only inside a comment: not one line about it.
+# mutant:761-doctor-absent-report — reports a branch although nothing is declared.
+case_integration_doctor_absent() {
+  local dir ghdir="$tmpbase/int-doctor-absent-gh"
+  dir="$(mk_repo int-doctor-absent base verbatim)"
+  build_stub_gh "$ghdir" main "" healthy
+  run_doctor "$dir" "$ghdir:$PATH"
+  expect_rc 0
+  expect_absent "integration branch"
+  expect_absent "Integration branches"
+  { printf '\n<!--'; int_section_text 'milestone: v5.0.0 = integration/v5'; printf -- '-->\n'; } >> "$dir/CLAUDE.md"
+  run_doctor "$dir" "$ghdir:$PATH"
+  expect_rc 0
+  expect_absent "integration branch"
+  expect_absent "Integration branches"
+}
+
+# integration-doctor-declared — a declared, synced, protected branch with CI: four PASS lines, and
+# the default branch's own protection line as before.
+# mutant:761-doctor-report-dropped — the full run never reports the declared branches.
+# mutant:761-doctor-protection-default — the integration branch's lookup asks for the default branch.
+case_integration_doctor_declared() {
+  local dir ghdir="$tmpbase/int-doctor-declared-gh"
+  dir="$(mk_int_doctor int-doctor-declared declared)"
+  int_workflow "$dir" 'on:\n  pull_request:\n    branches: [main, "integration/*"]\n'
+  int_gh "$ghdir" classic
+  run_doctor "$dir" "$ghdir:$PATH"
+  expect_rc 0
+  expect "branch protection enabled on main"
+  int_line "exists on origin"
+  int_line "its own CLAUDE.md holds the section"
+  int_line "CI runs on pull requests against it"
+  int_line "branch protection enabled"
+  expect "  PASS  integration branch integration/v5: branch protection enabled"
+  grep -qxF -- 'repos/acme/demo/branches/integration/v5/protection' "$ghdir/api-calls" \
+    || { __ok=0; __why="${__why}integration/v5's protection was not read\n"; }
+}
+
+# integration-doctor-ruleset — protection found through a ruleset.
+case_integration_doctor_ruleset() {
+  local dir ghdir="$tmpbase/int-doctor-ruleset-gh"
+  dir="$(mk_int_doctor int-doctor-ruleset declared)"
+  int_gh "$ghdir" ruleset
+  run_doctor "$dir" "$ghdir:$PATH"
+  expect_rc 0
+  int_line "branch protection enabled (via rulesets)"
+}
+
+# integration-doctor-unprotected — Claude Code warns; the default branch's own line stays a PASS.
+# mutant:761-doctor-unprotected-pass — an unprotected integration branch passes.
+case_integration_doctor_unprotected() {
+  local dir ghdir="$tmpbase/int-doctor-unprotected-gh"
+  dir="$(mk_int_doctor int-doctor-unprotected declared)"
+  int_gh "$ghdir" none
+  run_doctor "$dir" "$ghdir:$PATH"
+  expect_rc 0
+  expect "  WARN  integration branch integration/v5: no branch protection detected (or no admin scope to check)"
+  expect "branch protection enabled on main"
+}
+
+# integration-doctor-codex — under --provider codex an unprotected integration branch is a FAIL, and
+# so is one whose protection cannot be checked.
+# mutant:761-doctor-codex-warn — Codex warns instead.
+case_integration_doctor_codex() {
+  mk_cx_doctor int-doctor-codex
+  mk_int_origin "$cx_repo" int-doctor-codex declared
+  local ghdir="$tmpbase/int-doctor-codex-gh"
+  int_gh "$ghdir" none
+  local cxstub="$tmpbase/int-doctor-codex-stub"
+  mkdir -p "$cxstub"
+  build_stub_codex "$cxstub" reply "codex-cli 0.157.1"
+  mk_hooks_reply "$cxstub" "$cx_plugin" "$cx_top" trusted
+  run_doctor_at "$cx_plugin" "$cx_repo" "$cxstub:$ghdir:$PATH" --provider codex
+  expect_rc 1
+  expect "  FAIL  integration branch integration/v5: no branch protection detected (or no admin scope to check) — on Codex this is a FAIL"
+  int_line "exists on origin"
+  printf '#!%s\nexit 1\n' "$bash_bin" > "$ghdir/gh"
+  run_doctor_at "$cx_plugin" "$cx_repo" "$cxstub:$ghdir:$PATH" --provider codex --integration-branch integration/v5
+  expect_rc 1
+  expect "  FAIL  integration branch integration/v5: could not check branch protection (gh not ready)"
+}
+
+# integration-doctor-missing — a declared branch that origin does not have.
+case_integration_doctor_missing() {
+  local dir ghdir="$tmpbase/int-doctor-missing-gh"
+  dir="$(mk_int_doctor int-doctor-missing missing)"
+  int_gh "$ghdir" none
+  run_doctor "$dir" "$ghdir:$PATH"
+  expect_rc 0
+  expect "  WARN  integration branch integration/v5: not on origin"
+  expect "  WARN  integration branch integration/v5: its own CLAUDE.md was not checked (no such branch on origin)"
+}
+
+# integration-doctor-unsynced — the branch was cut before the declaration.
+# mutant:761-doctor-unsynced-pass — a declared branch without the section passes.
+case_integration_doctor_unsynced() {
+  local dir ghdir="$tmpbase/int-doctor-unsynced-gh"
+  dir="$(mk_int_doctor int-doctor-unsynced bare)"
+  int_gh "$ghdir" classic
+  run_doctor "$dir" "$ghdir:$PATH"
+  expect_rc 0
+  int_line "exists on origin"
+  expect "  WARN  integration branch integration/v5: its own CLAUDE.md does not hold the section"
+}
+
+# integration-doctor-malformed — one WARN naming the token, and no per-branch line.
+# mutant:761-doctor-malformed-silent — a malformed section is not reported.
+case_integration_doctor_malformed() {
+  local dir ghdir="$tmpbase/int-doctor-malformed-gh"
+  dir="$(mk_repo int-doctor-malformed base verbatim)"
+  int_section_text 'milestone: v5.0.0 = feature/v5' >> "$dir/CLAUDE.md"
+  build_stub_gh "$ghdir" main "" healthy
+  run_doctor "$dir" "$ghdir:$PATH"
+  expect_rc 0
+  expect "  WARN  integration branches: the 'Integration branches' section of CLAUDE.md is malformed (bad-branch)"
+  expect_absent "integration branch integration/"
+}
+
+# int_tree DIR — every file outside .git with its checksum, and the executable ones.
+int_tree() {
+  (cd "$1" && find . -path ./.git -prune -o -type f -print | sort | while IFS= read -r f; do
+    printf '%s %s %s\n' "$f" "$(cksum < "$f")" "$([ -x "$f" ] && echo x || echo -)"
+  done)
+}
+
+# integration-doctor-flag — --integration-branch on a declared branch: the remote, forge, sign-in, jq
+# and default branch lines and the four report lines, nothing else, and neither automatic fix.
+# mutant:761-doctor-flag-no-stop — the flag runs the whole doctor too.
+# mutant:761-doctor-flag-declared-lost — a listed branch is treated as undeclared.
+case_integration_doctor_flag() {
+  local dir ghdir="$tmpbase/int-doctor-flag-gh" before lines
+  dir="$(mk_int_doctor int-doctor-flag bare)"
+  int_gh "$ghdir" classic
+  chmod -x "$dir/bin/harness-version.sh"
+  rm -f "$dir/.claude/LESSONS.md"
+  before="$(int_tree "$dir")"
+  run_doctor_at "$dir" "$dir" "$ghdir:$PATH" --integration-branch integration/v5
+  expect_rc 0
+  expect "git remote 'origin' configured"
+  expect "forge backend: github"
+  expect "gh installed and authenticated"
+  expect "jq installed"
+  expect "default branch: main"
+  expect "  WARN  integration branch integration/v5: its own CLAUDE.md does not hold the section"
+  int_line "branch protection enabled"
+  lines="$(grep -cE '^  (PASS|WARN|FAIL)  ' <<<"$doctor_out")"
+  [ "$lines" = 9 ] || { __ok=0; __why="${__why}expected 9 verdict lines, got $lines\n"; }
+  [ "$before" = "$(int_tree "$dir")" ] || { __ok=0; __why="${__why}a file of the repository changed\n"; }
+  [ ! -e "$dir/.claude/LESSONS.md" ] || { __ok=0; __why="${__why}LESSONS.md was seeded\n"; }
+}
+
+# integration-doctor-flag-undeclared — a branch the checkout does not declare: a missing section on
+# it is information, and a missing branch still warns.
+# mutant:761-doctor-flag-undeclared-warn — an undeclared branch warns for a missing section.
+case_integration_doctor_flag_undeclared() {
+  local dir ghdir="$tmpbase/int-doctor-flag-u-gh"
+  dir="$(mk_int_doctor int-doctor-flag-u declared)"
+  int_gh "$ghdir" classic
+  (cd "$dir" && git push -q origin HEAD~1:refs/heads/integration/other) >/dev/null 2>&1
+  run_doctor "$dir" "$ghdir:$PATH"
+  run_doctor_at "$dir" "$dir" "$ghdir:$PATH" --integration-branch integration/other
+  expect "  PASS  integration branch integration/other: exists on origin"
+  expect "  PASS  integration branch integration/other: its own CLAUDE.md does not hold the section (this checkout does not declare the branch)"
+  run_doctor_at "$dir" "$dir" "$ghdir:$PATH" --integration-branch integration/none
+  expect "  WARN  integration branch integration/none: not on origin"
+}
+
+# integration-doctor-flag-name — a name outside the grammar, or no name, exits 2 before any check.
+# mutant:761-doctor-name-unchecked — any name is accepted.
+case_integration_doctor_flag_name() {
+  local dir name
+  dir="$(mk_repo int-doctor-flag-name base verbatim)"
+  for name in main integration/ integration/a/b integration/a..b integration/a.lock integration/.a \
+              "integration/$(printf '%0100d' 0)" ''; do
+    run_doctor_at "$dir" "$dir" "$PATH" --integration-branch "$name"
+    [ "$doctor_rc" -eq 2 ] || { __ok=0; __why="${__why}[$name]: rc $doctor_rc, expected 2\n"; }
+    expect_absent "  PASS  "
+  done
+  run_doctor_at "$dir" "$dir" "$PATH" --integration-branch
+  expect_rc 2
+  expect "usage: check-harness.sh"
+}
+
+# int_ci WANT WORKFLOW — the CI line for integration/v5 with WORKFLOW as the one workflow file.
+# $int_dir and $int_path are the case's fixture.
+int_ci() {
+  local want line
+  int_workflow "$int_dir" "$2"
+  run_doctor_at "$int_dir" "$int_dir" "$int_path" --integration-branch integration/v5
+  case "$1" in
+    yes) want="  PASS  integration branch integration/v5: CI runs on pull requests against it" ;;
+    no) want="  WARN  integration branch integration/v5: CI does not run on pull requests against it" ;;
+    *) want="  WARN  integration branch integration/v5: could not tell whether CI runs on pull requests against it" ;;
+  esac
+  grep -qF -- "$want" <<<"$doctor_out" && return 0
+  line="$(grep -F -- 'pull requests against it' <<<"$doctor_out")"
+  __ok=0; __why="${__why}[$2]: expected $1, got: $line\n"
+}
+
+# int_ci_fixture NAME — sets int_dir and int_path; the branch is not on origin, so no fetch runs.
+int_ci_fixture() {
+  int_dir="$(mk_int_doctor "$1" missing)"
+  int_gh "$tmpbase/$1-gh" none
+  int_path="$tmpbase/$1-gh:$PATH"
+}
+
+# integration-doctor-ci-yes — the shapes that certainly run CI on a pull request into the branch.
+# mutant:761-doctor-ci-exact — a branches list holding the exact name no longer counts.
+case_integration_doctor_ci_yes() {
+  local int_dir int_path
+  int_ci_fixture int-doctor-ci-yes
+  int_ci yes 'on: pull_request\n'
+  int_ci yes 'name: ci\n"on": [push, pull_request]\n'
+  int_ci yes 'on:\n  - push\n  - pull_request\n'
+  int_ci yes "on:\n  push:\n    branches: [main]\n  pull_request:   # every base, don't filter\n"
+  int_ci yes 'on:\r\n  pull_request:\r\n    branches: [main, integration/v5]\r\njobs: {}\r\n'
+  int_ci yes "on:\n  pull_request:\n    branches: ['**']\n"
+  int_ci yes 'on:\n  pull_request:\n    branches:\n      - main\n      - "integration/**"\n'
+  int_ci yes 'on:\n  pull_request:\n    branches:\n    - integration/*\n  workflow_dispatch:\n'
+}
+
+# integration-doctor-ci-no — no pull_request trigger, or only other literal branch names.
+# mutant:761-doctor-ci-no-as-yes — a list of other names counts.
+case_integration_doctor_ci_no() {
+  local int_dir int_path
+  int_ci_fixture int-doctor-ci-no
+  int_ci no 'on: push\n'
+  int_ci no 'on:\n  push:\n    branches: [integration/v5]\n'
+  int_ci no 'on:\n  pull_request:\n    branches: [main]\n'
+  int_ci no 'on:\n  pull_request:\n    branches:\n      - main\n      - release/v1\n'
+  int_ci no 'on: [push, workflow_dispatch]\njobs:\n  pull_request:\n    runs-on: x\n'
+}
+
+# integration-doctor-ci-unknown — every other shape, no workflow at all, and two files of which none
+# says yes.
+# mutant:761-doctor-ci-negation — a negated item no longer makes the answer unknown.
+# mutant:761-doctor-ci-filtered — another filter under pull_request is ignored.
+case_integration_doctor_ci_unknown() {
+  local int_dir int_path
+  int_ci_fixture int-doctor-ci-unknown
+  run_doctor_at "$int_dir" "$int_dir" "$int_path" --integration-branch integration/v5
+  int_line "could not tell whether CI runs on pull requests against it"
+  int_ci unknown "on:\n  pull_request:\n    branches: ['**', '!integration/v5']\n"
+  int_ci unknown "on:\n  pull_request:\n    branches: ['release/*']\n"
+  int_ci unknown 'on:\n  pull_request:\n    paths: [src/**]\n'
+  int_ci unknown 'on:\n  pull_request:\n    branches-ignore: [main]\n'
+  int_ci unknown 'on:\n  pull_request:\n    branches: []\n'
+  int_ci unknown 'on: pull_request_target\n'
+  int_ci unknown 'on:\n  pull_request_target:\n'
+  int_ci unknown 'on: {pull_request: {}}\n'
+  int_ci unknown 'on:\n  pull_request: &pr\n'
+  int_ci unknown 'on:\n\tpull_request:\n'
+  int_ci unknown 'name: ci\n'
+  int_ci unknown 'on:\n  pull_request:\n    branches: *shared\n'
+  int_workflow "$int_dir" 'on: push\n' other.yaml
+  int_ci no 'on: push\n'
+  int_ci unknown 'on: {pull_request: {}}\n'
+  int_ci yes 'on: pull_request\n'
+}
+
+# integration-doctor-gitlab — on GitLab the CI line is always could not tell, even beside a GitHub
+# workflow; protection is read from the project's protected branches.
+# mutant:761-doctor-gitlab-ci — GitLab reads the GitHub workflows.
+case_integration_doctor_gitlab() {
+  local dir doctor_forge=gitlab origin real_git stubs="$tmpbase/int-doctor-gl-git"
+  dir="$(mk_gl_repo int-doctor-gl)"
+  cp "$root/bin/integration-base.sh" "$dir/bin/integration-base.sh"
+  mk_int_origin "$dir" int-doctor-gl declared
+  origin="$tmpbase/int-doctor-gl-origin.git"
+  # The origin url names gitlab.com, which the backend checks answers against; only the reader's
+  # ls-remote and fetch are sent to the bare repository.
+  (cd "$dir" && git remote set-url origin https://gitlab.com/o/r.git)
+  real_git="$(command -v git)"
+  mkdir -p "$stubs"
+  printf '#!%s\ncase "$1" in ls-remote|fetch) exec %q -c url.%q.insteadOf=https://gitlab.com/o/r.git "$@" ;; esac\nexec %q "$@"\n' \
+    "$bash_bin" "$real_git" "$origin" "$real_git" > "$stubs/git"
+  chmod +x "$stubs/git"
+  int_workflow "$dir" 'on: pull_request\n'
+  run_doctor "$dir" "$stubs:$dir/glab:$PATH"
+  int_line "exists on origin"
+  int_line "its own CLAUDE.md holds the section"
+  int_line "could not tell whether CI runs on pull requests against it"
+  int_line "no branch protection detected"
+  printf '[{"name":"integration/*","allow_force_push":false,"push_access_levels":[{"access_level":40}],"merge_access_levels":[{"access_level":40}]}]\n' > "$dir/glab/protected.json"
+  run_doctor "$dir" "$stubs:$dir/glab:$PATH"
+  expect "  PASS  integration branch integration/v5: branch protection enabled"
+}
+
 cases=(
   "settings-missing|case_settings_missing|settings block: file missing"
   "settings-unparseable|case_settings_unparseable|settings block: invalid JSON"
@@ -11572,6 +11939,21 @@ cases=(
   "codex-path-common-dir|case_codex_path_common_dir|#444: a git worktree add sibling shares the main checkout's git common dir but has its own toplevel; a trap planted under the main checkout's .git sits outside the worktree's toplevel but inside the shared common dir -> refused anyway (the git-directory identity check, not the toplevel check, catches it), preflight-failed reason=unsafe-path, exit 1"
   "codex-path-tmp|case_codex_path_tmp|#444: an entry under this fixture's own /tmp stand-in (by its physical path, and via the symlink the mk_sched seam rewrite points at) and an entry under this fixture's own \$TMPDIR are both refused -> preflight-failed reason=unsafe-path, exit 1"
   "codex-path-safe|case_codex_path_safe|#444: a PATH entry that doesn't resolve is dropped silently (no refusal, outcome=completed) and a symlink to the stub directory, as the only stub entry, still completes -> the launched codex's own captured PATH names the stub's physical path, never the symlink's spelling"
+  "integration-doctor-absent|case_integration_doctor_absent|#761: no section, no line"
+  "integration-doctor-declared|case_integration_doctor_declared|#761: a declared, protected branch with CI is four PASS lines"
+  "integration-doctor-ruleset|case_integration_doctor_ruleset|#761: an integration branch protected by a ruleset"
+  "integration-doctor-unprotected|case_integration_doctor_unprotected|#761: an unprotected integration branch warns on Claude Code"
+  "integration-doctor-codex|case_integration_doctor_codex|#761: an unprotected or uncheckable integration branch fails on Codex"
+  "integration-doctor-missing|case_integration_doctor_missing|#761: a declared branch that is not on origin"
+  "integration-doctor-unsynced|case_integration_doctor_unsynced|#761: a declared branch without the section warns"
+  "integration-doctor-malformed|case_integration_doctor_malformed|#761: a malformed section is one WARN naming the token"
+  "integration-doctor-flag|case_integration_doctor_flag|#761: --integration-branch reports that branch only and changes no file"
+  "integration-doctor-flag-undeclared|case_integration_doctor_flag_undeclared|#761: --integration-branch on an undeclared branch"
+  "integration-doctor-flag-name|case_integration_doctor_flag_name|#761: --integration-branch refuses a name outside the grammar with exit 2"
+  "integration-doctor-ci-yes|case_integration_doctor_ci_yes|#761: the workflow shapes that certainly run CI"
+  "integration-doctor-ci-no|case_integration_doctor_ci_no|#761: the workflow shapes that certainly do not"
+  "integration-doctor-ci-unknown|case_integration_doctor_ci_unknown|#761: every other shape is could not tell"
+  "integration-doctor-gitlab|case_integration_doctor_gitlab|#761: GitLab: CI could not tell, protection from protected branches"
 )
 
 # ---------------------------------------------------------------------------------------------

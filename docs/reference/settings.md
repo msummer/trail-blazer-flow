@@ -38,7 +38,11 @@ script builds the merge-from-base commit, and the orchestrator pushes it with th
 `Bash(git push:*)` grant, never forced. `Bash(plan-overlap.sh:*)` is used by the implementer's
 worktree-parallel eligibility check and by a full-auto run's waves (#756; see
 [workflow.md](workflow.md), "Overlap check"). It is read-only and reads the same declaration by
-running `changelog-merge.sh` itself; without the grant the run builds sequentially. The same
+running `changelog-merge.sh` itself; without the grant the run builds sequentially.
+`Bash(integration-base.sh:*)` (#761) covers the reader of the "Integration branches" section
+(item 16). It writes nothing in the working tree or on the forge; the one change it makes is the
+remote-tracking update of the ref it fetches. No run calls it yet, so today it covers a person or a
+session that asks what the section declares. The same
 file also carries the non-permission keys a clone needs to bootstrap
 the plugin — `extraKnownMarketplaces` (auto-registering + auto-updating the marketplace) and
 `enabledPlugins` — covered in the README's [Getting started](../../README.md#getting-started). Four grants exist solely for the
