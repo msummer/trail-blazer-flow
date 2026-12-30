@@ -21,6 +21,13 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+## v4.2.0
+
+A milestone can be built on an integration branch: an optional `CLAUDE.md` section declares the
+branch, a setup command creates it on a person's request, a run builds and merges that milestone's
+issues on it, and a person merges the final pull request to the default branch. One consumer step,
+the two new permissions (#761).
+
 - #761: on a person's request a setup command creates an integration branch and its declaration PR,
   and sync and final PRs are opened; full auto runs a declared milestone on its branch. Consumer
   step: add `Bash(integration-setup.sh:*)` to `allow` and `ask`; on Codex re-run `codex-setup.sh`.
