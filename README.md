@@ -1078,10 +1078,12 @@ bash dev/selfcheck.sh
 
 It prints a `PASS`/`FAIL` line per assertion and a `== summary: N pass, M fail ==` footer. There's
 no build step: this repo is Markdown instruction files, Bash scripts, and JSON manifests. The gate
-and its eight negative-test harnesses (`dev/selfcheck-tests.sh`, `dev/doctor-tests.sh`,
+and its nine negative-test harnesses (`dev/selfcheck-tests.sh`, `dev/doctor-tests.sh`,
 `dev/hook-tests.sh`, `dev/cleanup-tests.sh`, `dev/planning-tests.sh`, `dev/lock-tests.sh`,
-`dev/stop-tests.sh`, and `dev/mutant-driver-tests.sh`) all run in CI on every pull request on
-ubuntu, and again under Apple's bash 3.2 on macOS nightly and on manual dispatch.
+`dev/stop-tests.sh`, `dev/repeat-cases-tests.sh`, and `dev/mutant-driver-tests.sh`) all run in CI on
+every pull request on ubuntu, and again under Apple's bash 3.2 on macOS nightly and on manual
+dispatch. A pull request also runs each test case it adds or edits many times in parallel
+(`dev/repeat-cases.sh`), to catch a case that fails only under load.
 `dev/mutant-driver.sh` re-runs the records a merge can affect post-merge on `main` on ubuntu only,
 and every `dev/mutants/*.json` record on both runners on manual dispatch. Its scheduled runs
 (ubuntu nightly, macOS weekly) skip only the driver's own self-mutants, which a merge that changes

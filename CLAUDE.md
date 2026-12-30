@@ -34,12 +34,13 @@ bash dev/selfcheck.sh
 
 It prints a `PASS`/`FAIL` line per assertion (grouped and labelled in its own output) and a
 `== summary: N pass, M fail ==` footer, and exits 0 iff nothing failed. The same command runs in
-CI (`.github/workflows/selfcheck.yml`, nine jobs — `selfcheck` on `ubuntu-latest`, the only
+CI (`.github/workflows/selfcheck.yml`, ten jobs — `selfcheck` on `ubuntu-latest`, the only
 required check on every pull request, a gate that runs no command itself and passes only when each
-of its three part jobs succeeded; the parts, on `ubuntu-latest`: `selfcheck-suites` (seven
-commands, one after another), `selfcheck-gate-tests` (`dev/selfcheck-tests.sh`, a two-shard matrix)
+of its four part jobs succeeded; the parts, on `ubuntu-latest`: `selfcheck-suites` (eight
+commands, one after another), `selfcheck-gate-tests` (`dev/selfcheck-tests.sh`, a two-shard matrix),
+`selfcheck-repeat` (`dev/repeat-cases.sh`, which runs cases only on a pull request) (#789)
 and `selfcheck-planning` (`dev/planning-tests.sh`, a four-shard matrix) (#728);
-the macOS suite jobs, on `macos-latest`: `selfcheck-macos` (seven commands),
+the macOS suite jobs, on `macos-latest`: `selfcheck-macos` (nine commands),
 `selfcheck-macos-gate-tests` (`dev/selfcheck-tests.sh`, a two-shard matrix) and
 `selfcheck-macos-planning` (`dev/planning-tests.sh`, a three-shard matrix) (#753), which prepend `/bin`
 to `PATH` so the same commands run under Apple's bash 3.2 instead of a newer bash, and which since
@@ -55,17 +56,19 @@ The driver (#359) runs as an eight-shard matrix on each platform (#526, #753): t
 ubuntu shards are the `selfcheck-driver` job, gated by `if: github.event_name != 'pull_request'`
 and on a push running only the records the pushed range can affect (#464), and the macOS shards
 are `selfcheck-macos-driver`; each shard's `timeout-minutes` is sized for its own slice of a
-*full* driver run. The three parts together run the other nine commands on every event, and the
-three macOS suite jobs together run the same nine and never the driver. So a pull request runs nine
-commands on `ubuntu` only (driver-tests still runs; the driver itself, and every macOS job entirely,
-never run on a pull request), a merge to `main` runs all ten on `ubuntu` and nothing on macOS, a Monday-to-Saturday
-nightly run runs ten on `ubuntu` and nine on macOS, and only the Sunday (weekly) run and a
-dispatch run run all ten on both platforms, the ten on each split across that platform's
-jobs; a red check means one of the commands that ran
+*full* driver run. The four parts together run the other eleven commands on every event, and the
+three macOS suite jobs together run the same eleven and never the driver. So a pull request runs
+eleven commands on `ubuntu` only (driver-tests still runs; the driver itself, and every macOS job
+entirely, never run on a pull request), a merge to `main` runs all twelve on `ubuntu` and nothing on
+macOS, a Monday-to-Saturday nightly run runs twelve on `ubuntu` and eleven on macOS, and only the
+Sunday (weekly) run and a dispatch run run all twelve on both platforms, the twelve on each split
+across that platform's jobs. Outside a pull request `dev/repeat-cases.sh` has no base, so it runs
+no case. A red check means one of the commands that ran
 failed, or, for the `selfcheck` check, that a part job did not succeed (cancelled and skipped
 included) — reproduce locally with `bash dev/selfcheck.sh`, `bash dev/selfcheck-tests.sh`, `bash dev/doctor-tests.sh`,
 `bash dev/hook-tests.sh`, `bash dev/cleanup-tests.sh`, `bash dev/planning-tests.sh`,
-`bash dev/lock-tests.sh`, `bash dev/stop-tests.sh`, `bash dev/mutant-driver.sh`, and
+`bash dev/lock-tests.sh`, `bash dev/stop-tests.sh`, `bash dev/repeat-cases-tests.sh`,
+`bash dev/repeat-cases.sh --since main`, `bash dev/mutant-driver.sh`, and
 `bash dev/mutant-driver-tests.sh` (on a
 Mac, prefix each with `PATH=/bin:$PATH` to match the macOS jobs' shell, e.g.
 `PATH=/bin:$PATH bash dev/selfcheck.sh`).
@@ -75,8 +78,8 @@ is closed by a new fixture or case in the relevant suite, not waived; a new gate
 exception, governed by the machine-parsed-artifacts convention below.
 
 **Iterate narrow, finish full.** While iterating, run only the suite your change touches — the
-paragraphs below name which script each suite covers, and a suite takes a name filter for a
-single case. Run the full command set once, before reporting done; on a Mac, that final pass also
+paragraphs below name which script each suite covers, and a suite takes a name filter: a substring
+of case names, or `=<name>` for exactly one case. Run the full command set once, before reporting done; on a Mac, that final pass also
 runs under `PATH=/bin:$PATH`, not every iteration.
 
 `dev/selfcheck-tests.sh` is the gate's own negative-test harness — a separate script, not part of
@@ -385,6 +388,25 @@ it off pull requests and pushes entirely, a pull request or a merge runs it only
 `selfcheck-suites` (ubuntu) job; both jobs run it nightly and on manual dispatch. It is not part of
 `dev/selfcheck.sh` itself — run it by hand whenever `dev/mutant-driver.sh` changes.
 
+`dev/repeat-cases.sh` (#789) runs the test cases a change adds or edits many times in parallel, so
+that a case which fails only under load is caught before it merges. With a base (`--since <ref>` or
+`REPEAT_CASES_SINCE`) it compares each `dev/*-tests.sh` from the merge base to the working tree. A
+case is selected when its `cases=()` row is added or edited, or when a line inside its function is
+added, edited or deleted; other changed lines in a suite are counted in a note and select nothing,
+and the `harness-*` self-tests are never found this way. Each selected case runs as
+`bash <suite> "=<name>"`, and no new run starts past the time budget; the run count, job count and
+budget are the script's own defaults (see its header). Any failed run exits 1, and a base or a
+changed suite it cannot read exits 2 with nothing run. `--case <suite> <name>` repeats one case. It
+is the `selfcheck-repeat` job in CI, where only a pull request passes a base. It reads each suite's
+table and column-0 function definitions, so a new suite keeps that shape.
+
+`dev/repeat-cases-tests.sh` is its negative-test harness: over fixture git repos with a synthetic
+suite it pins the selection, the exit codes, the failure report, the parallel and budget behaviour
+(with a stub `date`) and the refusals; its `exact-*` cases pin the `=<name>` filter of every suite,
+and one case selects from copies of the real suites. It runs in CI, but it is not part of
+`dev/selfcheck.sh` itself; run it by hand whenever `dev/repeat-cases.sh` or a suite's name filter
+changes.
+
 Per-PR history of what each suite pins — the "Since #N, X gains…" narrative — lives in
 `CHANGELOG.md`'s archive, not here; each suite's own header comment and fixture/case comments
 state its current mechanism instead.
@@ -455,9 +477,9 @@ This repo deliberately does **not** aim to pass `bin/check-harness.sh` — that 
 - **A fixture harness's `expect`-family helper must refuse an empty needle.** `grep -qF -- ""`
   (or `-cF`) matches every line unconditionally, so an empty needle silently makes `expect ""`
   always pass and `expect_absent ""` always fail regardless of what was captured (#262).
-  `dev/doctor-tests.sh`, `dev/cleanup-tests.sh`, `dev/lock-tests.sh`, `dev/planning-tests.sh`, and
-  `dev/stop-tests.sh` each guard every needle-taking helper with a `needle_required` check that fails the case
-  instead; `dev/hook-tests.sh`'s own substring tests hand-type the literal inline, never through a
+  `dev/doctor-tests.sh`, `dev/cleanup-tests.sh`, `dev/lock-tests.sh`, `dev/planning-tests.sh`,
+  `dev/stop-tests.sh`, and `dev/repeat-cases-tests.sh` each guard every needle-taking helper with a
+  `needle_required` check that fails the case instead; `dev/hook-tests.sh`'s own substring tests hand-type the literal inline, never through a
   needle-taking helper, except `expect_push_deny_exact` (#435), which takes an exact-match LINE
   needle and refuses an empty one the same way.
 - The README and `docs/reference/` are part of "done": every factual claim they make about this
