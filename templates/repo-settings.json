@@ -29,6 +29,7 @@
       "Bash(merge-floor.sh:*)",
       "Bash(plan-overlap.sh:*)",
       "Bash(integration-base.sh:*)",
+      "Bash(integration-setup.sh:*)",
       "Bash(full-auto-order.sh consume:*)",
       "Bash(reserve-paths.sh:*)",
       "Bash(tracker-sync.sh:*)",
@@ -79,6 +80,9 @@
       "Bash(pytest:*)",
       "Edit",
       "Write"
+    ],
+    "ask": [
+      "Bash(integration-setup.sh:*)"
     ],
     "deny": [
       "Bash(gh pr merge:*)",

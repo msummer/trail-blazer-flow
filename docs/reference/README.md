@@ -27,7 +27,7 @@ to its file.
 
 | Section | File |
 |---|---|
-| "Starting a new project", "Planning", "Approval", "Implementation", "Resilience: checkpointing, retries, and the dispatch ledger", "After the human merges", "The steady state, as one command", "Full auto (one run, a named scope)", "The test-suite ratchet", "Working the human gates from the phone" (with its "Returning to a laptop" and "Stopping a cycle" paragraphs), "Label lifecycle" | [workflow.md](workflow.md) |
+| "Starting a new project", "Planning", "Approval", "Implementation", "Resilience: checkpointing, retries, and the dispatch ledger", "After the human merges", "The steady state, as one command", "Full auto (one run, a named scope)", "Integration branches", "The test-suite ratchet", "Working the human gates from the phone" (with its "Returning to a laptop" and "Stopping a cycle" paragraphs), "Label lifecycle" | [workflow.md](workflow.md) |
 | "The CLAUDE.md contract" (items 1–16: "Plan auto-approval policy", "Merge autonomy policy", "Post-merge verification", "Test-suite ratchet policy", "Autonomy reserve", "Autonomy decision record", "Autonomy mode", "Governance paths", "Tracker", "Append-only changelog", "Post-merge CI", "Forge", "Full auto orders", "Integration branches"), "The LESSONS.md contract", "The BASELINE.md contract" | [claude-md-contract.md](claude-md-contract.md) |
 | "The forge layer" (with its verbs, arguments, output, exit codes, backend choice, GitHub mapping, GitLab mapping, and permissions) | [forge.md](forge.md) |
 | "GitLab" (with its "Status", "What is supported", "Set up", "What stays the same", "The token" and "Known limits" sections) | [gitlab.md](gitlab.md) |

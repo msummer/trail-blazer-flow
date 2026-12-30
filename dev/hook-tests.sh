@@ -9778,6 +9778,7 @@ case_pd_int_near_miss() {
   mk_int_repo "$dir" integration/v5 yes
   for cmd in 'git push origin integration-notes' 'git push origin integrations/v5' \
              'git push origin feature/integration/v5' 'git push origin claude/1-x' \
+             'git push origin refs/remotes/origin/main:refs/heads/claude/sync-v5' \
              'git push -u origin "claude/1-x"'; do
     run_push_guard "$(mk_push_cmd_cwd "$cmd" "$dir")"
     [ "$push_rc" -eq 0 ] && [ -z "$push_err" ] || { __ok=0; __why="${__why}[$cmd]: rc $push_rc, $push_err\n"; }
@@ -9810,6 +9811,22 @@ case_pd_int_shown() {
   long="integration/$(printf '%0120d' 0)"
   run_push_guard "$(mk_push_cmd_cwd "git push origin $long" "$dir")"
   expect_push_deny_integration "${long:0:100}"
+}
+
+# The setup command (bin/integration-setup.sh) pushes from inside the script, which this hook does
+# not judge: the command itself holds no push. Run with and without the heading, the branch it names
+# declared or not. The first spelling has no "git" in its input, so the raw-input fast path answers
+# it; the second adds a harmless git call, so the tokenizer reads both segments and answers the same.
+case_pd_int_setup_command() {
+  local decl dir cmd setup="integration-setup.sh --milestone 'Big release' --branch integration/v6"
+  for decl in yes no; do
+    dir="$tmpbase/repo-int-setup-$decl"
+    mk_int_repo "$dir" main "$decl"
+    for cmd in "$setup" "$setup && git status"; do
+      run_push_guard "$(mk_push_cmd_cwd "$cmd" "$dir")"
+      [ "$push_rc" -eq 0 ] && [ -z "$push_err" ] || { __ok=0; __why="${__why}heading $decl, [$cmd]: rc $push_rc, $push_err\n"; }
+    done
+  done
 }
 
 cases=(
@@ -11850,6 +11867,7 @@ cases=(
   "push-int-head-on-branch|case_pd_int_head_on_branch|#761: deny push origin HEAD while on the integration branch"
   "push-int-config|case_pd_int_config|#761: deny a config push route to an integration branch"
   "push-int-noop-undeclared|case_pd_int_noop_undeclared|#761: without the heading, every one of those spellings is no opinion"
+  "push-int-setup-command|case_pd_int_setup_command|#761: the setup command gets no opinion, with and without the heading"
   "push-int-c-worktree|case_pd_int_c_worktree|#761: a -C worktree push, with and without the heading"
   "push-int-main-checkout|case_pd_int_main_checkout|#761: the heading only in the main checkout behind a worktree denies"
   "push-int-session-worktree|case_pd_int_session_worktree|#761: the heading only in the session's worktree denies"

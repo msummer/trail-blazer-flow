@@ -4259,6 +4259,51 @@
       "expect_fail": [
         "baseline-no-branch-line"
       ]
+    },
+    {
+      "name": "761-doctor-ask-dropped",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "drift-missing-ask",
+      "edits": [
+        {
+          "from": "diff_side \"$tmpl_ask\" \"$ask_raw\";",
+          "to": "diff_side \"\" \"$ask_raw\";"
+        }
+      ],
+      "expect_fail": [
+        "drift-missing-ask"
+      ]
+    },
+    {
+      "name": "761-doctor-ask-ok-line",
+      "target": "bin/check-harness.sh",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "drift-missing-ask",
+      "edits": [
+        {
+          "from": "&& [ \"$n_ask\" -eq 0 ]; then",
+          "to": "; then"
+        }
+      ],
+      "expect_fail": [
+        "drift-missing-ask"
+      ]
+    },
+    {
+      "name": "761-cx-forbid-setup-dropped",
+      "target": "templates/codex.rules",
+      "suite": "dev/doctor-tests.sh",
+      "filter": "codex-setup-rules-content",
+      "edits": [
+        {
+          "from": "prefix_rule(pattern = [\"integration-setup.sh\"], decision = \"forbidden\"",
+          "to": "prefix_rule(pattern = [\"integration-setup.sh\"], decision = \"prompt\""
+        }
+      ],
+      "expect_fail": [
+        "codex-setup-rules-content"
+      ]
     }
   ]
 }

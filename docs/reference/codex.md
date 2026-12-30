@@ -107,10 +107,12 @@ rule, and otherwise leaves it to the sandbox. `templates/codex.rules` has three 
   (the forge layer's merge verb), `git push --force`
   (and `-f`, `--force-with-lease`), `git reset --hard`, `git clean`, `rm -rf`, `git branch -D
   main`, `git push origin main`, `codex-scheduled-run.sh` — a scheduled Codex run is launched
-  by launchd, never from inside a session (see "Scheduling unattended runs (macOS)" below) — and
+  by launchd, never from inside a session (see "Scheduling unattended runs (macOS)" below) —
   `full-auto-order.sh`, because full auto from an order is not supported on Codex (ADR 0004
-  decision 10). That last rule has no deny twin in `templates/repo-settings.json`: its `consume`
-  verb is allowed there, and a deny entry would override the allow.
+  decision 10), and `integration-setup.sh`, because it pushes branches the push guard does not
+  judge, so a person runs it from a terminal (ADR 0005). Those last two rules have no deny twin in
+  `templates/repo-settings.json`, which allows both scripts (`full-auto-order.sh` for its `consume`
+  verb only): a deny entry would override the allow.
 - **Gated** — the harness scripts that reach `gh` (through `forge.sh` or `harness-status.sh`)
   or write inside `.git` (`changelog-merge.sh`, `check-decision-record.sh`, `check-harness.sh`, `cleanup-after-merge.sh`,
   `find-implementation-work.sh`, `find-planning-work.sh`, `forge.sh`, `harness-lock.sh`, `harness-scratch.sh`,
@@ -852,8 +854,10 @@ Report the resolved root once, in the run summary.
   and `codex-setup.sh`, whose write mode runs once from a normal terminal, never in-session, while
   its read-only `--check` runs in-session.
 - **Forbidden**: `codex-scheduled-run.sh` — never run this from inside a session, in-sandbox or
-  otherwise; it is launchd's own job (see "Scheduling unattended runs (macOS)" below) — and
-  `full-auto-order.sh`, which only a Claude Code run's full-auto order route calls.
+  otherwise; it is launchd's own job (see "Scheduling unattended runs (macOS)" below) —
+  `full-auto-order.sh`, which only a Claude Code run's full-auto order route calls, and
+  `integration-setup.sh` (#761), which a person runs from a terminal as
+  `<plugin root>/bin/integration-setup.sh`.
 
 ### Preamble (read-only, before step 0's lock)
 

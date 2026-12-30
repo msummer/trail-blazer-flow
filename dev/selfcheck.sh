@@ -1029,11 +1029,11 @@ fi
 # references/worktree-mode.md is deliberately unbudgeted (the glob is skills/*/SKILL.md only) —
 # read on demand, not on every run.
 budget_table="issue-implementer 1020
-issue-cycle 535
+issue-cycle 540
 issue-planner 650
 project-kickoff 225
 test-ratchet 205
-harness-setup 210
+harness-setup 215
 tracker 70"
 bad_list=""
 while IFS=' ' read -r skill cap; do

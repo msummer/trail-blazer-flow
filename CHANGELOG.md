@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #761: on a person's request a setup command creates an integration branch and its declaration PR,
+  and sync and final PRs are opened; full auto runs a declared milestone on its branch. Consumer
+  step: add `Bash(integration-setup.sh:*)` to `allow` and `ask`; on Codex re-run `codex-setup.sh`.
 - #761: a run invoked with `integration:<milestone title>` builds that milestone's issues from the
   declared branch and opens and merges their pull requests against it; the merge floor holds a pull
   request whose base disagrees with the issue's, and `forge.sh` refuses to update or merge one whose

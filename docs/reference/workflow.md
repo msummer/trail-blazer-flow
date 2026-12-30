@@ -480,7 +480,12 @@ that also names an order, `order:<n>` (#702, ADR 0004). The procedure is
   `kickback-budget:`; the wording fast path stays outside the budget. A failure after round 2
   blocks that issue and the run continues. The stop switch is checked at the same points as the
   serial train, plus once before a fix forward files its issue. The ratchet pass does not run.
-- **Fix forward.** A red default branch the run can pin on a merge it confirmed is fixed forward
+- **Integration branches.** A `milestone:` scope whose title is declared runs on that branch, and a
+  `#<n>` scope runs on the one base all its issues are mapped to, or stops before any dispatch
+  when they differ (see "Integration branches" below). Waves, the overlap test, the post-merge CI
+  watch and fix forward then use that base. The grant covers no setup, sync or final pull request.
+- **Fix forward.** A red base branch (the default branch, or the integration branch the run builds
+  on) that the run can pin on a merge it confirmed is fixed forward
   once per run, on Claude Code only. The pin is mechanical: the local tip is the merge commit,
   and either the local baseline's recorded commit is that merge's first parent and the failing
   commands fail again on a re-run, or (with the watch below) every declared workflow is red on
@@ -503,9 +508,39 @@ that also names an order, `order:<n>` (#702, ADR 0004). The procedure is
   `post-approval` checks run as usual.
 - **Codex.** Only the scope applies: no grant, no worktrees, no merges, no fix forward and no
   post-merge CI watch; an `order:` token is not honoured.
-- **Not covered.** Overlap with an out-of-scope open PR is not checked, and a red default branch
+- **Not covered.** Overlap with an out-of-scope open PR is not checked, and a red base branch
   the run cannot pin on its own confirmed merge, or a second one, stops the run rather than being
   fixed forward.
+
+## Integration branches
+
+A milestone can be built on a long-lived branch with the full cycle and reach the default branch in
+one pull request that a person merges. The declaration is the "Integration branches" section of
+`CLAUDE.md` (item 16 of the contract, ADR 0005); without it nothing here applies.
+
+- **Set up.** Only on a person's explicit request ("set up an integration branch for v5.0.0"), the
+  `harness-setup` skill runs `integration-setup.sh`: it creates `integration/<name>` at the default
+  branch's tip and opens a pull request that adds the declaration, then reports the doctor's lines
+  for the branch. A person merges that pull request, protects the branch, adds it to the CI
+  triggers and brings the declaration onto it (a sync pull request, or a fast-forward from their own
+  terminal before protecting it). No cycle and no full-auto run does any of this.
+- **Run.** `run the cycle integration:<milestone title>` picks the base once, at step 0, and stops
+  unless the branch is declared and its own `CLAUDE.md` holds the section. The run cuts from the
+  branch, opens and merges its pull requests against it under the same floor, closes each issue
+  after the merge and leaves other bases' issues out. A run that names no base leaves the branch's
+  issues out. A full-auto run takes its base from its scope.
+- **Sync.** Only on a person's request: the harness opens a pull request from `claude/sync-<name>`
+  into the integration branch, reports how many commits the branch is behind and merges nothing.
+  Conflicts are a person's to resolve on that branch. Merge it with a merge commit, never a squash;
+  a fast-forward project merges it without squashing.
+- **Finish.** Only on a person's request: the harness opens the pull request from
+  `integration/<name>` into the default branch, listing what was merged. The merge floor never
+  passes it, so a person merges it, and then removes the branch's line (or the whole section) from
+  `CLAUDE.md`.
+
+Overlap between plans counts across bases, a merged pull request makes a plan stale only on the
+plan's own base, and post-merge deploy verification, the ratchet and Dependabot pull requests do not
+run on an integration base. One run at a time per clone, as always.
 
 ## The test-suite ratchet (opt-in)
 

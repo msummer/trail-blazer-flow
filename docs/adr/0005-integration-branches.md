@@ -34,7 +34,9 @@ all tied to the default branch today.
 6. **No direct push.** The push guard denies a push to an `integration/*` destination in a
    repository that declares the section. No harness command updates an integration branch except by
    merging a pull request that passed the floor. One script may create such a branch, once, while it
-   is undeclared and absent from `origin`.
+   is undeclared and absent from `origin`. The push guard reads the Bash command that runs that
+   script, which holds no push, so it gives it no opinion; the script's own checks limit its
+   create-only push.
 7. **Issues.** The cycle closes an issue itself after its pull request merges into an integration
    branch, since the forge does not.
 8. **The setup command.** A person asks for it in the session. It creates the branch on `origin` at

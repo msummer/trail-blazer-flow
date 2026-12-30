@@ -386,6 +386,9 @@ write_settings() {
     unparseable)
       jq '.' "$tmpl" > "$out"
       printf '\nthis line is not valid JSON and breaks the parse\n' >> "$out" ;;
+    no-ask)
+      # A file from before the template carried an ask list (#761): allow and deny are current.
+      jq 'del(.permissions.ask)' "$tmpl" > "$out" ;;
     drift)
       jq '.permissions.allow |= map(select(. != "Bash(git commit:*)")) |
           .permissions.deny  |= map(select(. != "Bash(git -C * clean*)"))' "$tmpl" > "$out" ;;
@@ -1159,6 +1162,22 @@ case_drift_missing_entries() {
   expect "Bash(git -C * clean*)"
 }
 
+# drift-missing-ask (#761) — a settings.json with every allow and deny entry and no ask list is not
+# reported as matching the template: the missing entry is named. The verbatim file has no such line.
+# mutant:761-doctor-ask-dropped — the ask list is not compared.
+# mutant:761-doctor-ask-ok-line — a missing ask entry still reads as matching the template.
+case_drift_missing_ask() {
+  local dir; dir="$(mk_repo drift-missing-ask base no-ask)"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "settings.json ask-list missing 1 template entries: Bash(integration-setup.sh:*) — without it the command runs with no confirmation"
+  expect_absent "permissions match the plugin's template"
+  dir="$(mk_repo drift-ask-present base verbatim)"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "permissions match the plugin's template"
+  expect_absent "ask-list missing"
+}
 case_drift_merge_deny_lifted() {
   local dir; dir="$(mk_repo drift-merge-deny-lifted base merge-deny-lifted)"
   run_doctor "$dir" "$stub_gh_dir:$PATH"
@@ -6521,6 +6540,8 @@ case_codex_setup_first_file_failure() {
 # mutant:702-cx-forbid-full-auto-dropped — templates/codex.rules: deleting the full-auto-order.sh
 #   forbidden line leaves the installed rules file's forbidden token-list set without the entry
 #   this case adds to the jq-derived set, breaking the equality.
+# mutant:761-cx-forbid-setup-dropped — templates/codex.rules: the integration-setup.sh forbidden line
+#   is deleted, leaving the forbidden set without the entry this case adds.
 case_codex_setup_rules_content() {
   local plugin repo rules
   plugin="$(mk_cx_plugin cx-rules-content-plugin 2.9.0)"
@@ -6546,9 +6567,10 @@ case_codex_setup_rules_content() {
     | grep -v '^git -C ' \
     | awk '{ printf "["; for(i=1;i<=NF;i++){ printf "%s\"%s\"", (i>1?", ":""), $i }; print "]" }' \
     | sort -u)"
-  # full-auto-order.sh is forbidden on Codex (ADR 0004 decision 10) but has no deny twin in the
-  # settings template: its `consume` verb is allowed there, and a deny entry would override the allow.
-  want_forbidden="$(printf '%s\n%s\n' "$want_forbidden" '["full-auto-order.sh"]' | sort -u)"
+  # full-auto-order.sh (ADR 0004 decision 10) and integration-setup.sh (ADR 0005) are forbidden on
+  # Codex but have no deny twin in the settings template: the template allows them, and a deny entry
+  # would override the allow.
+  want_forbidden="$(printf '%s\n%s\n%s\n' "$want_forbidden" '["full-auto-order.sh"]' '["integration-setup.sh"]' | sort -u)"
   got_forbidden="$(grep -oE 'pattern = \[[^]]*\], decision = "forbidden"' "$rules" \
     | sed -E 's/pattern = (\[[^]]*\]), decision = "forbidden"/\1/' \
     | sort -u)"
@@ -6560,7 +6582,7 @@ case_codex_setup_rules_content() {
 # and the set of listed scripts are all the SAME set; every host_executable path is exactly
 # <plugin>/bin/<name>; every one of those names exists under $root/bin; codex-setup.sh,
 # harness-version.sh, governance-paths.sh, reserve-paths.sh, (#427) codex-scheduled-run.sh, (#702)
-# full-auto-order.sh (forbidden on Codex) and the forge backends forge-github.sh and forge-gitlab.sh are absent from both sets — the allow-decision filter on sh_names
+# full-auto-order.sh and (#761) integration-setup.sh (both forbidden on Codex) and the forge backends forge-github.sh and forge-gitlab.sh are absent from both sets — the allow-decision filter on sh_names
 # is what keeps codex-scheduled-run.sh's own FORBIDDEN .sh prefix_rule from being counted as gated
 # by coincidence. sh_names takes the FIRST token of every allow rule that starts with a .sh name,
 # so forge.sh, which is allowed per verb (three-token rules), joins the same set; (#694) the
@@ -6609,7 +6631,7 @@ case_codex_setup_rules_gated() {
     __ok=0; __why="${__why}a one-token forge.sh rule would grant every verb\n"
   fi
   local absent
-  for absent in codex-setup.sh harness-version.sh governance-paths.sh reserve-paths.sh codex-scheduled-run.sh forge-github.sh forge-gitlab.sh full-auto-order.sh; do
+  for absent in codex-setup.sh harness-version.sh governance-paths.sh reserve-paths.sh codex-scheduled-run.sh forge-github.sh forge-gitlab.sh full-auto-order.sh integration-setup.sh; do
     case " $sh_names $hx_names " in
       *" $absent "*) __ok=0; __why="${__why}$absent unexpectedly gated\n" ;;
     esac
@@ -11657,6 +11679,7 @@ cases=(
   "settings-unparseable|case_settings_unparseable|settings block: invalid JSON"
   "settings-parsed|case_settings_parsed|settings block: verbatim template (clean control)"
   "drift-missing-entries|case_drift_missing_entries|template-diff: one allow + one deny entry missing"
+  "drift-missing-ask|case_drift_missing_ask|#761: a missing ask entry is a WARN, and the template is not reported as matched"
   "drift-merge-deny-lifted|case_drift_merge_deny_lifted|template-diff: merge deny excluded from drift"
   "template-missing|case_template_missing|template-diff: fixture's own template deleted"
   "ratchet-never-executes|case_ratchet_never_executes|ratchet measurement command is looked up, never executed"
@@ -11887,7 +11910,7 @@ cases=(
   "codex-setup-mkdir-failure|case_codex_setup_mkdir_failure|#485: a PATH-shimmed mkdir -p fails on .codex/rules: rc 3, wrote= only for the three agent TOMLs, report step is mkdir -p failed"
   "codex-setup-first-file-failure|case_codex_setup_first_file_failure|#485: a PATH-shimmed mv fails on the first queued file: rc 3, no wrote= at all, report says written this run: none"
   "codex-setup-rules-content|case_codex_setup_rules_content|#408: every ADVISORY-Q1 allow line present; forbidden token-list set == templates/repo-settings.json's bare deny entries (jq-derived); no @PLUGIN_BIN@ literal remains"
-  "codex-setup-rules-gated|case_codex_setup_rules_gated|#408: the allow-rule .sh names and host_executable names both equal the listed scripts, each path <plugin>/bin/<s>, each name exists under bin/; codex-setup.sh/harness-version.sh/governance-paths.sh/reserve-paths.sh/codex-scheduled-run.sh absent from both"
+  "codex-setup-rules-gated|case_codex_setup_rules_gated|#408: the allow-rule .sh names and host_executable names both equal the listed scripts, each path <plugin>/bin/<s>, each name exists under bin/; codex-setup.sh/harness-version.sh/governance-paths.sh/reserve-paths.sh/codex-scheduled-run.sh/integration-setup.sh absent from both"
   "codex-setup-contract-agents-md|case_codex_setup_contract_agents_md|#408: a pre-existing AGENTS.md keeps its content, gains exactly one begin marker naming CLAUDE.md, no fallback key in config.toml, still one marker after a second run; --check before it pins reason=missing-pointer"
   "codex-setup-agents-md-malformed|case_codex_setup_agents_md_malformed|#408 kickback: non-exact or unpaired marker shapes (trailing text or CR on either or both markers, a prose mention of either marker, an unpaired begin) refuse (rc 2, byte-identical, tail content preserved, no .codex) and --check reports reason=malformed-pointer"
   "codex-setup-config-merge|case_codex_setup_config_merge|#408: a pre-existing config.toml with a top-level key plus a [profiles.x] table: the fallback key is inserted above the first table, both originals survive; --check before it pins reason=missing-fallback"

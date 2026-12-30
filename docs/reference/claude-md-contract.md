@@ -720,9 +720,18 @@ generic subagents need:
     out, reporting each by number and branch. The procedure is
     `skills/issue-cycle/references/integration-branch.md`. The forge closes no issue on a merge into
     another branch, so `cleanup-after-merge.sh --fix` closes it from the PR's closing keyword. A
-    full-auto run takes no integration base. The final pull request into the default branch is a
+    full-auto run takes its base from its scope instead (a declared `milestone:` title, or the one
+    base every `#<n>` issue is mapped to). The final pull request into the default branch is a
     person's: its head is `integration/<name>`, which the floor holds and `forge.sh change merge`
     refuses.
+
+    **Creating a branch.** Only when a person asks, `integration-setup.sh --milestone <title>
+    --branch integration/<name>` (run by the `harness-setup` skill) creates the branch at the
+    default branch's tip and opens the pull request that adds the line here; a person merges it. No
+    run calls it and no grant covers it. It needs the `Bash(integration-setup.sh:*)` entry in both
+    the `allow` and `ask` lists of the settings template, and the Codex rules forbid it. A sync pull
+    request (`claude/sync-<name>` into the branch) and the final one are opened only on a person's
+    request too.
 
     Each line of the block is `milestone: <title> = <branch>`. Blank lines and lines starting with
     `#` are ignored. `<title>` is 1 to 100 characters, words of letters, digits, `.`, `_` and `-`

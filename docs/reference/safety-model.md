@@ -24,7 +24,7 @@ default branch directly — mechanically enforced for any push refspec, not just
 pattern-matched deny entries below, by the third plugin-shipped `PreToolUse` hook,
 `hooks/push-guard.sh` (#260, main session included, described further down in this section); in a
 repository that declares integration branches the same hook also denies a push to an `integration/`
-branch, #761), a
+branch, #761; only the setup command, on a person's request, creates one), a
 deny-list (no merge by default, no force-push, no `reset --hard`,
 no `rm -rf`), independent re-verification + staged-file reconciliation before every commit, and
 **human review of every PR before merge unless the repo has double-opted-in to merge autonomy**
@@ -129,8 +129,8 @@ merge request whose source branch is the project's default branch, or one whose 
 cannot read, and pushes with `--no-follow-tags`, so a user's `push.followTags` sends no local
 annotated tag. Before either backend runs `change update-branch` or `change merge`, `forge.sh`
 refuses a change whose head is an integration branch, where the checkout has fetched any such
-branch (see [forge.md](forge.md#exit-codes), #761). The one other commit the harness pushes that the verifier never saw is the changelog
-route's (#631).
+branch (see [forge.md](forge.md#exit-codes), #761). The other commits the harness pushes that the verifier never saw are the changelog
+route's (#631) and, on a person's request only, the setup command's declaration commit (#761), which lands only when a person merges its pull request.
 When a harness PR held by the serial merge train's update-branch fallback (an Autonomy-mode train or a full-auto run) conflicts only in its repo's declared append-only changelog section,
 `bin/changelog-merge.sh` builds a merge-from-base commit with git plumbing — objects only, no ref,
 no working-tree file, not the repo's own index — and the orchestrator pushes it as one plain,
@@ -328,6 +328,19 @@ characters replaced by `?`. Without the heading the same commands get no opinion
 like the rest of the hook: branch protection on each integration branch is the real backstop, and the
 doctor reports whether it is there. A clone whose checkouts all lack the section, and a push typed
 before the first declaration reaches one of them, get no opinion.
+
+**The one push that creates an integration branch.** No harness command updates an integration
+branch except by merging a pull request that passed the merge floor; one script,
+`bin/integration-setup.sh` (#761), may create one, while it is undeclared and absent from `origin`,
+when a person asks for it. The hook reads the Bash command that runs the script, which holds no
+push, so it gives no opinion, both in a repository with no section and in one that already declares
+another branch. The script's own limits do the guarding, as with the GitLab `change update-branch`:
+it refuses while a run holds the lock, pushes only under the names `integration/<name>` and
+`claude/integration-<name>`, only at the default branch's tip or one commit over it, and only
+create-only (`--force-with-lease` with an empty expected value), so an existing ref is never moved.
+It then opens a pull request a person merges. Claude Code also asks the person before each call
+(the settings template's `ask` entry), and the Codex rules forbid the script. Nothing mechanical
+proves that a person asked for it.
 Since #269, a push segment's own `git -C <path>` value is ALSO resolved, but only when it satisfies
 the same `PATH_ERE` predicate `hooks/git-c-guard.sh` already enforces for its own worktree-parallel
 allow forms (a byte-identical declaration in both hooks, mechanically pinned by the gate): the
