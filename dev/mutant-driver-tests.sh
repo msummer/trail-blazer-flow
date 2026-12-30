@@ -20,13 +20,15 @@
 set -uo pipefail
 
 # A CI step env (MUTANT_DRIVER_SINCE, #464; MUTANT_DRIVER_SHARD, #526; MUTANT_DRIVER_SKIP_SELF,
-# #582) inherited through the OUTER driver run that runs this very file as a suite would otherwise
+# #582; MUTANT_DRIVER_JOBS) inherited through the OUTER driver run that runs this very file as a suite would otherwise
 # leak into every nested driver invocation this file makes below, silently switching every plain
 # run_driver call into (fallback) selection mode, into a shard slice, or into a run that drops the
-# self-mutant records.
+# self-mutant records. MUTANT_DRIVER_JOBS would give a nested run that names no job count the outer
+# run's own.
 unset MUTANT_DRIVER_SINCE
 unset MUTANT_DRIVER_SHARD
 unset MUTANT_DRIVER_SKIP_SELF
+unset MUTANT_DRIVER_JOBS
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 filter="${1:-}"
@@ -2325,7 +2327,8 @@ case_empty_needle_guard() {
 #   m-b1              fixture-suite, filter case-beta     (group 2)
 #   m-s1              step-suite,    filter ""            (group 3)
 #   m-c1              fixture-suite, filter case-gamma    (group 4)
-# Group 1 is one record over the driver's unit cap of 2, so sharding sees five units:
+# With no cost file every group costs 1 and the unit cap is its floor of 2 at any shard count.
+# Group 1 is one record over it, so sharding sees five units:
 # {m-a1, m-a2}, {m-a3}, {m-b1}, {m-s1}, {m-c1}.
 write_shard_fixture() {
   local dir="$1"
@@ -2402,7 +2405,7 @@ case_shard_partition() {
 }
 
 # mutant:drv-shard-greedy — recorded in dev/mutants/mutant-driver-tests.json; run
-# bash dev/mutant-driver.sh shard-. Replaces the driver's least-loaded unit pick with a
+# bash dev/mutant-driver.sh shard-. Replaces the driver's lowest-load unit pick with a
 # round-robin over units: the units then alternate shards whatever each shard already holds, so
 # m-s1 lands in shard 2 instead of shard 1, and m-b1 and m-c1 in shard 1.
 # mutant:drv-shard-keysuite — recorded in dev/mutants/mutant-driver-tests.json; run
@@ -2434,7 +2437,7 @@ case_shard_interleaved() {
   local dir; dir="$(fresh_driver_root shard-interleaved)"
   write_generic_fixture "$dir"
   local name filt sep="" records=""
-  for name in m-x1 m-y1 m-x2 m-x3 m-y2 m-x4 m-x5; do
+  for name in m-x1 m-y1 m-x2 m-x3 m-y2 m-x4 m-x5 m-x6; do
     filt=""
     case "$name" in m-y*) filt="case-beta" ;; esac
     records="$records$sep{\"name\":\"$name\",\"target\":\"lib.sh\",\"suite\":\"dev/fixture-suite.sh\",\"filter\":\"$filt\",\"edits\":[{\"from\":\"TAG_BETA=\\\"on\\\"\",\"to\":\"TAG_BETA=\\\"off\\\"\"}],\"expect_fail\":[\"case-beta\"]}"
@@ -2442,11 +2445,11 @@ case_shard_interleaved() {
   done
   write_registry "$dir" <<<"{\"mutants\":[$records]}"
   run_driver "$dir" --serial --shard 1/2
-  expect_out "== mutant-driver: shard 1/2: 4 of 7 records =="
+  expect_out "== mutant-driver: shard 1/2: 4 of 8 records =="
   [ "$(driver_mutant_names | tr '\n' ' ')" = "m-x1 m-x2 m-x3 m-x4 " ] || { __ok=0; __why="${__why}shard 1/2 members are not exactly m-x1 to m-x4\n"; }
   run_driver "$dir" --serial --shard 2/2
-  expect_out "== mutant-driver: shard 2/2: 3 of 7 records =="
-  [ "$(driver_mutant_names | tr '\n' ' ')" = "m-x5 m-y1 m-y2 " ] || { __ok=0; __why="${__why}shard 2/2 members are not exactly m-x5 m-y1 m-y2\n"; }
+  expect_out "== mutant-driver: shard 2/2: 4 of 8 records =="
+  [ "$(driver_mutant_names | tr '\n' ' ')" = "m-x5 m-x6 m-y1 m-y2 " ] || { __ok=0; __why="${__why}shard 2/2 members are not exactly m-x5 m-x6 m-y1 m-y2\n"; }
 }
 
 # mutant:drv-shard-range — recorded in dev/mutants/mutant-driver-tests.json; run
@@ -2663,6 +2666,290 @@ EOF
 }
 
 # ---------------------------------------------------------------------------------------------
+# Group costs (#768): the cost file, the launch order and the "time" lines.
+#
+# As in the skip-self cases, the cost cases and time-lines check WHICH records ran and the driver's
+# own lines, never a record's verdict or the exit code of a run that reaches the edit engine.
+
+# write_beta_records DIR FILTERED_PREFIX NAME... — the generic fixture plus one registry
+# (mutants/reg.json) holding one record per NAME, in order, each turning TAG_BETA off on
+# fixture-suite. A NAME starting with FILTERED_PREFIX has filter case-beta, every other NAME the
+# empty filter, so the two sets are two (suite, filter) groups.
+write_beta_records() {
+  local dir="$1" prefix="$2" name filt sep="" records=""
+  shift 2
+  write_generic_fixture "$dir"
+  for name in "$@"; do
+    filt=""
+    case "$name" in "$prefix"*) filt="case-beta" ;; esac
+    records="$records$sep{\"name\":\"$name\",\"target\":\"lib.sh\",\"suite\":\"dev/fixture-suite.sh\",\"filter\":\"$filt\",\"edits\":[{\"from\":\"TAG_BETA=\\\"on\\\"\",\"to\":\"TAG_BETA=\\\"off\\\"\"}],\"expect_fail\":[\"case-beta\"]}"
+    sep=","
+  done
+  write_registry "$dir" <<<"{\"mutants\":[$records]}"
+}
+
+# mutant:drv-cost-ignored — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-cost-. A listed group keeps the default cost, so the step group no
+# longer outweighs the rest and m-a3 lands beside m-s1.
+# mutant:drv-cost-listedfirst — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-cost-. Places every unit in opened order, listed or not, so m-s1
+# joins the shard holding the first unit of group 1. The second run lists two groups against their
+# declared order: the first cost line's group takes shard 1.
+case_cost_place() {
+  local dir; dir="$(fresh_driver_root cost-place)"
+  write_shard_fixture "$dir"
+  printf '5 dev/step-suite.sh\n' > "$dir/mutants/group-costs.txt"
+  run_driver "$dir" --serial --shard 1/2
+  expect_ran_only "m-s1 "
+  run_driver "$dir" --serial --shard 2/2
+  expect_ran_only "m-a1 m-a2 m-a3 m-b1 m-c1 "
+  printf '2 dev/fixture-suite.sh case-gamma\n5 dev/step-suite.sh\n' > "$dir/mutants/group-costs.txt"
+  run_driver "$dir" --serial --shard 2/2
+  expect_ran_only "m-s1 "
+}
+
+# mutant:drv-cost-surcharge — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-cost-. A shard with no unit of the group pays nothing for its
+# baseline, so the group's last unit ties and goes back to shard 1.
+case_cost_baseline() {
+  local dir; dir="$(fresh_driver_root cost-baseline)"
+  write_beta_records "$dir" m-x m-w1 m-w2 m-x1 m-x2 m-x3
+  run_driver "$dir" --serial --shard 1/2
+  expect_ran_only "m-w1 m-w2 "
+  run_driver "$dir" --serial --shard 2/2
+  expect_ran_only "m-x1 m-x2 m-x3 "
+}
+
+# mutant:drv-cost-cap — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-cost-. Fixes every unit's cap at the floor, so the cheap group is
+# cut into pieces and spread over two shards. The expensive group's cost is just high enough that
+# the five records fit one unit only when the estimated total counts each group's baseline.
+case_cost_whole() {
+  local dir; dir="$(fresh_driver_root cost-whole)"
+  write_multiedit_fixture "$dir"
+  write_beta_records "$dir" none m-y1 m-y2 m-y3 m-y4 m-y5
+  write_named_registry "$dir" step.json <<'EOF'
+{"mutants":[
+  {"name":"m-s1","target":"step.sh","suite":"dev/step-suite.sh","filter":"",
+   "edits":[{"from":"STEP=\"zero\"","to":"STEP=\"one\""}],"expect_fail":["case-step"]}
+]}
+EOF
+  printf '30 dev/step-suite.sh\n' > "$dir/mutants/group-costs.txt"
+  run_driver "$dir" --serial --shard 1/3
+  expect_ran_only "m-s1 "
+  run_driver "$dir" --serial --shard 2/3
+  expect_ran_only "m-y1 m-y2 m-y3 m-y4 m-y5 "
+  [ "$(driver_baseline_count)" -eq 1 ] || { __ok=0; __why="${__why}the whole group should need one baseline\n"; }
+  run_driver "$dir" --serial --shard 3/3
+  expect_out "== mutant-driver: shard 3/3: 0 of 6 records =="
+}
+
+# expect_after_shard_line SPEC TEXT — the line right after $driver_out's "shard SPEC: ... records"
+# line is exactly the "shard SPEC: TEXT" line.
+expect_after_shard_line() {
+  local got; got="$(grep -A1 -E "^== mutant-driver: shard $1: [0-9]+ of [0-9]+ records ==$" <<<"$driver_out" | sed -n 2p)"
+  [ "$got" = "== mutant-driver: shard $1: $2 ==" ] || { __ok=0; __why="${__why}line after shard $1's record line was '$got', expected '$2'\n"; }
+}
+
+# mutant:drv-cost-default — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-cost-. Drops the default line's value, so unlisted groups cost 1.
+case_cost_line() {
+  local dir; dir="$(fresh_driver_root cost-line)"
+  write_shard_fixture "$dir"
+  printf '5 dev/step-suite.sh\n' > "$dir/mutants/group-costs.txt"
+  run_driver "$dir" --serial --shard 1/2
+  expect_after_shard_line 1/2 "1 baselines, estimated 10 of 18"
+  run_driver "$dir" --serial --shard 2/2
+  expect_after_shard_line 2/2 "3 baselines, estimated 8 of 18"
+  run_driver "$dir" --serial
+  expect_not_out "estimated"
+  printf '5 dev/step-suite.sh\n3 default\n' > "$dir/mutants/group-costs.txt"
+  run_driver "$dir" --serial --shard 1/1
+  expect_after_shard_line 1/1 "4 baselines, estimated 34 of 34"
+  rm -f "$dir/mutants/group-costs.txt"
+  run_driver "$dir" --serial --shard 6/6
+  expect_after_shard_line 6/6 "0 baselines, estimated 0 of 11"
+}
+
+# bad_cost_line DIR SENTINEL LINENO MESSAGE CONTENT — CONTENT as the fixture's cost file exits 2
+# before any suite runs, with exactly MESSAGE at the file's line LINENO.
+bad_cost_line() {
+  local dir="$1" sentinel="$2" lineno="$3" message="$4"
+  printf '%s\n' "$5" > "$dir/mutants/group-costs.txt"
+  rm -f "$sentinel"
+  run_driver_split "$dir" --serial
+  assert_registry_rejected "$sentinel"
+  expect_reg_errors "$dir/mutants/group-costs.txt:$lineno: $message"
+}
+
+# mutant:drv-cost-number — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-cost-. Never rejects the seconds field.
+# mutant:drv-cost-shape — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-cost-. Never rejects a bad suite path or an extra field.
+# mutant:drv-cost-dup — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-cost-. Accepts a second line for one group.
+# mutant:drv-cost-dupdefault — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-cost-. Accepts a second default line.
+# mutant:drv-cost-defaultfield — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-cost-. Accepts a default line with a third field.
+# mutant:drv-cost-crlf — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-cost-. Keeps a line's trailing \r, so a CRLF file is rejected.
+case_cost_malformed() {
+  local dir; dir="$(fresh_driver_root cost-malformed)"
+  local sentinel="$tmpbase/sentinel-cost-malformed"
+  write_sentinel_fixture "$dir" "$sentinel"
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":"m-a1","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_ALPHA=\"on\"","to":"TAG_ALPHA=\"off\""}],"expect_fail":["case-alpha"]}
+]}
+EOF
+  local number="seconds must be a whole number of at least 1, got"
+  local shape="expected '<seconds> default' or '<seconds> <suite> [<filter>]'"
+  bad_cost_line "$dir" "$sentinel" 2 "$number '0'" $'# c\n0 dev/fixture-suite.sh'
+  bad_cost_line "$dir" "$sentinel" 1 "$number '01'" '01 dev/fixture-suite.sh'
+  bad_cost_line "$dir" "$sentinel" 1 "$number 'x'" 'x dev/fixture-suite.sh'
+  bad_cost_line "$dir" "$sentinel" 1 "$number '0'" '0 default'
+  bad_cost_line "$dir" "$sentinel" 1 "$shape" '5'
+  bad_cost_line "$dir" "$sentinel" 1 "$shape" '5 fixture-suite.sh'
+  bad_cost_line "$dir" "$sentinel" 1 "$shape" '5 dev/fixture-suite.sh case-beta extra'
+  bad_cost_line "$dir" "$sentinel" 2 "duplicate line for this suite and filter" $'5 dev/fixture-suite.sh\n6 dev/fixture-suite.sh'
+  bad_cost_line "$dir" "$sentinel" 2 "duplicate default line" $'5 default\n6 default'
+  bad_cost_line "$dir" "$sentinel" 1 "a default line takes no further field" '5 default case-beta'
+
+  # Accepted: comments, blank lines, CRLF endings, one suite with two filters, a line matching no
+  # selected group, a last line with no newline, and no file at all.
+  printf '# c\n\n   \n5 dev/fixture-suite.sh\r\n4 dev/fixture-suite.sh case-beta\n7 dev/no-such-suite.sh zz\r\n3 default' > "$dir/mutants/group-costs.txt"
+  run_driver "$dir" --serial
+  expect_out "PASS baseline:dev/fixture-suite.sh: 1 -"
+  rm -f "$dir/mutants/group-costs.txt"
+  run_driver "$dir" --serial
+  expect_out "PASS baseline:dev/fixture-suite.sh: 1 -"
+}
+
+# write_log_fixture DIR LOG — a target holding one TAG value and a suite that appends "<filter>
+# base" (TAG on) or "<filter> mutant" (TAG off) to LOG, an absolute path outside every scratch copy,
+# plus three records, one per filter grp-a, grp-b, grp-c, in that declared order.
+write_log_fixture() {
+  local dir="$1" log="$2" g sep="" records=""
+  printf 'TAG="on"\n' > "$dir/lib.sh"
+  mkdir -p "$dir/dev"
+  cat > "$dir/dev/log-suite.sh" <<EOF
+#!/usr/bin/env bash
+set -uo pipefail
+froot="\$(cd "\$(dirname "\$0")/.." && pwd)"
+filter="\${1:-}"
+if grep -qF -- 'TAG="off"' "\$froot/lib.sh"; then
+  echo "\$filter mutant" >> "$log"
+  echo "  FAIL  case-log — TAG is off"
+  echo
+  echo "== summary: 0 pass, 1 fail =="
+  exit 1
+fi
+echo "\$filter base" >> "$log"
+echo "  PASS  case-log — TAG is on"
+echo
+echo "== summary: 1 pass, 0 fail =="
+EOF
+  for g in a b c; do
+    records="$records$sep{\"name\":\"m-$g\",\"target\":\"lib.sh\",\"suite\":\"dev/log-suite.sh\",\"filter\":\"grp-$g\",\"edits\":[{\"from\":\"TAG=\\\"on\\\"\",\"to\":\"TAG=\\\"off\\\"\"}],\"expect_fail\":[\"case-log\"]}"
+    sep=","
+  done
+  write_registry "$dir" <<<"{\"mutants\":[$records]}"
+}
+
+# mutant:drv-launch-order — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-launch-. Queues nothing ahead of the declared order, so the suite
+# runs every baseline first and then the mutants as declared.
+case_launch_slow_first() {
+  local dir; dir="$(fresh_driver_root launch-slow-first)"
+  local log="$tmpbase/launch-log"
+  rm -f "$log"
+  write_log_fixture "$dir" "$log"
+  printf '9 dev/log-suite.sh grp-c\n5 dev/log-suite.sh grp-b\n' > "$dir/mutants/group-costs.txt"
+  run_driver "$dir" --serial
+  expect_rc 0
+  local ran want_ran="grp-c base,grp-c mutant,grp-b base,grp-b mutant,grp-a base,grp-a mutant,"
+  ran="$(tr '\n' ',' < "$log")"
+  [ "$ran" = "$want_ran" ] || { __ok=0; __why="${__why}suite runs were '$ran', expected '$want_ran'\n"; }
+  local seq want_seq="baseline:dev/log-suite.sh:grp-a baseline:dev/log-suite.sh:grp-b baseline:dev/log-suite.sh:grp-c m-a m-b m-c"
+  seq="$(sed -nE 's/^(PASS|FAIL) ([^ ]+) .*/\2/p' <<<"$driver_out" | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+  [ "$seq" = "$want_seq" ] || { __ok=0; __why="${__why}printed order: expected '$want_seq', got '$seq'\n"; }
+}
+
+# kill_tree PID — TERM, then KILL, to PID and every descendant ps lists. With no ps listing, PID
+# alone.
+kill_tree() {
+  local pids
+  pids="$(ps -A -o pid= -o ppid= 2>/dev/null | awk -v root="$1" '
+    { kids[$2] = kids[$2] " " $1 }
+    END {
+      q[1] = root; n = 1
+      for (i = 1; i <= n; i++) { m = split(kids[q[i]], a, " "); for (j = 1; j <= m; j++) q[++n] = a[j] }
+      for (i = 1; i <= n; i++) print q[i]
+    }')"
+  [ -n "$pids" ] || pids="$1"
+  kill $pids 2>/dev/null
+  sleep 1
+  kill -9 $pids 2>/dev/null
+}
+
+# mutant:drv-launch-scan — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-launch-. Makes fill_slots advance next_scan by job number instead
+# of launch position, so a listed group's mutant still waiting on its baseline is passed over and
+# never launched, and the run never ends.
+case_launch_pooled() {
+  local dir; dir="$(fresh_driver_root launch-pooled)"
+  local log="$tmpbase/launch-pooled-log"
+  rm -f "$log"
+  write_log_fixture "$dir" "$log"
+  printf '9 dev/log-suite.sh grp-c\n' > "$dir/mutants/group-costs.txt"
+  MUTANT_DRIVER_REGISTRY_DIR="$dir/mutants" MUTANT_DRIVER_FAULT="slow:baseline:dev/log-suite.sh:grp-c" \
+    bash "$dir/dev/mutant-driver.sh" -j 3 > "$dir/driver.out" 2>&1 &
+  local pid=$! deadline=$((SECONDS + 60))
+  while kill -0 "$pid" 2>/dev/null && [ "$SECONDS" -lt "$deadline" ]; do
+    sleep 0.1
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    __ok=0; __why="${__why}the pooled run had not ended after 60s — killed its process tree\n"
+    kill_tree "$pid"
+  fi
+  wait "$pid" 2>/dev/null
+  driver_out="$(cat "$dir/driver.out")"
+  local seq want_seq="baseline:dev/log-suite.sh:grp-a baseline:dev/log-suite.sh:grp-b baseline:dev/log-suite.sh:grp-c m-a m-b m-c"
+  seq="$(sed -nE 's/^(PASS|FAIL) ([^ ]+) .*/\2/p' <<<"$driver_out" | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+  [ "$seq" = "$want_seq" ] || { __ok=0; __why="${__why}reported jobs: expected '$want_seq', got '$seq'\n"; }
+  grep -qE '^== summary: [0-9]+ pass, [0-9]+ fail ==$' <<<"$driver_out" || { __ok=0; __why="${__why}no summary footer\n"; }
+}
+
+# mutant:drv-time-zero — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-time-. Records every job's seconds as 0.
+# mutant:drv-time-mutants — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-time-. Files each mutant under its own job index instead of its
+# baseline's, so a group's line counts the baseline alone.
+# mutant:drv-time-dead — recorded in dev/mutants/mutant-driver-tests.json; run
+# bash dev/mutant-driver.sh drv-time-. Counts a job that left no seconds file.
+case_time_lines() {
+  local dir; dir="$(fresh_driver_root time-lines)"
+  write_beta_records "$dir" m-b m-a1 m-a2 m-b1
+  driver_out="$(MUTANT_DRIVER_REGISTRY_DIR="$dir/mutants" MUTANT_DRIVER_FAULT="slow:m-a1" bash "$dir/dev/mutant-driver.sh" --serial 2>&1)"
+  driver_rc=$?
+  local tail5 re
+  tail5="$(tail -n 5 <<<"$driver_out")"
+  re=$'^(PASS|FAIL|    )[^\n]*\ntime 3 ([0-9]+) dev/fixture-suite\\.sh\ntime 2 [0-9]+ dev/fixture-suite\\.sh case-beta\n\n== summary: [0-9]+ pass, [0-9]+ fail ==$'
+  if [[ ! "$tail5" =~ $re ]]; then
+    __ok=0; __why="${__why}the run did not end with a result line, two time lines, a blank line and the footer: $tail5\n"
+  elif [ "${BASH_REMATCH[2]}" -lt 2 ]; then
+    __ok=0; __why="${__why}the delayed job's seconds are missing from its group: ${BASH_REMATCH[2]}\n"
+  fi
+
+  driver_out="$(MUTANT_DRIVER_REGISTRY_DIR="$dir/mutants" MUTANT_DRIVER_FAULT="die:m-b1" bash "$dir/dev/mutant-driver.sh" --serial 2>&1)"
+  driver_rc=$?
+  grep -qE '^time 3 [0-9]+ dev/fixture-suite\.sh$' <<<"$driver_out" || { __ok=0; __why="${__why}no time line with 3 runs for the unfiltered group\n"; }
+  grep -qE '^time 1 [0-9]+ dev/fixture-suite\.sh case-beta$' <<<"$driver_out" || { __ok=0; __why="${__why}a dead job was counted, or the case-beta time line is missing\n"; }
+}
+
+# ---------------------------------------------------------------------------------------------
 # name|fn|desc
 cases=(
   "pass-exact|case_pass_exact|an edit's failing set matches expect_fail exactly: PASS"
@@ -2744,8 +3031,8 @@ cases=(
   "footer-format|case_footer_format|the exact '== summary: N pass, M fail ==' footer wording"
   "unsorted-set-order|case_unsorted_set_order|the printed <set> is true LC_ALL=C-sorted, not merely the suite's own print order (kills drv-unsorted)"
   "empty-needle-guard|case_empty_needle_guard|expect_out/expect_not_out with an empty needle, and expect_reg_errors with an empty or no line, fail the CASE, not the driver, and name themselves"
-  "shard-partition|case_shard_partition|for n in 1, 2, 3, 6 the shards' mutant lines hold every record exactly once; a group over the unit cap of 2 costs one baseline where one shard holds both its units and one in each shard otherwise; an excess shard runs nothing and exits 0 (kills drv-shard-group, drv-shard-cap)"
-  "shard-balance|case_shard_balance|a group is cut into units of at most 2 records and each unit goes to the shard with the fewest records so far, ties to the lowest index: exact membership a round-robin would fail (kills drv-shard-greedy, drv-shard-cap, drv-shard-keysuite)"
+  "shard-partition|case_shard_partition|for n in 1, 2, 3, 6 the shards' mutant lines hold every record exactly once; a group over its unit cap (the floor of 2 here) costs one baseline where one shard holds both its units and one in each shard otherwise; an excess shard runs nothing and exits 0 (kills drv-shard-group, drv-shard-cap)"
+  "shard-balance|case_shard_balance|with no cost file a group is cut into units of at most 2 records here and each unit goes to the shard whose estimated load is lowest after taking it, ties to the lowest index: exact membership a round-robin would fail (kills drv-shard-greedy, drv-shard-cap, drv-shard-keysuite)"
   "shard-interleaved|case_shard_interleaved|interleaved records of two pairs: each joins its own pair's newest unit, by exact shard membership (kills drv-shard-newest, drv-shard-keyfilter)"
   "shard-bad-spec|case_shard_bad_spec|a malformed or out-of-range spec, flag or env form, exits 2 with usage before any suite runs (kills drv-shard-range)"
   "shard-after-selection|case_shard_after_selection|the shard partitions the set left after change-based selection, not the whole registry (kills drv-shard-presel)"
@@ -2756,6 +3043,14 @@ cases=(
   "skip-self-off|case_skip_self_off|MUTANT_DRIVER_SKIP_SELF unset or empty: no skip-self line and every record runs"
   "skip-self-with-change|case_skip_self_with_change|the skip has no effect under --changed-from or MUTANT_DRIVER_SINCE, including their full-run fallbacks: no skip-self line and the self-mutant runs"
   "skip-self-bad-value|case_skip_self_bad_value|a MUTANT_DRIVER_SKIP_SELF value other than 1 or empty exits 2 with usage before the jobs line and before any suite runs"
+  "cost-place|case_cost_place|listed groups are placed first, in cost-file order, and weighed by their cost"
+  "cost-baseline|case_cost_baseline|a shard with no unit of a group also pays for its baseline, so a group's units stay together"
+  "cost-whole|case_cost_whole|a cheap group beside an expensive one is kept whole, past the floor of 2, and needs one baseline"
+  "cost-line|case_cost_line|a sharded run prints its baseline count and estimated cost right after the shard line, the default line included; an unsharded run prints neither"
+  "cost-malformed|case_cost_malformed|a malformed or duplicate cost line exits 2 at its file and line before any suite runs; comments, CRLF, an unmatched line and a missing file are accepted"
+  "launch-slow-first|case_launch_slow_first|listed groups launch first, in cost-file order, each baseline before its mutant; results still print in declared order"
+  "launch-pooled|case_launch_pooled|with more than one job, a listed group whose baseline is delayed still has its mutant launched: every job reports and the run ends"
+  "time-lines|case_time_lines|one time line per group, after the last result and before the footer: exact runs, a delayed job's seconds included, a dead job left out"
 )
 
 matched=0

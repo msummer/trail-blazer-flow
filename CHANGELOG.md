@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #768: the mutant driver spreads its records over CI shards by recorded cost and starts the slowest
+  first. No consumer step.
+
 ## v4.1.0
 
 Full auto can build issues side by side: a new script compares the file lists of approved plans, and

@@ -5,7 +5,7 @@
 # Usage: dev/mutant-driver.sh [-j <n>|--serial] [--changed-from <file>] [--shard <i>/<n>] [name-filter]
 #   -j <n>       run <n> mutants concurrently (a positive integer; an invalid value prints usage
 #                on stderr and exits 2).
-#   --serial     equivalent to -j 1 — one mutant at a time, in declared order.
+#   --serial     equivalent to -j 1 — one job at a time (results still print in declared order).
 #   --changed-from <file>
 #                select only the registry records a change can affect, from a file of
 #                repo-relative changed paths (one per line; blank lines ignored; a trailing \r is
@@ -44,12 +44,23 @@
 #
 #   Sharding: a shard spec partitions whatever set the run would otherwise run — after the
 #   name-filter, any skip-self and any change-based selection. The set is grouped by (suite,
-#   filter) pair, the same pairs that get one baseline each, in order of first appearance, and a
-#   group is cut into units of at most 2 records. Each unit goes to the shard with the fewest
-#   records so far (ties to the lowest index), so every record lands in exactly one shard. Units of
-#   one group in one shard share a baseline; units of one group in different shards each cost that
-#   baseline again, once per shard. A shard left with no record prints the zero-record footer and
-#   exits 0.
+#   filter) pair, the same pairs that get one baseline each, and each group has a cost, its seconds
+#   per suite run (see Costs below). The estimated total is the sum over groups of (records + 1) x
+#   cost, the 1 being the baseline. A group is cut into units whose cap is a quarter of one shard's
+#   fair share of that total (total / 4n / cost records), or 2 records if that is more. The units of
+#   listed groups are placed first, in cost-file order, then all other units in the order they were
+#   opened. Each unit goes to the shard whose estimated load is lowest after taking it (ties to the
+#   lowest index), so every record lands in exactly one shard. Units of one group in one shard share
+#   a baseline; units of one group in different shards each cost that baseline again, once per
+#   shard. A shard left with no record prints the zero-record footer and exits 0.
+#
+#   Costs: <registry dir>/group-costs.txt, an optional file. Each line is "<seconds> default" or
+#   "<seconds> <suite> [<filter>]" (no filter means the empty filter); blank lines and "#" lines are
+#   ignored and a trailing \r is stripped. <seconds> is a whole number of at least 1. The jobs of a
+#   listed group launch before all others, in cost-file order, the baseline before its mutants. A
+#   group with no line costs the default, 1 when there is no default line, and a line that matches
+#   no selected group is ignored. With no file every group costs 1. A malformed or duplicate line
+#   exits 2 before any suite runs.
 #
 # What this does: reads every dev/mutants/*.json registry file (or the directory named by
 # MUTANT_DRIVER_REGISTRY_DIR, default dev/mutants — the override a fixture harness uses to point
@@ -78,8 +89,9 @@
 # trap). A new job starts whenever any running one finishes, and a mutant is never started before
 # its own (suite, filter) baseline job has finished — other baselines may still be running; there
 # is no global baseline barrier. Completion is polled in short slices (a verdict file, or a dead
-# pid via kill -0; bash 3.2 has no wait -n). Results are collected back in DECLARED order
-# regardless of completion order. A child that dies before writing its verdict is reported as a
+# pid via kill -0; bash 3.2 has no wait -n). Jobs launch in declared order, except that the jobs of
+# groups group-costs.txt lists go first. Results are collected back in DECLARED order regardless of
+# launch or completion order. A child that dies before writing its verdict is reported as a
 # FAIL naming the record and "no-verdict", never silently dropped from the totals. A test-only
 # MUTANT_DRIVER_FAULT=die:<name>|slow:<name> hook (harness-internal, read by dispatch()) mirrors
 # dev/selfcheck-tests.sh's own SELFCHECK_TESTS_FAULT self-tests.
@@ -95,6 +107,10 @@
 #   == mutant-driver: shard <i>/<n>: <K> of <N> records ==  (sharded runs only; N is the set left
 #                                                    after the name-filter, any skip-self and any
 #                                                    selection)
+#   == mutant-driver: shard <i>/<n>: <B> baselines, estimated <C> of <T> ==  (sharded runs only,
+#                                                    right after the line above; B is the shard's
+#                                                    group count, C its estimated cost, T the sum
+#                                                    of all shards' estimated costs)
 #   PASS baseline:<suite>:<filter> <total> -        (or FAIL ... <total> <set>, red baseline)
 #   PASS <name> <total> <set>                       (<set> is "-" when empty)
 #       recorded <set>                              (only on a PASS whose failing set is a strict
@@ -103,6 +119,11 @@
 #       expected <set>                              (only on a FAIL whose failing set is empty or
 #                                                    holds a case outside expect_fail)
 #       reason <text>                               (only on a structural/skip failure)
+#   time <runs> <seconds> <suite> [<filter>]        (one per (suite, filter) group, after the last
+#                                                    result line; runs counts the baseline and
+#                                                    mutants that reported a verdict, seconds sums
+#                                                    their whole-second durations; no trailing
+#                                                    space when the filter is empty)
 #   == summary: <N> pass, <M> fail ==
 # Exit 0 iff every baseline and mutant passed; 1 if any FAILed; 2 on a usage or registry error
 # (before any suite ever runs). With none of --changed-from, a non-empty MUTANT_DRIVER_SINCE,
@@ -115,9 +136,10 @@
 # never touched — every edit lands on a fresh_copy scratch copy, and the copy's own root (never a
 # bare name resolved off $PATH) is what gets invoked, so a same-named decoy elsewhere on $PATH is
 # never reached. Reads: registry JSON under dev/mutants/ (or $MUTANT_DRIVER_REGISTRY_DIR), that
-# directory's own suite-deps.txt dependency map, the repo tree it copies from, and (when given) the
-# --changed-from file. No network, no gh; git only when MUTANT_DRIVER_SINCE is set, and then only
-# `git diff --no-renames --name-only` to list changed paths.
+# directory's own suite-deps.txt dependency map and group-costs.txt cost file, the repo tree it
+# copies from, and (when given) the --changed-from file. No network, no gh; git only when
+# MUTANT_DRIVER_SINCE is set, and then only `git diff --no-renames --name-only` to list changed
+# paths.
 #
 # Run this locally before pushing any change to a registry "target", a registry "suite", or the
 # registry itself — see CLAUDE.md's Verification section for the CI placement (this script runs
@@ -170,14 +192,15 @@ while [ "$#" -gt 0 ]; do
 usage: dev/mutant-driver.sh [-j <n>|--serial] [--changed-from <file>] [--shard <i>/<n>] [name-filter]
 
   -j <n>            run <n> mutants concurrently (a positive integer)
-  --serial          equivalent to -j 1 -- one mutant at a time, in declared order
+  --serial          equivalent to -j 1 -- one job at a time (results still print in declared
+                    order)
   --changed-from <file>
                     select only the registry records a change can affect, from a file of
                     repo-relative changed paths (one per line; blank lines ignored; a trailing
                     \r is stripped). Wins over MUTANT_DRIVER_SINCE.
-  --shard <i>/<n>   run only slice i of n ((suite, filter) groups cut into units of at most 2
-                    records, balanced by record count); MUTANT_DRIVER_SHARD is the env form;
-                    the flag wins
+  --shard <i>/<n>   run only slice i of n ((suite, filter) groups cut into units and balanced by
+                    estimated cost, from group-costs.txt in the registry directory);
+                    MUTANT_DRIVER_SHARD is the env form; the flag wins
   name-filter       run only the registry records whose name contains this substring
 
 With no name-filter, runs every selected registry record (every record left after any skip-self,
@@ -481,6 +504,67 @@ if [ -f "$deps_file" ]; then
   done < "$deps_file"
 fi
 
+# ---------------------------------------------------------------------------------------------
+# Group costs (#768): dev/mutants/group-costs.txt, an optional list of the slow (suite, filter)
+# groups and their seconds per suite run — see the header's "Costs" paragraph. Sharding and the
+# launch order read it; it never changes which records run or their verdicts. A malformed line is
+# folded into reg_errors, like a malformed dependency map.
+cost_suite=(); cost_filter=(); cost_val=()
+cost_default=1
+cost_default_seen=0
+re_secs='^[1-9][0-9]*$'
+
+# find_cost SUITE FILTER — sets cost_at to the index of the pair's cost line, or to "" when the
+# pair is unlisted.
+cost_at=""
+find_cost() {
+  local c
+  cost_at=""
+  for c in "${!cost_val[@]}"; do
+    if [ "${cost_suite[$c]}" = "$1" ] && [ "${cost_filter[$c]}" = "$2" ]; then
+      cost_at="$c"
+      return
+    fi
+  done
+}
+
+costs_file="$registry_dir/group-costs.txt"
+if [ -f "$costs_file" ]; then
+  cost_lineno=0
+  while IFS= read -r cost_line || [ -n "$cost_line" ]; do
+    cost_lineno=$((cost_lineno+1))
+    cost_line="${cost_line%$'\r'}"
+    c_secs=""; c_suite=""; c_filt=""; c_rest=""
+    read -r c_secs c_suite c_filt c_rest <<<"$cost_line"
+    case "$c_secs" in
+      ''|'#'*) continue ;;
+    esac
+    if [[ ! "$c_secs" =~ $re_secs ]]; then
+      add_err "$costs_file:$cost_lineno: seconds must be a whole number of at least 1, got '$c_secs'"
+    elif [ "$c_suite" = "default" ]; then
+      if [ -n "$c_filt" ]; then
+        add_err "$costs_file:$cost_lineno: a default line takes no further field"
+      elif [ "$cost_default_seen" -eq 1 ]; then
+        add_err "$costs_file:$cost_lineno: duplicate default line"
+      else
+        cost_default="$c_secs"
+        cost_default_seen=1
+      fi
+    elif [[ ! "$c_suite" =~ $re_suite ]] || [ -n "$c_rest" ]; then
+      add_err "$costs_file:$cost_lineno: expected '<seconds> default' or '<seconds> <suite> [<filter>]'"
+    else
+      find_cost "$c_suite" "$c_filt"
+      if [ -n "$cost_at" ]; then
+        add_err "$costs_file:$cost_lineno: duplicate line for this suite and filter"
+      else
+        cost_suite+=("$c_suite")
+        cost_filter+=("$c_filt")
+        cost_val+=("$c_secs")
+      fi
+    fi
+  done < "$costs_file"
+fi
+
 if [ "${#reg_errors[@]}" -gt 0 ]; then
   echo "mutant-driver: registry validation failed:" >&2
   for e in "${reg_errors[@]}"; do
@@ -643,57 +727,135 @@ fi
 
 # ---------------------------------------------------------------------------------------------
 # Sharding. With no shard spec this block is a no-op. Otherwise it partitions the set left after
-# the name filter, any skip-self and any change-based selection: records are grouped by (suite,
-# filter) pair in order of first appearance, and each record joins its pair's newest unit unless
-# there is none yet or that unit already holds shard_group_cap records, when it opens a new one. At
-# most one unit per pair is ever open and it is always the newest. Each unit goes to the shard with
-# the fewest records so far (strict < keeps ties on the lowest index). The newest unit of a pair is
-# held in the variable tbf_drv_unit_<rec_key> — bash 3.2 has no declare -A.
+# the name filter, any skip-self and any change-based selection, in three passes:
+#   1. group the records by (suite, filter) pair, in order of first appearance, and look up each
+#      group's cost once;
+#   2. cut each group into units: a record joins its group's newest unit unless there is none yet
+#      or that unit is full, when it opens a new one, so at most one unit per group is ever open;
+#   3. place the units, those of listed groups first in cost-file order, then the others in the
+#      order they were opened: each goes to the shard whose load is lowest after taking it, a shard
+#      with no unit of the group yet also paying for one more baseline (strict < keeps ties on the
+#      lowest index).
+# A group's index is held in the variable tbf_drv_group_<rec_key> — bash 3.2 has no declare -A.
 #
-# shard_group_cap — the most records one unit holds. A slow group kept whole decides its shard's
-# length, and record count does not show that a group is slow. The cost: a split group's baseline
-# runs once in each shard that holds a piece of it.
-shard_group_cap=2
+# A unit's cap is 1/shard_unit_share of one shard's fair share of the estimated total, or
+# shard_unit_floor records if that is more: a slow group kept whole decides its shard's length,
+# while a split group's baseline runs once in each shard that holds a piece of it.
+shard_unit_share=4
+shard_unit_floor=2
 if [ -n "$shard_n" ]; then
-  sh_gcount=(); sh_rgroup=()
-  for sh_pos in "${!sel[@]}"; do
-    sh_ridx="${sel[$sh_pos]}"
-    sh_var="tbf_drv_unit_${rec_key[$sh_ridx]}"
-    sh_found="${!sh_var:-}"
-    if [ -z "$sh_found" ] || [ "${sh_gcount[$sh_found]}" -ge "$shard_group_cap" ]; then
-      sh_found="${#sh_gcount[@]}"
+  sh_set=("${sel[@]}")
+
+  sh_gcount=(); sh_gcost=(); sh_glisted=(); sh_rgroup=(); sh_cgroup=()
+  for sh_pos in "${!sh_set[@]}"; do
+    sh_ridx="${sh_set[$sh_pos]}"
+    sh_var="tbf_drv_group_${rec_key[$sh_ridx]}"
+    sh_g="${!sh_var:-}"
+    if [ -z "$sh_g" ]; then
+      sh_g="${#sh_gcount[@]}"
+      printf -v "$sh_var" '%s' "$sh_g"
       sh_gcount+=(0)
-      printf -v "$sh_var" '%s' "$sh_found"
+      find_cost "${rec_suite[$sh_ridx]}" "${rec_filter[$sh_ridx]}"
+      sh_c="$cost_default"
+      if [ -n "$cost_at" ]; then
+        sh_c="${cost_val[$cost_at]}"
+        sh_cgroup[$cost_at]="$sh_g"
+      fi
+      sh_gcost+=("$sh_c")
+      sh_glisted+=("$cost_at")
     fi
-    sh_gcount[$sh_found]=$(( ${sh_gcount[$sh_found]} + 1 ))
-    sh_rgroup[$sh_pos]="$sh_found"
+    sh_gcount[$sh_g]=$(( ${sh_gcount[$sh_g]} + 1 ))
+    sh_rgroup[$sh_pos]="$sh_g"
   done
+
+  sh_total=0
+  for sh_g in "${!sh_gcount[@]}"; do
+    sh_total=$(( sh_total + (${sh_gcount[$sh_g]} + 1) * ${sh_gcost[$sh_g]} ))
+  done
+  sh_gcap=()
+  for sh_g in "${!sh_gcount[@]}"; do
+    sh_cap=$(( sh_total / (shard_unit_share * shard_n * ${sh_gcost[$sh_g]}) ))
+    [ "$sh_cap" -ge "$shard_unit_floor" ] || sh_cap="$shard_unit_floor"
+    sh_gcap[$sh_g]="$sh_cap"
+  done
+
+  sh_ucount=(); sh_ugroup=(); sh_gunit=(); sh_runit=()
+  for sh_pos in "${!sh_set[@]}"; do
+    sh_g="${sh_rgroup[$sh_pos]}"
+    sh_u="${sh_gunit[$sh_g]:-}"
+    if [ -z "$sh_u" ] || [ "${sh_ucount[$sh_u]}" -ge "${sh_gcap[$sh_g]}" ]; then
+      sh_u="${#sh_ucount[@]}"
+      sh_ucount+=(0)
+      sh_ugroup+=("$sh_g")
+      sh_gunit[$sh_g]="$sh_u"
+    fi
+    sh_ucount[$sh_u]=$(( ${sh_ucount[$sh_u]} + 1 ))
+    sh_runit[$sh_pos]="$sh_u"
+  done
+
+  sh_order=()
+  for sh_c in "${!cost_val[@]}"; do
+    sh_g="${sh_cgroup[$sh_c]:-}"
+    [ -n "$sh_g" ] || continue
+    for sh_u in "${!sh_ucount[@]}"; do
+      [ "${sh_ugroup[$sh_u]}" != "$sh_g" ] || sh_order+=("$sh_u")
+    done
+  done
+  for sh_u in "${!sh_ucount[@]}"; do
+    [ -n "${sh_glisted[${sh_ugroup[$sh_u]}]}" ] || sh_order+=("$sh_u")
+  done
+
   sh_load=()
+  sh_bases=()
   sh_k=1
   while [ "$sh_k" -le "$shard_n" ]; do
     sh_load[$sh_k]=0
+    sh_bases[$sh_k]=0
     sh_k=$((sh_k+1))
   done
-  sh_gshard=()
-  for sh_g in "${!sh_gcount[@]}"; do
-    sh_best=1
-    sh_k=2
+  # sh_gshards[g] is the space-delimited list of shards that already hold a unit of group g.
+  sh_gshards=(); sh_ushard=()
+  for sh_u in "${sh_order[@]}"; do
+    sh_g="${sh_ugroup[$sh_u]}"
+    sh_best=""; sh_bestload=0
+    sh_k=1
     while [ "$sh_k" -le "$shard_n" ]; do
-      if [ "${sh_load[$sh_k]}" -lt "${sh_load[$sh_best]}" ]; then
+      sh_after=$(( ${sh_load[$sh_k]} + ${sh_ucount[$sh_u]} * ${sh_gcost[$sh_g]} ))
+      case "${sh_gshards[$sh_g]:- }" in
+        *" $sh_k "*) ;;
+        *) sh_after=$(( sh_after + ${sh_gcost[$sh_g]} )) ;;
+      esac
+      if [ -z "$sh_best" ] || [ "$sh_after" -lt "$sh_bestload" ]; then
         sh_best="$sh_k"
+        sh_bestload="$sh_after"
       fi
       sh_k=$((sh_k+1))
     done
-    sh_gshard[$sh_g]="$sh_best"
-    sh_load[$sh_best]=$(( ${sh_load[$sh_best]} + ${sh_gcount[$sh_g]} ))
+    sh_ushard[$sh_u]="$sh_best"
+    sh_load[$sh_best]="$sh_bestload"
+    case "${sh_gshards[$sh_g]:- }" in
+      *" $sh_best "*) ;;
+      *)
+        sh_gshards[$sh_g]="${sh_gshards[$sh_g]:- }$sh_best "
+        sh_bases[$sh_best]=$(( ${sh_bases[$sh_best]} + 1 ))
+        ;;
+    esac
   done
+
   shard_sel=()
-  for sh_pos in "${!sel[@]}"; do
-    if [ "${sh_gshard[${sh_rgroup[$sh_pos]}]}" = "$shard_i" ]; then
-      shard_sel+=("${sel[$sh_pos]}")
+  for sh_pos in "${!sh_set[@]}"; do
+    if [ "${sh_ushard[${sh_runit[$sh_pos]}]}" = "$shard_i" ]; then
+      shard_sel+=("${sh_set[$sh_pos]}")
     fi
   done
+  sh_sum=0
+  sh_k=1
+  while [ "$sh_k" -le "$shard_n" ]; do
+    sh_sum=$(( sh_sum + ${sh_load[$sh_k]} ))
+    sh_k=$((sh_k+1))
+  done
   echo "== mutant-driver: shard ${shard_i}/${shard_n}: ${#shard_sel[@]} of ${#sel[@]} records =="
+  echo "== mutant-driver: shard ${shard_i}/${shard_n}: ${sh_bases[$shard_i]} baselines, estimated ${sh_load[$shard_i]} of ${sh_sum} =="
   if [ "${#shard_sel[@]}" = 0 ]; then
     echo
     echo "== summary: 0 pass, 0 fail =="
@@ -815,8 +977,9 @@ run_suite_and_parse() {
 # ---------------------------------------------------------------------------------------------
 # Rolling-pool scheduler. case_no/job_name are global and grow across BOTH phases below. Every job
 # (baseline or mutant) is enqueued into the job_* arrays first (indexed 1..n_jobs, in declared
-# order); run_pool then launches and reaps them through a pool of at most $jobs concurrent
-# children, printing results back in DECLARED order via next_print regardless of completion order.
+# order); run_pool then launches them in launch_order (positions 1..n_jobs, built below from the
+# cost file) and reaps them through a pool of at most $jobs concurrent children, printing results
+# back in DECLARED order via next_print regardless of launch or completion order.
 #
 # job_kind[idx]   "baseline" or "mutant"
 # job_a[idx]      baseline: suite path        mutant: index into rec_*[] (ridx)
@@ -902,29 +1065,30 @@ launch_job() {
   running=$((running+1))
 }
 
-# fill_slots — for each free slot, advances next_scan past every no-longer-pending job (it never
-# needs revisiting), then scans forward from next_scan for the first job that is both pending and
-# job_ready, and launches it into that slot. Leaves a slot free when no job is ready yet (a later
-# pass may find one once a dependency finishes).
+# fill_slots — for each free slot, advances next_scan, a position in launch_order, past every
+# no-longer-pending job (it never needs revisiting), then scans forward from next_scan for the first
+# job that is both pending and job_ready, and launches it into that slot. Leaves a slot free when no
+# job is ready yet (a later pass may find one once a dependency finishes).
 # (dev/mutants/mutant-driver-tests.json's drv-barrier self-mutant inserts a guard right after the
 # opening brace below that refuses to launch anything while any job is still running — that is
 # barrier-wave behavior — see dev/mutant-driver-tests.sh's own case_pool_refill comment.)
 fill_slots() {
-  local s idx found
+  local s pos idx found
   s=0
   while [ "$s" -lt "$jobs" ]; do
     if [ -z "${slot_idx[$s]:-}" ]; then
-      while [ "$next_scan" -le "$n_jobs" ] && [ "${job_state[$next_scan]}" != "pending" ]; do
+      while [ "$next_scan" -le "$n_jobs" ] && [ "${job_state[${launch_order[$next_scan]}]}" != "pending" ]; do
         next_scan=$((next_scan+1))
       done
       found=""
-      idx="$next_scan"
-      while [ "$idx" -le "$n_jobs" ]; do
+      pos="$next_scan"
+      while [ "$pos" -le "$n_jobs" ]; do
+        idx="${launch_order[$pos]}"
         if [ "${job_state[$idx]}" = "pending" ] && job_ready "$idx"; then
           found="$idx"
           break
         fi
-        idx=$((idx+1))
+        pos=$((pos+1))
       done
       [ -n "$found" ] && launch_job "$found" "$s"
     fi
@@ -975,9 +1139,8 @@ print_ready() {
 }
 
 # run_pool — drives the pool until every job has been printed. No explicit deadlock guard is
-# needed: a baseline is always ready and every baseline is declared before its own dependents (see
-# the Phase 1/Phase 2 enqueue order below), so every dependency a job could ever wait on is always
-# already enqueued and eligible to be picked up by fill_slots.
+# needed: every job is in launch_order exactly once and a baseline is always ready, so fill_slots
+# can always reach the baseline any pending mutant waits on.
 run_pool() {
   while [ "$next_print" -le "$n_jobs" ]; do
     fill_slots
@@ -1139,6 +1302,7 @@ dispatch() {
   trap - EXIT
   local kind="$1" idx="$2" name="$3"
   local fault="${MUTANT_DRIVER_FAULT:-}"
+  local started="$SECONDS"
   case "$fault" in
     "die:$name") exit 9 ;;
     "slow:$name") sleep 2 ;;
@@ -1149,6 +1313,8 @@ dispatch() {
     run_mutant_job "$4" "$5" > "$resdir/$idx.out" 2> "$resdir/$idx.err"
   fi
   local rc=$?
+  # The job's whole seconds, for the "time" lines; the verdict stays this child's last write.
+  printf '%s\n' "$(( SECONDS - started ))" > "$resdir/$idx.secs"
   if [ "$rc" -eq 0 ]; then
     printf 'pass' > "$resdir/$idx.verdict"
   else
@@ -1227,7 +1393,62 @@ for ridx in "${sel[@]}"; do
 done
 
 n_jobs="$case_no"
+
+# ---------------------------------------------------------------------------------------------
+# Launch order. The jobs of each group group-costs.txt lists go first, in cost-file order, the
+# baseline before its mutants; every other job follows in declared order. The slow groups so start
+# early instead of holding a run open at its end.
+# group_jobs[b] lists the jobs of the group whose baseline is job b, the baseline first because
+# every baseline is numbered before every mutant.
+group_jobs=()
+idx=1
+while [ "$idx" -le "$n_jobs" ]; do
+  g="${job_dep[$idx]:-$idx}"
+  group_jobs[$g]="${group_jobs[$g]:-} $idx"
+  idx=$((idx+1))
+done
+launch_order=()
+launch_queued=()
+launch_n=0
+queue_job() {
+  launch_n=$((launch_n+1))
+  launch_order[$launch_n]="$1"
+  launch_queued[$1]=1
+}
+for c in "${!cost_val[@]}"; do
+  for bk in "${!base_suite[@]}"; do
+    [ "${base_suite[$bk]}" = "${cost_suite[$c]}" ] && [ "${base_filter[$bk]}" = "${cost_filter[$c]}" ] || continue
+    for idx in ${group_jobs[${base_idx[$bk]}]}; do
+      queue_job "$idx"
+    done
+  done
+done
+idx=1
+while [ "$idx" -le "$n_jobs" ]; do
+  [ -n "${launch_queued[$idx]:-}" ] || queue_job "$idx"
+  idx=$((idx+1))
+done
+
 run_pool
+
+# ---------------------------------------------------------------------------------------------
+# One "time" line per (suite, filter) group, in order of first appearance. A group is named by its
+# baseline's job index; a job with no .secs file (its child died) is not counted.
+tm_runs=(); tm_secs=()
+idx=1
+while [ "$idx" -le "$n_jobs" ]; do
+  if [ -f "$resdir/$idx.secs" ]; then
+    IFS= read -r tm_v < "$resdir/$idx.secs"
+    tm_g="${job_dep[$idx]:-$idx}"
+    tm_runs[$tm_g]=$(( ${tm_runs[$tm_g]:-0} + 1 ))
+    tm_secs[$tm_g]=$(( ${tm_secs[$tm_g]:-0} + tm_v ))
+  fi
+  idx=$((idx+1))
+done
+for bk in "${!base_suite[@]}"; do
+  tm_g="${base_idx[$bk]}"
+  echo "time ${tm_runs[$tm_g]:-0} ${tm_secs[$tm_g]:-0} ${base_suite[$bk]}${base_filter[$bk]:+ ${base_filter[$bk]}}"
+done
 
 echo
 echo "== summary: $pass pass, $fail fail =="

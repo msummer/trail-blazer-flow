@@ -1,0 +1,152 @@
+# group-costs.txt (#768) — the slow (suite, filter) groups' cost for dev/mutant-driver.sh: seconds per
+# suite run. The driver balances its shards by these costs and launches the listed groups first;
+# they never change which records run or their verdicts.
+#
+# Format, one entry per non-blank, non-'#' line:
+#   <seconds> default              the cost of every group with no line of its own
+#   <seconds> <suite> [<filter>]   one group, the registry records' own "suite" and "filter" (no
+#                                  filter means the empty filter)
+# <seconds> is a whole number of at least 1. Listed groups are placed and launched in file order.
+#
+# Listing threshold: a group has a line when its mean seconds per run is at least 4 times the median
+# group's mean, most costly first. "default" is the mean seconds per run over all other groups.
+#
+# Source: the driver's own "time <runs> <seconds> <suite> [<filter>]" lines from one full local run.
+# Only relative cost matters, so a run on any one machine serves.
+#
+# Refresh: save the output of a full driver run (bash dev/mutant-driver.sh, or every shard of one
+# split) as shard-*.log in an empty folder, run the pipeline below there, and replace the lines
+# under this header with its output.
+#
+#   cat shard-*.log |
+#     awk '$1 == "time" { k = $4 (NF > 4 ? " " $5 : ""); r[k] += $2; s[k] += $3 }
+#          END { for (k in r) if (r[k]) printf "%.6f %d %d %s\n", s[k] / r[k], s[k], r[k], k }' |
+#     LC_ALL=C sort -k1,1nr -k4 |
+#     awk '{ mean[NR] = $1; secs[NR] = $2; runs[NR] = $3; name[NR] = $4 (NF > 4 ? " " $5 : "") }
+#          END { med = (mean[int((NR + 1) / 2)] + mean[int(NR / 2) + 1]) / 2
+#                for (i = 1; i <= NR; i++)
+#                  if (mean[i] >= 4 * med) slow[++n] = int(mean[i] + 0.5) " " name[i]
+#                  else { us += secs[i]; ur += runs[i] }
+#                d = int(us / ur + 0.5); print (d < 1 ? 1 : d) " default"
+#                for (i = 1; i <= n; i++) print slow[i] }'
+
+4 default
+506 dev/planning-tests.sh gl-live-approval
+372 dev/planning-tests.sh gl-live-edits
+317 dev/planning-tests.sh gl-live-create
+293 dev/planning-tests.sh gl-live-merge
+207 dev/planning-tests.sh gl-live-writes
+185 dev/planning-tests.sh gl-live-probe
+153 dev/planning-tests.sh gl-live-merge-fails
+151 dev/planning-tests.sh gl-live-verb-token
+143 dev/planning-tests.sh gl-comment
+136 dev/planning-tests.sh floor-
+130 dev/planning-tests.sh tracker-
+129 dev/selfcheck-tests.sh harness-
+105 dev/mutant-driver-tests.sh
+78 dev/hook-tests.sh ab-deploy-
+72 dev/planning-tests.sh forge-
+60 dev/planning-tests.sh gl-edits-rule
+57 dev/selfcheck-tests.sh harness-shard
+51 dev/selfcheck-tests.sh 4.54-
+50 dev/planning-tests.sh fao-section-
+50 dev/planning-tests.sh status-
+45 dev/selfcheck-tests.sh 4.20-
+43 dev/planning-tests.sh gl-live-reads
+37 dev/planning-tests.sh plan-overlap
+36 dev/selfcheck-tests.sh 1.11-shell-control
+36 dev/selfcheck-tests.sh 1.11-wrapper
+35 dev/doctor-tests.sh codex-sched-
+35 dev/planning-tests.sh gl-change-update-branch-refused
+33 dev/selfcheck-tests.sh 1.11-separator
+32 dev/lock-tests.sh owner-
+32 dev/selfcheck-tests.sh 4.50-
+32 dev/lock-tests.sh scratch-
+31 dev/selfcheck-tests.sh 1.11-dispatcher
+29 dev/hook-tests.sh cdg-
+28 dev/selfcheck-tests.sh 1.11-span-chained
+28 dev/doctor-tests.sh changelog-merge
+28 dev/doctor-tests.sh reserve-symlink
+27 dev/selfcheck-tests.sh 1.11-agent-fence
+27 dev/selfcheck-tests.sh 1.11-scan-failed
+25 dev/hook-tests.sh push-dl-
+25 dev/selfcheck-tests.sh 4.9-ungated
+24 dev/mutant-driver-tests.sh shard-
+24 dev/doctor-tests.sh governance-bracket-malformed
+24 dev/hook-tests.sh ab-optvalscan-
+24 dev/planning-tests.sh gl-comment-form
+24 dev/doctor-tests.sh codex-setup-
+24 dev/doctor-tests.sh codex-track-
+24 dev/doctor-tests.sh codex-sched-unattended-stop
+23 dev/hook-tests.sh cdg-dl-
+23 dev/planning-tests.sh gl-holds-checks
+23 dev/mutant-driver-tests.sh sel-
+23 dev/planning-tests.sh gl-block
+22 dev/doctor-tests.sh doctor-gl-method-squash
+22 dev/planning-tests.sh gl-approval-
+22 dev/lock-tests.sh journal-
+21 dev/planning-tests.sh forge-reject-part
+21 dev/selfcheck-tests.sh 1.11-subst
+21 dev/doctor-tests.sh codex-ghbound-
+21 dev/doctor-tests.sh doctor-gl-
+21 dev/selfcheck-tests.sh 4.44
+21 dev/selfcheck-tests.sh 4.49-
+21 dev/selfcheck-tests.sh 4.54-setter-control
+20 dev/doctor-tests.sh governance-symlink
+20 dev/selfcheck-tests.sh 1.11-glab
+20 dev/selfcheck-tests.sh 1.11-subst-nested-paren
+20 dev/hook-tests.sh push-lit-
+19 dev/planning-tests.sh gl-holds-head
+19 dev/planning-tests.sh fao-section-doubt-
+19 dev/planning-tests.sh gl-change-merge
+19 dev/planning-tests.sh gl-comment-ties
+19 dev/doctor-tests.sh merge-
+19 dev/selfcheck-tests.sh 1.11-single-quoted-backslash
+18 dev/doctor-tests.sh codex-sched-timeout
+18 dev/doctor-tests.sh doctor-gl-ci-path
+18 dev/selfcheck-tests.sh 1.11-backtick
+18 dev/selfcheck-tests.sh 1.11-exempt-reworded
+17 dev/planning-tests.sh gl-comment-withdraw
+17 dev/planning-tests.sh fao-order-
+17 dev/planning-tests.sh fao-consume-
+17 dev/selfcheck-tests.sh 1.11-exempt-absent
+17 dev/selfcheck-tests.sh 1.11-exempt-twice
+17 dev/selfcheck-tests.sh 1.11-fence-reset
+17 dev/selfcheck-tests.sh 1.11-hooks-json
+16 dev/selfcheck-tests.sh 1.11-after-subst
+16 dev/selfcheck-tests.sh 1.11-after-hash
+16 dev/doctor-tests.sh contract-link-
+16 dev/selfcheck-tests.sh 1.11-wrapper-bare-variable
+15 dev/planning-tests.sh gl-change-update-branch-wait
+15 dev/mutant-driver-tests.sh cost-
+15 dev/doctor-tests.sh codex-track-gh-fail
+15 dev/hook-tests.sh cdg-dl-deny-
+15 dev/selfcheck-tests.sh 1.11-exempt-elsewhere
+15 dev/selfcheck-tests.sh 1.11-hook
+15 dev/selfcheck-tests.sh 1.11-path
+15 dev/selfcheck-tests.sh 1.11-skill-span
+15 dev/selfcheck-tests.sh 1.11-span-heading
+15 dev/selfcheck-tests.sh 1.11-span-wrapped
+15 dev/selfcheck-tests.sh 1.11-wrapper-variable
+15 dev/selfcheck-tests.sh 1.11-escaped-quote
+15 dev/selfcheck-tests.sh 1.11-hooks-json-control
+15 dev/selfcheck-tests.sh 1.11-skill-fence
+15 dev/selfcheck-tests.sh 1.11-wrapper-option
+14 dev/lock-tests.sh reclaim-
+14 dev/doctor-tests.sh codex-sched-timeout-kill
+13 dev/planning-tests.sh gl-comment-left-out
+13 dev/doctor-tests.sh codex-path-
+13 dev/doctor-tests.sh codex-doctor-hooks-json-
+13 dev/doctor-tests.sh governance-bracket
+13 dev/planning-tests.sh floor-rail-
+12 dev/planning-tests.sh issue-edit
+12 dev/planning-tests.sh gl-change-create
+12 dev/hook-tests.sh push-alias
+12 dev/planning-tests.sh gl-repo-create
+12 dev/planning-tests.sh gl-edits-planning
+12 dev/planning-tests.sh carry-over
+12 dev/planning-tests.sh gl-check-status
+12 dev/doctor-tests.sh codex-doctor-hooks-
+12 dev/hook-tests.sh push-aliasdl-deny-flood
+11 dev/doctor-tests.sh gov-
+11 dev/doctor-tests.sh doctor-gl-ci-file
