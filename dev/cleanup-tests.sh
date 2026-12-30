@@ -4002,6 +4002,147 @@ EOF
 
 # ---------------------------------------------------------------------------------------------
 # name|fn|desc
+# --- the run's base branch (#761): --base ---------------------------------------------------------
+
+# base_quiet_data DIR — no PR, no issue and no comment, so only the sync step and the reminder speak.
+base_quiet_data() {
+  printf '[]\n' > "$1/prs.json"
+  printf '[]\n' > "$1/issues.json"
+  printf '{"comments":[]}\n' > "$1/comments.json"
+}
+
+# base_sync_repo NAME — a repo checked out on integration/v5, one commit behind origin's copy of
+# that branch, which is its upstream. Prints the fixture path.
+base_sync_repo() {
+  local dir
+  dir="$(mk_repo_with_origin "$1")"
+  (
+    cd "$dir" &&
+    git checkout -q -b integration/v5 &&
+    git commit -q --allow-empty -m ahead &&
+    git push -q -u origin integration/v5 &&
+    git reset -q --hard HEAD~1
+  )
+  base_quiet_data "$dir"
+  printf '%s' "$dir"
+}
+
+# base-sync (#761) — --base on that branch fast-forwards it, and the default branch is never looked
+# up: the stub's repo view fails, and no WARN appears. The flags work in either order.
+# mutant:761-cleanup-base-ignored — the sync step still uses the default branch.
+# mutant:761-cleanup-base-looks-up-default — the default branch is looked up with --base too.
+case_base_sync() {
+  local dir want order
+  for order in fix-first base-first; do
+    dir="$(base_sync_repo "base-sync-$order")"
+    build_stub_gh "$dir" fail
+    want="$(git -C "$dir" rev-parse refs/remotes/origin/integration/v5)"
+    if [ "$order" = fix-first ]; then
+      run_cleanup "$dir" --fix --base integration/v5
+    else
+      run_cleanup "$dir" --base integration/v5 --fix
+    fi
+    expect_rc 0
+    expect "== sync integration/v5 =="
+    expect_absent "WARN"
+    expect "the verification suite should be re-run on merged integration/v5"
+    [ "$(git -C "$dir" rev-parse HEAD)" = "$want" ] \
+      || { __ok=0; __why="${__why}$order: integration/v5 was not fast-forwarded\n"; }
+  done
+}
+
+# base-other-branch — --base while another branch is checked out pulls nothing and says so, and a
+# merged branch that is checked out is reported with the base as the branch to switch to.
+# mutant:761-cleanup-base-ignored — the sync step still uses the default branch.
+# mutant:761-cleanup-base-skip-text — the SKIP line names the default branch.
+case_base_other_branch() {
+  local dir; dir="$(mk_repo base-other-branch)"
+  base_quiet_data "$dir"
+  build_stub_gh "$dir"
+  run_cleanup "$dir" --fix --base integration/v5
+  expect_rc 0
+  expect "On 'main', not 'integration/v5'"
+  expect_absent "could not fast-forward"
+  (cd "$dir" && git checkout -q -b claude/7-x) || { __ok=0; __why="${__why}fixture setup failed\n"; }
+  printf '[{"number":12,"state":"MERGED","headRefName":"claude/7-x","body":"Closes #7"}]\n' > "$dir/prs.json"
+  cat > "$dir/gh" <<EOF
+#!$bash_bin
+case "\$1 \$2" in
+  "pr view") echo MERGED ;;
+  "pr list") cat "$dir/prs.json" ;;
+  *) echo '[]' ;;
+esac
+EOF
+  chmod +x "$dir/gh"
+  run_cleanup "$dir" --base integration/v5
+  expect_rc 0
+  expect "SKIP    claude/7-x"
+  expect "switch to integration/v5 and re-run"
+}
+
+# base-pull-failure — a base that cannot be fast-forwarded is warned about by name and the run goes
+# on.
+# mutant:761-cleanup-base-ignored — the sync step still uses the default branch.
+case_base_pull_failure() {
+  local dir; dir="$(mk_repo base-pull-failure)"
+  base_quiet_data "$dir"
+  (cd "$dir" && git checkout -q -b integration/v5) || { __ok=0; __why="${__why}fixture setup failed\n"; }
+  build_stub_gh "$dir"
+  run_cleanup "$dir" --fix --base integration/v5
+  expect_rc 0
+  expect "WARN    could not fast-forward integration/v5"
+  expect "no open issues labelled pr-open"
+}
+
+# base-bad-value — a missing value, or one that is not an integration branch name, exits 2 before
+# any output of a section, any forge read and any write.
+# mutant:761-cleanup-base-unchecked — any value is accepted.
+case_base_bad_value() {
+  local dir value; dir="$(mk_repo base-bad-value)"
+  base_quiet_data "$dir"
+  build_stub_gh "$dir"
+  for value in '' main integration/ integration/a/b integration/a..b integration/a. integration/a.lock; do
+    run_cleanup "$dir" --fix --base "$value"
+    expect_rc 2
+    expect "cleanup-after-merge.sh: --base needs a branch name"
+    expect_absent "== sync"
+  done
+  run_cleanup "$dir" --fix --base
+  expect_rc 2
+  expect "cleanup-after-merge.sh: --base needs a branch name"
+  expect_absent "== sync"
+  expect_calls_empty
+}
+
+# base-closes-issue — a harness PR merged into a branch that is not the default one closes nothing by
+# itself, so the issue is still open: --fix comments, closes it and removes pr-open, with and without
+# --base, in either order, and report-only mode writes nothing.
+# mutant:761-cleanup-fix-before-base-only — a --fix after --base is not read.
+case_base_closes_issue() {
+  local dir row; dir="$(mk_repo base-closes-issue)"
+  printf '[{"number":12,"state":"MERGED","headRefName":"claude/7-x","body":"Closes #7"}]\n' > "$dir/prs.json"
+  printf '[{"number":7,"title":"Built on a branch","body":""}]\n' > "$dir/issues.json"
+  printf '{"comments":[]}\n' > "$dir/comments.json"
+  for row in "--fix" "--fix --base integration/v5" "--base integration/v5 --fix"; do
+    build_stub_gh "$dir"
+    # shellcheck disable=SC2086
+    run_cleanup "$dir" $row
+    expect_rc 0
+    expect "FIXED #7 (Built on a branch): PR #12 merged"
+    expect_call "issue comment 7"
+    expect_call "issue close 7"
+    expect_call "issue edit 7 --remove-label pr-open"
+  done
+  for row in "" "--base integration/v5"; do
+    build_stub_gh "$dir"
+    # shellcheck disable=SC2086
+    run_cleanup "$dir" $row
+    expect_rc 0
+    expect "WARN  #7 (Built on a branch): PR #12 merged"
+    expect_calls_empty
+  done
+}
+
 cases=(
   "keep-part-of|case_keep_part_of|MERGED PR body says Part of #n: issue left open, pr-open removed to re-queue"
   "keep-open-sibling|case_keep_open_sibling|a lower-numbered OPEN sibling PR: issue left open, no label edit at all"
@@ -4086,6 +4227,11 @@ cases=(
   "forge-decoy-on-path-never-runs|case_forge_decoy_on_path_never_runs|#692: a forge.sh first on PATH never runs; the script uses bin/forge.sh from its own directory"
   "change-text-github|case_change_text_github|#737: on GitHub every comment and terminal line that names a PR reads PR #<n>"
   "change-ref-fallback|case_change_ref_fallback|#737: a change ref call that fails or prints nothing leaves the text PR <n>, the writes still run and none counts as failed"
+  "base-sync|case_base_sync|#761: --base fast-forwards that branch when checked out, with no default-branch lookup, in either flag order"
+  "base-other-branch|case_base_other_branch|#761: --base on another branch pulls nothing, and SKIP names the base"
+  "base-pull-failure|case_base_pull_failure|#761: a base that cannot be fast-forwarded is warned about and the run goes on"
+  "base-bad-value|case_base_bad_value|#761: a missing or bad --base value exits 2 before anything runs"
+  "base-closes-issue|case_base_closes_issue|#761: a harness PR merged into a non-default branch has its issue commented on, closed and unlabelled, with and without --base"
 )
 
 matched=0

@@ -99,7 +99,7 @@ forge.sh change view --branch <branch> --json <fields> [--jq <filter>]
 forge.sh change checks <number> --json <fields>
 forge.sh change checks <number> --text
 forge.sh change checks --branch <branch> --watch
-forge.sh change create --title <text> --body-file <path> [--head <branch>]
+forge.sh change create --title <text> --body-file <path> [--head <branch>] [--base <branch>]
 forge.sh change edit [--branch <branch>] --body-file <path>
 forge.sh change update-branch <number>
 forge.sh change merge <number> --squash|--merge|--rebase --match-head-commit <sha>
@@ -156,10 +156,10 @@ the PATH (see "Own-directory resolution").
 | `change checks` | `<number>` then `--json <fields>` | the JSON array of the change's checks with the requested fields, or exactly `none` (one line, exit 0) when the change has no checks at all |
 | `change checks --text` | `<number> --text` | a text listing of the change's checks (GitHub: `gh`'s own), or exactly `none` as above |
 | `change checks --watch` | `--branch <branch> --watch` | waits until the checks finish. GitHub: `gh`'s own watch output, untouched; GitLab: the final listing. A change with no checks is not shown as `none`: it is a message with a non-zero status, which on GitLab comes only after about a minute with no pipeline |
-| `change create` | `--title <text>` (non-empty), `--body-file <path>`, then optionally `--head <branch>`, in that order | for GitHub, the host's own output (the new pull request's url); for GitLab, one line, the new merge request's url. The url's last path part is the change's number on both |
+| `change create` | `--title <text>` (non-empty), `--body-file <path>`, then optionally `--head <branch>`, then optionally `--base <branch>`, in that order; without `--base` the change targets the default branch | for GitHub, the host's own output (the new pull request's url); for GitLab, one line, the new merge request's url. The url's last path part is the change's number on both |
 | `change edit` | optionally `--branch <branch>`, then `--body-file <path>`: replaces the body of that change, or with no `--branch` of the current branch's | stdout is not part of the contract |
-| `change update-branch` | `<number>`: merges the base branch into the change's branch | stdout is not part of the contract |
-| `change merge` | `<number>`, one of `--squash`, `--merge` or `--rebase`, then `--match-head-commit <sha>` | stdout is not part of the contract. Refused while a settings file denies merging (see "`change merge` and the settings check"). The GitLab backend takes `--squash` only (exit 6 for the other two) |
+| `change update-branch` | `<number>`: merges the base branch into the change's branch | stdout is not part of the contract. Refused for a change whose head is an integration branch (see "Exit codes") |
+| `change merge` | `<number>`, one of `--squash`, `--merge` or `--rebase`, then `--match-head-commit <sha>` | stdout is not part of the contract. Refused while a settings file denies merging (see "`change merge` and the settings check"), and for a change whose head is an integration branch (see "Exit codes"). The GitLab backend takes `--squash` only (exit 6 for the other two) |
 | `change ref` | `<number>` | how text on this host names that change: `#<number>` on GitHub, `!<number>` on GitLab. Answered by `forge.sh` itself, like `issue ref` |
 | `ci runs` | `--workflow <name> --commit <sha> --event push --limit <n> --json <fields>`, then optionally `--jq <filter>` (non-empty), in that order | JSON array of CI runs with the requested fields; with `--jq`, whatever the filter prints |
 | `ci run-log` | `<run-id>` | the log of that run's failed steps, text |
@@ -203,7 +203,7 @@ Argument rules, all checked by `forge.sh` before any backend runs:
   chosen backend is `gitlab`, `forge.sh` then refuses it after the backend choice, with the same
   message and exit 2 (so with no usable backend it is exit 3).
 - `<branch>`, wherever a verb takes one (`repo protection`, `snapshot branch`, `change view`,
-  `change edit` and `change checks` with `--branch`, `change create --head`), is not
+  `change edit` and `change checks` with `--branch`, `change create --head` and `--base`), is not
   empty, does not start with `-`, and holds no whitespace, control character, `~ ^ : ? * [` or
   backslash, no `..` and no `@{` (the version-control tool refuses every one of those in a branch
   name too). `repo protection` and `snapshot branch` put the branch into a request path, so they
@@ -254,10 +254,10 @@ parse rejects rather than a clean list. On failure the combined text goes to std
 | 0 | Success. `forge.sh backend` exits 0 only when a backend is chosen and installed |
 | 2 | Usage error: an unaccepted shape (a reason on stderr, nothing on stdout, no backend run), a `--body-file` that is not a readable file or a bad `--host` value included. Also the status of a backend that refuses a verb it does not implement, and of the GitLab backend's refusal to post an approval text with `issue comment` |
 | 3 | No usable backend: a bad `HARNESS_FORGE` value, a malformed `## Forge` section, an unknown or absent `origin` host, or a backend that is not installed. One stderr message names the three ways to fix it (`HARNESS_FORGE`, the `## Forge` section of `CLAUDE.md`, the `origin` host). `--host` is answered here too when that backend is not installed |
-| 5 | `change merge` only, from `forge.sh` itself: the settings check refused. One stderr line, nothing on stdout, no backend run |
+| 5 | From `forge.sh` itself, a refusal: `change merge` when the settings check refuses (no backend run), and `change update-branch` or `change merge` when the change's head is an `integration/*` branch (#761; the backend reads the head and writes nothing). One stderr line, nothing on stdout. The head is read only inside a repository that has some `refs/remotes/origin/integration/*` ref (or whose refs cannot be listed); a head that cannot be read exits 1, with a stderr line from `forge.sh` after any the backend printed, and writes nothing |
 | 6 | Not supported on this backend: the host has no counterpart the backend offers. One stderr line containing `is not supported on this backend`, nothing on stdout, no call. Only the GitLab backend exits it, for every `snapshot` verb, for `repo protection --rules` and for `change merge` with `--merge` or `--rebase` |
 | 127 | `auth check` only: the forge CLI is not installed (the backend says so on stderr). Every other verb leaves 127 to the backend's own status |
-| anything else | The backend's own status — for GitHub, `gh`'s (1, 2, 4 and 8 are all possible; `change checks` exits 8 while checks are pending); for GitLab, 1 for a failed or unreadable call, for a write whose label or milestone does not exist or whose answer does not show the change, for a branch with no merge request or no protection rule, for a detached `HEAD` where a branch is needed or a project with no default branch, for a `change update-branch` whose merge request is closed, merged, from another project, from the default branch or not at the head on `origin`, that cannot read the project or its default branch, that meets a conflict or a failed git step, or whose push GitLab does not show, for a `change merge` whose merge request is not open, has another head or does not become mergeable, or that a failed or unreadable merge call leaves unmerged or unreadable, for a `repo create` that finds no git repository or an `origin` already, cannot confirm the host, the username or the namespace, gets no readable answer or another path or visibility back, or cannot set `origin`, for an `<owner/name>` that is not this directory's project, and for a failed or canceled check in `change checks --text` or `--watch`, and 8 for a pending one in `--text`. A caller treats any non-zero status of a verb as a failure, except that 8 from `change checks` means pending, and uses `forge.sh backend` to tell a missing backend from an outage |
+| anything else | The backend's own status — for GitHub, `gh`'s (1, 2, 4 and 8 are all possible; `change checks` exits 8 while checks are pending); for GitLab, 1 for a failed or unreadable call, for a write whose label or milestone does not exist or whose answer does not show the change, for a branch with no merge request or no protection rule, for a detached `HEAD` where a branch is needed or a project with no default branch where one is needed, for a `change update-branch` whose merge request is closed, merged, from another project, from the default branch or not at the head on `origin`, that cannot read the project or its default branch, that meets a conflict or a failed git step, or whose push GitLab does not show, for a `change merge` whose merge request is not open, has another head or does not become mergeable, or that a failed or unreadable merge call leaves unmerged or unreadable, for a `repo create` that finds no git repository or an `origin` already, cannot confirm the host, the username or the namespace, gets no readable answer or another path or visibility back, or cannot set `origin`, for an `<owner/name>` that is not this directory's project, and for a failed or canceled check in `change checks --text` or `--watch`, and 8 for a pending one in `--text`. A caller treats any non-zero status of a verb as a failure, except that 8 from `change checks` means pending, and uses `forge.sh backend` to tell a missing backend from an outage |
 
 ## Backend choice
 
@@ -414,7 +414,7 @@ files beside it.
 | `change checks` | `gh pr checks <number> --json <fields>`, stdout and stderr read together. Exit 0 prints that output. Exit 1 with output that **starts** with `no checks reported on the` (measured on gh 2.102.0) prints exactly `none` and exits 0. Any other result prints the output on stderr and exits with `gh`'s own status |
 | `change checks --text` | `gh pr checks <number>`, read and judged exactly as the `--json` form (`gh` exits 8 while checks are pending) |
 | `change checks --watch` | `gh pr checks <branch> --watch`, `exec`ed: nothing is captured or rewritten |
-| `change create` | `gh pr create --title <text> --body-file <path>`, then `--head <branch>` if given |
+| `change create` | `gh pr create --title <text> --body-file <path>`, then `--head <branch>` if given, then `--base <branch>` if given |
 | `change edit` | `gh pr edit`, then `<branch>` if given, then `--body-file <path>` |
 | `change update-branch` | `gh pr update-branch <number>` |
 | `change merge` | `gh pr merge <number> <method> --match-head-commit <sha>` |
@@ -527,8 +527,8 @@ argument of `glab`. It checks the answer before it reports success. No write is 
   create` fails, or its answer cannot be read, the verb exits 1 with one line saying the write may
   have been made: look before repeating it.
 - **Which merge request.** `change create` takes `--head`, or else the current branch, as the source
-  and the project's default branch as the target; a detached `HEAD` without `--head`, or a project
-  with no default branch, exits 1 with no write. `change edit` takes the merge request of `--branch`,
+  and `--base`, or else the project's default branch, as the target; a detached `HEAD` without
+  `--head`, or no `--base` in a project with no default branch, exits 1 with no write. `change edit` takes the merge request of `--branch`,
   or else of the current branch, as `change view --branch` picks it, so never a fork's.
 - **Quick actions.** GitLab runs a line such as `/label ~plan-approved` in a description or a comment
   with the writer's rights, and the harness quotes other people's text. So every description and
@@ -1060,7 +1060,7 @@ GitLab-specific code; several callers still name `gh` in what they print.
 | `harness-stop.sh` | works through `issue list --direct`; it requires `glab` on the PATH, not `gh`, and reports `stop=unknown` with `reason=glab-not-found`, which halts, without it; its `clear=` line is a `glab api` command for a person to run |
 | `merge-floor.sh` | exits 2 without `glab` on the PATH; with it, runs the same checks as on GitHub, so it passes a good merge request and holds a bad one. With `--dependabot` it always holds on `fail=author`, because the backend marks no author as a bot |
 | the doctor | a `PASS` naming the backend and what chose it, sign-in lines that name `glab`, the lifecycle labels and branch protection read as on GitHub, and one verdict for each of the four settings below. Its other lines keep their GitHub wording (`gh not ready`, `run: setup-labels.sh`, which creates them here too) |
-| `cleanup-after-merge.sh` | syncs the default branch, deletes the local `claude/*` branch of a merged merge request (never of a fork's), and with `--fix` comments on, closes and relabels issues as on GitHub. Its comments and terminal lines name the merge request with `change ref` (`!<n>`), and the hidden markers keep `PR #<n>`. Whether GitLab reads a `#<n>` inside an HTML comment as a reference has not been tested |
+| `cleanup-after-merge.sh` | syncs the default branch (or the `--base` integration branch), deletes the local `claude/*` branch of a merged merge request (never of a fork's), and with `--fix` comments on, closes and relabels issues as on GitHub. Its comments and terminal lines name the merge request with `change ref` (`!<n>`), and the hidden markers keep `PR #<n>`. Whether GitLab reads a `#<n>` inside an HTML comment as a reference has not been tested |
 | `tracker-sync.sh` | it still exits 2 without `gh` on the PATH. With it, page mode reads only `repo info`, so it works, except for a nested-group project (`bad-repo-name`); sync mode reads the milestones and ends `query-failed site=issues-open` at its first `snapshot` query |
 | `setup-labels.sh` | works through `label ensure`: each label is created or updated, and a parent group's label is left as it is. Its closing note still names `gh` |
 | `full-auto-order.sh` | rejects at its first unimplemented verb |

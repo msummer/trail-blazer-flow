@@ -210,7 +210,8 @@ e. **When the batch returns, for each implementer's report in turn, run the issu
      itself a sign of a broken installation; a **third** possible cause, specific to the `-C push`
      form only, is `hooks/push-guard.sh` (#260, the default-branch push guard — see the README's
      "Safety model"), which denies any push whose destination resolves to the repo's default
-     branch, main session included. Since #269, this guard resolves the `-C <worktree>` target
+     branch (and, in a repo that declares integration branches, to an `integration/*` branch), main
+     session included. Since #269, this guard resolves the `-C <worktree>` target
      itself (the same `<repo-dirname>-wt-<number>` path the guard hook above validates) and
      judges THAT push against the **worktree's own** checkout — its own current branch and
      REPO-LOCAL `.git/config` routes (since #290, a GLOBAL git config — `$GIT_CONFIG_GLOBAL`,
@@ -236,17 +237,19 @@ e. **When the batch returns, for each implementer's report in turn, run the issu
      .claude/LESSONS.md`, or its absent-baseline form) runs there too. A worktree's copy is only
      ever touched by its per-dispatch guard above, so step f's plain `git worktree remove` never
      meets a lesson-dirty tree;
-   - **the checkpoint lands in the worktree, not the main checkout**, which stays on the default
-     branch, untouched apart from your own `.claude/LESSONS.md` lesson, for the whole swarm;
+   - **the checkpoint lands in the worktree, not the main checkout**, which stays on the base
+     branch (the default branch, or the run's integration base), untouched apart from your own
+     `.claude/LESSONS.md` lesson, for the whole swarm;
    - **the worktree path travels in every prompt** (the verifier's included) and in every
      verification command you quote.
    Kickbacks re-dispatch the implementer into the same worktree as part of the next round's
    batch, counting against the concurrency bound; the checks, the verifier, and your own git/forge work
    stay serialized. Then commit/push/PR, with push as
    `git -C <worktree> push -u origin "claude/<number>-<slug>"`.
-   `forge.sh` runs from the main checkout, which stays on the default branch, so it must be told
+   `forge.sh` runs from the main checkout, which stays on the base branch, so it must be told
    the branch: open the PR with `forge.sh change create --title "<concise title> (#<number>)"
-   --body-file <tempfile> --head "claude/<number>-<slug>"`, and every later body refresh (the
+   --body-file <tempfile> --head "claude/<number>-<slug>"`, adding `--base <base>` last on an
+   integration base, and every later body refresh (the
    follow-ups and CI-fix ones) is `forge.sh change edit --branch "claude/<number>-<slug>"
    --body-file <tempfile>`.
 

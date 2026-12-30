@@ -32,7 +32,8 @@ kickoff and go straight to `harness-setup`.
 
 The `issue-planner` skill:
 1. Pre-flight: `cleanup-after-merge.sh --fix` (sync + queue hygiene), then makes sure plans are
-   written against the current default branch.
+   written against the current base branch: the default branch, or the run's integration branch
+   (item 16 of the contract), whose issues are then the only ones the run plans.
 2. Finds issues needing an **initial plan** (no `plan-*` label) or a **revision**
    (`plan-proposed` with maintainer — `OWNER`/`MEMBER`/`COLLABORATOR` — comments after the latest
    trusted plan), via `find-planning-work.sh`. Comments from anyone else are reported, never
@@ -44,7 +45,8 @@ The `issue-planner` skill:
 4. Posts each plan as an issue comment tagged `<!-- planner-plan -->` as the comment's first
    line, labels `plan-proposed`.
 5. **Handles stale and overlapping plans**: a pending `plan-proposed` plan whose affected files
-   changed under it (PRs merged since posting) gets a staleness comment (deliberately unmarked —
+   changed under it (PRs merged since posting; in a repo that declares integration branches, only
+   PRs merged into the plan's own base, while overlap counts across bases) gets a staleness comment (deliberately unmarked —
    it's this run's revision feedback) and an immediate same-run revision; a stale `plan-approved`
    plan gets the same staleness note, but opening with `<!-- harness-audit -->` (it's a record for
    the human, not feedback), plus a prominent flag (the human approved *that* plan — re-approval
@@ -126,16 +128,22 @@ the same run — for that work, PR review is the human gate.
 
 ## Implementation ("implement the approved issues" / "implement issue 14")
 
-The `issue-implementer` skill, for each `plan-approved` issue (sequential by default):
+The `issue-implementer` skill, for each `plan-approved` issue (sequential by default). A run
+started on an integration branch (`integration:<milestone title>`, item 16 of the contract) does
+all of this on that branch: it cuts from it, opens each PR against it and handles only the issues
+mapped to it, while a run without one leaves those issues out and reports them
+(`skills/issue-cycle/references/integration-branch.md`).
 1. Pre-flight: crash recovery (a dirty tree on a `claude/<n>-*` branch from an interrupted run
    is wip-committed, noted on the issue, and requeued; a dirty tree anywhere else is a hard
    stop — that's human work; stale worktrees left by a crashed swarm are swept in the same
    pre-flight (a dirty one is wip-committed first, then removed), so a sequential run no longer
    trips over a branch still checked out elsewhere), `cleanup-after-merge.sh --fix`, and the
    **baseline refresh**: if
-   the default branch moved past `.claude/BASELINE.md`'s recorded commit, re-run the
+   the base branch moved past `.claude/BASELINE.md`'s recorded commit, or the record is of another
+   branch, re-run the
    verification suite on it — green updates the baseline, red stops the whole run (a broken
-   main makes every failure unattributable). Then a fresh `claude/<n>-<slug>` branch; a wip-only
+   base makes every failure unattributable). Then a fresh `claude/<n>-<slug>` branch cut from the
+   base; a wip-only
    leftover branch is **resumed, not restarted** unless its newest commit is a `wip: blocked —
    …`, in which case it's reset fresh as before — see "Resilience" below. Branches with real
    (non-wip) commits still go to the human.
@@ -209,7 +217,7 @@ The `issue-implementer` skill, for each `plan-approved` issue (sequential by def
    `<!-- verifier-verdict -->`, its second line keying the archive to this PR's head branch,
    after every pass, including a later CI-fix re-verification), then
    **collapses the run's WIP checkpoint commits** into the working tree (one
-   `git reset --soft` to the branch's merge base with the default branch — never the working
+   `git reset --soft` to the branch's merge base with the base branch — never the working
    tree itself, which is untouched), stages everything, **reconciles the staged list against the
    report's "Files changed"** (unexplained files = blocker, not a commit), **re-validates the
    plan binding** (#174: a fresh `find-implementation-work.sh --issue <n>` run's `binding_line`
@@ -326,7 +334,8 @@ end removes; a stopped or failed run's root is kept and removed by a later run o
 ## After the human merges
 
 Nothing is required: every planner/implementer/cycle run starts with
-`cleanup-after-merge.sh --fix` (best-effort sync — a diverged/missing upstream is reported and
+`cleanup-after-merge.sh --fix` (best-effort sync of the default branch, or of `--base`'s on an
+integration run — a diverged/missing upstream is reported and
 the run continues, never aborts, prune merged `claude/*` branches — a merged branch a
 worktree still holds is reported and skipped, never fatal — repair stale `pr-open` labels on open
 issues with audited comments, sweep the whole historical backlog of CLOSED issues still labelled
@@ -334,8 +343,9 @@ issues with audited comments, sweep the whole historical backlog of CLOSED issue
 since the label-removal event is its own audit trail), and quarantine any plan follow-up orphaned
 by a `claude/*` PR that closed
 without merging — `no-plan` (when it isn't already present) then a comment, never closed) and the
-implementer's baseline refresh re-verifies merged main — two green PRs can still compose badly,
-and that check is now mechanical. The script's own pre-flight lookups (the default branch, the
+implementer's baseline refresh re-verifies the merged base branch — two green PRs can still
+compose badly, and that check is now mechanical. A PR merged into a branch other than the default
+closes no issue by itself; this script closes it from the PR's closing keyword. The script's own pre-flight lookups (the default branch, the
 current branch, the open-PR list, the `pr-open`-labelled issue list — open and, since #370, a
 second closed-issue query — the multi-PR comment-marker
 lookup, the follow-up-candidate issue search, and each matched follow-up's own orphan-notice

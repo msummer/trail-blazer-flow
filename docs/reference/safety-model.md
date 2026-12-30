@@ -127,7 +127,9 @@ the verifier never saw, from inside the script, so `hooks/push-guard.sh` does no
 [forge.md](forge.md#the-gitlab-mapping), "Updating a change's branch"). The script itself refuses a
 merge request whose source branch is the project's default branch, or one whose default branch it
 cannot read, and pushes with `--no-follow-tags`, so a user's `push.followTags` sends no local
-annotated tag. The one other commit the harness pushes that the verifier never saw is the changelog
+annotated tag. Before either backend runs `change update-branch` or `change merge`, `forge.sh`
+refuses a change whose head is an integration branch, where the checkout has fetched any such
+branch (see [forge.md](forge.md#exit-codes), #761). The one other commit the harness pushes that the verifier never saw is the changelog
 route's (#631).
 When a harness PR held by the serial merge train's update-branch fallback (an Autonomy-mode train or a full-auto run) conflicts only in its repo's declared append-only changelog section,
 `bin/changelog-merge.sh` builds a merge-from-base commit with git plumbing — objects only, no ref,
@@ -1175,8 +1177,11 @@ human, per issue, and the harness never applies it, so an uncitable answer still
 use is audited (issue comment; cycle report). With only auto-approval enabled, a bad
 auto-approval costs a wasted PR, not a bad merge. With merge
 autonomy also enabled, the backstop is the merge pass's hard floor (standard-flow PRs only,
-green CI on a head that mechanically contains the default branch's current tip (#234), the merge itself pinned to that same evaluated head — a
-`git fetch origin` still failing after one retry holds rather than comparing a stale tip (#319)
+green CI on a head that mechanically contains the current tip of the run's base branch (#234),
+which is the default branch or a declared integration branch (#761), the merge itself pinned to
+that same evaluated head — the run's base, the PR's base and the base declared for the issue must
+agree, a head holding a commit of another integration branch that the base lacks is held, and a
+fetch of `origin` still failing after one retry holds rather than comparing a stale tip (#319)
 — protected governance surface, read mechanically from the PR's own diff (#324) — audited
 exception: a harness PR whose only governance-surface change is a
 bounded, add-only `.claude/LESSONS.md` append (#307) — sequential re-verification) — and on a repo with branch protection + required
@@ -1392,8 +1397,10 @@ fix forward (#635), `stage=scope issue=<fix> outcome=added reason=fix-forward`. 
 key and no other optional key; `<r>` is one of the closed vocabulary `RUN_STOP_REASONS` (`--help`
 lists it): `red-baseline`, `dirty-tree`, `stop-switch` (the stop switch read `stop=true`),
 `stop-unknown` (`stop=unknown` or an undocumented exit status), `nothing-to-do` (a standalone
-implementer run with an empty ready list), and the Codex-only `preflight` (any other preflight
-stop after `acquire`) and `permission-denied` (a stop with no issue in hand), and
+implementer run with an empty ready list), `preflight` (a preflight stop after `acquire` that no
+other reason names: on Codex any such stop; on Claude Code a denied `forge.sh auth check` or a
+stop about the run's base branch, #761), the Codex-only `permission-denied` (a stop with no issue
+in hand), and
 `post-merge-ci` (the serial train's post-merge CI watch (item 13) stopped the run: a malformed
 section, a non-green pre-first-merge check, a `pending` or `unknown` result, a `red` outside a
 full-auto fix forward, or a full-auto fix forward for a CI-detected red stopped). Any other value exits 2 and writes nothing.

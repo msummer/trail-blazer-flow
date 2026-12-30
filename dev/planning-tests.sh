@@ -8,8 +8,9 @@
 # gh call site — see build_stub_stop below), via Part 14 (run_status too, but behind
 # a canned stand-in for both discovery scripts — see build_stub_discovery below), and the merge
 # floor itself, bin/merge-floor.sh, via Part 16 (a copy of the script run beside canned stand-ins
-# for its siblings, with a stub `gh`, `git` and `sleep` — see build_floor_env below; the two
-# floor-rail-shadow cases use real git instead of the stub — see floor_shadow_case), and the
+# for its siblings, with a stub `gh`, `git` and `sleep` — see build_floor_env below; the
+# floor-rail-shadow and intmerge-foreign-real cases use real git instead of the stub — see
+# floor_shadow_case and floor_real_git), and the
 # tracker projection, bin/tracker-sync.sh, via Part 17 (the real script, with a stub `gh`, `git`
 # and `date` — see build_tracker_env below), and the full-auto order check, bin/full-auto-order.sh,
 # via Part 19 (a copy of the script beside copies of forge.sh and forge-github.sh, with a stub `gh`,
@@ -55,7 +56,7 @@
 #
 # Every write happens under one `mktemp -d` root, removed via an EXIT trap (but the live suite that
 # Part 20 runs makes, and removes, a temporary directory of its own). Parts 1-17 need no git
-# fixture, except Part 16's two floor-rail-shadow cases (those two, Part 18, the forge layer, Part
+# fixture, except Part 16's floor-rail-shadow and intmerge-foreign-real cases (those, Part 18, the forge layer, Part
 # 19's real-repository cases, Part 20, the GitLab backend, Part 21's two real-sibling cases and Part
 # 22's repository cases build small real repos — see their own comments) —(#353) bin/harness-status.sh now also shells out to harness-stop.sh, but the canned
 # build_stub_stop stand-in that shadows it needs none either, so neither script under test ever
@@ -11653,13 +11654,14 @@ EOF
 # ---------------------------------------------------------------------------------------------
 # Part 16 (#550), against bin/merge-floor.sh — the issue-cycle merge pass's mechanical floor for
 # one PR. Every fixture runs a COPY of the real script from DIR/floor, next to canned stand-ins for
-# three siblings (harness-stop.sh via build_stub_stop, plus find-implementation-work.sh and
-# governance-paths.sh below) and copies of the real forge.sh and forge-github.sh (run with
-# HARNESS_FORGE=github, because neither the stub git nor the real clone of the floor-rail-shadow
-# cases has an origin host to read), because the script resolves siblings from its own directory
+# four siblings (harness-stop.sh via build_stub_stop, plus find-implementation-work.sh,
+# governance-paths.sh and integration-base.sh below) and copies of the real forge.sh and
+# forge-github.sh (run with
+# HARNESS_FORGE=github, because neither the stub git nor the real clones of the real-git
+# cases have an origin host to read), because the script resolves siblings from its own directory
 # only.
-# DIR/tbin is prepended to PATH and holds a stub `gh`, a stub `git` (removed by the two
-# floor-rail-shadow cases, which run real git — see floor_shadow_case), a stub `sleep`, and a DECOY of
+# DIR/tbin is prepended to PATH and holds a stub `gh`, a stub `git` (removed by the cases that run
+# real git — see floor_shadow_case and floor_real_repo), a stub `sleep`, and a DECOY of
 # each sibling that logs to DIR/.decoy-calls and exits 99 — a PATH lookup of any sibling would run
 # the decoy, and the baseline asserts none ever ran. The stub `gh` validates the --json field list
 # of `pr view`, `issue view` and `pr checks` against its own probed field set (`repo view` is
@@ -11669,7 +11671,7 @@ EOF
 # stderr line for a PR with no checks. The stub `git` logs to DIR/.git-calls. One-shot failure
 # markers (reject-<site>-once) are consumed by overwriting them with `spent`, never by deleting the
 # file, so the never-mutates fixture's booby traps stay safe. The cwd is DIR/work, empty except in
-# the two floor-rail-shadow cases, where it is a real clone.
+# the real-git cases, where it is a real clone.
 # Fixture comment ids continue from the highest used (7152) at 7153.
 
 # Byte-identical copies of the field sets in dev/cleanup-tests.sh (issue and PR); the
@@ -11772,18 +11774,42 @@ case "$1" in
         if [ -f "__DIR__/not-a-repo" ]; then echo "fatal: not a git repository" >&2; exit 128; fi
         echo "__DIR__/work"; exit 0 ;;
       --verify)
-        # Only the full remote-tracking name is answered; the short origin/<name> fails.
+        # Only the full remote-tracking name is answered; the short origin/<name> fails. A
+        # tip-<branch> file (each / written as _) answers for that branch, reject-tip-<branch>
+        # fails it, and every other branch gets base-tip.txt.
         case "$3 $4" in
           "--quiet refs/remotes/origin/"*"^{commit}")
             if fire revparse; then exit 1; fi
+            name="${4#refs/remotes/origin/}"
+            name="${name%^\{commit\}}"
+            slug="${name//\//_}"
+            if fire "tip-$slug"; then exit 1; fi
+            if [ -f "__DIR__/tip-$slug" ]; then cat "__DIR__/tip-$slug"; exit 0; fi
             cat "__DIR__/base-tip.txt"; exit 0 ;;
         esac ;;
     esac
     exit 1 ;;
   fetch)
     if fire fetch; then echo "fatal: simulated fetch failure" >&2; exit 128; fi
+    if [ "$#" -gt 2 ] && fire fetch-integration; then echo "fatal: simulated fetch failure" >&2; exit 128; fi
+    exit 0 ;;
+  for-each-ref)
+    if fire for-each-ref; then echo "fatal: simulated for-each-ref failure" >&2; exit 128; fi
+    cat "__DIR__/integration-refs" 2>/dev/null
     exit 0 ;;
   merge-base)
+    # `--all <head> <ref>` answers from shared-<branch> with the status in shared-rc; with neither
+    # file there is no common commit (exit 1). `--is-ancestor <a> <b>`: <b> the head is the floor's
+    # own up-to-date check (ancestry-rc); any other <b> asks whether the shared commit <a> is on the
+    # base, answered by onbase-rc.
+    if [ "$2" = "--all" ]; then
+      name="${4#refs/remotes/origin/}"
+      cat "__DIR__/shared-${name//\//_}" 2>/dev/null
+      if [ -f "__DIR__/shared-rc" ]; then exit "$(cat "__DIR__/shared-rc")"; fi
+      [ -f "__DIR__/shared-${name//\//_}" ] || exit 1
+      exit 0
+    fi
+    if [ "$4" != "__HEAD__" ]; then exit "$(cat "__DIR__/onbase-rc" 2>/dev/null || echo 0)"; fi
     if [ -f "__DIR__/ancestry-err.txt" ]; then cat "__DIR__/ancestry-err.txt" >&2; fi
     exit "$(cat "__DIR__/ancestry-rc")" ;;
   diff)
@@ -11793,7 +11819,7 @@ case "$1" in
 esac
 EOF
   } > "$tmpl"
-  sed "s#__DIR__#$dir#g" "$tmpl" > "$dir/tbin/git"
+  sed -e "s#__DIR__#$dir#g" -e "s#__HEAD__#$FLOOR_HEAD#g" "$tmpl" > "$dir/tbin/git"
   rm -f "$tmpl"
   chmod +x "$dir/tbin/git"
 }
@@ -11816,7 +11842,7 @@ build_floor_env() {
   floor_write_gh "$dir"
   floor_write_git "$dir"
   build_stub_sleep "$dir/tbin"
-  for s in harness-stop.sh find-implementation-work.sh governance-paths.sh; do
+  for s in harness-stop.sh find-implementation-work.sh governance-paths.sh integration-base.sh; do
     floor_write_script "$dir" "$dir/tbin/$s" 'printf "%s\n" "${0##*/} $*" >> "__DIR__/.decoy-calls"
 exit 99'
   done
@@ -11837,6 +11863,10 @@ exit "$(cat "__DIR__/impl-rc" 2>/dev/null || echo 0)"'
 cat "__DIR__/gov.txt"
 if [ -f "__DIR__/gov-err.txt" ]; then cat "__DIR__/gov-err.txt" >&2; fi
 exit "$(cat "__DIR__/gov-rc" 2>/dev/null || echo 0)"'
+  floor_write_script "$dir" "$dir/floor/integration-base.sh" 'printf "%s\n" "$*" >> "__DIR__/.ib-calls"
+cat "__DIR__/ib.txt" 2>/dev/null
+exit "$(cat "__DIR__/ib-rc" 2>/dev/null || echo 0)"'
+  floor_ib "$dir" none main
   floor_pr "$dir" "$(printf 'Fixes #12\n\n%s\n%s' "$FLOOR_VLINE" "$FLOOR_BLINE")"
   floor_archive "$dir" "$FLOOR_VLINE"
   floor_impl "$dir" true covered "$(floor_hist "$FLOOR_BLINE")" '[]' impl.json
@@ -11848,6 +11878,17 @@ exit "$(cat "__DIR__/gov-rc" 2>/dev/null || echo 0)"'
   printf 'changed: src/x.sh\nverdict=none\n' > "$dir/gov.txt"
   floor_files "$dir" '{"changedFiles":1,"files":[{"path":".claude/LESSONS.md","changeType":"MODIFIED","additions":2,"deletions":0}]}'
   floor_append_diff "$dir"
+}
+
+# floor_ib DIR VERDICT BRANCH [EXIT] — what the integration-base.sh stand-in prints for
+# `for-issues 12`: VERDICT none or declared with issue 12 on BRANCH, or any other verdict with
+# reason=BRANCH, exiting EXIT.
+floor_ib() {
+  case "$2" in
+    none|declared) printf 'integration=%s\ndefault-branch=main\ntip=%s\nissue: 12 %s\n' "$2" "$FLOOR_BASE" "$3" > "$1/ib.txt" ;;
+    *) printf 'integration=%s\nreason=%s\n' "$2" "$3" > "$1/ib.txt" ;;
+  esac
+  printf '%s' "${4:-0}" > "$1/ib-rc"
 }
 
 # floor_pr DIR BODY [HEAD_BRANCH] [BASE_REF] [MERGE_STATE] [AUTHOR] [IS_BOT] — pr.json, the
@@ -12864,6 +12905,357 @@ case_floor_base_mismatch() {
   expect_floor_line "base-ref=develop"
 }
 
+# floor_base_run DIR BASE_REF [ARGS...] — PR 77 retargeted to BASE_REF, then one floor run.
+floor_base_run() {
+  local dir="$1" ref="$2"
+  shift 2
+  floor_pr "$dir" "$(printf 'Fixes #12\n\n%s\n%s' "$FLOOR_VLINE" "$FLOOR_BLINE")" claude/12-thing "$ref"
+  run_floor "$dir" 77 "$@"
+}
+
+FLOOR_ITIP="fedcba9876543210fedcba9876543210fedcba98"
+
+# intmerge-pass — with --base a PR into that branch, on an issue mapped to it, passes:
+# base-tip is that branch's tip, which the ancestry and governance reads are given, run-base= is
+# printed, and integration-base.sh reads the section at the default branch's tip.
+# mutant:761-floor-run-base-default — the run's base is the default branch whatever --base says.
+# mutant:761-floor-base-tip-default — base-tip is the default branch's tip.
+# mutant:761-floor-base-tip-short-ref — the base's tip is resolved by the short origin/<base>.
+# mutant:761-floor-run-base-evidence — no run-base= line.
+# mutant:761-floor-ib-argv — integration-base.sh is not told where to read the section.
+case_intmerge_pass() {
+  local dir; dir="$(mk_fixture intmerge-pass)"
+  build_floor_env "$dir"
+  floor_ib "$dir" declared integration/v5
+  printf '%s\n' "$FLOOR_ITIP" > "$dir/tip-integration_v5"
+  printf 'refs/remotes/origin/integration/v5\n' > "$dir/integration-refs"
+  floor_base_run "$dir" integration/v5 --base integration/v5
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  expect_floor_count "fail=" 0
+  expect_floor_line "default-branch=main"
+  expect_floor_line "run-base=integration/v5"
+  expect_floor_line "base-ref=integration/v5"
+  expect_floor_line "base-tip=$FLOOR_ITIP"
+  expect_log_count "$dir/.git-calls" "rev-parse --verify --quiet refs/remotes/origin/integration/v5^{commit}" 1
+  expect_log_count "$dir/.git-calls" "merge-base --is-ancestor $FLOOR_ITIP $FLOOR_HEAD" 1
+  expect_log_count "$dir/.git-calls" "merge-base --all" 0
+  expect_log_count "$dir/.gov-calls" "$FLOOR_ITIP $FLOOR_HEAD" 1
+  [ "$(cat "$dir/.ib-calls" 2>/dev/null)" = "for-issues 12 --at main $FLOOR_BASE" ] \
+    || { __ok=0; __why="${__why}integration-base argv: $(cat "$dir/.ib-calls" 2>/dev/null)\n"; }
+}
+
+# intmerge-pr-mismatch — the PR's base differs from the run's: a PR into main under
+# --base, and a PR into another integration branch.
+# mutant:761-floor-run-base-default — the run's base is the default branch whatever --base says.
+case_intmerge_pr_mismatch() {
+  local dir ref; dir="$(mk_fixture intmerge-pr-mismatch)"
+  build_floor_env "$dir"
+  floor_ib "$dir" declared integration/v5
+  for ref in main integration/v6; do
+    floor_base_run "$dir" "$ref" --base integration/v5
+    expect_hold
+    expect_floor_count "fail=" 1
+    expect_floor_line "fail=base base branch $ref is not the run's base branch integration/v5"
+  done
+}
+
+# intmerge-not-run-base — the issue's declared base is not the run's: mapped to an
+# integration branch with no --base (the milestone's work must not reach main), under --base an
+# issue still on the default branch (declared or with no section), one mapped to another declared
+# branch, and a declared answer with no line for the issue.
+# mutant:761-floor-declared-dropped — the declared base is not checked.
+# mutant:761-floor-declared-none-with-base — a "none" answer passes under --base too.
+case_intmerge_not_run_base() {
+  local dir row; dir="$(mk_fixture intmerge-not-run-base)"
+  build_floor_env "$dir"
+  floor_ib "$dir" declared integration/v5
+  floor_base_run "$dir" main
+  expect_hold
+  expect_floor_count "fail=" 1
+  expect_floor_line "fail=base issue 12 is on base branch integration/v5, not the run's base branch main"
+  for row in 'declared main' 'none main' 'declared integration/v6'; do
+    floor_ib "$dir" "${row% *}" "${row#* }"
+    floor_base_run "$dir" integration/v5 --base integration/v5
+    expect_hold
+    expect_floor_count "fail=" 1
+    expect_floor_line "fail=base issue 12 is on base branch ${row#* }, not the run's base branch integration/v5"
+  done
+  printf 'integration=declared\ndefault-branch=main\ntip=%s\nissue: 120 main\n' "$FLOOR_BASE" > "$dir/ib.txt"
+  floor_base_run "$dir" main
+  expect_hold
+  expect_floor_line "fail=base issue 12 is on base branch unknown, not the run's base branch main"
+}
+
+# intmerge-unestablished — a malformed or unreadable declaration holds, as does any
+# answer that is not exit 0 with none or declared: a crash with no output, and a none line from a
+# failed run.
+# mutant:761-floor-verdict-any — any verdict counts as established.
+# mutant:761-floor-verdict-exit — the exit status is not looked at.
+case_intmerge_unestablished() {
+  local dir; dir="$(mk_fixture intmerge-unestablished)"
+  build_floor_env "$dir"
+  floor_ib "$dir" malformed bad-title 1
+  floor_base_run "$dir" main
+  expect_hold
+  expect_floor_count "fail=" 1
+  expect_floor_line "fail=base the base declared for issue 12 could not be established: integration-base.sh answered integration=malformed reason=bad-title (exit 1)"
+  floor_ib "$dir" unreadable issue 1
+  floor_base_run "$dir" integration/v5 --base integration/v5
+  expect_hold
+  expect_floor_count "fail=" 1
+  expect_floor_line "fail=base the base declared for issue 12 could not be established: integration-base.sh answered integration=unreadable reason=issue (exit 1)"
+  : > "$dir/ib.txt"
+  printf '2' > "$dir/ib-rc"
+  floor_base_run "$dir" main
+  expect_hold
+  expect_floor_line "fail=base the base declared for issue 12 could not be established: integration-base.sh answered nothing (exit 2)"
+  floor_ib "$dir" none main 1
+  floor_base_run "$dir" main
+  expect_hold
+  expect_floor_line "fail=base the base declared for issue 12 could not be established: integration-base.sh answered integration=none (exit 1)"
+}
+
+# intmerge-refs — the two reads the base needs: a failed fetch of the integration
+# branches is a failed fetch (one retried attempt with the plain one), a missing base ref fails the
+# rail, and with --base an unresolved default tip leaves the declaration unread.
+# mutant:761-floor-integration-fetch — the integration branches are not fetched.
+# mutant:761-floor-default-tip-unread — an unresolved default tip is passed over under --base.
+case_intmerge_refs() {
+  local dir; dir="$(mk_fixture intmerge-refs)"
+  build_floor_env "$dir"
+  : > "$dir/reject-fetch-integration"
+  run_floor "$dir" 77
+  expect_hold
+  expect_floor_line "fail=fetch could not fetch origin — not comparing against a stale main tip"
+  expect_log_count "$dir/.git-calls" "fetch origin +refs/heads/integration/*:refs/remotes/origin/integration/*" 2
+  expect_sleep_calls "$dir/tbin" 1
+  rm -f "$dir/reject-fetch-integration" "$dir/.git-calls"
+  : > "$dir/reject-tip-integration_v5"
+  floor_base_run "$dir" integration/v5 --base integration/v5
+  expect_hold
+  expect_floor_line "fail=rail could not resolve origin/integration/v5"
+  expect_floor_count "base-tip=" 0
+  expect_log_count "$dir/.git-calls" "merge-base" 0
+  rm -f "$dir/reject-tip-integration_v5"
+  : > "$dir/reject-tip-main"
+  floor_ib "$dir" declared integration/v5
+  printf '%s\n' "$FLOOR_ITIP" > "$dir/tip-integration_v5"
+  floor_base_run "$dir" integration/v5 --base integration/v5
+  expect_hold
+  expect_floor_count "fail=" 1
+  expect_floor_line "fail=base could not resolve origin/main, where the integration branches are declared"
+}
+
+# intmerge-behind — behind is judged against the run's base: the head holds main's tip
+# but not the integration branch's.
+# mutant:761-floor-behind-names-default — the reason names the default branch.
+case_intmerge_behind() {
+  local dir; dir="$(mk_fixture intmerge-behind)"
+  build_floor_env "$dir"
+  floor_ib "$dir" declared integration/v5
+  printf '%s\n' "$FLOOR_ITIP" > "$dir/tip-integration_v5"
+  printf '1' > "$dir/ancestry-rc"
+  floor_base_run "$dir" integration/v5 --base integration/v5
+  expect_hold
+  expect_floor_count "fail=" 1
+  expect_floor_line "fail=behind PR is behind integration/v5 at ${FLOOR_ITIP:0:12} — update the branch and let CI re-run"
+}
+
+# intmerge-lessons — the lessons carve-out under --base: the end-of-file diff is read against the
+# integration branch's tip, not the default branch's.
+# mutant:761-floor-lessons-base-default — the lessons diff is read against the default branch's tip.
+case_intmerge_lessons() {
+  local dir; dir="$(mk_fixture intmerge-lessons)"
+  build_floor_env "$dir"
+  floor_lessons "$dir"
+  floor_ib "$dir" declared integration/v5
+  printf '%s\n' "$FLOOR_ITIP" > "$dir/tip-integration_v5"
+  floor_base_run "$dir" integration/v5 --base integration/v5
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  expect_floor_line "governance=lessons-only"
+  expect_log_count "$dir/.git-calls" "diff --no-color --no-ext-diff --no-textconv -U3 $FLOOR_ITIP $FLOOR_HEAD -- .claude/LESSONS.md" 1
+}
+
+# intmerge-head — the final pull request and the two branches the harness opens for an
+# integration branch are no harness PR: each holds on fail=branch.
+case_intmerge_head() {
+  local dir hb; dir="$(mk_fixture intmerge-head)"
+  build_floor_env "$dir"
+  for hb in integration/v5 claude/sync-v5 claude/integration-v5; do
+    floor_pr "$dir" "$(printf 'Fixes #12\n\n%s\n%s' "$FLOOR_VLINE" "$FLOOR_BLINE")" "$hb"
+    run_floor "$dir" 77
+    expect_hold
+    expect_floor_line "fail=branch head branch $hb is not claude/<n>-… — not a standard-flow PR"
+  done
+}
+
+# intmerge-foreign — for every origin/integration/* ref but the run's base, the commits the head
+# shares with it must be on the base: one that is not holds, one that is passes, no common commit
+# passes, every git error holds, and a Dependabot PR is checked too.
+# mutant:761-floor-foreign-dropped — the check is not run.
+# mutant:761-floor-foreign-merge-base-error — a failing merge-base counts as no shared commit.
+# mutant:761-floor-foreign-ancestor-error — a failing ancestor read counts as on the base.
+# mutant:761-floor-foreign-list-error — a failing ref list counts as no refs.
+# mutant:761-floor-foreign-first-shared — only the first shared commit is asked about.
+# mutant:761-floor-foreign-harness-only — a Dependabot PR is not checked.
+case_intmerge_foreign() {
+  local dir other="1111111111111111111111111111111111111111"
+  dir="$(mk_fixture intmerge-foreign)"
+  build_floor_env "$dir"
+  printf 'refs/remotes/origin/integration/v6\n' > "$dir/integration-refs"
+  floor_base_run "$dir" main
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  expect_log_count "$dir/.git-calls" "merge-base --all $FLOOR_HEAD refs/remotes/origin/integration/v6" 1
+  printf '%s\n' "$other" > "$dir/shared-integration_v6"
+  floor_base_run "$dir" main
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  expect_log_count "$dir/.git-calls" "merge-base --is-ancestor $other $FLOOR_BASE" 1
+  printf '1' > "$dir/onbase-rc"
+  floor_base_run "$dir" main
+  expect_hold
+  expect_floor_count "fail=" 1
+  expect_floor_line "fail=base the head carries commits of origin/integration/v6 that are not on main"
+  printf '128' > "$dir/onbase-rc"
+  floor_base_run "$dir" main
+  expect_hold
+  expect_floor_line "fail=base could not compare the head with origin/integration/v6 (git merge-base exit 128)"
+  # Two shared commits, both on the base: the second is asked about too.
+  printf '%s\n%s\n' "$FLOOR_BASE" "$other" > "$dir/shared-integration_v6"
+  printf '0' > "$dir/onbase-rc"
+  floor_base_run "$dir" main
+  expect_rc 0
+  expect_log_count "$dir/.git-calls" "merge-base --is-ancestor $other $FLOOR_BASE" 4
+  rm -f "$dir/shared-integration_v6" "$dir/onbase-rc"
+  printf '128' > "$dir/shared-rc"
+  floor_base_run "$dir" main
+  expect_hold
+  expect_floor_line "fail=base could not compare the head with origin/integration/v6 (git merge-base exit 128)"
+  rm -f "$dir/shared-rc"
+  : > "$dir/reject-for-each-ref"
+  floor_base_run "$dir" main
+  expect_hold
+  expect_floor_count "fail=" 1
+  expect_floor_line "fail=base could not list the origin/integration/* branches"
+  rm -f "$dir/reject-for-each-ref"
+  printf '%s\n' "$other" > "$dir/shared-integration_v6"
+  printf '1' > "$dir/onbase-rc"
+  floor_pr "$dir" "Bumps x" dependabot/npm/x-1 main CLEAN app/dependabot true
+  run_floor "$dir" 77 --dependabot
+  expect_hold
+  expect_floor_line "fail=base the head carries commits of origin/integration/v6 that are not on main"
+}
+
+# floor_real_git DIR ARGS... — git with the real-git floor cases' isolated configuration.
+floor_real_git() {
+  local dir="$1"
+  shift
+  HOME="$dir" XDG_CONFIG_HOME="$dir" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
+    GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid \
+    git "$@"
+}
+
+# floor_real_commit DIR REPO FILE — one new file committed in REPO; prints the commit.
+floor_real_commit() {
+  printf '%s\n' "$3" > "$2/$3"
+  floor_real_git "$1" -C "$2" add "$3" >/dev/null 2>&1
+  floor_real_git "$1" -C "$2" commit -q -m "$3" >/dev/null 2>&1
+  floor_real_git "$1" -C "$2" rev-parse HEAD
+}
+
+# floor_real_repo DIR — the floor fixture on real git: DIR/upstream with one commit on main, and
+# DIR/work, a single-branch clone of main.
+floor_real_repo() {
+  local dir="$1"
+  build_floor_env "$dir"
+  rm -f "$dir/tbin/git"
+  rm -rf "$dir/work"
+  floor_real_git "$dir" init -q -b main "$dir/upstream" >/dev/null 2>&1
+  floor_real_commit "$dir" "$dir/upstream" a >/dev/null
+  floor_real_git "$dir" clone -q --single-branch --branch main "$dir/upstream" "$dir/work" >/dev/null 2>&1
+}
+
+# floor_real_head DIR FROM NAME — the PR head: a claude/ branch in DIR/work cut from FROM (a ref of
+# upstream) with one commit; sets FLOOR_HEAD (the caller's local).
+floor_real_head() {
+  local dir="$1"
+  floor_real_git "$dir" -C "$dir/work" fetch -q origin "$2" >/dev/null 2>&1
+  floor_real_git "$dir" -C "$dir/work" checkout -q -B "claude/12-$3" FETCH_HEAD >/dev/null 2>&1
+  FLOOR_HEAD="$(floor_real_commit "$dir" "$dir/work" "$3")"
+}
+
+# floor_real_run DIR BASE_REF [ARGS...] — floor_base_run with the isolated git configuration.
+floor_real_run() {
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null HOME="$1" XDG_CONFIG_HOME="$1" floor_base_run "$@"
+}
+
+# intmerge-foreign-real — the foreign-commit check against real git in a single-branch clone, which
+# the floor's own wildcard fetch gives the integration refs: with none on origin the fetch succeeds
+# and the PR passes; a head cut from an integration branch holds on the default base and on another
+# integration base, and passes on its own, also once a second integration branch is cut from that
+# base; a branch cut from main passes, after a sync of main into the integration branch too; an
+# integration branch still at an old default tip holds nothing.
+# mutant:761-floor-foreign-dropped — the check is not run.
+# mutant:761-floor-integration-fetch-real — the integration branches are not fetched.
+# mutant:761-floor-foreign-on-default — shared commits are tested against the default branch's tip.
+case_intmerge_foreign_real() {
+  local dir up FLOOR_HEAD="$FLOOR_HEAD"
+  dir="$(mk_fixture intmerge-foreign-real)"
+  floor_real_repo "$dir"
+  up="$dir/upstream"
+  floor_real_head "$dir" main first
+  floor_real_run "$dir" main
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  # old stays where main is now; v5 gets a commit of its own.
+  floor_real_git "$dir" -C "$up" branch integration/old >/dev/null 2>&1
+  floor_real_git "$dir" -C "$up" checkout -q -b integration/v5 >/dev/null 2>&1
+  floor_real_commit "$dir" "$up" unfinished >/dev/null
+  floor_real_git "$dir" -C "$up" checkout -q main >/dev/null 2>&1
+  floor_real_commit "$dir" "$up" m2 >/dev/null
+  floor_real_head "$dir" main plain
+  floor_real_run "$dir" main
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  [ "$(floor_real_git "$dir" -C "$dir/work" rev-parse --verify --quiet 'refs/remotes/origin/integration/v5^{commit}')" \
+    = "$(floor_real_git "$dir" -C "$up" rev-parse integration/v5)" ] \
+    || { __ok=0; __why="${__why}the floor did not fetch integration/v5 into the single-branch clone\n"; }
+  # A sync, then a branch cut from main.
+  floor_real_git "$dir" -C "$up" checkout -q integration/v5 >/dev/null 2>&1
+  floor_real_git "$dir" -C "$up" merge -q --no-edit main >/dev/null 2>&1
+  floor_real_git "$dir" -C "$up" checkout -q main >/dev/null 2>&1
+  floor_real_head "$dir" main synced
+  floor_real_run "$dir" main
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  # A branch cut from the integration branch, into main and into its own base.
+  floor_real_head "$dir" integration/v5 carried
+  floor_real_run "$dir" main
+  expect_hold
+  expect_floor_count "fail=" 1
+  expect_floor_line "fail=base the head carries commits of origin/integration/v5 that are not on main"
+  floor_ib "$dir" declared integration/v5
+  floor_real_run "$dir" integration/v5 --base integration/v5
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  # A second integration branch with its own commit, its head into v5.
+  floor_real_git "$dir" -C "$up" checkout -q -b integration/v6 integration/v5 >/dev/null 2>&1
+  floor_real_commit "$dir" "$up" other >/dev/null
+  floor_real_git "$dir" -C "$up" checkout -q main >/dev/null 2>&1
+  floor_real_head "$dir" integration/v5 shared
+  floor_real_run "$dir" integration/v5 --base integration/v5
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  floor_real_head "$dir" integration/v6 crossed
+  floor_real_run "$dir" integration/v5 --base integration/v5
+  expect_hold
+  expect_floor_line "fail=base the head carries commits of origin/integration/v6 that are not on integration/v5"
+  expect_floor_count "fail=" 1
+}
+
 # floor-dependabot-* — --dependabot skips the harness-only checks, refuses a claude/ head branch,
 # and never releases a lessons-only PR.
 case_floor_dependabot_mode() {
@@ -13029,10 +13421,15 @@ case_floor_pr_author_unreadable() {
 
 # floor-usage-errors — every usage or environment error exits 2 with a stderr reason, no stdout,
 # and no gh, git-remote, sibling or decoy call.
+# mutant:761-floor-base-grammar — --base takes any value.
+# mutant:761-floor-base-dependabot — --base is accepted with --dependabot.
 case_floor_usage_errors() {
   local dir args; dir="$(mk_fixture floor-usage-errors)"
   build_floor_env "$dir"
-  for args in "" "abc" "77x" "77 --bogus" "77 78" "--allow-no-ci"; do
+  for args in "" "abc" "77x" "77 --bogus" "77 78" "--allow-no-ci" "77 --base" "77 --base main" \
+      "77 --base integration/a..b" "77 --base integration/a.lock" "77 --base integration/a/b" \
+      "77 --base integration/v5 --base integration/v5" "77 --dependabot --base integration/v5" \
+      "77 --base integration/v5 --dependabot"; do
     # shellcheck disable=SC2086
     run_floor "$dir" $args
     expect_rc 2
@@ -13045,7 +13442,7 @@ case_floor_usage_errors() {
   expect_no_log "$dir/floor/.stop-calls"
   run_floor "$dir" --help
   expect_rc 0
-  expect_floor_first "usage: merge-floor.sh <pr> [--allow-no-ci] [--dependabot]"
+  expect_floor_first "usage: merge-floor.sh <pr> [--allow-no-ci] [--dependabot] [--base integration/<name>]"
   mkdir -p "$dir/nojq"
   ln -s "$(command -v dirname)" "$dir/nojq/dirname"
   ln -s "$dir/tbin/gh" "$dir/nojq/gh"
@@ -13217,7 +13614,9 @@ exit 1'
   bad=""
   while IFS= read -r line; do
     case "$line" in
-      "rev-parse "*|"fetch origin"|"merge-base --is-ancestor "*|"diff "*) : ;;
+      "rev-parse "*|"fetch origin"|"fetch origin +refs/heads/integration/*:refs/remotes/origin/integration/*") : ;;
+      "for-each-ref --format=%(refname) refs/remotes/origin/integration/") : ;;
+      "merge-base --is-ancestor "*|"merge-base --all "*|"diff "*) : ;;
       *) bad="$bad [$line]" ;;
     esac
   done < "$dir/.git-calls"
@@ -17324,6 +17723,118 @@ case_forge_change_create_argv() {
     change create --title T --body-file 'a body.md' --head 123
 }
 
+# intverb-create-base (#761) — `change create` takes `--base <branch>` as its last pair,
+# with or without --head, and the CLI gets it as given.
+# mutant:761-forge-base-alone-refused — --base without --head is refused.
+# mutant:761-forge-base-after-head-refused — ten arguments are refused.
+case_intverb_create_base() {
+  local dir; dir="$(mk_fixture intverb-create-base)"
+  build_argv_gh "$dir"
+  printf 'text\n' > "$dir/a body.md"
+  forge_call "$dir" '<pr><create><--title><T><--body-file><a body.md><--base><integration/v5>' \
+    change create --title T --body-file 'a body.md' --base integration/v5
+  forge_call "$dir" '<pr><create><--title><T><--body-file><a body.md><--head><claude/7-x><--base><integration/v5>' \
+    change create --title T --body-file 'a body.md' --head claude/7-x --base integration/v5
+}
+
+# build_head_gh DIR — build_argv_gh, answering `pr view ... --json headRefName --jq .headRefName`
+# from DIR/head, and exiting 1 for it when there is no DIR/head.
+build_head_gh() {
+  local dir="$1"
+  printf '#!%s\nlog=%q\nhead=%q\n' "$bash_bin" "$dir/.argv-calls" "$dir/head" > "$dir/gh"
+  cat >> "$dir/gh" <<'EOF'
+{ printf '<%s>' "$@"; printf '\n'; } >> "$log"
+if [ "$1 $2" = "pr view" ]; then
+  [ -f "$head" ] || exit 1
+  cat "$head"
+fi
+exit 0
+EOF
+  chmod +x "$dir/gh"
+}
+
+# forge_head_run DIR CWD VERB — one `change VERB 7` from CWD, the recorder's log cleared first.
+forge_head_run() {
+  rm -f "$1/.argv-calls"
+  if [ "$3" = merge ]; then
+    forge_run "$1" "$2" "set:github" change merge 7 --squash --match-head-commit "$forge_sha40"
+  else
+    forge_run "$1" "$2" "set:github" change update-branch 7
+  fi
+}
+
+# intverb-head (#761) — in a repository with an origin/integration/* ref, `change
+# merge` and `change update-branch` read the head first: an integration head exits 5 and any other
+# goes on, a head that cannot be read exits 1, and nothing is written in either refusal. With no such
+# ref, and outside a repository, no head read is made. A git that cannot list the refs is asked about
+# the head too.
+# mutant:761-forge-head-check-dropped — neither verb checks the head.
+# mutant:761-forge-head-check-merge-only — update-branch is not checked.
+# mutant:761-forge-head-always-read — the head is read with no integration ref too.
+# mutant:761-forge-head-outside-repo — the head is read outside a repository too.
+# mutant:761-forge-head-list-failure-skips — a failing ref list counts as no refs.
+# mutant:761-forge-head-unread-goes-on — an empty head goes on to the write.
+# mutant:761-forge-head-exit — the refusal exits 1.
+case_intverb_head() {
+  local dir repo verb view merge_call update_call real_git
+  dir="$(mk_fixture intverb-head)"
+  build_head_gh "$dir"
+  repo="$(forge_mk_repo "$dir" work)"
+  view='<pr><view><7><--json><headRefName><--jq><.headRefName>'
+  merge_call="<pr><merge><7><--squash><--match-head-commit><$forge_sha40>"
+  update_call='<pr><update-branch><7>'
+  printf 'integration/v5\n' > "$dir/head"
+  # No integration ref: nothing is asked, whatever the head.
+  forge_head_run "$dir" "$repo" merge
+  expect_rc 0
+  expect_argv "$dir" "$merge_call"
+  forge_git "$dir" -C "$repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m a >/dev/null 2>&1
+  forge_git "$dir" -C "$repo" update-ref refs/remotes/origin/integration/v5 HEAD
+  for verb in merge update-branch; do
+    printf 'integration/v5\n' > "$dir/head"
+    forge_head_run "$dir" "$repo" "$verb"
+    expect_rc 5
+    expect_empty_out
+    expect_argv "$dir" "$view"
+    expect_err "forge.sh: change $verb refused: the head of change 7 is an integration branch"
+    printf 'claude/sync-v5\n' > "$dir/head"
+    forge_head_run "$dir" "$repo" "$verb"
+    expect_rc 0
+    if [ "$verb" = merge ]; then
+      expect_argv "$dir" "$view"$'\n'"$merge_call"
+    else
+      expect_argv "$dir" "$view"$'\n'"$update_call"
+    fi
+    rm -f "$dir/head"
+    forge_head_run "$dir" "$repo" "$verb"
+    expect_rc 1
+    expect_empty_out
+    expect_argv "$dir" "$view"
+    expect_err "forge.sh: change $verb: could not read the head branch of change 7, so nothing was written"
+    : > "$dir/head"
+    forge_head_run "$dir" "$repo" "$verb"
+    expect_rc 1
+    expect_argv "$dir" "$view"
+  done
+  # Outside a repository nothing is asked.
+  printf 'integration/v5\n' > "$dir/head"
+  mkdir -p "$dir/plain"
+  forge_head_run "$dir" "$dir/plain" update-branch
+  expect_rc 0
+  expect_argv "$dir" "$update_call"
+  # A git whose ref list fails: the head is read although there is no integration ref.
+  forge_git "$dir" -C "$repo" update-ref -d refs/remotes/origin/integration/v5
+  real_git="$(command -v git)"
+  mkdir -p "$dir/badgit"
+  printf '#!%s\n[ "$1" != for-each-ref ] || exit 1\nexec %q "$@"\n' "$bash_bin" "$real_git" > "$dir/badgit/git"
+  chmod +x "$dir/badgit/git"
+  forge_path="$dir/badgit:$dir:$PATH"
+  forge_head_run "$dir" "$repo" update-branch
+  forge_path=""
+  expect_rc 5
+  expect_argv "$dir" "$view"
+}
+
 # forge-change-edit-argv (#694) — `change edit` is `pr edit`, the branch as the bare argument when
 # --branch names one, and no argument before --body-file when it does not.
 # mutant:694-gh-edit-branch-flag — the --branch flag itself is handed to the CLI.
@@ -17578,6 +18089,8 @@ case_forge_reject_part6_issue() {
 # mutant:694-forge-merge-pin-unchecked — any pin value is accepted.
 # mutant:694-forge-merge-pin-any-length — a pin of any length is accepted.
 # mutant:694-forge-commit-nonhex — a pin need not be lower-case hexadecimal.
+# mutant:761-forge-base-flag-unchecked — the pair after --head need not be --base.
+# mutant:761-forge-base-value-unchecked — the branch after --head's pair is not checked.
 case_forge_reject_part6_change() {
   local dir m p; dir="$(mk_fixture forge-reject-part6-change)"
   build_argv_gh "$dir"
@@ -17598,7 +18111,17 @@ case_forge_reject_part6_change() {
   forge_reject "$dir" change create --title '' --body-file body
   forge_reject "$dir" change create --title t --body body
   forge_reject "$dir" change create --title t --body-file nofile
-  forge_reject "$dir" change create --title t --body-file body --base main
+  forge_reject "$dir" change create --title t --body-file body --onto main
+  forge_reject "$dir" change create --title t --body-file body --base
+  forge_reject "$dir" change create --title t --body-file body --base -x
+  forge_reject "$dir" change create --title t --body-file body --base a..b
+  forge_reject "$dir" change create --title t --body-file body --base 'a b'
+  forge_reject "$dir" change create --title t --body-file body --base main --head b
+  forge_reject "$dir" change create --title t --body-file body --base main --base b
+  forge_reject "$dir" change create --title t --body-file body --head b --onto main
+  forge_reject "$dir" change create --title t --body-file body --head b --base -x
+  forge_reject "$dir" change create --title t --body-file body --head b --base a..b
+  forge_reject "$dir" change create --title t --body-file body --head b --base main extra
   forge_reject "$dir" change create --title t --body-file body --head
   forge_reject "$dir" change create --title t --body-file body --head -x
   forge_reject "$dir" change create --title t --body-file body --head a..b
@@ -26317,8 +26840,8 @@ gl_in_work() {
 
 # gl-change-create — the project read, then one POST of exactly {description, source_branch,
 # target_branch, title} and one line, the merge request's url. The source is --head or the current
-# branch, the target the project's default branch. A detached HEAD or no default branch writes
-# nothing. A lost or unreadable answer says the merge request may have been made; an answer without
+# branch, the target --base or else the project's default branch. A detached HEAD, or no default
+# branch and no --base, writes nothing. A lost or unreadable answer says the merge request may have been made; an answer without
 # the asked branches or description names it. The write is never repeated.
 # mutant:724-create-head — --head is not read.
 # mutant:724-create-target — the target is not the project's default branch.
@@ -26333,6 +26856,8 @@ gl_in_work() {
 # mutant:724-create-trim-answer — trailing whitespace is not dropped from the answer's text.
 # mutant:724-create-answer-host — the answer's web_url is not checked for its host.
 # mutant:724-create-answer-iid — the answer need not name a merge request number.
+# mutant:761-gl-create-base-ignored — --base is not read, so the target is the default branch.
+# mutant:761-gl-create-base-needs-default — --base still needs the project's default branch.
 case_gl_change_create() {
   local dir url='https://gitlab.com/o/r/-/merge_requests/1' answer row
   dir="$(mk_fixture gl-change-create)"
@@ -26374,6 +26899,23 @@ case_gl_change_create() {
     gl_no_writes "$dir" "default branch $row"
   done
   gl_set "$dir/project.json" '.default_branch = "main"'
+
+  # --base is the target, after --head or alone, and then no default branch is needed.
+  printf '[]\n' > "$dir/changes.json"
+  gl_reset "$dir"
+  gl "$dir" change create --title t --body-file "$dir/body" --head claude/12-thing --base integration/v5
+  gl_is "with --head and --base" 0 "$url"
+  gl_writes "$dir" 'POST projects/:id/merge_requests {"description":"The text\n\n","source_branch":"claude/12-thing","target_branch":"integration/v5","title":"t"}'
+  forge_git "$dir" -C "$dir/work" checkout -q claude/12-thing >/dev/null 2>&1
+  printf '[]\n' > "$dir/changes.json"
+  gl_reset "$dir"
+  gl_set "$dir/project.json" '.default_branch = null'
+  gl_in_work "$dir" change create --title t --body-file "$dir/body" --base integration/v5
+  gl_is "with --base alone" 0 "$url"
+  gl_writes "$dir" 'POST projects/:id/merge_requests {"description":"The text\n\n","source_branch":"claude/12-thing","target_branch":"integration/v5","title":"t"}'
+  forge_git "$dir" -C "$dir/work" checkout -q --detach >/dev/null 2>&1
+  gl_set "$dir/project.json" '.default_branch = "main"'
+  printf '[]\n' > "$dir/changes.json"
 
   # forge.sh refuses a missing file, so the backend is run itself: a file that goes after that check.
   gl_reset "$dir"
@@ -26934,6 +27476,33 @@ case_gl_contract_change_writes() {
     gl_contract_work "$dir" $row
     [ "$gl_side_rc" -eq 1 ] && [ "$planning_rc" -eq 1 ] || { __ok=0; __why="${__why}$row fails: rc $gl_side_rc, $planning_rc\n"; }
   done
+}
+
+# intverb-both-backends (#761) — on both backends `change create --base` is accepted, and, with an
+# origin/integration/* ref in the clone, `change update-branch` and `change merge` of a change whose
+# head is an integration branch exit 5 with nothing written.
+# mutant:761-forge-head-check-dropped-gitlab — neither verb checks the head.
+case_intverb_both_backends() {
+  local dir row; dir="$(mk_fixture intverb-both-backends)"
+  gl_ub "$dir"
+  rm -f "${dir:?}/git"
+  printf 'text\n' > "$dir/body"
+  build_contract_change_write_gh "$dir"
+  printf '[]\n' > "$dir/changes.json"
+  gl_contract_work "$dir" change create --title t --body-file "$dir/body" --head claude/12-thing --base integration/v5
+  [ "$gl_side_rc" -eq 0 ] && [ "$planning_rc" -eq 0 ] || { __ok=0; __why="${__why}create: rc $gl_side_rc, $planning_rc\n"; }
+  forge_git "$dir" -C "$dir/work" update-ref refs/remotes/origin/integration/v5 "$gl_tip12"
+  gl_one "$dir" "{\"source_branch\":\"integration/v5\",\"sha\":\"$gl_tip12\"}"
+  # The GitHub side answers the head read with the same branch, and takes no other call.
+  printf '#!%s\n[ "$1 $2" = "pr view" ] || exit 1\necho integration/v5\n' "$bash_bin" > "$dir/gh"
+  chmod +x "$dir/gh"
+  gl_reset "$dir"
+  for row in "change update-branch 5" "change merge 5 --squash --match-head-commit $gl_tip12"; do
+    # shellcheck disable=SC2086
+    gl_contract_work "$dir" $row
+    [ "$gl_side_rc" -eq 5 ] && [ "$planning_rc" -eq 5 ] || { __ok=0; __why="${__why}$row: rc $gl_side_rc, $planning_rc\n"; }
+  done
+  gl_no_writes "$dir" "an integration head"
 }
 
 # gl_merge DIR — `change merge 5 --squash` pinned to gl_head.
@@ -31746,6 +32315,16 @@ cases=(
   "floor-lessons-midfile-insert|case_floor_lessons_midfile_insert|#550: each end-of-file rule rejects its own diff: trailing or missing context, a removal, an HTML comment opener, count mismatches, a second hunk, modes, no hunk"
   "floor-lessons-diff-fails-closed|case_floor_lessons_diff_fails_closed|#550: a failing git diff holds — one call, not retried"
   "floor-base-mismatch|case_floor_base_mismatch|#550: a base branch that is not the default branch holds with fail=base"
+  "intmerge-pass|case_intmerge_pass|#761: --base passes a PR into that integration branch, compared with its tip"
+  "intmerge-pr-mismatch|case_intmerge_pr_mismatch|#761: a PR base that is not the run's --base holds"
+  "intmerge-not-run-base|case_intmerge_not_run_base|#761: an issue declared on another base than the run's holds, with and without --base"
+  "intmerge-unestablished|case_intmerge_unestablished|#761: a malformed or unreadable declaration holds"
+  "intmerge-refs|case_intmerge_refs|#761: a failed integration fetch, a missing base ref and an unresolved default tip each hold"
+  "intmerge-behind|case_intmerge_behind|#761: behind is judged against the run's base"
+  "intmerge-lessons|case_intmerge_lessons|#761: under --base the lessons diff is read against that integration branch's tip"
+  "intmerge-head|case_intmerge_head|#761: integration/, claude/sync- and claude/integration- heads hold on fail=branch"
+  "intmerge-foreign|case_intmerge_foreign|#761: commits of another integration branch that are not on the base hold, and every git error holds"
+  "intmerge-foreign-real|case_intmerge_foreign_real|#761: the foreign-commit check in a single-branch clone (real git), with no integration branch, after a sync and both ways"
   "floor-dependabot-mode|case_floor_dependabot_mode|#550: --dependabot skips the harness-only checks — no archive or discovery call — and passes a clean Dependabot PR"
   "floor-dependabot-claude-branch-refused|case_floor_dependabot_claude_branch_refused|#550: --dependabot on a claude/ head branch holds"
   "floor-dependabot-lessons-only-held|case_floor_dependabot_lessons_only_held|#550: a lessons-only Dependabot PR holds and the carve-out reads never run"
@@ -31933,6 +32512,8 @@ cases=(
   "forge-change-create-argv|case_forge_change_create_argv|#694: change create passes the title, body file and optional head through"
   "forge-change-edit-argv|case_forge_change_edit_argv|#694: change edit names the change by branch or not at all"
   "forge-change-update-branch-argv|case_forge_change_update_branch_argv|#694: change update-branch is pr update-branch"
+  "intverb-create-base|case_intverb_create_base|#761: change create passes --base as its last pair, with and without --head"
+  "intverb-head|case_intverb_head|#761: change merge and update-branch refuse an integration-branch head, asking only where an integration ref exists"
   "forge-change-merge-argv|case_forge_change_merge_argv|#694: change merge is pr merge with the method and head pin, status passed through"
   "forge-ci-runs-argv|case_forge_ci_runs_argv|#694: ci runs is run list with its flags in order, the workflow name one argument"
   "forge-ci-run-log-argv|case_forge_ci_run_log_argv|#694: ci run-log is run view --log-failed"
@@ -32237,6 +32818,7 @@ cases=(
   "gl-change-update-branch-refused|case_gl_change_update_branch_refused|#724: change update-branch pushes nothing on a refusal or a failed step"
   "gl-change-update-branch-wait|case_gl_change_update_branch_wait|#724: change update-branch waits for the pushed head, with a limit"
   "gl-contract-change-writes|case_gl_contract_change_writes|#724: change create, edit, update-branch and merge on both backends"
+  "intverb-both-backends|case_intverb_both_backends|#761: --base and the integration-head refusal on both backends"
   "gl-change-merge|case_gl_change_merge|#724: change merge sends one PUT for a mergeable head, after a limited wait"
   "gl-change-merge-failed|case_gl_change_merge_failed|#724: a failed or odd merge answer is judged by one more read"
   "gl-change-merge-method|case_gl_change_merge_method|#724: --merge and --rebase exit 6 with no call"

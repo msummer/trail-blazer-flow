@@ -5,7 +5,8 @@
 # keeps only what needs judgment: activation, the repo's own policy, the ledger cross-check, the
 # content reviews, and merge guards (b)-(e).
 #
-# USAGE: merge-floor.sh <pr> [--allow-no-ci] [--dependabot]   (flags in any order; -h/--help)
+# USAGE: merge-floor.sh <pr> [--allow-no-ci] [--dependabot] [--base integration/<name>]
+#        (flags in any order; -h/--help)
 #   <pr>           the pull request number, digits only.
 #   --allow-no-ci  a PR whose head commit has no checks at all passes the CI check. Passed only when
 #                  a declared "Merge autonomy policy" opts a no-CI repo in; this script never reads
@@ -13,6 +14,8 @@
 #   --dependabot   Dependabot mode: skips the harness-only checks (provenance, archive, binding,
 #                  post-approval, lessons carve-out), refuses a claude/ head branch, and requires
 #                  the PR's author to be Dependabot itself (the author check).
+#   --base         the run's base branch (#761): an integration branch, by bin/integration-base.sh's
+#                  grammar. Without it the run's base is the default branch. Not with --dependabot.
 #
 # EXIT CODES: 0 = floor=pass; 1 = floor=hold; 3 = floor=stop; 2 = usage/environment error (a bad
 # argument; jq, git or the chosen backend's command, gh or glab, missing; not inside a git
@@ -23,7 +26,8 @@
 #   floor=pass|hold|stop
 #   fail=<check> <reason>      one line per failed check, in check order; none on a pass
 #   evidence, in this fixed order, each line only when its value was obtained: pr=, mode=,
-#     head-branch=, pr-author=, issue=, default-branch=, base-ref=, base-tip=, head-oid=, merge-state=,
+#     head-branch=, pr-author=, issue=, default-branch=, run-base= (only with --base), base-ref=,
+#     base-tip= (the run's base's tip), head-oid=, merge-state=,
 #     ancestry-rc=, ci=, check| <name,state,bucket as a JSON array>, verifier-line=, archive-url=,
 #     approved-at=, approved-by=, the governance:/changed: lines governance-paths.sh printed,
 #     governance=<none|lessons-only|hold>, lessons-files=, added| <LESSONS.md added line>,
@@ -48,9 +52,11 @@
 #                  tool checks, to name the command they look for: gh or glab, or neither when no
 #                  backend is usable.)
 #   default branch forge.sh repo info --json defaultBranchRef (retried)            fail=read
-#   fetch          git fetch origin (retried; never fetches pull refs)             fail=fetch
-#   rail           git rev-parse refs/remotes/origin/<default>^{commit}
-#                  -> base-tip=                                                     fail=rail
+#   fetch          git fetch origin, then git fetch origin of
+#                  +refs/heads/integration/*:refs/remotes/origin/integration/* (one retried
+#                  attempt; never fetches pull refs)                                fail=fetch
+#   rail           git rev-parse refs/remotes/origin/<default>^{commit}, and with --base the same
+#                  for <base> -> base-tip= is the run's base's tip                  fail=rail
 #   PR read        one forge.sh change view (retried): head branch/OID, base, body, merge state, author
 #                                                                                   fail=read
 #   branch         the head branch is claude/<n>-<rest>, <rest> only [A-Za-z0-9._/-] with no "..",
@@ -81,7 +87,12 @@
 #   governance     governance-paths.sh <base-tip> <head-oid> (not retried)          fail=governance
 #   lessons-files  harness mode, governance=lessons-only: the PR file list is a LESSONS.md append
 #   lessons-eof    ... and its diff is an end-of-file append with no "<!--"  fail=lessons-files/-eof
-#   base           the PR's base branch is the default branch                       fail=base
+#   base           three things, each its own fail=base line: the PR's base branch is the run's
+#                  base; in harness mode integration-base.sh for-issues <n>, read at the default
+#                  branch's tip, gives "none" (with no --base) or the run's base for the issue, and
+#                  any other answer holds; and, for every origin/integration/* ref but the run's
+#                  base, each commit of git merge-base --all <head> <ref> is an ancestor of
+#                  base-tip (a git error holds)                                     fail=base
 # The skill still reviews what a script cannot decide: the changed: paths on governance=none, the
 # added| lines of a lessons carve-out, the ledger cross-check, and the repo's policy.
 #
@@ -89,7 +100,8 @@
 # attempt is the call PLUS its shape validation; a failed attempt's output is discarded, so every
 # value comes from one attempt. A determinate answer (CI pending, failing or no checks,
 # covers_plan false, no archive, an archive mismatch) is read once and never retried. Not retried:
-# harness-stop.sh, git rev-parse, git merge-base, governance-paths.sh, and the two lessons reads.
+# harness-stop.sh, git rev-parse, git for-each-ref, git merge-base, governance-paths.sh,
+# integration-base.sh (which retries its own issue read), and the two lessons reads.
 #
 # TRUST (v3.7.1): a verdict comment counts only when its author is the PR's own author and its
 # authorAssociation is OWNER, MEMBER or COLLABORATOR. The implementer opens the PR and archives the
@@ -98,17 +110,18 @@
 # releases nothing. The PR author is therefore a trusted account whenever archive passes.
 #
 # READ-ONLY: the only forge reads (through forge.sh) are change view, change checks, issue view and
-# repo info; the only git calls are rev-parse, fetch origin (the remote-tracking update the floor always made), merge-base
-# --is-ancestor and diff. It writes no file and never merges or edits a label or comment: the merge
-# stays the model-issued, head-pinned call in the skill's guard (b), gated by the human's deny.
+# repo info; the only git calls of its own are rev-parse, the two fetches above (remote-tracking
+# updates), for-each-ref, merge-base (--is-ancestor and --all) and diff. It writes no file and never
+# merges or edits a label or comment: the merge stays the model-issued, head-pinned call in the
+# skill's guard (b), gated by the human's deny.
 #
-# SIBLINGS (harness-stop.sh, find-implementation-work.sh, governance-paths.sh, forge.sh) are resolved
-# from this script's own directory only, never by PATH lookup, so a planted copy earlier on PATH cannot
-# forge a pass.
+# SIBLINGS (harness-stop.sh, find-implementation-work.sh, governance-paths.sh, integration-base.sh,
+# forge.sh) are resolved from this script's own directory only, never by PATH lookup, so a planted
+# copy earlier on PATH cannot forge a pass.
 #
-# WALL CLOCK: worst case is about seven 30-second backoffs (default branch, fetch, PR read, archive,
-# discovery, checks, plus harness-stop.sh's own), longer than a default Bash timeout. A killed run is
-# a hold in the skill, so this fails closed.
+# WALL CLOCK: worst case is about eight 30-second backoffs (default branch, fetch, PR read, archive,
+# discovery, checks, integration-base.sh's issue read, plus harness-stop.sh's own), longer than a
+# default Bash timeout. A killed run is a hold in the skill, so this fails closed.
 #
 # HONEST LIMITS:
 #   - No-checks is the contract value `none` that forge.sh change checks prints; the GitHub backend
@@ -117,7 +130,9 @@
 #   - The end-of-file check leaves GIT_DIFF_OPTS alone. A width-0 value renders no leading context
 #     line, so even a genuine append holds.
 #   - A fork PR reusing a harness branch name is held only because git fetch origin does not fetch
-#     fork commits, so the ancestry check errors. Keep the fetch plain.
+#     fork commits, so the ancestry check errors. Neither fetch above may take pull refs.
+#   - The foreign-commit check sees the integration branches origin has, plus any remote-tracking ref
+#     left for a deleted one (nothing is pruned), so it can hold on a stale ref: fail closed.
 #   - A PR opened by one account and verified (verdict archived) by another holds on archive, by
 #     design: re-run the verifier from the PR author's account, or merge by hand.
 #   - Dependabot is recognised by the login gh prints for it (app/dependabot, or the REST spelling
@@ -144,7 +159,12 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 # FORGE — every read from the code forge goes through bin/forge.sh (ADR 0003), resolved from THIS
 # script's own directory only, never from PATH.
 FORGE="$script_dir/forge.sh"
-usage_line="usage: merge-floor.sh <pr> [--allow-no-ci] [--dependabot]"
+usage_line="usage: merge-floor.sh <pr> [--allow-no-ci] [--dependabot] [--base integration/<name>]"
+# The integration branches' remote-tracking refs, fetched beside the plain fetch so a single-branch
+# clone has them too. A wildcard that matches no branch on origin fetches nothing and succeeds.
+INTEGRATION_REFSPEC='+refs/heads/integration/*:refs/remotes/origin/integration/*'
+# bin/integration-base.sh's branch grammar.
+INTEGRATION_RE='^integration/[A-Za-z0-9][A-Za-z0-9._-]*$'
 
 die_usage() {
   echo "merge-floor.sh: $1" >&2
@@ -152,9 +172,20 @@ die_usage() {
   exit 2
 }
 
+valid_integration_branch() {
+  [ "${#1}" -le 100 ] || return 1
+  [[ "$1" =~ $INTEGRATION_RE ]] || return 1
+  case "$1" in
+    *..*|*.|*.lock) return 1 ;;
+  esac
+  return 0
+}
+
 pr=""
 allow_no_ci=false
 dependabot=false
+base_arg=""
+have_base=false
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -h|--help)
@@ -165,6 +196,14 @@ while [ "$#" -gt 0 ]; do
       ;;
     --allow-no-ci) allow_no_ci=true ;;
     --dependabot) dependabot=true ;;
+    --base)
+      [ "$#" -ge 2 ] || die_usage "--base needs a branch name"
+      $have_base && die_usage "--base given more than once"
+      valid_integration_branch "$2" || die_usage "--base must be integration/<name>"
+      base_arg="$2"
+      have_base=true
+      shift
+      ;;
     -*) die_usage "unknown option: $1" ;;
     *)
       [ -z "$pr" ] || die_usage "more than one pull request number"
@@ -177,6 +216,7 @@ case "$pr" in
   '') die_usage "missing pull request number" ;;
   *[!0-9]*) die_usage "pull request number must be digits only, got '$pr'" ;;
 esac
+if $have_base && $dependabot; then die_usage "--base cannot be combined with --dependabot"; fi
 
 # The command the chosen backend needs, as forge.sh backend names it. With no usable backend none
 # is asked for: the check after the stop block ends the run.
@@ -259,6 +299,8 @@ attempt_default() {
 
 attempt_fetch() {
   git fetch origin >/dev/null 2>&1 || { ATTEMPT_ERR="git fetch origin failed"; return 1; }
+  git fetch origin "$INTEGRATION_REFSPEC" >/dev/null 2>&1 \
+    || { ATTEMPT_ERR="git fetch of the integration branches failed"; return 1; }
   return 0
 }
 
@@ -405,6 +447,67 @@ lessons_eof() {
     }'
 }
 
+# declared_base_check — harness mode: the base branch bin/integration-base.sh gives the issue must
+# be the run's. It reads the section at the default branch's tip, by sha, with no fetch of its own.
+# Returns 1 with a fail=base line added.
+declared_base_check() {
+  local out rc verdict reason mapped
+  out="$("$script_dir/integration-base.sh" for-issues "$issue_n" --at "$default_branch" "$default_tip")"; rc=$?
+  verdict="$(printf '%s\n' "$out" | sed -n '1p')"
+  case "$rc $verdict" in
+    "0 integration=none"|"0 integration=declared") ;;
+    *)
+      reason="$(printf '%s\n' "$out" | sed -n 's/^reason=//p' | sed -n '1p')"
+      add_fail base "the base declared for issue $issue_n could not be established: integration-base.sh answered $(c "${verdict:-nothing}")${reason:+ reason=$(c "$reason")} (exit $rc)"
+      return 1
+      ;;
+  esac
+  # With no section every issue is on the default branch.
+  if [ "$verdict" = "integration=none" ] && ! $have_base; then return 0; fi
+  mapped="$(printf '%s\n' "$out" | sed -n "s/^issue: $issue_n //p" | sed -n '1p')"
+  [ "$mapped" != "$run_base" ] || return 0
+  add_fail base "issue $issue_n is on base branch $(c "${mapped:-unknown}"), not the run's base branch $(c "$run_base")"
+  return 1
+}
+
+# foreign_commit_check — the head carries no commit of another origin/integration/* branch that the
+# run's base does not already hold, so unfinished work cannot reach another base through a changed
+# milestone or a removed declaration. It goes by the branch prefix and needs no declaration. A branch
+# with no commit in common with the head (merge-base exit 1) carries nothing into it. Returns 1 with
+# a fail=base line added; any git error holds.
+foreign_commit_check() {
+  local refs ref name shared m rc held=0
+  if ! refs="$(git for-each-ref --format='%(refname)' refs/remotes/origin/integration/)"; then
+    add_fail base "could not list the origin/integration/* branches"
+    return 1
+  fi
+  while IFS= read -r ref; do
+    [ -n "$ref" ] || continue
+    [ "$ref" != "refs/remotes/origin/$run_base" ] || continue
+    name="${ref#refs/remotes/}"
+    shared="$(git merge-base --all "$head_oid" "$ref" 2>/dev/null)"; rc=$?
+    if [ "$rc" -eq 1 ] && [ -z "$shared" ]; then continue; fi
+    if [ "$rc" -ne 0 ]; then
+      add_fail base "could not compare the head with $(c "$name") (git merge-base exit $rc)"
+      held=1
+      continue
+    fi
+    while IFS= read -r m; do
+      [ -n "$m" ] || continue
+      git merge-base --is-ancestor "$m" "$base_tip" >/dev/null 2>&1; rc=$?
+      [ "$rc" -ne 0 ] || continue
+      if [ "$rc" -eq 1 ]; then
+        add_fail base "the head carries commits of $(c "$name") that are not on $(c "$run_base")"
+      else
+        add_fail base "could not compare the head with $(c "$name") (git merge-base exit $rc)"
+      fi
+      held=1
+      break
+    done <<<"$shared"
+  done <<<"$refs"
+  return "$held"
+}
+
 # ---- 1. stop -------------------------------------------------------------------------------------
 
 stop_check=""
@@ -437,26 +540,37 @@ else
   add_fail read "default-branch: could not read the default branch after one retry ($ATTEMPT_ERR)"
 fi
 
+run_base="${base_arg:-$default_branch}"
+
 fetch_ok=false
 if retry_read attempt_fetch; then
   fetch_ok=true
   add_pass fetch
 else
-  add_fail fetch "could not fetch origin — not comparing against a stale ${default_branch:-default branch} tip"
+  add_fail fetch "could not fetch origin — not comparing against a stale ${run_base:-default branch} tip"
 fi
 
+# default_tip is where the integration section is read; base_tip is the run's base's, the same
+# commit without --base.
+default_tip=""
 base_tip=""
 rail_ok=false
 if $default_ok && $fetch_ok; then
   # The full ref name: given the short origin/<default>, git takes a tag or a local branch of that
   # name before the remote-tracking branch.
-  base_tip="$(git rev-parse --verify --quiet "refs/remotes/origin/$default_branch^{commit}" 2>/dev/null)" || base_tip=""
+  default_tip="$(git rev-parse --verify --quiet "refs/remotes/origin/$default_branch^{commit}" 2>/dev/null)" || default_tip=""
+  is_hex "$default_tip" || default_tip=""
+  if $have_base; then
+    base_tip="$(git rev-parse --verify --quiet "refs/remotes/origin/$base_arg^{commit}" 2>/dev/null)" || base_tip=""
+  else
+    base_tip="$default_tip"
+  fi
   if is_hex "$base_tip"; then
     rail_ok=true
     add_pass rail
   else
     base_tip=""
-    add_fail rail "could not resolve origin/$(c "$default_branch")"
+    add_fail rail "could not resolve origin/$(c "$run_base")"
   fi
 fi
 
@@ -626,7 +740,7 @@ if $rail_ok && $pr_ok; then
   if [ "$ancestry_rc" -eq 0 ]; then
     add_pass ancestry
   else
-    msg="PR is behind $(c "$default_branch") at $(printf '%s' "$base_tip" | cut -c1-12) — update the branch and let CI re-run"
+    msg="PR is behind $(c "$run_base") at $(printf '%s' "$base_tip" | cut -c1-12) — update the branch and let CI re-run"
     if [ "$ancestry_rc" -ne 1 ]; then
       msg="$msg; git: $(c "$(printf '%s\n' "$anc_err" | sed -n '1p')")"
     fi
@@ -711,11 +825,31 @@ fi
 
 # ---- 16. base ------------------------------------------------------------------------------------
 
+# Three bases agree: the run's, the PR's and the one declared for the issue. With an unresolved tip
+# the rail has failed already, so the two checks that need one are skipped.
 if $default_ok && $fetch_ok && $pr_ok; then
-  if [ "$base_ref" = "$default_branch" ]; then
+  base_held=false
+  if [ "$base_ref" != "$run_base" ]; then
+    base_held=true
+    if $have_base; then
+      add_fail base "base branch $(c "$base_ref") is not the run's base branch $(c "$run_base")"
+    else
+      add_fail base "base branch $(c "$base_ref") is not the default branch $(c "$default_branch")"
+    fi
+  fi
+  if $harness_ok; then
+    if [ -n "$default_tip" ]; then
+      declared_base_check || base_held=true
+    elif $have_base; then
+      base_held=true
+      add_fail base "could not resolve origin/$(c "$default_branch"), where the integration branches are declared"
+    fi
+  fi
+  if $rail_ok; then
+    foreign_commit_check || base_held=true
+  fi
+  if ! $base_held; then
     add_pass base
-  else
-    add_fail base "base branch $(c "$base_ref") is not the default branch $(c "$default_branch")"
   fi
 fi
 
@@ -743,6 +877,7 @@ ev head-branch "$(c "$head_branch")"
 ev pr-author "$(c "$pr_author")"
 ev issue "$issue_n"
 ev default-branch "$(c "$default_branch")"
+ev run-base "$base_arg"
 ev base-ref "$(c "$base_ref")"
 ev base-tip "$base_tip"
 ev head-oid "$head_oid"

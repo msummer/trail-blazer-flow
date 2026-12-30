@@ -86,7 +86,7 @@
 #   change checks N --text       gh pr checks N, handled exactly as the --json form
 #   change checks --branch B --watch
 #                                gh pr checks B --watch, exec'd: output and status untouched
-#   change create --title T --body-file P [--head B]
+#   change create --title T --body-file P [--head B] [--base C]
 #                                gh pr create with those arguments
 #   change edit [--branch B] --body-file P
 #                                gh pr edit [B] --body-file P

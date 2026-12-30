@@ -21,6 +21,10 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #761: a run invoked with `integration:<milestone title>` builds that milestone's issues from the
+  declared branch and opens and merges their pull requests against it; the merge floor holds a pull
+  request whose base disagrees with the issue's, and `forge.sh` refuses to update or merge one whose
+  head is an integration branch. No new consumer step.
 - #761: an optional `Integration branches` section in `CLAUDE.md` (ADR 0005), with its reader,
   push protection and doctor report; no run builds on such a branch yet. Consumer step: add the
   `Bash(integration-base.sh:*)` grant; on Codex re-run `codex-setup.sh`.

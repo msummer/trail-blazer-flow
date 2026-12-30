@@ -751,13 +751,13 @@ gov_commit() {
   (cd "$dir" && git rev-parse HEAD)
 }
 
-# write_baseline DIR SHA_TEXT — writes DIR/.claude/BASELINE.md in harness-setup's documented
+# write_baseline DIR SHA_TEXT [BRANCH_LINE] — writes DIR/.claude/BASELINE.md in harness-setup's documented
 # shape (skills/harness-setup/SKILL.md), with the '- commit:' line carrying trailing prose after
 # the SHA text (the real-world #141 report showed exactly this shape, and the doctor's `sed`
 # extraction is tolerant of it), and appends .claude/BASELINE.md to DIR/.gitignore so the
 # fixture also takes the gitignored-PASS branch instead of the unrelated "not gitignored" WARN.
 write_baseline() {
-  local dir="$1" sha_text="$2"
+  local dir="$1" sha_text="$2" branch_line="${3-- branch: main}"
   cat > "$dir/.claude/BASELINE.md" <<EOF
 # Verification baseline (harness-maintained)
 
@@ -767,7 +767,7 @@ issue-implementer / issue-cycle pre-flight whenever the default branch moves pas
 recorded commit. Machine-local — keep it gitignored. Do not edit by hand.
 
 - commit: $sha_text (fixture stub)
-- branch: main
+$branch_line
 - date: 2026-01-01
 - results:
   - \`true\`: pass
@@ -2295,6 +2295,49 @@ case_baseline_too_short() {
   expect "BASELINE.md's '- commit:' value"
   expect_absent "verification baseline is behind"
   expect_absent "verification baseline recorded (BASELINE.md at"
+}
+
+# baseline-integration-branch (#761) — a baseline recorded on an integration branch is compared with
+# that branch's tip on origin, not the default branch's: current while the two tips differ, behind
+# once the branch moves on. A local branch named origin/integration/v5 supplies nothing.
+# mutant:761-doctor-baseline-branch — the recorded branch is not read.
+# mutant:761-doctor-baseline-short-ref — the tip is resolved by the short origin/<branch>.
+case_baseline_integration_branch() {
+  local dir; dir="$(mk_repo baseline-integration-branch base verbatim)"
+  local c1 c2
+  c1="$(seed_commit "$dir")"
+  c2="$(seed_commit "$dir")"
+  point_origin_ref "$dir" "$c1"
+  (cd "$dir" && git update-ref refs/remotes/origin/integration/v5 "$c2" && git branch origin/integration/v5 "$c1")
+  write_baseline "$dir" "$c2" "- branch: integration/v5"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "verification baseline recorded (BASELINE.md at"
+  expect_absent "verification baseline is behind"
+  write_baseline "$dir" "$c1" "- branch: integration/v5"
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "verification baseline is behind origin/integration/v5"
+  expect_absent "verification baseline recorded (BASELINE.md at"
+}
+
+# baseline-no-branch-line (#761) — with no '- branch:' line the default branch's tip is the one
+# compared, current and behind.
+# mutant:761-doctor-baseline-no-fallback — a missing line leaves nothing to compare with.
+case_baseline_no_branch_line() {
+  local dir; dir="$(mk_repo baseline-no-branch-line base verbatim)"
+  local c1 c2
+  c1="$(seed_commit "$dir")"
+  c2="$(seed_commit "$dir")"
+  point_origin_ref "$dir" "$c2"
+  write_baseline "$dir" "$c2" ""
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "verification baseline recorded (BASELINE.md at"
+  write_baseline "$dir" "$c1" ""
+  run_doctor "$dir" "$stub_gh_dir:$PATH"
+  expect_rc 0
+  expect "verification baseline is behind origin/main"
 }
 
 # version-report / version-unresolvable (#233) — bin/check-harness.sh's "harness version" section
@@ -11675,6 +11718,8 @@ cases=(
   "baseline-short-sha|case_baseline_short_sha|verification baseline: 7-hex-char recorded value that prefixes the remote tip -> recorded, not behind"
   "baseline-behind|case_baseline_behind|verification baseline: 7-hex-char recorded value that does NOT prefix the remote tip -> still behind"
   "baseline-too-short|case_baseline_too_short|verification baseline: recorded value under 7 hex characters -> malformed WARN, not recorded, not behind"
+  "baseline-integration-branch|case_baseline_integration_branch|#761: a baseline on an integration branch is compared with that branch's tip on origin, current and behind"
+  "baseline-no-branch-line|case_baseline_no_branch_line|#761: with no - branch: line the baseline is compared with the default branch's tip"
   "hooks-disabled|case_hooks_disabled|disableAllHooks: true in settings.local.json -> WARN naming the file, the guard-hook consequence, and the agent-boundary hook's silent-absence consequence"
   "scratch-roots-none|case_scratch_roots_none|#742: no recorded scratch root -> PASS"
   "scratch-roots-within|case_scratch_roots_within|#742: a total of exactly 10 GB -> PASS with the count and size"

@@ -71,7 +71,7 @@ Anything specific to your project lives in your repo:
 | `CLAUDE.md` | Your conventions, your verification commands (tests, lint, build), and any autonomy policies you opt into. The agents read it at the start of every task |
 | `.claude/settings.json` | Permission grants the subagents need, checked in. Start from [`templates/repo-settings.json`](templates/repo-settings.json) |
 | `.claude/LESSONS.md` | Gotchas the harness has learned about your project, one short entry each. Created for you |
-| `.claude/BASELINE.md` | The last known-green run of your tests on the default branch. Machine-local and gitignored; the harness maintains it |
+| `.claude/BASELINE.md` | The last known-green run of your tests on the branch a run builds on (the default branch, unless the run names an integration branch). Machine-local and gitignored; the harness maintains it |
 
 ---
 
@@ -380,7 +380,7 @@ edit that only a human can make.
   below). Dependabot and other non-harness PRs are never included.
 - **The cycle becomes a serial merge train.** Each issue goes all the way through
   implement → verify → PR → CI → merge before the next branch is cut. Each issue then starts from
-  a default branch that already contains the previous merge, so PRs don't pile up and conflict. If
+  a base branch (normally the default branch) that already contains the previous merge, so PRs don't pile up and conflict. If
   a PR is only held because it's behind, the train updates the branch once, waits for CI, and
   re-checks the whole floor. If your PR checks don't run every suite, add a `Post-merge CI` section (item 13): each merge then waits for its push CI, and anything but green stops the run with a report.
 - **The retry budget is configurable.** `kickback-budget:` (0–3, default 2) sets how many times a
@@ -398,7 +398,8 @@ its own in-scope plans, and for a declared changelog.)
   from an issue opened by someone who isn't a maintainer, or carries `no-auto-approve` or
   `test-ratchet`.
 - **It never merges a PR** unless the verifier passed it (checked against three separate records),
-  CI is green on the head commit, the branch contains the latest default branch, the approval still
+  CI is green on the head commit, the branch contains the latest default branch (or the integration
+  branch, on a run that names one), the approval still
   covers the exact plan that was built, and no maintainer comment arrived after approval.
   **"No checks configured" doesn't count as green**, so a repo without CI doesn't auto-merge.
   Autonomous mode never changes that; only a written "Merge autonomy policy" can explicitly opt a
@@ -564,7 +565,7 @@ item, including every hard floor, are in
 | 13 | `Post-merge CI` | Optional | The workflows the serial merge train (Autonomous mode or full auto) waits for after each merge, and how long, so a red that only post-merge CI shows stops the run (full auto fixes it forward once). Needs the `Bash(forge.sh ci runs:*)` grant ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
 | 14 | `Forge` | Optional | `host: github` (or `gitlab`), for a repo whose `origin` host is not github.com or gitlab.com (GitHub Enterprise, a self-managed GitLab, an SSH host alias), read by `bin/forge.sh`. GitLab support is experimental; see [Running on GitLab](#running-on-gitlab) |
 | 15 | `Full auto orders` | Optional | The GitHub App bot logins (`issuer: <slug>[bot]`) whose order issue can start a headless full-auto run for one scope, and how old an order may be (`max-age-hours:`), read by `bin/full-auto-order.sh` ([claude-md-contract.md](docs/reference/claude-md-contract.md)). Needs the `Bash(full-auto-order.sh consume:*)` grant |
-| 16 | `Integration branches` | Optional | Maps a milestone title to a long-lived `integration/<name>` branch. Today only the push guard and the doctor act on it: no run builds on the branch yet ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
+| 16 | `Integration branches` | Optional | Maps a milestone title to a long-lived `integration/<name>` branch. A run invoked with `integration:<milestone title>` builds and merges that milestone's issues on the branch, a run that names none leaves them out, and no run merges that branch into the default branch ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
 
 Example policy sections:
 
@@ -945,9 +946,9 @@ entirely, see [docs/reference/codex.md](docs/reference/codex.md#removing-the-cod
 | A headless run exited early, leaving the lock held or an issue labelled `building` | The CLI stopped background work after its wait ceiling and exited. Set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` (see step 5 of "Turn it on, step by step"). The next run reclaims a dead holder's lock and resumes the branch; if your scheduler refuses a held lock, confirm the holder is dead with `harness-lock.sh status`, then run `harness-lock.sh release --force` |
 | You need to know what a past or unattended run did | Each run appends JSONL records of identifiers (a full-auto wave record also holds repository file paths) under `.git/trail-blazer/journal/`. See the "Run journal" paragraph in `docs/reference/safety-model.md` for the format and a `jq` one-liner |
 | The system temp folder keeps filling up | A clean run removes its own scratch root; a stopped or failed run's root (`tbf-scratch-run-…`) is kept, and a later run in the same checkout removes it once it is more than 3 days old. `harness-scratch.sh status` lists this checkout's roots and their sizes. Folders left by earlier versions have no marker and are yours to delete |
-| A run stops with a red baseline | Your default branch is failing its own verification commands. Fix `main` first, because the harness won't build on a broken base |
+| A run stops with a red baseline | The branch the run builds on (your default branch, unless the run names an integration branch) is failing its own verification commands. Fix that branch first, because the harness won't build on a broken base |
 | The cycle never merges anything | Run `check-harness.sh`. The usual causes are `merge autonomy: half-activated` (a merge deny is still in place), no CI on the repo, or a PR that touches governance files |
-| A run stops on post-merge CI | A declared workflow's push run on the default branch is red, still running or unreadable. Fix or revert on the default branch; the next run checks the tip again before it merges anything |
+| A run stops on post-merge CI | A declared workflow's push run on the branch the run builds on is red, still running or unreadable (a workflow that doesn't run on pushes to an integration branch stays pending). Fix or revert on that branch; the next run on it checks the tip again before it merges anything |
 | A plan you commented on wasn't revised | Only owner, member, and collaborator comments count as feedback, and only issues still labelled `plan-proposed` get revised |
 | `check-harness.sh: command not found` | The plugin isn't enabled in this session, or (on Windows) its `bin/` isn't on the Bash PATH. See below |
 

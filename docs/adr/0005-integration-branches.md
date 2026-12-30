@@ -90,7 +90,7 @@ all tied to the default branch today.
 Three pull requests; a repository without the section keeps today's behaviour after each.
 
 1. The declaration, its reader, the push guard's destination class, the doctor's report and this
-   ADR. Runs do not use the section yet.
+   ADR.
 2. Building and merging on the branch: the forge verbs' base, the merge floor, cleanup and the
    skills.
 3. The setup command, full auto and waves, the sync and final pull requests and the user guide.

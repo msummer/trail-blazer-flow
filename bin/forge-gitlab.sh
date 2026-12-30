@@ -104,11 +104,12 @@
 #                                projects/:id/milestones?state=active&per_page=100, paged, for the id
 #                                of the one titled M; then POST projects/:id/issues. Prints
 #                                <project web_url>/-/issues/<iid>
-#   change create --title T --body-file P [--head B]
-#                                GET projects/:id, for the default branch; then POST
+#   change create --title T --body-file P [--head B] [--base C]
+#                                GET projects/:id, for its host and the default branch; then POST
 #                                projects/:id/merge_requests {title, description, source_branch,
 #                                target_branch}, the source being B or else the current branch and
-#                                the target the default branch. Prints the answer's web_url.
+#                                the target C or else the default branch. Prints the answer's
+#                                web_url.
 #   change edit [--branch B] --body-file P
 #                                the merge request of branch B, or of the current branch, found as by
 #                                `change view --branch`; then PUT it {description}
@@ -331,7 +332,7 @@
 # Exit codes: 0 the answer is on stdout, or the write was made or was not needed; 1 a call or a git
 # command failed or returned something unreadable, a label or milestone to be set does not exist, an
 # answer does not show the change, there is no merge request for a branch, HEAD is detached where a
-# branch is needed, the project has no default branch, `change update-branch` found the merge request
+# branch is needed, a needed default branch is missing, `change update-branch` found the merge request
 # not open, from another project, from the default branch or moved, found a conflict, or did not see
 # its push shown, `change merge` did not merge (not open, moved, not mergeable, or a PUT that left it
 # unmerged or unreadable), `repo create` found no git repository or an `origin` already, got another
@@ -1849,11 +1850,21 @@ $2" >/dev/null 2>&1
 
 change_create() {
   # forge.sh has checked the arguments and their order.
-  local title="$2" file="$4" head="" repo target text payload answer made unsure
-  [ "$#" -le 4 ] || head="$6"
+  local title="$2" file="$4" head="" base="" repo target text payload answer made unsure
+  shift 4
+  while [ "$#" -gt 1 ]; do
+    case "$1" in
+      --head) head="$2" ;;
+      --base) base="$2" ;;
+    esac
+    shift 2
+  done
   need_host
   repo="$(read_project)" || exit 1
-  target="$(jq -r '.default_branch // ""' <<<"$repo" | tr -d '\r')" || fail "could not read the default branch"
+  target="$base"
+  if [ -z "$target" ]; then
+    target="$(jq -r '.default_branch // ""' <<<"$repo" | tr -d '\r')" || fail "could not read the default branch"
+  fi
   [ -n "$target" ] || fail "the project has no default branch to merge into, so nothing was written"
   if [ -z "$head" ]; then head="$(current_branch)" || exit 1; fi
   text="$(body_text --body-file "$file")" || fail "could not read the merge request body"

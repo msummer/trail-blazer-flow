@@ -204,6 +204,85 @@
       "expect_fail": [
         "change-ref-fallback"
       ]
+    },
+    {
+      "name": "761-cleanup-base-ignored",
+      "target": "bin/cleanup-after-merge.sh",
+      "suite": "dev/cleanup-tests.sh",
+      "filter": "base-",
+      "edits": [
+        {
+          "from": "base_branch=\"$BASE\"\n",
+          "to": "base_branch=\"\"\n"
+        }
+      ],
+      "expect_fail": [
+        "base-sync",
+        "base-other-branch",
+        "base-pull-failure"
+      ]
+    },
+    {
+      "name": "761-cleanup-base-looks-up-default",
+      "target": "bin/cleanup-after-merge.sh",
+      "suite": "dev/cleanup-tests.sh",
+      "filter": "base-",
+      "edits": [
+        {
+          "from": "if [[ -z \"$base_branch\" ]]; then\n  base_branch=\"$(\"$FORGE\"",
+          "to": "if true; then\n  base_branch=\"$(\"$FORGE\""
+        }
+      ],
+      "expect_fail": [
+        "base-sync",
+        "base-other-branch",
+        "base-pull-failure"
+      ]
+    },
+    {
+      "name": "761-cleanup-fix-before-base-only",
+      "target": "bin/cleanup-after-merge.sh",
+      "suite": "dev/cleanup-tests.sh",
+      "filter": "base-closes-issue",
+      "edits": [
+        {
+          "from": "--fix) FIX=true ;;",
+          "to": "--fix) [ -n \"$BASE\" ] || FIX=true ;;"
+        }
+      ],
+      "expect_fail": [
+        "base-closes-issue"
+      ]
+    },
+    {
+      "name": "761-cleanup-base-skip-text",
+      "target": "bin/cleanup-after-merge.sh",
+      "suite": "dev/cleanup-tests.sh",
+      "filter": "base-other-branch",
+      "edits": [
+        {
+          "from": "switch to ${base_branch} and re-run",
+          "to": "switch to main and re-run"
+        }
+      ],
+      "expect_fail": [
+        "base-other-branch"
+      ]
+    },
+    {
+      "name": "761-cleanup-base-unchecked",
+      "target": "bin/cleanup-after-merge.sh",
+      "suite": "dev/cleanup-tests.sh",
+      "filter": "base-bad-value",
+      "edits": [
+        {
+          "from": "if [ \"$#\" -lt 2 ] || ! valid_integration_branch \"$2\"; then",
+          "to": "if [ \"$#\" -lt 2 ]; then"
+        }
+      ],
+      "expect_fail": [
+        "base-bad-value"
+      ]
     }
   ]
 }

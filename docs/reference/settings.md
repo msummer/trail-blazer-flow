@@ -31,8 +31,9 @@ also where the merge floor reads it back with one issue read.
 Autonomy-mode train or a full-auto run); it is read-only, and without it the watch stops the run
 naming the grant.
 `Bash(forge.sh change update-branch:*)` is used only by the serial merge train's update-branch fallback
-(item 9; a full-auto run reuses it) — it merges the default branch into a held PR's own branch (the verb takes no `--rebase`), and never
-touches the default branch itself. `Bash(changelog-merge.sh:*)` is used by a full-auto run's approval overlap check
+(item 9; a full-auto run reuses it) — it merges the change's base branch (the default branch, or the
+integration branch of a run that names one) into a held PR's own branch (the verb takes no `--rebase`),
+never touches the base branch itself, and is refused for a change whose head is an integration branch. `Bash(changelog-merge.sh:*)` is used by a full-auto run's approval overlap check
 (`changelog-merge.sh --declared`, read-only) and by that fallback's changelog route (item 12): the
 script builds the merge-from-base commit, and the orchestrator pushes it with the existing
 `Bash(git push:*)` grant, never forced. `Bash(plan-overlap.sh:*)` is used by the implementer's
@@ -41,8 +42,9 @@ worktree-parallel eligibility check and by a full-auto run's waves (#756; see
 running `changelog-merge.sh` itself; without the grant the run builds sequentially.
 `Bash(integration-base.sh:*)` (#761) covers the reader of the "Integration branches" section
 (item 16). It writes nothing in the working tree or on the forge; the one change it makes is the
-remote-tracking update of the ref it fetches. No run calls it yet, so today it covers a person or a
-session that asks what the section declares. The same
+remote-tracking update of the ref it fetches. In a repository with the section, a run calls it to
+choose its base and to leave out the issues of other bases; the merge floor runs it from its own
+directory. The same
 file also carries the non-permission keys a clone needs to bootstrap
 the plugin — `extraKnownMarketplaces` (auto-registering + auto-updating the marketplace) and
 `enabledPlugins` — covered in the README's [Getting started](../../README.md#getting-started). Four grants exist solely for the
