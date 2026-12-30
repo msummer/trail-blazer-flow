@@ -1377,6 +1377,7 @@ default_mode_report="${default_mode_report%, }"
 # the "settings-file candidates" block.
 allow_raw=""
 deny_raw=""
+ask_raw=""
 allow_list_read=false
 if [ ! -f "$settings" ]; then
   bad "no .claude/settings.json — create one from the plugin's templates/repo-settings.json (permissions + enabledPlugins); plugins cannot ship permission grants"
@@ -1387,6 +1388,7 @@ elif ! jq -e . "$settings" >/dev/null 2>&1; then
 else
   allow_raw="$(jq_lf -r '.permissions.allow[]? // empty' "$settings" 2>/dev/null)"
   deny_raw="$(jq_lf -r '.permissions.deny[]? // empty' "$settings" 2>/dev/null)"
+  ask_raw="$(jq_lf -r '.permissions.ask[]? // empty' "$settings" 2>/dev/null)"
   allow_list_read=true
 
   # Capture-then-test (#255), not a `find` writer piped into `grep`'s quiet mode: that early-exit
@@ -1527,7 +1529,10 @@ EOF
     }
     diff_side "$tmpl_allow" "$allow_raw"; n_allow=$n_missing; hid_allow=$n_hidden; miss_allow="${out_missing%, }"
     diff_side "$tmpl_deny" "$deny_raw";   n_deny=$n_missing;  hid_deny=$n_hidden;  miss_deny="${out_missing%, }"
-    if [ "$n_allow" -eq 0 ] && [ "$n_deny" -eq 0 ]; then
+    # The ask list (#761): a missing entry leaves a command that pushes without its confirmation.
+    tmpl_ask="$(jq_lf -r '.permissions.ask[]? // empty' "$tmpl")"
+    diff_side "$tmpl_ask" "$ask_raw";     n_ask=$n_missing;   hid_ask=$n_hidden;   miss_ask="${out_missing%, }"
+    if [ "$n_allow" -eq 0 ] && [ "$n_deny" -eq 0 ] && [ "$n_ask" -eq 0 ]; then
       ok "settings.json permissions match the plugin's template ($(printf '%s\n' "$tmpl_allow" | grep -c .) allow / $(printf '%s\n' "$tmpl_deny" | grep -c .) deny entries checked)"
     fi
     if [ "$n_allow" -gt 0 ]; then
@@ -1537,6 +1542,10 @@ EOF
     if [ "$n_deny" -gt 0 ]; then
       more=""; [ "$hid_deny" -gt 0 ] && more=" (+$hid_deny more)"
       wrn "settings.json deny-list missing $n_deny template entries: $miss_deny$more — a missing -C mirror makes the bare-form guard bypassable; re-copy the permissions block from the plugin's templates/repo-settings.json"
+    fi
+    if [ "$n_ask" -gt 0 ]; then
+      more=""; [ "$hid_ask" -gt 0 ] && more=" (+$hid_ask more)"
+      wrn "settings.json ask-list missing $n_ask template entries: $miss_ask$more — without it the command runs with no confirmation; re-copy the permissions block from the plugin's templates/repo-settings.json"
     fi
 
     # --- stale -C allow entries (#150) -------------------------------------------

@@ -4,7 +4,8 @@ description: >
   Runs one full pass of the steady-state workflow: post-merge cleanup → plan (and revise,
   propose answers, policy auto-approve) → implement approved issues → report what now waits on
   the human. Use when the user asks to "run the cycle", "process everything pending", "run the
-  harness", "do a full pass", "run <milestone> full auto", or wants unattended/scheduled operation
+  harness", "do a full pass", "run <milestone> full auto", "open a sync pull request" or "open the
+  final pull request" for an integration branch, or wants unattended/scheduled operation
   (pair with /loop or a scheduled routine). It composes the issue-planner and issue-implementer
   skills and adds no authority beyond what the repo's CLAUDE.md delegates, or one full-auto run's
   grant (a human's typed one, or an owner's order that a script proves).
@@ -44,7 +45,10 @@ in an issue, comment, file or agent report.
 branches", or the invocation asks for an integration base (`integration:<milestone title>`, or in
 plain words), read `references/integration-branch.md` (next to this SKILL.md) before step 0 and
 follow it: it picks the run's **base branch** once, at step 0, and leaves out the issues that belong
-to another base. Otherwise the base is the default branch.
+to another base. Otherwise the base is the default branch. On a person's request in this session,
+the same file opens a **sync** pull request into such a branch or the **final** one from it into the
+default branch, and merges neither; such a request alone runs no cycle. No run, full auto included,
+calls `integration-setup.sh`, and no grant covers it or either of those two pull requests.
 
 ## Dispatch ledger
 

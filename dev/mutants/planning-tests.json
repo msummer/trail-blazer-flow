@@ -24363,6 +24363,456 @@
       "expect_fail": [
         "gl-change-create"
       ]
+    },
+    {
+      "name": "761-setup-no-base",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-first",
+      "edits": [
+        {
+          "from": "--head \"$setup_branch\" --base \"$default_branch\"",
+          "to": "--head \"$setup_branch\""
+        }
+      ],
+      "expect_fail": [
+        "intsetup-first"
+      ]
+    },
+    {
+      "name": "761-setup-entry-place",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-second",
+      "edits": [
+        {
+          "from": "head -n \"$((fence_end - 1))\" \"$work/old\"\n    printf '%s%s\\n' \"$entry_line\" \"$eol\"\n    tail -n \"+$fence_end\" \"$work/old\"",
+          "to": "head -n \"$((fence_end - 2))\" \"$work/old\"\n    printf '%s%s\\n' \"$entry_line\" \"$eol\"\n    tail -n \"+$((fence_end - 1))\" \"$work/old\""
+        }
+      ],
+      "expect_fail": [
+        "intsetup-second"
+      ]
+    },
+    {
+      "name": "761-setup-no-lock",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-lock",
+      "edits": [
+        {
+          "from": "  \"state=free$NL\"*) ;;\n  *) refuse run-active",
+          "to": "  *) ;;\n  unreachable) refuse run-active"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-lock"
+      ]
+    },
+    {
+      "name": "761-setup-no-reclaim",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-lock",
+      "edits": [
+        {
+          "from": "*\"${NL}reclaim=held${NL}\"*) refuse run-active",
+          "to": "*\"${NL}reclaim=never${NL}\"*) refuse run-active"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-lock"
+      ]
+    },
+    {
+      "name": "761-setup-lock-status",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-lock",
+      "edits": [
+        {
+          "from": "lock_out=\"$(\"$LOCK\" status 2>/dev/null)\" || lock_out=\"\"",
+          "to": "lock_out=\"$(\"$LOCK\" status 2>/dev/null)\" || true"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-lock"
+      ]
+    },
+    {
+      "name": "761-setup-title-declared",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-declaration",
+      "edits": [
+        {
+          "from": "[ \"${entry#* }\" != \"$title\" ] || refuse title-declared",
+          "to": "true || refuse title-declared"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-declaration"
+      ]
+    },
+    {
+      "name": "761-setup-branch-declared",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-declaration",
+      "edits": [
+        {
+          "from": "[ \"${entry%% *}\" != \"$branch\" ] || refuse branch-declared",
+          "to": "true || refuse branch-declared"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-declaration"
+      ]
+    },
+    {
+      "name": "761-setup-no-milestone",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-milestone",
+      "edits": [
+        {
+          "from": "jq -e --arg title \"$title\" 'any(.[]; .title == $title)'",
+          "to": "jq -e --arg title \"$title\" 'true'"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-milestone"
+      ]
+    },
+    {
+      "name": "761-setup-own-commits",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-branch",
+      "edits": [
+        {
+          "from": "git merge-base --is-ancestor \"$remote_sha\" \"$tip\" 2>/dev/null",
+          "to": "true"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-branch"
+      ]
+    },
+    {
+      "name": "761-setup-no-read-back",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-places",
+      "edits": [
+        {
+          "from": "  [ \"$out\" = \"$expected\" ]\n",
+          "to": "  true\n"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-places"
+      ]
+    },
+    {
+      "name": "761-setup-place-anyway",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-cannot-place",
+      "edits": [
+        {
+          "from": "if [ \"$placed\" = no ]; then\n  {",
+          "to": "if [ \"$placed\" = never ]; then\n  {"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-cannot-place"
+      ]
+    },
+    {
+      "name": "761-setup-final-newline",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-file-shapes",
+      "edits": [
+        {
+          "from": "[ -z \"$(tail -c 1 \"$work/old\")\" ] || printf",
+          "to": "true || printf"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-file-shapes"
+      ]
+    },
+    {
+      "name": "761-setup-mode",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-file-shapes",
+      "edits": [
+        {
+          "from": "printf '%s %s\\t%s\\000' \"$mode\" \"$new_blob\" \"$file\"",
+          "to": "printf '%s %s\\t%s\\000' \"100644\" \"$new_blob\" \"$file\""
+        }
+      ],
+      "expect_fail": [
+        "intsetup-file-shapes"
+      ]
+    },
+    {
+      "name": "761-setup-eol",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-file-shapes",
+      "edits": [
+        {
+          "from": "case \"$first\" in *\"$CR\") eol=\"$CR\" ;; esac",
+          "to": "case \"$first\" in *\"$CR\") eol=\"\" ;; esac"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-file-shapes"
+      ]
+    },
+    {
+      "name": "761-setup-not-create-only",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-race",
+      "edits": [
+        {
+          "from": "\"--force-with-lease=refs/heads/$2:\" origin",
+          "to": "origin"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-race"
+      ]
+    },
+    {
+      "name": "761-setup-push-unchecked",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-resume",
+      "edits": [
+        {
+          "from": "  create_ref \"$tip\" \"$branch\" \\\n    || incomplete",
+          "to": "  create_ref \"$tip\" \"$branch\" \\\n    || true || incomplete"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-resume"
+      ]
+    },
+    {
+      "name": "761-setup-reuse",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-resume",
+      "edits": [
+        {
+          "from": "if [ -z \"$setup_sha\" ]; then\n  git hash-object",
+          "to": "if true; then\n  git hash-object"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-resume"
+      ]
+    },
+    {
+      "name": "761-setup-second-pr",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-open-pr",
+      "edits": [
+        {
+          "from": "if [ -n \"$open_url\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-open-pr"
+      ]
+    },
+    {
+      "name": "761-setup-fork-pr",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-open-pr",
+      "edits": [
+        {
+          "from": ".headRefName == $head and .headRefOid == $oid) | .url",
+          "to": ".headRefName == $head) | .url"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-open-pr"
+      ]
+    },
+    {
+      "name": "761-setup-foreign-count",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-foreign",
+      "edits": [
+        {
+          "from": "[ \"$(git rev-list --count \"$tip..$setup_sha\" 2>/dev/null)\" = \"1\" ] || refuse",
+          "to": "true || refuse"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-foreign"
+      ]
+    },
+    {
+      "name": "761-setup-foreign-paths",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-foreign",
+      "edits": [
+        {
+          "from": "[ \"$changed\" = \"$file\" ] || refuse",
+          "to": "true || refuse"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-foreign"
+      ]
+    },
+    {
+      "name": "761-setup-foreign-blob",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-foreign",
+      "edits": [
+        {
+          "from": "    \"$mode blob $new_blob\"[[:space:]]*) ;;",
+          "to": "    *) ;;"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-foreign"
+      ]
+    },
+    {
+      "name": "761-setup-prs-unread",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-reads",
+      "edits": [
+        {
+          "from": "retry_read attempt_changes || refuse changes-unreadable \"could not read the open pull requests\"",
+          "to": "retry_read attempt_changes || changes=\"[]\""
+        }
+      ],
+      "expect_fail": [
+        "intsetup-reads"
+      ]
+    },
+    {
+      "name": "761-setup-ls-remote",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-reads",
+      "edits": [
+        {
+          "from": "[ \"$rc\" -eq 0 ] || return 1\n  while read -r sha ref",
+          "to": "[ \"$rc\" -eq 0 ] || return 0\n  while read -r sha ref"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-reads"
+      ]
+    },
+    {
+      "name": "761-setup-branch-grammar",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-usage",
+      "edits": [
+        {
+          "from": "[[ \"$branch\" =~ $BRANCH_RE ]] || die_usage",
+          "to": "true || die_usage"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-usage"
+      ]
+    },
+    {
+      "name": "761-setup-title-grammar",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-usage",
+      "edits": [
+        {
+          "from": "[[ \"$title\" =~ $TITLE_RE ]] || die_usage",
+          "to": "true || die_usage"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-usage"
+      ]
+    },
+    {
+      "name": "761-setup-no-retry",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-reads",
+      "edits": [
+        {
+          "from": "|| true\n  \"$@\"\n}",
+          "to": "|| true\n  return 1\n}"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-reads"
+      ]
+    },
+    {
+      "name": "761-setup-branch-ls-unchecked",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-reads",
+      "edits": [
+        {
+          "from": "retry_read attempt_remote_sha \"$setup_branch\" || refuse branch-unreadable",
+          "to": "retry_read attempt_remote_sha \"$setup_branch\" || true || refuse branch-unreadable"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-reads"
+      ]
+    },
+    {
+      "name": "761-setup-branch-fetch-unchecked",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-reads",
+      "edits": [
+        {
+          "from": "retry_read attempt_fetch \"$setup_branch\" || refuse branch-unreadable",
+          "to": "retry_read attempt_fetch \"$setup_branch\" || true || refuse branch-unreadable"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-reads"
+      ]
+    },
+    {
+      "name": "761-setup-foreign-mode",
+      "target": "bin/integration-setup.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "intsetup-foreign",
+      "edits": [
+        {
+          "from": "\"$mode blob $new_blob\"[[:space:]]*) ;;",
+          "to": "*\" blob $new_blob\"[[:space:]]*) ;;"
+        }
+      ],
+      "expect_fail": [
+        "intsetup-foreign"
+      ]
     }
   ]
 }

@@ -19,7 +19,9 @@
 # siblings — see build_po_env below; two cases run the real siblings), the reader of the
 # "Integration branches" section, bin/integration-base.sh, via Part 22 (--check on plain files, and
 # a copy of the script in a real clone of a bare origin with a stub `gh` and `sleep` — see ib_env
-# below), and the GitLab backend, bin/forge-gitlab.sh,
+# below), the setup command, bin/integration-setup.sh, via Part 23 (a copy of the script beside
+# copies of its siblings in a real clone of a bare origin, and one case on the fake GitLab — see
+# st_env below), and the GitLab backend, bin/forge-gitlab.sh,
 # with the opt-in live suite dev/live/gitlab-read.sh, via Part 20 (a fake `glab` that behaves like
 # the server — see build_fake_glab below; other gl- cases run the discovery scripts,
 # bin/harness-status.sh (the owner of the role cache directory), bin/harness-stop.sh,
@@ -57,8 +59,8 @@
 # Every write happens under one `mktemp -d` root, removed via an EXIT trap (but the live suite that
 # Part 20 runs makes, and removes, a temporary directory of its own). Parts 1-17 need no git
 # fixture, except Part 16's floor-rail-shadow and intmerge-foreign-real cases (those, Part 18, the forge layer, Part
-# 19's real-repository cases, Part 20, the GitLab backend, Part 21's two real-sibling cases and Part
-# 22's repository cases build small real repos — see their own comments) —(#353) bin/harness-status.sh now also shells out to harness-stop.sh, but the canned
+# 19's real-repository cases, Part 20, the GitLab backend, Part 21's two real-sibling cases, Part
+# 22's repository cases and Part 23 build small real repos — see their own comments) —(#353) bin/harness-status.sh now also shells out to harness-stop.sh, but the canned
 # build_stub_stop stand-in that shadows it needs none either, so neither script under test ever
 # reaches a real `git` (Parts 16, 17 and 19 do call `git`, through a stub except in their
 # real-repository cases) — so each fixture
@@ -32048,6 +32050,676 @@ case_intbase_usage() {
   ib_is no-backend 2 ""
 }
 
+# Part 23 (#761), against bin/integration-setup.sh — the command that creates an integration branch and
+# opens the pull request declaring it. Every fixture name starts "intsetup-". Each case but the
+# GitLab one runs a COPY of the script beside copies of integration-base.sh, forge.sh,
+# forge-github.sh and the real harness-lock.sh, in a real clone of a bare origin, with a stub gh that
+# answers the four calls the command makes and logs each, a stub sleep, and decoy siblings on PATH.
+# st_run also fails a case when the clone's working tree, index or a local ref changed, or a decoy
+# ran. A case that needs a git failure or a race puts its own git in DIR/tbin.
+
+st_plain='# Project\n\n## Verification\n\nText.\n'
+
+# st_env NAME — sets st_dir: DIR/origin.git (main), DIR/seed (the clone commits are pushed from) and
+# DIR/work (the clone the command runs in). main's CLAUDE.md is st_plain, with no section.
+st_env() {
+  local dir s
+  # Not mk_fixture: it names the directory after the running case's $name, and a case here makes
+  # several fixtures.
+  st_dir="$tmpbase/$1"
+  dir="$st_dir"
+  mkdir -p "$dir/home" "$dir/bin" "$dir/tbin"
+  for s in integration-setup.sh integration-base.sh forge.sh forge-github.sh harness-lock.sh; do
+    cp "$root/bin/$s" "$dir/bin/"
+    chmod +x "$dir/bin/$s"
+  done
+  build_stub_sleep "$dir/tbin"
+  for s in forge.sh integration-base.sh harness-lock.sh; do
+    floor_write_script "$dir" "$dir/tbin/$s" ': > "__DIR__/.decoy-ran"
+exit 99'
+  done
+  floor_write_script "$dir" "$dir/tbin/gh" 'printf "%s\n" "$*" >> "__DIR__/.gh-calls"
+case "$1 $2" in
+  "repo view")
+    [ ! -f "__DIR__/reject-repo" ] || exit 1
+    case "$4" in
+      nameWithOwner) cat "__DIR__/name.json" ;;
+      *) cat "__DIR__/repo.json" ;;
+    esac ;;
+  "api repos/o/r/milestones?state=open&per_page=100")
+    [ ! -f "__DIR__/reject-milestones" ] || exit 1; cat "__DIR__/milestones.json" ;;
+  "pr list")
+    if [ -f "__DIR__/reject-prs-once" ]; then rm -f "__DIR__/reject-prs-once"; exit 1; fi
+    [ ! -f "__DIR__/reject-prs" ] || exit 1; cat "__DIR__/prs.json" ;;
+  "pr create")
+    if [ -f "__DIR__/fail-create" ]; then rm -f "__DIR__/fail-create"; echo "GraphQL: not allowed here" >&2; exit 1; fi
+    while [ "$#" -gt 1 ]; do
+      [ "$1" != "--body-file" ] || cp "$2" "__DIR__/.pr-body"
+      shift
+    done
+    echo "https://example.invalid/o/r/pull/9" ;;
+  *) exit 1 ;;
+esac'
+  printf '{"defaultBranchRef":{"name":"main"}}\n' > "$dir/repo.json"
+  printf '{"nameWithOwner":"o/r"}\n' > "$dir/name.json"
+  printf '[{"number":1,"title":"v5.0.0"},{"number":2,"title":"Big release 2"}]\n' > "$dir/milestones.json"
+  printf '[]\n' > "$dir/prs.json"
+  ib_git "$dir" init -q --bare "$dir/origin.git"
+  ib_git "$dir" init -q "$dir/seed"
+  ib_git "$dir" -C "$dir/seed" symbolic-ref HEAD refs/heads/main
+  ib_git "$dir" -C "$dir/seed" remote add origin "$dir/origin.git"
+  printf '%b' "$st_plain" > "$dir/seed/CLAUDE.md"
+  ib_commit "$dir" main
+  ib_git "$dir" -C "$dir/origin.git" symbolic-ref HEAD refs/heads/main
+  ib_git "$dir" clone -q "$dir/origin.git" "$dir/work" 2>/dev/null
+}
+
+# st_contract TEXT — main's CLAUDE.md becomes TEXT (printf %b), committed and pushed.
+st_contract() {
+  printf '%b' "$1" > "$st_dir/seed/CLAUDE.md"
+  ib_commit "$st_dir" main
+}
+
+# st_oid BRANCH — origin's commit of BRANCH, or empty. st_origin — origin's branches.
+st_oid() { ib_git "$st_dir" -C "$st_dir/origin.git" rev-parse --verify --quiet "refs/heads/$1" 2>/dev/null; }
+st_origin() { ib_git "$st_dir" -C "$st_dir/origin.git" for-each-ref --format='%(refname) %(objectname)' refs/heads; }
+
+# st_local — the clone's HEAD, local branches, tags, index, and every path of the working tree with
+# its mode, link target and bytes.
+st_local() {
+  (
+    cd "$st_dir/work" || exit 1
+    cat .git/HEAD
+    ib_git "$st_dir" for-each-ref refs/heads refs/tags
+    cksum < .git/index
+    find . -path ./.git -prune -o -print | LC_ALL=C sort | while IFS= read -r f; do
+      ls -ld "$f"
+      if [ -f "$f" ]; then cksum < "$f"; fi
+    done
+  )
+}
+
+# st_run ARGS... — the fixture's copy of the command in DIR/work. st_before holds origin's branches
+# from just before.
+st_before=""
+st_run() {
+  local dir="$st_dir" state
+  rm -f "$dir/.gh-calls" "$dir/tbin/.sleep-calls" "$dir/.pr-body"
+  state="$(st_local)"
+  st_before="$(st_origin)"
+  (
+    cd "${st_cwd:-$dir/work}" || exit 97
+    unset GITLAB_HOST GITLAB_URI GITLAB_URL
+    export HOME="$dir/home" XDG_CONFIG_HOME="$dir/home/.config" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+    HARNESS_FORGE="${st_forge-github}" PATH="$dir/tbin:$PATH" "$bash_bin" "$dir/bin/integration-setup.sh" "$@"
+  ) >"$dir/.stdout" 2>"$dir/.stderr"
+  planning_rc=$?
+  planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
+  planning_err="$(cat "$dir/.stderr" 2>/dev/null || true)"
+  [ "$state" = "$(st_local)" ] || { __ok=0; __why="${__why}[$*]: the clone's tree, index or a local ref changed\n"; }
+  [ ! -e "$dir/.decoy-ran" ] || { __ok=0; __why="${__why}[$*]: a decoy sibling ran\n"; }
+}
+# st_setup — the setup of integration/v5 for the milestone v5.0.0.
+st_setup() { st_run --milestone v5.0.0 --branch integration/v5; }
+
+# st_is NAME RC TEXT — the last run exited RC with stdout exactly TEXT.
+st_is() {
+  [ "$planning_rc" -eq "$2" ] && [ "$planning_out" = "$3" ] \
+    || { __ok=0; __why="${__why}$1: expected rc $2 and\n$3\ngot rc $planning_rc\n$planning_out\n$planning_err\n"; }
+}
+
+# st_done NAME REASON created|exists TIP — done, naming the pull request.
+st_done() {
+  st_is "$1" 0 "setup=done
+reason=$2
+branch=$3
+tip=$4
+pr=https://example.invalid/o/r/pull/9"
+}
+
+# st_no_create NAME — no pull request was asked for.
+st_no_create() {
+  ! grep -q '^pr create' "$st_dir/.gh-calls" 2>/dev/null \
+    || { __ok=0; __why="${__why}$1: a pull request was asked for\n"; }
+}
+
+# st_refused NAME REASON — refused with REASON, origin's branches as they were, no pull request.
+st_refused() {
+  [ "$planning_rc" -eq 1 ] && [ "$(sed -n 1,2p "$st_dir/.stdout")" = "setup=refused
+reason=$2" ] || { __ok=0; __why="${__why}$1: expected refused $2, got rc $planning_rc\n$planning_out\n$planning_err\n"; }
+  [ "$(st_origin)" = "$st_before" ] || { __ok=0; __why="${__why}$1: origin's branches changed\n"; }
+  st_no_create "$1"
+}
+
+# st_blob_is NAME BRANCH PATH FILE — origin's PATH on BRANCH holds exactly FILE's bytes.
+st_blob_is() {
+  ib_git "$st_dir" -C "$st_dir/origin.git" cat-file blob "refs/heads/$2:$3" > "$st_dir/.blob" 2>/dev/null
+  cmp -s "$st_dir/.blob" "$4" \
+    || { __ok=0; __why="${__why}$1: $3 on $2 is\n$(od -c "$st_dir/.blob" | sed -n 1,60p)\n"; }
+}
+
+# st_block BRANCH TITLE [EOL] — the section the command adds to a file that has none.
+st_block() {
+  local line
+  for line in '## Integration branches' '' 'Each milestone listed here is built on its integration branch, not the default branch.' '' '```' "milestone: $2 = $1" '```'; do
+    printf '%s%b\n' "$line" "${3:-}"
+  done
+}
+
+# st_one_commit NAME PATH — claude/integration-v5 is one commit over main whose only change is PATH.
+st_one_commit() {
+  local head
+  head="$(st_oid claude/integration-v5)"
+  [ "$(ib_git "$st_dir" -C "$st_dir/origin.git" log --format=%P -1 "$head" 2>/dev/null)" = "$(st_oid main)" ] \
+    && [ "$(ib_git "$st_dir" -C "$st_dir/origin.git" diff-tree -r --no-renames --name-only "$(st_oid main)" "$head" 2>/dev/null)" = "$2" ] \
+    || { __ok=0; __why="${__why}$1: claude/integration-v5 is not one commit over main changing $2 ($planning_err)\n"; }
+}
+
+# intsetup-first — with no section: integration/v5 at main's tip, one commit on
+# claude/integration-v5 whose only change is the section at the end of CLAUDE.md, and one pull
+# request from it into main with no closing keyword; the forge calls are three reads and that create.
+# mutant:761-setup-no-base — the pull request names no base.
+case_intsetup_first() {
+  local tip calls
+  st_env intsetup-first
+  tip="$(st_oid main)"
+  st_setup
+  st_done first opened created "$tip"
+  [ "$(st_oid integration/v5)" = "$tip" ] || { __ok=0; __why="${__why}integration/v5 is not at main's tip\n"; }
+  st_one_commit first CLAUDE.md
+  { printf '%b\n' "$st_plain"; st_block integration/v5 v5.0.0; } > "$st_dir/want"
+  st_blob_is first claude/integration-v5 CLAUDE.md "$st_dir/want"
+  st_blob_is main-untouched main CLAUDE.md "$st_dir/seed/CLAUDE.md"
+  calls="$(sed 's/--body-file [^ ]*/--body-file F/' "$st_dir/.gh-calls")"
+  [ "$calls" = "repo view --json defaultBranchRef
+repo view --json nameWithOwner
+api repos/o/r/milestones?state=open&per_page=100
+pr list --state open --json number,headRefName,headRefOid,url --limit 200
+pr create --title chore: declare integration/v5 as the integration branch of v5.0.0 --body-file F --head claude/integration-v5 --base main" ] \
+    || { __ok=0; __why="${__why}gh calls:\n$calls\n"; }
+  grep -qF 'A person must merge this pull request.' "$st_dir/.pr-body" \
+    || { __ok=0; __why="${__why}the body does not say a person merges\n"; }
+  ! grep -qiE '(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#' "$st_dir/.pr-body" \
+    || { __ok=0; __why="${__why}the body holds a closing keyword\n"; }
+}
+
+# intsetup-second — beside a declared branch, the entry is the last line of the existing block; a
+# title with spaces keeps them.
+# mutant:761-setup-entry-place — the entry goes above the block's closing fence by one line too many.
+case_intsetup_second() {
+  local tip
+  st_env intsetup-second
+  st_contract '# Project\n\n## Integration branches\n\nText.\n\n```\nmilestone: v4 = integration/v4\n```\n\n## Other\n\nText.\n'
+  tip="$(st_oid main)"
+  st_run --milestone 'Big release 2' --branch integration/big_2.x
+  st_done second opened created "$tip"
+  [ "$(st_oid integration/big_2.x)" = "$tip" ] || { __ok=0; __why="${__why}integration/big_2.x is not at main's tip\n"; }
+  printf '%b' '# Project\n\n## Integration branches\n\nText.\n\n```\nmilestone: v4 = integration/v4\nmilestone: Big release 2 = integration/big_2.x\n```\n\n## Other\n\nText.\n' > "$st_dir/want"
+  st_blob_is second claude/integration-big_2.x CLAUDE.md "$st_dir/want"
+}
+
+# intsetup-lock — a live holder, a stale one, a reclaim marker and a lock state that cannot be read
+# each refuse with run-active.
+# mutant:761-setup-no-lock — the lock is not looked at.
+# mutant:761-setup-no-reclaim — a reclaim marker is not looked at.
+# mutant:761-setup-lock-status — a failed status with a free answer is taken as free.
+case_intsetup_lock() {
+  local dead row
+  st_env intsetup-lock
+  ( cd "$st_dir/work" && HOME="$st_dir/home" "$st_dir/bin/harness-lock.sh" acquire --owner-pid "$$" >/dev/null 2>&1 ) \
+    || { __ok=0; __why="${__why}could not take the lock\n"; }
+  st_setup
+  st_refused live run-active
+  ( cd "$st_dir/work" && HOME="$st_dir/home" "$st_dir/bin/harness-lock.sh" release --force >/dev/null 2>&1 )
+  true & dead=$!
+  wait "$dead"
+  ( cd "$st_dir/work" && HOME="$st_dir/home" "$st_dir/bin/harness-lock.sh" acquire --owner-pid "$dead" >/dev/null 2>&1 ) \
+    || { __ok=0; __why="${__why}could not take the lock for a dead pid\n"; }
+  st_setup
+  st_refused stale run-active
+  ( cd "$st_dir/work" && HOME="$st_dir/home" "$st_dir/bin/harness-lock.sh" release --force >/dev/null 2>&1 )
+  mkdir -p "$st_dir/work/.git/trail-blazer/reclaim"
+  st_setup
+  st_refused reclaim run-active
+  rm -rf "$st_dir/work/.git/trail-blazer/reclaim"
+  for row in 'exit 1' 'echo state=free; exit 1' 'echo nonsense' 'exit 0'; do
+    floor_write_script "$st_dir" "$st_dir/bin/harness-lock.sh" "$row"
+    st_setup
+    st_refused "status: $row" run-active
+  done
+}
+
+# intsetup-declaration — a malformed or unreadable section, a title or a branch already declared, and
+# no contract file each refuse with their own reason.
+# mutant:761-setup-title-declared — a declared title is added again.
+# mutant:761-setup-branch-declared — a declared branch is added again.
+case_intsetup_declaration() {
+  local declared='# P\n\n## Integration branches\n\n```\nmilestone: v5.0.0 = integration/other\n```\n' real
+  st_env intsetup-declaration
+  st_contract '# P\n\n## Integration branches\n\nProse only.\n'
+  st_setup
+  st_refused malformed section-malformed
+  st_contract "$declared"
+  st_setup
+  st_refused title title-declared
+  st_contract '# P\n\n## Integration branches\n\n```\nmilestone: other = integration/v5\n```\n'
+  st_setup
+  st_refused branch branch-declared
+  rm -f "$st_dir/seed/CLAUDE.md"
+  ib_commit "$st_dir" main
+  st_setup
+  st_refused no-file no-contract-file
+  real="$(command -v git)"
+  floor_write_script "$st_dir" "$st_dir/tbin/git" "[ \"\$1\" != fetch ] || exit 1
+exec \"$real\" \"\$@\""
+  st_setup
+  st_refused unreadable section-unreadable
+}
+
+# intsetup-milestone — only an open milestone with exactly that title is set up; an unreadable list,
+# after one retry, is its own reason.
+# mutant:761-setup-no-milestone — the title is not looked up.
+case_intsetup_milestone() {
+  st_env intsetup-milestone
+  st_run --milestone V5.0.0 --branch integration/v5
+  st_refused other-case milestone-not-open
+  st_run --milestone v5 --branch integration/v5
+  st_refused part milestone-not-open
+  printf '{"message":"no"}\n' > "$st_dir/milestones.json"
+  st_setup
+  st_refused shape milestones-unreadable
+  : > "$st_dir/reject-milestones"
+  st_setup
+  st_refused unreadable milestones-unreadable
+  expect_sleep_calls "$st_dir/tbin" 1
+  expect_sleep_arg "$st_dir/tbin" 30
+}
+
+# intsetup-branch — a branch with commits of its own refuses; one at the tip or behind it is left
+# where it is.
+# mutant:761-setup-own-commits — the branch is not compared with the tip.
+case_intsetup_branch() {
+  local old tip
+  st_env intsetup-branch
+  old="$(st_oid main)"
+  ib_git "$st_dir" -C "$st_dir/seed" checkout -q -b side
+  printf 'x\n' > "$st_dir/seed/side.txt"
+  ib_commit "$st_dir" integration/v5
+  ib_git "$st_dir" -C "$st_dir/seed" checkout -q main
+  st_setup
+  st_refused own-commits branch-has-commits
+  ib_git "$st_dir" -C "$st_dir/seed" push -q -f origin "$old:refs/heads/integration/v5"
+  printf 'y\n' > "$st_dir/seed/later.txt"
+  ib_commit "$st_dir" main
+  tip="$(st_oid main)"
+  st_setup
+  st_done behind opened exists "$tip"
+  [ "$(st_oid integration/v5)" = "$old" ] || { __ok=0; __why="${__why}the branch behind the tip was moved\n"; }
+  st_one_commit behind CLAUDE.md
+}
+
+# intsetup-places — with no section the end of the file is tried first; where doubtful markup higher
+# up makes that unreadable, the place before the second "## " heading, then before the first.
+# mutant:761-setup-no-read-back — the first edit is taken without reading it back.
+case_intsetup_places() {
+  local body row name want
+  local rows=(
+    "second|# P\n\n## A\n\ntext\n\n## B\n\n<div>\n|6"
+    "first|# P\n\nintro\n\n## A\n\n<div>\n\n## B\n\ntext\n|4"
+    "open-fence|# P\n\n## A\n\n\`\`\`\ntext\n|2"
+    "line-one|## A\n\n<div>\n\n## B\n\ntext\n|0"
+  )
+  for row in "${rows[@]}"; do
+    name="${row%%|*}"
+    body="${row#*|}"
+    want="${body##*|}"
+    body="${body%|*}"
+    st_env "intsetup-places-$name"
+    st_contract "$body"
+    st_setup
+    st_done "$name" opened created "$(st_oid main)"
+    {
+      printf '%b' "$body" | sed -n "1,${want}p" | { [ "$want" -eq 0 ] && cat >/dev/null || cat; }
+      st_block integration/v5 v5.0.0
+      printf '\n'
+      printf '%b' "$body" | tail -n "+$((want + 1))"
+    } > "$st_dir/want"
+    st_blob_is "$name" claude/integration-v5 CLAUDE.md "$st_dir/want"
+  done
+}
+
+# intsetup-cannot-place — when no place reads back, nothing is written and stderr holds the text to
+# add by hand.
+# mutant:761-setup-place-anyway — an edit that does not read back is committed.
+case_intsetup_cannot_place() {
+  st_env intsetup-cannot-place
+  st_contract '# P\n\n<div>\n\n## A\n\ntext\n'
+  st_setup
+  st_refused doubt cannot-place-entry
+  expect_err "add it by hand"
+  expect_err "milestone: v5.0.0 = integration/v5"
+  expect_err "## Integration branches"
+}
+
+# intsetup-file-shapes — the file keeps its bytes and mode: no final newline (with and without a
+# section), CR line ends, an executable CLAUDE.md, and a symlinked one, whose target is changed and
+# whose link is not.
+# mutant:761-setup-final-newline — a file with no final newline gets the heading on its last line.
+# mutant:761-setup-mode — the file is committed as not executable.
+# mutant:761-setup-eol — the added lines are LF in a CRLF file.
+case_intsetup_file_shapes() {
+  st_env intsetup-shapes-newline
+  st_contract '# P\n\n## A\n\ntext'
+  st_setup
+  st_done newline opened created "$(st_oid main)"
+  { printf '# P\n\n## A\n\ntext\n\n'; st_block integration/v5 v5.0.0; } > "$st_dir/want"
+  st_blob_is newline claude/integration-v5 CLAUDE.md "$st_dir/want"
+
+  st_env intsetup-shapes-section-newline
+  st_contract '## Integration branches\n\n```\nmilestone: a = integration/a\n```'
+  st_setup
+  st_done section-newline opened created "$(st_oid main)"
+  printf '%b' '## Integration branches\n\n```\nmilestone: a = integration/a\nmilestone: v5.0.0 = integration/v5\n```' > "$st_dir/want"
+  st_blob_is section-newline claude/integration-v5 CLAUDE.md "$st_dir/want"
+
+  st_env intsetup-shapes-crlf
+  st_contract '# P\r\n\r\n## A\r\n\r\ntext\r\n'
+  st_setup
+  st_done crlf opened created "$(st_oid main)"
+  { printf '# P\r\n\r\n## A\r\n\r\ntext\r\n\r\n'; st_block integration/v5 v5.0.0 '\r'; } > "$st_dir/want"
+  st_blob_is crlf claude/integration-v5 CLAUDE.md "$st_dir/want"
+
+  st_env intsetup-shapes-mode
+  chmod +x "$st_dir/seed/CLAUDE.md"
+  ib_commit "$st_dir" main
+  st_setup
+  st_done mode opened created "$(st_oid main)"
+  [ "$(ib_git "$st_dir" -C "$st_dir/origin.git" ls-tree refs/heads/claude/integration-v5 -- CLAUDE.md | cut -c1-6)" = "100755" ] \
+    || { __ok=0; __why="${__why}mode: the file is not 100755 any more\n"; }
+
+  st_env intsetup-shapes-link
+  mkdir -p "$st_dir/seed/docs"
+  printf '%b' "$st_plain" > "$st_dir/seed/docs/AGENTS.md"
+  rm -f "$st_dir/seed/CLAUDE.md"
+  ln -s docs/AGENTS.md "$st_dir/seed/CLAUDE.md"
+  ib_commit "$st_dir" main
+  st_setup
+  st_done link opened created "$(st_oid main)"
+  st_one_commit link docs/AGENTS.md
+  { printf '%b\n' "$st_plain"; st_block integration/v5 v5.0.0; } > "$st_dir/want"
+  st_blob_is link claude/integration-v5 docs/AGENTS.md "$st_dir/want"
+}
+
+# st_race_git BRANCH SHA — a git that moves origin's BRANCH to SHA just before the command's push of
+# that branch.
+st_race_git() {
+  local real
+  real="$(command -v git)"
+  floor_write_script "$st_dir" "$st_dir/tbin/git" "if [ \"\$1\" = push ]; then
+  for a in \"\$@\"; do
+    case \"\$a\" in *:refs/heads/$1) \"$real\" --git-dir=\"__DIR__/origin.git\" update-ref refs/heads/$1 $2 ;; esac
+  done
+fi
+exec \"$real\" \"\$@\""
+}
+
+# intsetup-race — a branch that appears on origin between the check and the push makes that push
+# fail: it is left at its commit, which a plain push would have moved forward.
+# mutant:761-setup-not-create-only — the push of a new branch is a plain push.
+case_intsetup_race() {
+  local old tip
+  st_env intsetup-race-branch
+  old="$(st_oid main)"
+  printf 'y\n' > "$st_dir/seed/later.txt"
+  ib_commit "$st_dir" main
+  tip="$(st_oid main)"
+  st_race_git integration/v5 "$old"
+  st_setup
+  st_is branch 1 "setup=incomplete
+reason=branch-push-failed
+tip=$tip"
+  [ "$(st_oid integration/v5)" = "$old" ] || { __ok=0; __why="${__why}branch: integration/v5 was moved\n"; }
+  [ -z "$(st_oid claude/integration-v5)" ] || { __ok=0; __why="${__why}branch: the setup branch was pushed after it\n"; }
+  expect_err "a person can create integration/v5 from main and run this again"
+  st_no_create branch
+
+  st_env intsetup-race-setup
+  tip="$(st_oid main)"
+  st_race_git claude/integration-v5 "$tip"
+  st_setup
+  st_is setup 1 "setup=incomplete
+reason=setup-branch-push-failed
+branch=created
+tip=$tip"
+  [ "$(st_oid claude/integration-v5)" = "$tip" ] || { __ok=0; __why="${__why}setup: the other branch was moved\n"; }
+  st_no_create setup
+}
+
+# intsetup-resume — each of the three writes fails once; the next run finishes what is missing, and
+# the commit already pushed is used as it is, also after main has moved.
+# mutant:761-setup-push-unchecked — a failed push of the integration branch is not noticed.
+# mutant:761-setup-reuse — an existing setup branch is committed again, so its push fails.
+case_intsetup_resume() {
+  local tip real pushed
+  st_env intsetup-resume-branch
+  tip="$(st_oid main)"
+  real="$(command -v git)"
+  floor_write_script "$st_dir" "$st_dir/tbin/git" "if [ \"\$1\" = push ] && [ -f \"__DIR__/fail-push\" ]; then
+  case \"\$*\" in *\"\$(cat \"__DIR__/fail-push\")\"*) rm -f \"__DIR__/fail-push\"; echo 'remote: refused by a rule' >&2; exit 1 ;; esac
+fi
+exec \"$real\" \"\$@\""
+  echo ':refs/heads/integration/' > "$st_dir/fail-push"
+  st_setup
+  st_is push-integration 1 "setup=incomplete
+reason=branch-push-failed
+tip=$tip"
+  expect_err "the push of integration/v5 failed: remote: refused by a rule."
+  [ -z "$(st_oid integration/v5)$(st_oid claude/integration-v5)" ] || { __ok=0; __why="${__why}a branch was pushed\n"; }
+  st_setup
+  st_done after-integration opened created "$tip"
+
+  st_env intsetup-resume-setup
+  tip="$(st_oid main)"
+  floor_write_script "$st_dir" "$st_dir/tbin/git" "if [ \"\$1\" = push ] && [ -f \"__DIR__/fail-push\" ]; then
+  case \"\$*\" in *\"\$(cat \"__DIR__/fail-push\")\"*) rm -f \"__DIR__/fail-push\"; echo 'remote: refused by a rule' >&2; exit 1 ;; esac
+fi
+exec \"$real\" \"\$@\""
+  echo ':refs/heads/claude/' > "$st_dir/fail-push"
+  st_setup
+  st_is push-setup 1 "setup=incomplete
+reason=setup-branch-push-failed
+branch=created
+tip=$tip"
+  st_no_create push-setup
+  st_setup
+  st_done after-setup opened exists "$tip"
+
+  st_env intsetup-resume-create
+  tip="$(st_oid main)"
+  : > "$st_dir/fail-create"
+  st_setup
+  st_is create 1 "setup=incomplete
+reason=change-create-failed
+branch=created
+tip=$tip"
+  expect_err "the pull request from claude/integration-v5 was not opened: GraphQL: not allowed here"
+  pushed="$(st_oid claude/integration-v5)"
+  printf 'y\n' > "$st_dir/seed/later.txt"
+  ib_commit "$st_dir" main
+  st_setup
+  st_done after-create opened exists "$(st_oid main)"
+  [ "$(st_oid claude/integration-v5)" = "$pushed" ] && [ "$(st_oid integration/v5)" = "$tip" ] \
+    || { __ok=0; __why="${__why}a branch was moved by the second run\n"; }
+}
+
+# intsetup-open-pr — with its pull request open no second one is made. A pull request whose head
+# commit is another (a fork's branch of that name) does not count.
+# mutant:761-setup-second-pr — an open pull request is not looked for.
+# mutant:761-setup-fork-pr — any pull request with that head name counts.
+case_intsetup_open_pr() {
+  local tip head row='{"number":7,"headRefName":"claude/integration-v5","headRefOid":"%s","url":"https://example.invalid/o/r/pull/7"}'
+  st_env intsetup-open-pr
+  tip="$(st_oid main)"
+  st_setup
+  head="$(st_oid claude/integration-v5)"
+  printf "[$row]\n" "$tip" > "$st_dir/prs.json"
+  st_setup
+  st_done other-commit opened exists "$tip"
+  printf "[$row]\n" "$head" > "$st_dir/prs.json"
+  st_setup
+  st_is open 0 "setup=done
+reason=already-open
+branch=exists
+tip=$tip
+pr=https://example.invalid/o/r/pull/7"
+  st_no_create open
+}
+
+# intsetup-foreign — a claude/integration-v5 that is not one commit over the tip changing only the
+# contract file, to the bytes this run would write, refuses and is left alone.
+# mutant:761-setup-foreign-count — more than one commit is reused.
+# mutant:761-setup-foreign-paths — a commit that touches another file is reused.
+# mutant:761-setup-foreign-blob — any contract file is reused.
+# mutant:761-setup-foreign-mode — the right bytes under another file mode are reused.
+case_intsetup_foreign() {
+  local shape
+  for shape in at-tip two-commits other-file other-text other-mode stale; do
+    st_env "intsetup-foreign-$shape"
+    { printf '%b\n' "$st_plain"; st_block integration/v5 v5.0.0; } > "$st_dir/entry"
+    ib_git "$st_dir" -C "$st_dir/seed" checkout -q -b foreign
+    case "$shape" in
+      at-tip) ;;
+      two-commits)
+        ib_git "$st_dir" -C "$st_dir/seed" commit -q --allow-empty -m first
+        cp "$st_dir/entry" "$st_dir/seed/CLAUDE.md" ;;
+      other-file)
+        cp "$st_dir/entry" "$st_dir/seed/CLAUDE.md"
+        printf 'x\n' > "$st_dir/seed/extra.txt" ;;
+      other-text) { sed 's/^Text\.$/Changed./' "$st_dir/entry"; } > "$st_dir/seed/CLAUDE.md" ;;
+      other-mode)
+        cp "$st_dir/entry" "$st_dir/seed/CLAUDE.md"
+        chmod +x "$st_dir/seed/CLAUDE.md" ;;
+      stale) cp "$st_dir/entry" "$st_dir/seed/CLAUDE.md" ;;
+    esac
+    if [ "$shape" = at-tip ]; then
+      ib_git "$st_dir" -C "$st_dir/seed" push -q origin "HEAD:refs/heads/claude/integration-v5"
+    else
+      ib_commit "$st_dir" claude/integration-v5
+    fi
+    ib_git "$st_dir" -C "$st_dir/seed" checkout -q main
+    [ "$shape" != stale ] || st_contract "$st_plain\nA later line.\n"
+    st_setup
+    st_refused "$shape" setup-branch-differs
+    expect_err "claude/integration-v5 is on origin and is not the one commit this command makes; delete it"
+  done
+}
+
+# intsetup-reads — the open pull requests, origin's branches and the setup branch each have to be
+# read, with one retry, before anything is pushed: a read that fails once and then answers goes on.
+# mutant:761-setup-prs-unread — an unreadable pull request list is taken as empty.
+# mutant:761-setup-ls-remote — an unreadable branch is taken as absent.
+# mutant:761-setup-no-retry — the second attempt of a read is never made.
+# mutant:761-setup-branch-ls-unchecked — an unanswered question about the setup branch is ignored.
+# mutant:761-setup-branch-fetch-unchecked — a failed fetch of the setup branch is ignored.
+case_intsetup_reads() {
+  local real
+  st_env intsetup-reads-once
+  : > "$st_dir/reject-prs-once"
+  st_setup
+  st_done once opened created "$(st_oid main)"
+  expect_sleep_calls "$st_dir/tbin" 1
+  expect_sleep_arg "$st_dir/tbin" 30
+  st_env intsetup-reads-prs
+  : > "$st_dir/reject-prs"
+  st_setup
+  st_refused prs changes-unreadable
+  expect_sleep_calls "$st_dir/tbin" 1
+  rm -f "$st_dir/reject-prs"
+  printf '{}\n' > "$st_dir/prs.json"
+  st_setup
+  st_refused shape changes-unreadable
+  st_env intsetup-reads-remote
+  real="$(command -v git)"
+  floor_write_script "$st_dir" "$st_dir/tbin/git" "[ \"\$1\" != ls-remote ] || exit 128
+exec \"$real\" \"\$@\""
+  st_setup
+  st_refused ls-remote branch-unreadable
+  expect_sleep_calls "$st_dir/tbin" 1
+  # Only the question about the setup branch fails; the integration branch is answered.
+  st_env intsetup-reads-setup-remote
+  floor_write_script "$st_dir" "$st_dir/tbin/git" "case \"\$1 \$*\" in ls-remote*refs/heads/claude/integration-v5*) exit 128 ;; esac
+exec \"$real\" \"\$@\""
+  st_setup
+  st_refused setup-ls-remote branch-unreadable
+  expect_err "could not ask origin about claude/integration-v5"
+  expect_sleep_calls "$st_dir/tbin" 1
+  # The setup branch is on origin and only its fetch fails.
+  st_env intsetup-reads-setup-fetch
+  ib_git "$st_dir" -C "$st_dir/seed" push -q origin "HEAD:refs/heads/claude/integration-v5"
+  floor_write_script "$st_dir" "$st_dir/tbin/git" "case \"\$1 \$*\" in fetch*claude/integration-v5*) exit 1 ;; esac
+exec \"$real\" \"\$@\""
+  st_setup
+  st_refused setup-fetch branch-unreadable
+  expect_err "could not fetch claude/integration-v5"
+  expect_sleep_calls "$st_dir/tbin" 1
+}
+
+# intsetup-usage — bad arguments and a broken environment exit 2 with empty stdout and no forge call.
+# mutant:761-setup-branch-grammar — any branch name is taken.
+# mutant:761-setup-title-grammar — any title is taken.
+case_intsetup_usage() {
+  local row long
+  st_env intsetup-usage
+  long="$(printf '%0101d' 0)"
+  local rows=(
+    "" "--milestone v5.0.0" "--branch integration/v5" "--milestone v5.0.0 --branch main"
+    "--milestone v5.0.0 --branch integration/a..b" "--milestone v5.0.0 --branch integration/a.lock"
+    "--milestone v5.0.0 --branch integration/v5 extra" "--milestone v5.0.0 --milestone v5.0.0 --branch integration/v5"
+    "--milestone a/b --branch integration/v5" "--milestone $long --branch integration/v5" "--milestone"
+  )
+  for row in "${rows[@]}"; do
+    # shellcheck disable=SC2086
+    st_run $row
+    st_is "[$row]" 2 ""
+    expect_err "integration-setup.sh: "
+    [ ! -e "$st_dir/.gh-calls" ] || { __ok=0; __why="${__why}[$row]: the forge was asked\n"; }
+  done
+  st_cwd="$st_dir/home" st_setup
+  st_is outside 2 ""
+  st_forge=nonsense st_setup
+  st_is no-backend 2 ""
+}
+
+# intsetup-gitlab — on GitLab: the branch, the commit and a merge request into main; a second run with
+# it open makes no second one.
+case_intsetup_gitlab() {
+  local dir tip head
+  dir="$(mk_fixture intsetup-gitlab)"
+  gl_change_fixture "$dir"
+  gl_work_repo "$dir"
+  gl_milestones "$dir"
+  printf '[]\n' > "$dir/changes.json"
+  gl_ahead "$dir" main CLAUDE.md '# Project'
+  tip="$gl_new_tip"
+  gl_repo="$dir/work" gl_forge=gitlab gl_host=gitlab.com
+  gl_run "$dir" "$root/bin/integration-setup.sh" --milestone v1 --branch integration/v1
+  head="$(forge_git "$dir" --git-dir="$dir/origin.git" rev-parse refs/heads/claude/integration-v1 2>/dev/null)"
+  [ "$planning_rc" -eq 0 ] && [ "$(sed -n 1,3p "$dir/.stdout")" = "setup=done
+reason=opened
+branch=created" ] || { __ok=0; __why="${__why}first: rc $planning_rc\n$planning_out\n$planning_err\n"; }
+  [ "$(forge_git "$dir" --git-dir="$dir/origin.git" rev-parse refs/heads/integration/v1 2>/dev/null)" = "$tip" ] \
+    || { __ok=0; __why="${__why}integration/v1 is not at main's tip\n"; }
+  jq -e '.[0] | .source_branch == "claude/integration-v1" and .target_branch == "main"' "$dir/changes.json" >/dev/null 2>&1 \
+    || { __ok=0; __why="${__why}merge request: $(cat "$dir/changes.json")\n"; }
+  gl_set "$dir/changes.json" ".[0].sha = \"$head\""
+  gl_reset "$dir"
+  gl_run "$dir" "$root/bin/integration-setup.sh" --milestone v1 --branch integration/v1
+  [ "$planning_rc" -eq 0 ] && [ "$(sed -n 1,2p "$dir/.stdout")" = "setup=done
+reason=already-open" ] || { __ok=0; __why="${__why}second: rc $planning_rc\n$planning_out\n$planning_err\n"; }
+  gl_no_writes "$dir" "the second run"
+  gl_repo="" gl_forge="" gl_host=""
+}
+
 cases=(
   "untrusted-comment-no-revision|case_untrusted_no_revision|NONE comment after the plan: no revision, reported in untrusted_comments"
   "contributor-comment-no-revision|case_contributor_no_revision|CONTRIBUTOR comment after the plan: no revision, reported"
@@ -32935,6 +33607,22 @@ cases=(
   "intbase-ready|case_intbase_ready|#761: ready and its four results"
   "intbase-no-write|case_intbase_no_write|#761: nothing in the tree, index or local refs changes"
   "intbase-usage|case_intbase_usage|#761: usage and environment errors exit 2 with empty stdout"
+  "intsetup-first|case_intsetup_first|#761: the branch at the tip, one commit declaring it, one pull request into the default branch"
+  "intsetup-second|case_intsetup_second|#761: the entry is added to an existing section"
+  "intsetup-lock|case_intsetup_lock|#761: a held, stale, reclaiming or unreadable run lock refuses"
+  "intsetup-declaration|case_intsetup_declaration|#761: a bad section, a declared title or branch and no contract file refuse"
+  "intsetup-milestone|case_intsetup_milestone|#761: only an open milestone of that exact title"
+  "intsetup-branch|case_intsetup_branch|#761: a branch with its own commits refuses; one behind the tip stays"
+  "intsetup-places|case_intsetup_places|#761: a new section goes at the end, else before the second or first heading"
+  "intsetup-cannot-place|case_intsetup_cannot_place|#761: no place that reads back writes nothing and prints the text"
+  "intsetup-file-shapes|case_intsetup_file_shapes|#761: final newline, line ends, mode and symlink are kept"
+  "intsetup-race|case_intsetup_race|#761: a branch that appears during the call is never moved"
+  "intsetup-resume|case_intsetup_resume|#761: a run after a failed write finishes the missing steps"
+  "intsetup-open-pr|case_intsetup_open_pr|#761: an open pull request gets no second one"
+  "intsetup-foreign|case_intsetup_foreign|#761: a setup branch this command did not make stops it"
+  "intsetup-reads|case_intsetup_reads|#761: an unreadable list or branch refuses before any push"
+  "intsetup-usage|case_intsetup_usage|#761: usage and environment errors exit 2 with empty stdout"
+  "intsetup-gitlab|case_intsetup_gitlab|#761: the same on GitLab, with no second merge request"
 )
 
 # MEASURED MUTANTS (#275/#281) — #281 replaced #275's exclusion-based $planC test

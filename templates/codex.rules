@@ -34,6 +34,7 @@ prefix_rule(pattern = ["git", "branch", "-D", "main"], decision = "forbidden", j
 prefix_rule(pattern = ["git", "push", "origin", "main"], decision = "forbidden", justification = "protects the default branch")
 prefix_rule(pattern = ["codex-scheduled-run.sh"], decision = "forbidden", justification = "a scheduled Codex run is launched by launchd, never from inside a session")
 prefix_rule(pattern = ["full-auto-order.sh"], decision = "forbidden", justification = "full auto from an order is not supported on Codex (ADR 0004 decision 10)")
+prefix_rule(pattern = ["integration-setup.sh"], decision = "forbidden", justification = "it pushes branches the push guard does not judge, so a person runs it from a terminal (ADR 0005)")
 
 # --- gated: harness scripts that call gh or write .git, host_executable-pinned -----------------
 # Each pair below allows the script's bare name AND pins the match to this plugin install's own

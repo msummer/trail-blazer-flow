@@ -172,7 +172,7 @@ merges.
 
    If your default branch is red, fix that first. The harness can't tell its own breakage apart
    from breakage that was already there.
-3. **Review and commit the `CLAUDE.md` changes.** The skill never commits on its own.
+3. **Review and commit the `CLAUDE.md` changes.** The skill commits nothing on its own.
 4. **Recommended: protect the default branch.** Require a PR before merging, and require your CI
    checks to pass. The doctor reminds you if this is missing.
 5. **Try it on one small issue:** *"Plan issue 42"* → approve → *"Implement issue 42"* → merge.
@@ -194,6 +194,9 @@ to the skills:
 | "Plan the open issues" / "Plan issues 13 and 15" | `issue-planner` | Drafts or revises plans and posts them as issue comments |
 | "Implement the approved issues" / "Implement issue 14" | `issue-implementer` | Builds each approved issue on its own branch, verifies it, and opens a PR |
 | "Run harness-setup" | `harness-setup` | Checks the installation, audits `CLAUDE.md`, and refreshes the baseline |
+| "Set up an integration branch for v5.0.0" | `harness-setup` | Creates the branch and opens the pull request that declares it. See [Build a milestone on an integration branch](#build-a-milestone-on-an-integration-branch) |
+| "Run the cycle integration:v5.0.0" | `issue-cycle` | A cycle that builds and merges that milestone on its integration branch |
+| "Open a sync pull request for v5.0.0" / "Open the final pull request for v5.0.0" | `issue-cycle` | Opens the pull request and merges nothing |
 | "Start a new project" | `project-kickoff` | The greenfield on-ramp ([Path A](#path-a--start-a-brand-new-project)) |
 | "Run the test ratchet" | `test-ratchet` | Files issues that close test-coverage gaps. Opt-in, see [the CLAUDE.md contract](#the-claudemd-contract) |
 | "Create a tracker" / "Sync the tracker" | `tracker` | Creates a private live page of progress, what is waiting on you, what shipped and every milestone's issues, and refreshes it from GitHub. Opt-in, see [Follow progress on a live tracker](#follow-progress-on-a-live-tracker) |
@@ -315,6 +318,36 @@ Add the **`multi-pr`** label to the issue. When one slice's PR merges, cleanup t
 issue open (reported as `KEEP`) instead of closing it, and the issue re-queues for its next slice.
 A maintainer comment containing `<!-- harness-multi-pr -->` works too, but the label is the
 primary signal. Close the issue yourself when the last slice lands.
+
+### Build a milestone on an integration branch
+
+A large feature can be built on a long-lived `integration/<name>` branch and reach your default
+branch in one pull request that you merge. Your default branch carries none of it until then.
+
+1. **Set up.** Create the milestone, then say *"set up an integration branch for v5.0.0"*. The
+   harness creates `integration/v5.0.0` at your default branch's tip and opens a pull request that
+   adds the `Integration branches` section to `CLAUDE.md`. Claude Code asks you to confirm the
+   command. Merge that pull request. (From a terminal:
+   `<plugin>/bin/integration-setup.sh --milestone v5.0.0 --branch integration/v5.0.0`.)
+2. **Protect the branch** like your default branch: require a pull request and your checks. The
+   setup report says whether it is protected; the harness changes no rule.
+3. **Include it in your CI triggers** if the setup report says CI does not run on its pull requests,
+   and in the push triggers of any workflow named in "Post-merge CI".
+4. **First sync.** The branch starts without the declaration. Say *"open a sync pull request for
+   v5.0.0"* and merge it with a merge commit, or, before protecting the branch, run
+   `git fetch origin && git push origin refs/remotes/origin/main:refs/heads/integration/v5.0.0` in
+   your own terminal (with your default branch's name for `main`).
+5. **Run.** *"Run the cycle integration:v5.0.0"* builds the milestone's issues from the branch,
+   merges them into it under the same floor and closes each issue. A run that names no branch
+   leaves those issues alone, and a full-auto run of the milestone uses the branch.
+6. **Sync** when you want the default branch's changes: the harness opens the pull request and
+   says how far behind the branch is. Resolve conflicts on its branch, and merge it with a merge
+   commit, never a squash.
+7. **Finish.** *"Open the final pull request for v5.0.0"*, then review and merge it yourself; the
+   harness never does. Afterwards remove the branch's line from `CLAUDE.md`, or the whole section if
+   it was the only one.
+
+The rules are in [docs/reference/workflow.md](docs/reference/workflow.md#integration-branches).
 
 ### Pause, veto, or stop
 
@@ -517,7 +550,8 @@ issue by number puts it in scope even when it is held:
 - **PRs merge** one at a time when CI is green, under the merge floor, with at most two verifier
   rounds per issue. This needs both merge denies lifted, as for any merging; without that,
   the run ends with PRs awaiting you.
-- **A red default branch** after one of the run's merges is fixed forward once: the run files a
+- **A red branch** (the default branch, or the integration branch the run builds on) after one of
+  the run's merges is fixed forward once: the run files a
   fix issue and builds and merges it under the same floors. A second red, or one the run can't
   pin on its own merge, stops the run. If your PR checks don't run every suite, add a
   `Post-merge CI` section (item 13) so each merge waits for its push CI.
@@ -920,7 +954,8 @@ an approved plan whose issue an outside author edited after the plan needs a new
 **v4.1.0 → v4.1.1**: nothing to re-copy.
 
 **v4.1.1 → the next release** — re-copy the permissions block from `templates/repo-settings.json`,
-or add `"Bash(integration-base.sh:*)"` to `permissions.allow` (#761). On Codex, re-run
+or add `"Bash(integration-base.sh:*)"` and `"Bash(integration-setup.sh:*)"` to `permissions.allow`,
+and `"Bash(integration-setup.sh:*)"` to `permissions.ask` (#761). On Codex, re-run
 `bin/codex-setup.sh`.
 
 </details>

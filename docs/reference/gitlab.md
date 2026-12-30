@@ -207,6 +207,10 @@ rule of its own name.
 
 ## Known limits
 
+- **A sync merge request of an integration branch must not be squashed.** A project that merges by
+  fast-forward merges it without squashing: a squash loses the shared history, and the final merge
+  request then shows conflicts already settled. With squashing set to "Require", change the setting
+  before merging it. See [workflow.md](workflow.md#integration-branches).
 - **The CI watch waits about a minute for a first pipeline.** It reads again 6 times, 10 seconds
   apart, before it says there are no checks (`no checks reported on the '<branch>' branch`). A project
   with no CI therefore waits that long on every merge request. A pipeline that takes longer to appear

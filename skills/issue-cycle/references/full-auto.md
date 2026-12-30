@@ -83,6 +83,28 @@ If in doubt, full auto does not apply: run the normal cycle and report
 - Right after the scope is resolved, read the "Post-merge CI" section (`serial-train.md`'s
   "Post-merge CI watch"); a malformed one stops the run there.
 
+## Integration branches
+
+Where `CLAUDE.md` has a section titled exactly "Integration branches", the scope decides the run's
+**base branch**, once, right after the scope is resolved and before crash recovery or any other
+change (`integration-branch.md` states what a base is; this is how full auto picks it).
+
+1. Run `integration-base.sh list`, then one `integration-base.sh for-issues <n> <n> ...` over every
+   issue of the scope. Each must answer `integration=none` or `integration=declared`.
+2. `milestone:<title>`: when a `map:` line has that title, byte for byte, that line's branch is the
+   base; otherwise the default branch.
+3. `#<n>` tokens: the base is the one branch that every `issue:` line names. Lines naming more than
+   one branch stop the run before any dispatch, with each issue and its branch in the report.
+4. An integration base also needs `integration-base.sh ready <branch>` to print
+   `integration=ready`. An invocation that names `integration:<title>` for another branch stops.
+
+A stop here is the one under `integration-branch.md`'s "Choosing the base": journalled as
+`reason=preflight`, with the lock released. On an integration base, check the base out before the
+first `changelog-merge.sh --declared` and before `plan-overlap.sh`, because both read the
+"Append-only changelog" declaration from `HEAD`. Waves, the overlap test, the changelog route, the
+post-merge CI watch and fix forward all use the base; what `integration-branch.md` lists as not
+running there does not run. The order script is the same on any base.
+
 ## Authority
 
 This is the one place full-auto authority is defined; every other file only points here. The
@@ -118,7 +140,9 @@ policy: a declared "Plan auto-approval policy" or "Merge autonomy policy" still 
   with the last line `verdict=none` or `verdict=absent` lets the grant merge. `verdict=reserved`
   holds the PR with "reserve: waits for the human"; any other result holds it loudly.
 - **Exclusions.** Never a release ritual, the governance surface, or anything the Autonomy
-  reserve covers. Naming any of these in the invocation does not include it.
+  reserve covers. Never `integration-setup.sh`, a sync pull request or the final pull request of an
+  integration branch: each is a person's own request (`integration-branch.md`), and no grant
+  covers it. Naming any of these in the invocation does not include it.
 - **Audit.** Each approval's 6b audit comment opens with the `<!-- harness-audit -->` line, names
   the grant, the run id and the date, and names every in-scope plan it overlaps, so a reviewer can
   see the clause was relaxed. The grant is named `full-auto <scope as typed>` on the typed route,
@@ -225,9 +249,9 @@ When step 3's merge pass is not active for this run, every merge step is skipped
 - **A non-green pre-first-merge check** is never fixed forward (Fix forward's second condition
   needs a merge this run confirmed) and is train-stopping.
 
-## Fix forward (one red default branch per run)
+## Fix forward (one red base branch per run)
 
-A narrow exception to the red-baseline STOP: one red default branch per run, on Claude Code, is
+A narrow exception to the red-baseline STOP: one red base branch per run, on Claude Code, is
 fixed forward by a single new issue instead of ending the run. It adds no authority beyond the
 grant above.
 
@@ -243,7 +267,7 @@ Queue policy says:
 
 **Attribution.** Any doubt means not attributable. Let `<oid>` be the merge's `mergeCommit` oid.
 
-- Always: `git rev-parse <default-branch>` equals `<oid>`.
+- Always: `git rev-parse <base>` equals `<oid>`, `<base>` being the run's base branch.
 - A local baseline red: `git rev-parse <oid>^1` equals the `- commit:` SHA in
   `.claude/BASELINE.md` (a missing file or a mismatch is not attributable), and every failing
   verification command fails again on one immediate re-run on the same tip.
@@ -256,16 +280,17 @@ Queue policy says:
    4 or any undocumented status.
 2. **Pause.** No floor evaluation, merge or wave dispatch until the fix reaches a terminal
    outcome.
-3. **File** one issue, never retried: `forge.sh issue create --title "Fix forward: <default-branch>
-   red after PR #<pr>" --body-file <tempfile>`, adding `--milestone "<title>"` (last) only when
-   the scope was `milestone:<title>`. No label; never `no-plan`, `test-ratchet` or
+3. **File** one issue, never retried: `forge.sh issue create --title "Fix forward: <base>
+   red after PR #<pr>" --body-file <tempfile>`, adding `--milestone "<title>"` (last) when the
+   scope was `milestone:<title>`, and on an integration base with a `#<n>` scope with the title the
+   declaration maps to that base, so that the fix belongs to it; never otherwise. No label; never `no-plan`, `test-ratchet` or
    `no-auto-approve`. Body line 1 is `<!-- harness-fix-forward: PR #<pr> -->` and line 2
    `<!-- harness-version: <version> <sha> -->` (never `<!-- harness-follow-up: PR #`). The body
    names the run id, the grant (named as "Audit" says), the date, the merged PR's URL and its issue, the
    last-green and red SHAs, and the detector (`baseline` or `post-merge-ci`). It quotes at most
    40 lines of the failing output verbatim, inside a fence longer than any backtick or tilde
    run they contain, labelled as evidence, and ends with one fixed goal sentence: "Make the
-   default branch green again by the smallest change; reverting the merged PR is allowed."
+   base branch green again by the smallest change; reverting the merged PR is allowed."
 4. **Record.** Add the issue to the in-context scope and a `<fix> seed -` ledger row, then run
    `harness-lock.sh journal <run-id> stage=scope issue=<fix> outcome=added reason=fix-forward`.
 5. **Plan.** Invoke `issue-planner` as step 1 does, restricted to the fix issue: its discovery

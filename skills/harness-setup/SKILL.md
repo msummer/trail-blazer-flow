@@ -3,11 +3,13 @@ name: harness-setup
 description: >
   Onboards a repository onto the issue workflow harness (planner → implementer → verifier).
   Use when the user asks to "set up the harness", "onboard this repo", "check the harness
-  installation", or right after installing the plugin in a repo. Runs the
+  installation", "set up an integration branch for <milestone>", or right after installing the
+  plugin in a repo. Runs the
   mechanical preflight (doctor script), audits the repo's CLAUDE.md against the harness
   contract (drafting one if needed), establishes a green verification baseline on the default
   branch, and reports readiness. Advisory only — it never gates the other skills, never
-  commits, and never overwrites project-owned files without explicit human approval.
+  commits or pushes on its own (only the integration-branch setup command does, on a person's
+  explicit request), and never overwrites project-owned files without explicit human approval.
 ---
 
 # Harness Setup
@@ -18,6 +20,11 @@ verifier workflow?** The harness's quality ceiling is set by two things this ski
 secure: a contract-satisfying `CLAUDE.md`, and a **known-green verification baseline** — every
 implementation run compares against "the suite was green at N before my change", so that
 baseline must exist and be true.
+
+**Integration branch** — only when a person asks in this session to set one up for a milestone,
+read `references/integration-branch.md` (next to this SKILL.md) and follow it instead of the
+procedure below. It runs `integration-setup.sh`, which pushes two branches and opens a pull request
+a person merges.
 
 You (the main session) do everything here yourself — no subagent dispatches needed (Codex: one
 canary-only `planner` spawn, step 0 below).
@@ -196,7 +203,8 @@ Summarise for the user:
 - **Advisory, never enforcing.** The other skills do not check whether this ran. Do not add
   gates, marker files, or state.
 - **Never commit or push.** Everything this skill writes (allow-list entries, LESSONS seed,
-  an approved CLAUDE.md) is left in the working tree for the human to review and commit.
+  an approved CLAUDE.md) is left in the working tree for the human to review and commit. The one
+  exception is `integration-setup.sh`, run only on a person's explicit request (above).
 - **Project-owned files need approval.** `CLAUDE.md` and `LESSONS.md` belong to the repo, not
   the toolset — drafts are proposals. (Two exceptions: the empty LESSONS seed from the doctor
   script, which contains nothing project-specific, and `.claude/BASELINE.md`, which is

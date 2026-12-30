@@ -11,8 +11,8 @@ blanket `Bash(forge.sh:*)` entry, and no entry for a `forge-*.sh` backend — se
 [forge.md](forge.md#permissions); `Bash(full-auto-order.sh consume:*)` covers the full-auto order check's `consume` mode, the one
 mode a skill runs: it writes one comment and closes the order, after every check has passed, and
 the read-only `check` mode has no entry), the `git` commands the orchestrator runs,
-Edit/Write, the build/test runners, and carries the deny-list (no merge, no force-push, no
-`reset --hard`). Its code-host calls are all `forge.sh` entries; it allows no host CLI command.
+Edit/Write, the build/test runners, carries the deny-list (no merge, no force-push, no
+`reset --hard`) and an `ask` list of one entry, `Bash(integration-setup.sh:*)`. Its code-host calls are all `forge.sh` entries; it allows no host CLI command.
 The two merge denies, `Bash(gh pr merge:*)` and `Bash(forge.sh change merge:*)`, are the
 merge-autonomy off-switch: they ship on, and lifting them (both) is a human edit reserved for repos
 that define a CLAUDE.md merge autonomy policy. The orchestrator merges with `forge.sh change
@@ -22,6 +22,13 @@ limits.
 `Bash(codex-scheduled-run.sh:*)` (#427) sits in both lists: the allow entry exists only for the
 `bin/` bijection, and the deny, which takes precedence (see "Safety model"), keeps any Claude Code
 session from launching a scheduled Codex run.
+`Bash(integration-setup.sh:*)` (#761, ADR 0005) also sits in two lists. The script creates an
+integration branch and opens the pull request declaring it, only when a person asks. Its pushes are
+made inside the script, where the push guard does not judge them, so the `ask` entry makes Claude
+Code ask the person before each call, whatever the allow entry says; under
+`--permission-prompts none` that prompt is a denial. The doctor WARNs when either entry is
+missing. Nothing mechanical proves that a person typed the request: the script's refusal while a
+run holds the lock, this confirmation and the skills' rule are what keep a run from calling it.
 `Bash(forge.sh change edit:*)` lets the orchestrator refresh a PR body it already opened — writing
 in filed follow-up issue numbers, and replacing the verifier status line and mutation-probe line
 with a fresh verdict's after a CI-fix round; the layer has no verb that comments on a PR — the
@@ -30,10 +37,12 @@ also where the merge floor reads it back with one issue read.
 `Bash(forge.sh ci runs:*)` is used only by the serial merge train's post-merge CI watch (item 13; an
 Autonomy-mode train or a full-auto run); it is read-only, and without it the watch stops the run
 naming the grant.
-`Bash(forge.sh change update-branch:*)` is used only by the serial merge train's update-branch fallback
-(item 9; a full-auto run reuses it) — it merges the change's base branch (the default branch, or the
-integration branch of a run that names one) into a held PR's own branch (the verb takes no `--rebase`),
-never touches the base branch itself, and is refused for a change whose head is an integration branch. `Bash(changelog-merge.sh:*)` is used by a full-auto run's approval overlap check
+`Bash(forge.sh change update-branch:*)` is used by the serial merge train's update-branch fallback
+(item 9; a full-auto run reuses it) and, on a person's request, once on the sync pull request of an
+integration branch (#761). It merges the change's base branch (the default branch, or an integration
+branch) into the pull request's own branch (the verb takes no `--rebase`), never touches the base
+branch itself, and is refused for a change whose head is an integration branch.
+`Bash(changelog-merge.sh:*)` is used by a full-auto run's approval overlap check
 (`changelog-merge.sh --declared`, read-only) and by that fallback's changelog route (item 12): the
 script builds the merge-from-base commit, and the orchestrator pushes it with the existing
 `Bash(git push:*)` grant, never forced. `Bash(plan-overlap.sh:*)` is used by the implementer's
@@ -91,7 +100,7 @@ just fine, but Claude Code's permission match is a literal prefix test, so a bar
 produce a false reassurance for a path-qualified interpreter it doesn't actually cover.
 
 `check-harness.sh` reads these files exclusively with `jq`, matching literal entries in the
-`permissions.allow`/`permissions.deny` arrays it parses out — never a raw-text search of a whole
+`permissions.allow`/`permissions.deny`/`permissions.ask` arrays it parses out — never a raw-text search of a whole
 file, which could be fooled by a rule merely mentioned in an unrelated string (a comment, an
 `env` value) or by a deny-side entry that a whole-file search can't tell apart from an allow-side
 one. Every check here — the harness-script sentinel, template drift, the stale-`-C`-allow WARN,
