@@ -88,6 +88,11 @@ dev/stop-tests.sh           bin/harness-stop.sh
 dev/stop-tests.sh           bin/forge.sh
 dev/stop-tests.sh           bin/forge-*.sh
 
+# repeat-cases-tests.sh copies and runs dev/repeat-cases.sh. Its exact-* cases run the other
+# suites, and its real-select case copies them.
+dev/repeat-cases-tests.sh   dev/repeat-cases.sh
+dev/repeat-cases-tests.sh   dev/*-tests.sh
+
 # mutant-driver-tests.sh runs dev/mutant-driver.sh itself — belt-and-suspenders alongside
 # the driver's own target/registry-file claim rules, which already select this suite's records on
 # a dev/mutant-driver.sh change.

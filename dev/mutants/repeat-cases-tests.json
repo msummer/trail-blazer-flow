@@ -1,0 +1,139 @@
+{
+  "mutants": [
+    {
+      "name": "789-first-brace",
+      "target": "dev/repeat-cases.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "select-heredoc",
+      "edits": [
+        {
+          "from": "if \"$BASH\" -n \"$work/fn.sh\" 2>/dev/null; then",
+          "to": "if [ \"$n\" != \"$start\" ]; then"
+        }
+      ],
+      "expect_fail": [
+        "select-heredoc"
+      ]
+    },
+    {
+      "name": "789-no-row-select",
+      "target": "dev/repeat-cases.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "select-row",
+      "edits": [
+        {
+          "from": "if (l in isrow) { print \"W\", l; continue }",
+          "to": "if (l in isrow) { continue }"
+        }
+      ],
+      "expect_fail": [
+        "select-row"
+      ]
+    },
+    {
+      "name": "789-no-deletion",
+      "target": "dev/repeat-cases.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "select-deletion",
+      "edits": [
+        {
+          "from": "      if (d == 0) {\n        def = nearest(c)",
+          "to": "      if (d == 0) { next }\n      if (0) {\n        def = nearest(c)"
+        }
+      ],
+      "expect_fail": [
+        "select-deletion"
+      ]
+    },
+    {
+      "name": "789-no-shared",
+      "target": "dev/repeat-cases.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "select-shared",
+      "edits": [
+        {
+          "from": "if ((line[k] in changedrow) || (fn[k] in hit)) print suite \"\\t\" name[k]",
+          "to": "if ((line[k] in changedrow) || (fn[k] in hit)) { print suite \"\\t\" name[k]; delete hit[fn[k]] }"
+        }
+      ],
+      "expect_fail": [
+        "select-shared"
+      ]
+    },
+    {
+      "name": "789-exit-only",
+      "target": "dev/repeat-cases.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "run-needs-pass-line",
+      "edits": [
+        {
+          "from": "if [ \"$rc\" -eq 0 ] && awk -v want=\"  PASS  $name — \" 'index($0, want) == 1 { found = 1 } END { exit !found }' \"$out\"; then",
+          "to": "if [ \"$rc\" -eq 0 ]; then"
+        }
+      ],
+      "expect_fail": [
+        "run-needs-pass-line"
+      ]
+    },
+    {
+      "name": "789-missing-result",
+      "target": "dev/repeat-cases.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "run-no-result",
+      "edits": [
+        {
+          "from": "      skipped) ;;\n      pass)",
+          "to": "      skipped|'') ;;\n      pass)"
+        }
+      ],
+      "expect_fail": [
+        "run-no-result"
+      ]
+    },
+    {
+      "name": "789-no-round-robin",
+      "target": "dev/repeat-cases.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "run-budget",
+      "edits": [
+        {
+          "from": "run=1\nwhile [ \"$run\" -le \"$runs\" ]; do\n  i=1\n  while [ \"$i\" -le \"$ncases\" ]; do\n    echo \"$i $run\" >> \"$work/queue\"\n    i=$((i+1))\n  done\n  run=$((run+1))\ndone",
+          "to": "i=1\nwhile [ \"$i\" -le \"$ncases\" ]; do\n  run=1\n  while [ \"$run\" -le \"$runs\" ]; do\n    echo \"$i $run\" >> \"$work/queue\"\n    run=$((run+1))\n  done\n  i=$((i+1))\ndone"
+        }
+      ],
+      "expect_fail": [
+        "run-budget"
+      ]
+    },
+    {
+      "name": "789-bad-base",
+      "target": "dev/repeat-cases.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "refuse-base",
+      "edits": [
+        {
+          "from": "|| cannot \"'$since' is not a commit here\"",
+          "to": "|| { echo \"repeat-cases: no base given, nothing to repeat\"; exit 0; }"
+        }
+      ],
+      "expect_fail": [
+        "refuse-base"
+      ]
+    },
+    {
+      "name": "789-fn-guard",
+      "target": "dev/repeat-cases-tests.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "empty-needle-guard",
+      "edits": [
+        {
+          "from": "case_empty_needle_guard()",
+          "to": "case_empty_needle_guard_deleted()"
+        }
+      ],
+      "expect_fail": [
+        "empty-needle-guard"
+      ]
+    }
+  ]
+}

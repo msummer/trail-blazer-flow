@@ -4,7 +4,8 @@
 #
 # Usage: bash dev/stop-tests.sh [name-filter] — same output contract as dev/lock-tests.sh: one
 # PASS/FAIL line per case, a `== summary: N pass, M fail ==` footer, exit 0 iff nothing failed; a
-# filter with no match exits 1.
+# filter with no match exits 1. The name-filter is a substring of case names; "=<name>" runs
+# exactly the case with that name.
 #
 # Every write happens under one `mktemp -d` root, removed via an EXIT trap.
 #
@@ -51,6 +52,13 @@ set -uo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 filter="${1:-}"
+# matches_filter NAME: "=<name>" selects exactly that case; anything else is a substring match.
+matches_filter() {
+  case "$filter" in
+    =*) [ "$1" = "${filter#=}" ] ;;
+    *) case "$1" in *"$filter"*) return 0 ;; *) return 1 ;; esac ;;
+  esac
+}
 
 tmpbase="$(mktemp -d)"
 tmpbase="$(cd "$tmpbase" && pwd -P)"
@@ -1083,10 +1091,7 @@ cases=(
 matched=0
 for row in "${cases[@]}"; do
   name="${row%%|*}"
-  case "$name" in
-    *"$filter"*) : ;;
-    *) continue ;;
-  esac
+  matches_filter "$name" || continue
   matched=$((matched+1))
   rest="${row#*|}"
   fn="${rest%%|*}"

@@ -6,8 +6,8 @@
 #   -j <n>       run <n> cases concurrently (a positive integer; an invalid value prints usage
 #                on stderr and exits 2).
 #   --serial     equivalent to -j 1 — one case at a time, in declared order.
-#   name-filter  run only the cases whose name contains this substring (a non-zero exit if the
-#                filter matches nothing). Unchanged from before this concurrency change.
+#   name-filter  run only the cases whose name contains this substring, or, written "=<name>", only
+#                the case with exactly that name (a non-zero exit if the filter matches nothing).
 #   With no -j/--serial, the job count comes from SELFCHECK_TESTS_JOBS if set (env var), else
 #   from detect_jobs (the host's core count via sysctl/nproc/getconf, clamped to at most 16,
 #   falling back to 2 if none answers — see detect_jobs's own comment below). A command-line
@@ -140,7 +140,8 @@ usage: dev/selfcheck-tests.sh [-j <n>|--serial] [name-filter]
 
   -j <n>       run <n> cases concurrently (a positive integer)
   --serial     equivalent to -j 1 -- one case at a time, in declared order
-  name-filter  run only the cases whose name contains this substring
+  name-filter  run only the cases whose name contains this substring, or, written "=<name>",
+               only the case with exactly that name
 
 With no name-filter, runs every case. SELFCHECK_TESTS_JOBS overrides the detected default when
 neither -j nor --serial is given. SELFCHECK_TESTS_SHARD=<i>/<n> (1 <= i <= n) runs every n-th
@@ -169,6 +170,13 @@ EOF
   esac
 done
 filter="${1:-}"
+# matches_filter NAME: "=<name>" selects exactly that case; anything else is a substring match.
+matches_filter() {
+  case "$filter" in
+    =*) [ "$1" = "${filter#=}" ] ;;
+    *) case "$1" in *"$filter"*) return 0 ;; *) return 1 ;; esac ;;
+  esac
+}
 
 if [ -n "$jobs_flag" ]; then
   jobs="$jobs_flag"
@@ -1807,10 +1815,7 @@ selected=0
 
 for row in "${cases[@]}"; do
   name="${row%%|*}"
-  case "$name" in
-    *"$filter"*) : ;;
-    *) continue ;;
-  esac
+  matches_filter "$name" || continue
   matched=$((matched+1))
   in_shard "$matched" || continue
   selected=$((selected+1))
@@ -1832,10 +1837,7 @@ run_pool
 # run_selftest NAME FN — counts the self-test NAME as one more matched work item when the filter
 # matches it, and runs FN when that item falls in this run's shard.
 run_selftest() {
-  case "$1" in
-    *"$filter"*) : ;;
-    *) return 0 ;;
-  esac
+  matches_filter "$1" || return 0
   matched=$((matched+1))
   in_shard "$matched" || return 0
   selected=$((selected+1))

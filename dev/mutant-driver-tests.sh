@@ -3,8 +3,8 @@
 # mutant-driver-tests.sh — negative-test harness for dev/mutant-driver.sh (#359).
 #
 # Usage: bash dev/mutant-driver-tests.sh [name-filter]
-#   name-filter  run only the cases whose name contains this substring (a non-zero exit if the
-#                filter matches nothing).
+#   name-filter  run only the cases whose name contains this substring, or, written "=<name>", only
+#                the case with exactly that name (a non-zero exit if the filter matches nothing).
 #
 # Contract, one row per case: build a throwaway synthetic "repo" under mktemp -d — a copy of the
 # PRISTINE dev/mutant-driver.sh (from this checkout) plus small synthetic target/suite files and a
@@ -32,6 +32,13 @@ unset MUTANT_DRIVER_JOBS
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 filter="${1:-}"
+# matches_filter NAME: "=<name>" selects exactly that case; anything else is a substring match.
+matches_filter() {
+  case "$filter" in
+    =*) [ "$1" = "${filter#=}" ] ;;
+    *) case "$1" in *"$filter"*) return 0 ;; *) return 1 ;; esac ;;
+  esac
+}
 
 if ! command -v jq >/dev/null 2>&1; then
   echo "  FAIL  jq not installed — required by dev/mutant-driver.sh itself"
@@ -3056,10 +3063,7 @@ cases=(
 matched=0
 for row in "${cases[@]}"; do
   name="${row%%|*}"
-  case "$name" in
-    *"$filter"*) : ;;
-    *) continue ;;
-  esac
+  matches_filter "$name" || continue
   matched=$((matched+1))
   rest="${row#*|}"
   fn="${rest%%|*}"

@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #789: a pull request now runs each test case it adds or edits many times in parallel
+  (`dev/repeat-cases.sh`), and every suite takes `=<name>` to run one case. Changes only this
+  repository's own CI: no consumer step.
 - #784: the planner and full auto decide plan overlap with `plan-overlap.sh`, not by reading. A
   pending plan it cannot read now holds auto-approval. No new consumer step (the grant shipped in
   v4.1.0).

@@ -169,8 +169,8 @@
 #   -j <n>       run <n> cases concurrently (a positive integer; an invalid value prints usage
 #                on stderr and exits 2).
 #   --serial     equivalent to -j 1 — one case at a time, in declared order.
-#   name-filter  run only the cases whose name contains this substring (a non-zero exit if the
-#                filter matches nothing).
+#   name-filter  run only the cases whose name contains this substring, or, written "=<name>", only
+#                the case with exactly that name (a non-zero exit if the filter matches nothing).
 #   With no -j/--serial, the job count comes from DOCTOR_TESTS_JOBS if set (env var), else from
 #   detect_jobs (the host's core count via sysctl/nproc/getconf, clamped to at most 16, falling
 #   back to 2 if none answers — see detect_jobs's own comment below). A command-line -j/--serial
@@ -287,7 +287,8 @@ usage: dev/doctor-tests.sh [-j <n>|--serial] [name-filter]
 
   -j <n>       run <n> cases concurrently (a positive integer)
   --serial     equivalent to -j 1 -- one case at a time, in declared order
-  name-filter  run only the cases whose name contains this substring
+  name-filter  run only the cases whose name contains this substring, or, written "=<name>",
+               only the case with exactly that name
 
 With no name-filter, runs every case. DOCTOR_TESTS_JOBS overrides the detected default when
 neither -j nor --serial is given.
@@ -315,6 +316,13 @@ EOF
   esac
 done
 filter="${1:-}"
+# matches_filter NAME: "=<name>" selects exactly that case; anything else is a substring match.
+matches_filter() {
+  case "$filter" in
+    =*) [ "$1" = "${filter#=}" ] ;;
+    *) case "$1" in *"$filter"*) return 0 ;; *) return 1 ;; esac ;;
+  esac
+}
 
 if [ -n "$jobs_flag" ]; then
   jobs="$jobs_flag"
@@ -9600,9 +9608,9 @@ case_codex_ghbound_env() {
 # --- codex scheduled run PATH scrub (#444) --------------------------------------------------
 # bin/codex-scheduled-run.sh's own startup PATH scrub, run before any external command. Every case
 # here is named `codex-path-*` — deliberately outside the `codex-sched-`/`codex-track-` substrings
-# every #427/#428 mutant record filters on (the filter is a plain substring match, dev/mutant-
-# driver.sh's own name filter and this file's own `*"$filter"*` alike) — so none of those records'
-# measured sets widen.
+# every #427/#428 mutant record filters on (a filter with no leading "=" is a plain substring match,
+# in dev/mutant-driver.sh's own name filter and this file's matches_filter alike) — so none of those
+# records' measured sets widen.
 
 # plant_path_trap DIR SENTINEL (#444) — writes a trap executable, under DIR, for each external
 # command name the wrapper could plausibly reach through PATH before its own scrub runs (dirname,
@@ -12396,10 +12404,7 @@ matched=0
 # Enqueue: fills the job_* arrays only; nothing runs until run_pool below.
 for row in "${cases[@]}"; do
   name="${row%%|*}"
-  case "$name" in
-    *"$filter"*) : ;;
-    *) continue ;;
-  esac
+  matches_filter "$name" || continue
   matched=$((matched+1))
   rest="${row#*|}"
   fn="${rest%%|*}"
@@ -12413,18 +12418,10 @@ done
 n_jobs=$case_no
 run_pool
 
-case "harness-dead-case" in
-  *"$filter"*) matched=$((matched+1)); run_deadcase_selftest ;;
-esac
-case "harness-order" in
-  *"$filter"*) matched=$((matched+1)); run_order_selftest ;;
-esac
-case "harness-fail-verdict" in
-  *"$filter"*) matched=$((matched+1)); run_failverdict_selftest ;;
-esac
-case "harness-cli" in
-  *"$filter"*) matched=$((matched+1)); run_cli_selftest ;;
-esac
+if matches_filter "harness-dead-case"; then matched=$((matched+1)); run_deadcase_selftest; fi
+if matches_filter "harness-order"; then matched=$((matched+1)); run_order_selftest; fi
+if matches_filter "harness-fail-verdict"; then matched=$((matched+1)); run_failverdict_selftest; fi
+if matches_filter "harness-cli"; then matched=$((matched+1)); run_cli_selftest; fi
 
 if [ "$matched" -eq 0 ]; then
   echo "no case name contains '$filter'"

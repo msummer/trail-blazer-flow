@@ -50,7 +50,8 @@
 # Usage: bash dev/planning-tests.sh [name-filter] — same output contract as
 # dev/cleanup-tests.sh, dev/doctor-tests.sh, and dev/selfcheck-tests.sh: one PASS/FAIL line per
 # case, a `== summary: N pass, M fail ==` footer, exit 0 iff nothing failed; a filter with no
-# match exits 1. PLANNING_TESTS_SHARD (env var) <i>/<n>, with 1 <= i <= n, runs every n-th matched
+# match exits 1. The name-filter is a substring of case names; "=<name>" runs exactly the case with
+# that name. PLANNING_TESTS_SHARD (env var) <i>/<n>, with 1 <= i <= n, runs every n-th matched
 # case in declared order, starting at the i-th, so the n shards together run each matched case
 # exactly once; a sharded run prints `== planning-tests: shard <i>/<n>: <selected> of <matched>
 # cases ==` before the footer, and a shard left empty exits 0. Unset or empty means no sharding; a
@@ -352,6 +353,13 @@ set -uo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 filter="${1:-}"
+# matches_filter NAME: "=<name>" selects exactly that case; anything else is a substring match.
+matches_filter() {
+  case "$filter" in
+    =*) [ "$1" = "${filter#=}" ] ;;
+    *) case "$1" in *"$filter"*) return 0 ;; *) return 1 ;; esac ;;
+  esac
+}
 # A role cache directory of the caller's own must not reach any case (Part 20 sets its own).
 unset HARNESS_FORGE_CACHE_DIR
 
@@ -34384,10 +34392,7 @@ cases=(
 matched=0
 for row in "${cases[@]}"; do
   name="${row%%|*}"
-  case "$name" in
-    *"$filter"*) : ;;
-    *) continue ;;
-  esac
+  matches_filter "$name" || continue
   matched=$((matched+1))
   in_shard "$matched" || continue
   rest="${row#*|}"
