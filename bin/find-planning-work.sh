@@ -56,11 +56,11 @@
 # trusted_author is false for this run (fail-closed) rather than dying or silently trusting; a
 # retry that succeeds sets counts.author_association_retried: true but never
 # author_association_unavailable, and the map is built from the SECOND attempt's output. #272/#273
-# extend the identical one-retry-then-fail-closed shape to the script's other three forge calls — the
+# extend the identical one-retry-then-fail-closed shape to three more forge calls — the
 # needs_initial_plan query, the revision-candidates query, and the per-candidate issue fetch inside
 # the loop below — each with its own pair of counts flags/counter (see "counts gains" below); all
 # four sites share the single ASSOCIATION_RETRY_SLEEP backoff constant (see its own comment ahead
-# of the retry block).
+# of the retry block). The red-main query (#788, below) is not retried: it only orders the queues.
 #
 # Output (JSON): needs_initial_plan, needs_revision (each item now additionally carries author,
 # association, trusted_author, prior_stalls, escalate_on_stall — #395, see below) plus
@@ -88,13 +88,26 @@
 # query below), candidates_query_retried / candidates_query_unavailable (the revision-candidates
 # query below), and fetch_retries (how many per-candidate issue fetches inside the loop needed a
 # retry, regardless of whether that retry succeeded) — the same *_retried / *_unavailable boolean
-# pair #246 established, applied to the two `forge.sh issue list` calls: *_retried is true iff that
+# pair #246 established, applied to those two `forge.sh issue list` calls: *_retried is true iff that
 # query's FIRST attempt failed; *_unavailable is true only if BOTH attempts failed, in which case
 # that query's bucket (needs_initial_plan or needs_revision respectively) is reported empty for
 # this run instead of aborting the script — every fail-closed and retry path still exits 0 with one
 # complete JSON document. fetch_failures now counts only POST-RETRY per-candidate fetch failures (a
 # candidate skipped after BOTH attempts) — a candidate whose first fetch failed but whose retry
 # succeeded is a fetch_retries occurrence, not a fetch_failures one.
+#
+# #788 — red-main issues come first. The document always has a top-level red_main array of
+# {number, title, url}: every open issue labelled red-main (RED_MAIN_LABEL below) whose author is in
+# TRUSTED_ASSOCIATIONS, whatever its other labels. Those numbers come first in needs_initial_plan,
+# needs_revision and (under --carry-over) awaiting_approval; every other relative order is kept, and
+# no item gains a field. An issue with the label but an untrusted author is not listed and not moved:
+# one warn: line each, counted in counts.red_main_untrusted. counts.red_main is the array's length.
+# The query is one `forge.sh issue list --direct --label` call, not retried. When it fails or answers
+# with anything but a JSON array of issues, or when author associations are unavailable (no call is
+# made then), red_main is empty, the order is unchanged, counts.red_main_unreadable is true and one
+# warn: line says why; the script does not fail for it. That key must not end in _unavailable:
+# bin/harness-status.sh reports such a count as a degraded run. A label list can trail a label edit
+# by several seconds, so an issue labelled moments earlier may be missed by that run.
 #
 # #722 adds one more: labels_unproven (boolean) — false when `forge.sh backend` answers github,
 # true on any other backend, where a label that vetoes or grants auto-approval can be renamed away
@@ -274,6 +287,9 @@ LIMIT=100
 # human removes it. Declared byte-identically in bin/find-implementation-work.sh and
 # bin/harness-status.sh (gate assertion 4.48).
 ESCALATION_LABEL="needs-human"
+# RED_MAIN_LABEL (#788) — a push run on the default branch failed; see "red-main issues come first"
+# above. Declared in bin/find-implementation-work.sh too.
+RED_MAIN_LABEL="red-main"
 PLAN_MARKER="<!-- planner-plan -->"
 AUDIT_MARKER="<!-- harness-audit -->"
 VERDICT_MARKER="<!-- verifier-verdict -->"
@@ -348,6 +364,15 @@ EDITS_JQ_DEF='def edit_entry:
   | {number, title, url, edits: $e};
 '
 
+# RED_FIRST_JQ_DEF (#788) — a bucket with the items whose number is in red_main first, each half in
+# its own order. It reads the --argjson binding rm. bin/find-implementation-work.sh declares
+# red_first the same way over its own list of numbers.
+RED_FIRST_JQ_DEF='def red_first:
+  [ $rm[].number ] as $r
+  | [ .[] | select(.number as $x | ($r | index($x)) != null) ]
+    + [ .[] | select(.number as $x | ($r | index($x)) == null) ];
+'
+
 # #202: gh has never exposed an issue-level authorAssociation `--json` field, so author
 # provenance is read through the forge layer's `issue authors` verb into a number ->
 # {author, association} map, joined into both buckets below by issue number. read_issue_authors is
@@ -388,6 +413,38 @@ if [ "$author_association_unavailable" = false ]; then
     split("\n") | map(select(length > 0) | split(" ")) | map(select(length >= 3))
     | map({key: .[0], value: {association: .[1], author: .[2]}}) | from_entries
   ')
+fi
+
+# #788 — the red-main issues, split by the author map. -s makes jq read the whole answer as one list
+# of documents, so an empty or doubled answer fails the shape test like a non-array does.
+red_main="[]"
+red_main_untrusted=0
+red_main_unreadable=true
+if [ "$author_association_unavailable" = true ]; then
+  echo "warn: red-main issues were not read, because issue author associations are unavailable — the queue order is unchanged" >&2
+elif ! red_main_raw=$("$FORGE" issue list --direct --state open --label "$RED_MAIN_LABEL" --json number,title,url --limit "$LIMIT"); then
+  echo "warn: could not list red-main issues — the queue order is unchanged" >&2
+elif ! red_main_split=$(printf '%s' "$red_main_raw" | jq -s -c --arg trusted "$TRUSTED_ASSOCIATIONS" --argjson map "$issue_authors" '
+    ($trusted | split(" ")) as $ok
+    | if length == 1 and (.[0] | type) == "array" and all(.[0][]; type == "object" and (.number | type) == "number")
+      then .[0] else error("not a list of issues") end
+    | map(($map[(.number|tostring)] // {}) as $p
+          | (($p.association // "MISSING") | ascii_upcase) as $role
+          | {issue: {number, title, url}, author: ($p.author // "unknown"), association: $role,
+             trusted: (($ok | index($role)) != null)})
+    | {trusted: [ .[] | select(.trusted) | .issue ], untrusted: [ .[] | select(.trusted | not) ]}' 2>/dev/null); then
+  echo "warn: the red-main query did not answer with a list of issues — the queue order is unchanged" >&2
+else
+  red_main_unreadable=false
+  red_main=$(printf '%s' "$red_main_split" | jq -c '.trusted')
+  red_main_lines=$(printf '%s' "$red_main_split" | jq -r '.untrusted[] | "issue #\(.issue.number): the red-main label is on an issue by an untrusted author (\(.author)/\(.association))"')
+  if [ -n "$red_main_lines" ]; then
+    while IFS= read -r desc; do
+      [ -n "$desc" ] || continue
+      echo "warn: $desc — it is not moved to the front" >&2
+      red_main_untrusted=$((red_main_untrusted+1))
+    done <<<"$red_main_lines"
+  fi
 fi
 
 initial_query_retried=false
@@ -645,9 +702,9 @@ for n in $candidates; do
     # plan-approved events so a label WITHDRAWAL (added
     # then removed, by a human or a prior auto-approval) is honoured too, and so a plan-approved
     # label whose addition simply hasn't reached GitHub's search index yet (search lag) still
-    # withholds the candidate instead of risking a second audit comment. Not retried (unlike this
-    # script's other forge call sites, which each get one bounded retry): one warn, fail closed for
-    # this one issue, and the next run retries it naturally.
+    # withholds the candidate instead of risking a second audit comment. Not retried (unlike the
+    # four sites that share ASSOCIATION_RETRY_SLEEP): one warn, fail closed for this one issue, and
+    # the next run retries it naturally.
     if ! events=$("$FORGE" issue label-events "$n" plan-approved 2>/dev/null); then
       echo "warn: issue #$n: could not read plan-approved label events — not evaluated for carry-over auto-approval this run" >&2
       approval_events_unreadable=$((approval_events_unreadable+1))
@@ -801,6 +858,11 @@ untrusted_issue_author_count=$(printf '%s' "$untrusted_issue_authors" | jq 'leng
 # the truncation flag — if either query hit LIMIT, the buckets may be incomplete).
 candidate_count=$(printf '%s\n' $candidates | grep -c . || true)
 
+# #788 — red-main issues first, in each of the three buckets.
+needs_initial_plan=$(printf '%s' "$needs_initial_plan" | jq -c --argjson rm "$red_main" "$RED_FIRST_JQ_DEF"'red_first')
+needs_revision=$(printf '%s' "$needs_revision" | jq -c --argjson rm "$red_main" "$RED_FIRST_JQ_DEF"'red_first')
+awaiting_approval=$(printf '%s' "$awaiting_approval" | jq -c --argjson rm "$red_main" "$RED_FIRST_JQ_DEF"'red_first')
+
 doc=$(jq -n \
   --argjson initial "$needs_initial_plan" \
   --argjson revision "$needs_revision" \
@@ -827,8 +889,11 @@ doc=$(jq -n \
   --argjson pmq "$plan_marker_quoters" \
   --argjson hmq "$harness_marker_quoters" \
   --argjson lu "$labels_unproven" \
+  --argjson red "$red_main" \
+  --argjson rmu "$red_main_untrusted" \
+  --argjson rmx "$red_main_unreadable" \
   '{needs_initial_plan: $initial, needs_revision: $revision, untrusted_comments: $untrusted,
-    untrusted_issue_authors: $uia,
+    untrusted_issue_authors: $uia, red_main: $red,
     counts: {initial: ($initial | length), revision: ($revision | length),
              fetch_failures: $ff,
              truncated: ((($initial | length) >= $limit) or ($cc >= $limit)),
@@ -849,6 +914,9 @@ doc=$(jq -n \
              plan_marker_quoters: $pmq,
              harness_marker_quoters: $hmq,
              labels_unproven: $lu,
+             red_main: ($red | length),
+             red_main_untrusted: $rmu,
+             red_main_unreadable: $rmx,
              fetch_retries: $fr}}')
 
 # #735 — off GitHub only: one warn: line per change, then the two keys.

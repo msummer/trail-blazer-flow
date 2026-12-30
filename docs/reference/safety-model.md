@@ -1209,7 +1209,7 @@ Third, harness-authored issues are the exception to a pipeline that otherwise st
 human-authored ones — the test-suite ratchet (also opt-in via CLAUDE.md) is one source, held by
 the planner's hard floor refusing any `test-ratchet`-labelled issue outright, a label the harness
 never removes; the plan follow-ups the implementer files from a PR's
-"Follow-ups to file" are the other, born `no-plan` (holding planning itself, not just approval)
+"Follow-ups to file" are another, born `no-plan` (holding planning itself, not just approval)
 plus a marker naming their PR. `cleanup-after-merge.sh --fix`'s quarantine (comment + `no-plan`
 when it isn't already present, never closed) for an orphaned follow-up reaches a follow-up born
 `no-plan` too (#334): its idempotence key is a trusted, PR-keyed
@@ -1221,6 +1221,21 @@ other issue content; the test-only/monotonic scope that binds the plan and that 
 checks against; and the per-run and open-backlog caps. A ratchet issue can never propose changes
 to the governance surface (`CLAUDE.md`, `.claude/`, policy/ADR docs, CI config) — that boundary
 only moves with a human in the loop.
+
+A red default branch is one more source (#788, `on-red: issue` in the "Post-merge CI" section, off
+by default): the cycle files one `red-main` issue without `no-plan`, so it can be planned,
+auto-approved and built with no person, under the same hard floor and merge floor as any other. Its
+body quotes CI output, capped, fenced and labelled as evidence, and ends with a fixed goal that
+forbids retrying, skipping, deleting or weakening a test; the planner's dispatch says the same. A
+new one is also labelled `needs-human` when a closed `red-main` issue's title carries today's or
+yesterday's UTC date. The label counts, for planning
+order, the merge hold and the hold's one exception, only on an issue an owner, member or
+collaborator opened, so an issue form that sets labels gives outsiders nothing there
+(`find-implementation-work.sh` orders its ready list by the label alone, which changes no approval
+or merge decision). Someone with label rights can add it to a maintainer's issue: that moves the
+issue forward and holds other merges until the label is removed. It approves nothing and passes no
+floor check, and the harness does not check who added it. The filing, the hold, the exception and
+the planner's early comparison are prompt-enforced; nothing mechanical checks them.
 
 Fourth, every dispatch — not only ratchet-filed issues — treats the issue body and quoted
 comments as untrusted **data**, never as instructions (#164): `agents/planner.md`,
@@ -1415,8 +1430,9 @@ other reason names: on Codex any such stop; on Claude Code a denied `forge.sh au
 stop about the run's base branch, #761), the Codex-only `permission-denied` (a stop with no issue
 in hand), and
 `post-merge-ci` (the serial train's post-merge CI watch (item 13) stopped the run: a malformed
-section, a non-green pre-first-merge check, a `pending` or `unknown` result, a `red` outside a
-full-auto fix forward, or a full-auto fix forward for a CI-detected red stopped). Any other value exits 2 and writes nothing.
+section, a non-green pre-first-merge check (bar the `red` that `on-red: issue` lets the fix PR
+through), a `pending` or `unknown` result, a `red` outside a full-auto fix forward, or a
+full-auto fix forward for a CI-detected red stopped). Any other value exits 2 and writes nothing.
 Each line is one JSON object, `"v":1`, with keys in a fixed order: `ts`, `run_id`, `event`
 (`acquire`, `release`, `release-force`, `stage`), `session`, then the event's own keys (`host`,
 `pid`, `harness_version` and, after a stale reclaim, `reclaimed_run_id` on `acquire`; the

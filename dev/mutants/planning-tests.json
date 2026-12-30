@@ -25129,6 +25129,325 @@
         "plan-overlap-real",
         "gl-plan-overlap"
       ]
+    },
+    {
+      "name": "788-order-initial",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "needs_initial_plan=$(printf '%s' \"$needs_initial_plan\" | jq -c --argjson rm \"$red_main\" \"$RED_FIRST_JQ_DEF\"'red_first')",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "gl-red-main",
+        "red-main-order-initial",
+        "red-main-untrusted"
+      ]
+    },
+    {
+      "name": "788-order-revision",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "needs_revision=$(printf '%s' \"$needs_revision\" | jq -c --argjson rm \"$red_main\" \"$RED_FIRST_JQ_DEF\"'red_first')",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "red-main-order-revision"
+      ]
+    },
+    {
+      "name": "788-order-approval",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "awaiting_approval=$(printf '%s' \"$awaiting_approval\" | jq -c --argjson rm \"$red_main\" \"$RED_FIRST_JQ_DEF\"'red_first')",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "red-main-order-approval"
+      ]
+    },
+    {
+      "name": "788-order-unstable",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "[ $rm[].number ] as $r\n  | [ .[]",
+          "to": "[ $rm[].number ] as $r\n  | sort_by(.number) | [ .[]"
+        }
+      ],
+      "expect_fail": [
+        "red-main-authors-unavailable",
+        "red-main-bad-answer",
+        "red-main-none",
+        "red-main-not-in-bucket",
+        "red-main-order-approval",
+        "red-main-order-initial",
+        "red-main-order-revision",
+        "red-main-query-fails",
+        "red-main-untrusted"
+      ]
+    },
+    {
+      "name": "788-order-key-added",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "($r | index($x)) != null) ]",
+          "to": "($r | index($x)) != null) | . + {red: true} ]"
+        }
+      ],
+      "expect_fail": [
+        "red-main-order-initial"
+      ]
+    },
+    {
+      "name": "788-trust-filter",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "{trusted: [ .[] | select(.trusted) | .issue ]",
+          "to": "{trusted: [ .[] | .issue ]"
+        }
+      ],
+      "expect_fail": [
+        "gl-red-main",
+        "red-main-untrusted"
+      ]
+    },
+    {
+      "name": "788-untrusted-not-counted",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "      red_main_untrusted=$((red_main_untrusted+1))\n",
+          "to": "      :\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-red-main",
+        "red-main-untrusted"
+      ]
+    },
+    {
+      "name": "788-untrusted-no-warn",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "      echo \"warn: $desc — it is not moved to the front\" >&2\n",
+          "to": "      :\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-red-main",
+        "red-main-untrusted"
+      ]
+    },
+    {
+      "name": "788-red-main-intersected",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "untrusted_issue_authors: $uia, red_main: $red,",
+          "to": "untrusted_issue_authors: $uia, red_main: [ $red[] | select(.number as $x | $initial | any(.number == $x)) ],"
+        }
+      ],
+      "expect_fail": [
+        "gl-red-main",
+        "red-main-not-in-bucket"
+      ]
+    },
+    {
+      "name": "788-none-unreadable",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "  red_main_unreadable=false\n",
+          "to": "  :\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-red-main",
+        "red-main-none",
+        "red-main-order-initial",
+        "red-main-untrusted"
+      ]
+    },
+    {
+      "name": "788-unreadable-flag",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "red_main_unreadable=true\n",
+          "to": "red_main_unreadable=false\n"
+        }
+      ],
+      "expect_fail": [
+        "red-main-authors-unavailable",
+        "red-main-bad-answer",
+        "red-main-query-fails"
+      ]
+    },
+    {
+      "name": "788-unreadable-degrades",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "red_main_unreadable: $rmx,",
+          "to": "red_main_unreadable: $rmx, red_main_unavailable: $rmx,"
+        }
+      ],
+      "expect_fail": [
+        "red-main-query-fails"
+      ]
+    },
+    {
+      "name": "788-shape-check",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "| if length == 1 and (.[0] | type) == \"array\" and all(.[0][]; type == \"object\" and (.number | type) == \"number\")\n      then .[0] else error(\"not a list of issues\") end",
+          "to": "| .[0]"
+        }
+      ],
+      "expect_fail": [
+        "red-main-bad-answer"
+      ]
+    },
+    {
+      "name": "788-bad-answer-fatal",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "did not answer with a list of issues — the queue order is unchanged\" >&2\n",
+          "to": "did not answer with a list of issues — the queue order is unchanged\" >&2\n  exit 1\n"
+        }
+      ],
+      "expect_fail": [
+        "red-main-bad-answer"
+      ]
+    },
+    {
+      "name": "788-authors-gate",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "if [ \"$author_association_unavailable\" = true ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "red-main-authors-unavailable"
+      ]
+    },
+    {
+      "name": "788-argv-state",
+      "target": "bin/find-planning-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-planning-intent-argv",
+      "edits": [
+        {
+          "from": "issue list --direct --state open --label \"$RED_MAIN_LABEL\"",
+          "to": "issue list --direct --state all --label \"$RED_MAIN_LABEL\""
+        }
+      ],
+      "expect_fail": [
+        "forge-planning-intent-argv"
+      ]
+    },
+    {
+      "name": "788-impl-order-ready",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "{ready: ($ready | red_first),",
+          "to": "{ready: $ready,"
+        }
+      ],
+      "expect_fail": [
+        "impl-red-main-order"
+      ]
+    },
+    {
+      "name": "788-impl-order-selection",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "plan_selection: ($selection | red_first),",
+          "to": "plan_selection: $selection,"
+        }
+      ],
+      "expect_fail": [
+        "impl-red-main-order"
+      ]
+    },
+    {
+      "name": "788-impl-label-bare-string",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "else tostring end; . == $red)",
+          "to": "else \"\" end; . == $red)"
+        }
+      ],
+      "expect_fail": [
+        "impl-red-main-order"
+      ]
+    },
+    {
+      "name": "788-impl-label-prefix",
+      "target": "bin/find-implementation-work.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "red-main",
+      "edits": [
+        {
+          "from": "else tostring end; . == $red)",
+          "to": "else tostring end; startswith($red))"
+        }
+      ],
+      "expect_fail": [
+        "impl-red-main-order"
+      ]
     }
   ]
 }

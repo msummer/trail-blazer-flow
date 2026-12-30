@@ -10964,7 +10964,7 @@ case_doctor_gl_healthy() {
   expect "  PASS  glab installed and authenticated"
   expect_absent "gh installed"
   expect "  PASS  default branch: main"
-  expect "  PASS  all 12 lifecycle labels exist"
+  expect "  PASS  all 13 lifecycle labels exist"
   expect "  PASS  branch protection enabled on main"
   expect "  PASS  branch protection: up-to-date branches are required"
   expect "  PASS  branch protection: 1 required status check context(s)"

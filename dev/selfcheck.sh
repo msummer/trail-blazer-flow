@@ -1029,8 +1029,8 @@ fi
 # references/worktree-mode.md is deliberately unbudgeted (the glob is skills/*/SKILL.md only) —
 # read on demand, not on every run.
 budget_table="issue-implementer 1025
-issue-cycle 540
-issue-planner 685
+issue-cycle 550
+issue-planner 715
 project-kickoff 225
 test-ratchet 205
 harness-setup 215

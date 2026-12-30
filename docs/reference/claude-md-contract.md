@@ -395,7 +395,9 @@ generic subagents need:
      moves the train on to the next issue; a merge-halting event (e.g. a merge denial or an
      unconfirmed merge) makes the rest of the run implement-only, opening PRs but attempting no
      further merge; a train-stopping event (a red baseline after a merge, a non-green post-merge CI result when item 13 is declared, or a stop-switch stop)
-     dispatches no further issue. For a PR whose only hold is the up-to-date rail ("behind"),
+     dispatches no further issue. With item 13's `on-red: issue`, a `red-main` issue changes two of
+     these: the train holds every other PR while the issue is open, and the PR that fixes it may
+     merge onto the red base tip. For a PR whose only hold is the up-to-date rail ("behind"),
      the train tries `forge.sh change update-branch <pr>` once (merge-from-base, never a rebase, skipped
      when the repo's merge method is rebase), waits a bounded time for CI, then re-evaluates the
      whole merge floor from the top on the new head (pinning the merge to the head that re-run
@@ -591,27 +593,42 @@ generic subagents need:
         ```
         workflow: selfcheck
         wait: 45
+        on-red: issue
         ```
 
     `workflow:` appears one or more times, each a workflow `name:` of letters, digits, spaces and
     `. _ -`, 1 to 100 characters. `wait:` is optional, whole minutes from 1 to 60, default 30.
-    Blank lines and `#` comment lines are allowed; any other line, a bad value, a repeated
-    `wait:`, no `workflow:` line, or no fence makes the section malformed. It is read only by the
-    serial merge train on Claude Code (`skills/issue-cycle/references/serial-train.md`'s
-    "Post-merge CI watch"), never on Codex; no section means no watch, never an error, a
-    malformed one stops that run (at the train's start in Autonomy mode, at the start of a
-    full-auto run), and the doctor does not validate it. It needs the `Bash(forge.sh ci runs:*)` grant in
-    `templates/repo-settings.json`.
+    `on-red:` is optional, at most once, `report` (the default) or `issue`. Blank lines and `#`
+    comment lines are allowed; any other line, a bad value, a repeated `wait:` or `on-red:`, no
+    `workflow:` line, or no fence makes the section malformed. It is read by the serial merge train
+    (`skills/issue-cycle/references/serial-train.md`'s "Post-merge CI watch") and, for
+    `on-red: issue`, by `issue-cycle`'s step 0 (`references/red-main.md`), both on Claude Code and
+    never on Codex; no section means no watch, never an error, a malformed one stops a run that
+    reaches the train (at the train's start in Autonomy mode, at the start of a full-auto run), and
+    the doctor does not validate it. It needs the `Bash(forge.sh ci runs:*)` grant in
+    `templates/repo-settings.json`; `on-red: issue` also uses that file's `ci run-log`,
+    `issue list` and `issue create` grants.
 
     What the declaration changes: each merge waits, up to `wait` minutes, for the declared
     workflows' push run on the merge commit, so merges serialise at CI pace, and before the run's
     first merge the base tip's push run is checked the same way. In Autonomy mode a red,
-    still-pending or unreadable result stops the train before any further merge or dispatch; the
-    run reports and releases its lock, adding no label and filing no issue. Only a full-auto run
-    fixes a red forward, once, on a merge whose parent commit was green (see
-    [workflow.md](workflow.md)'s "Full auto"); in a full-auto run a run still pending when the
-    wait is spent, any other result, a non-green base tip, or a failed query stops the run with
-    a report.
+    still-pending or unreadable result stops the train before any further merge or dispatch, and
+    the run reports and releases its lock. With the default `on-red: report` it adds no label and
+    files no issue. Only a full-auto run fixes a red forward, once, on a merge whose parent commit
+    was green (see [workflow.md](workflow.md)'s "Full auto"); it ignores `on-red:`, and in it a
+    run still pending when the wait is spent, any other result, a non-green base tip, or a failed
+    query stops the run with a report.
+
+    With `on-red: issue`, on Claude Code, outside a full-auto run and on the default branch, a
+    `red` push run is filed as one `red-main` issue without `no-plan`, so the planner takes it in
+    the normal way. `issue-cycle` looks at the default branch's tip at its step 0, and the train's
+    two checks file too. Both discovery scripts list such an issue first. In the serial merge
+    train, while a `red-main` issue by a maintainer is open, every other PR is held, and the PR
+    that fixes it may merge although the base tip is `red` (`pending` and `unknown` still stop). A
+    new fix issue is also labelled `needs-human` when a closed `red-main` issue's title carries
+    today's or yesterday's UTC date. The label approves nothing and passes no floor check. Filing, hold and exception are prompt-enforced
+    (`skills/issue-cycle/references/red-main.md`). Removing the `red-main` label releases the
+    other PRs.
 14. **Forge** (optional) — a section titled exactly "Forge" at any heading depth, whose first
     fenced block holds one `host: github` (or `host: gitlab`) line naming the code forge this repo
     lives on, for a repo whose `origin` host `forge.sh` does not recognise (GitHub Enterprise, a

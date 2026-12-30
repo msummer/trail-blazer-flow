@@ -288,7 +288,9 @@
 # followups.json (#333: after checking reject-followups-once/reject-followups first; absent means
 # `[]`); a call containing "is:issue label:needs-human" (bin/harness-status.sh's OWN escalations
 # query, #309) is served from escalations.json (#309: after checking
-# reject-escalations-once/reject-escalations first; absent means `[]`); anything else (#202:
+# reject-escalations-once/reject-escalations first; absent means `[]`); a call containing
+# "--label red-main" (find-planning-work.sh's red-main query, #788) is served from red.json (after
+# checking reject-red first, which fails every attempt; absent means `[]`); anything else (#202:
 # find-planning-work.sh's now-unconditional needs_initial_plan query,
 # which requests number,title,url,author,comments — #395 added ,comments) falls through to
 # initial.json (#273: after checking
@@ -461,6 +463,8 @@ mk_fixture() {
 #                             (bin/harness-status.sh's OWN escalations query; exclusive by CONTENT
 #                             alone, the identical class as the no-plan arm just above — see the
 #                             header note above)
+#   *"--label red-main"*   -> (#788) checks reject-red first, then cats DIR/red.json, or prints `[]`
+#                             if absent (find-planning-work.sh's red-main query)
 #   anything else          -> (#273) checks reject-initial-once/reject-initial first, then cats
 #                             DIR/initial.json (find-planning-work.sh's now-unconditional
 #                             needs_initial_plan query, and any other plain needs_initial_plan-
@@ -1490,6 +1494,20 @@ case "$1" in
             fi
             if [ -f "__DIR__/escalations.json" ]; then
               cat "__DIR__/escalations.json"
+            else
+              printf '[]\n'
+            fi
+            exit 0 ;;
+          *"--label red-main"*)
+            # #788: find-planning-work.sh's red-main query (gh issue list --label red-main --state
+            # open --json number,title,url --limit N), which no other arm above matches and which
+            # must not fall through to initial.json: red.json, or `[]` without it. reject-red makes
+            # every attempt exit 1.
+            if [ -f "__DIR__/reject-red" ]; then
+              exit 1
+            fi
+            if [ -f "__DIR__/red.json" ]; then
+              cat "__DIR__/red.json"
             else
               printf '[]\n'
             fi
@@ -10524,8 +10542,8 @@ EOF
   expect_api_calls "$dir" 1
 }
 
-# plan-labels-unproven-github (#722) — on GitHub counts.labels_unproven is false, and the run
-# makes the same gh calls as before: two issue lists and the author lookup.
+# plan-labels-unproven-github (#722) — on GitHub counts.labels_unproven is false, and the flag adds
+# no gh call: the run makes three issue lists and the author lookup.
 # mutant:722-labels-unproven-github — the flag is never cleared for github.
 case_plan_labels_unproven_github() {
   local dir; dir="$(mk_fixture plan-labels-unproven-github)"
@@ -10535,7 +10553,7 @@ case_plan_labels_unproven_github() {
   run_planning "$dir"
   expect_rc 0
   expect_jq '.counts.labels_unproven' 'false'
-  expect_issue_calls "$dir" 'issue ' 2
+  expect_issue_calls "$dir" 'issue ' 3
   expect_api_calls "$dir" 1
 }
 
@@ -16274,10 +16292,12 @@ case_forge_planning_bogus_exits_2() {
 }
 
 # forge-planning-intent-argv — the real find-planning-work.sh, run end to end against the recording
-# gh, reaches gh with exactly the two list calls it always made: the needs_initial_plan search string
-# (every qualifier a -label:) with its --json list and --limit, and the revision-candidates string
-# (label:plan-proposed first) with --json number, --limit and --jq. Each call is recorded once, so
-# neither the first attempt's intent flags nor any other can drift unseen.
+# gh, reaches gh with exactly three list calls: the needs_initial_plan search string (every
+# qualifier a -label:) with its --json list and --limit, the revision-candidates string
+# (label:plan-proposed first) with --json number, --limit and --jq, and (#788) the direct red-main
+# list by label and state. Each call is recorded once, so neither the first attempt's intent flags
+# nor any other can drift unseen.
+# mutant:788-argv-state — the red-main query asks for closed issues too.
 # mutant:689-fpw-candidates-label — drops --label plan-proposed from the candidates query's intent.
 # mutant:689-fpw-initial-label — drops --without-label no-plan from the needs_initial_plan query's intent.
 # mutant:735-plan-github-field — GitHub is asked for contentEdits.
@@ -16291,6 +16311,10 @@ case_forge_planning_intent_argv() {
     || { __ok=0; __why="${__why}needs_initial_plan list call not recorded exactly once\n"; }
   [ "$(grep -cxF -- '<issue><list><--search><is:open is:issue label:plan-proposed -label:plan-approved -label:no-plan -label:needs-human><--json><number><--limit><100><--jq><.[].number>' "$dir/.argv-calls")" = "1" ] \
     || { __ok=0; __why="${__why}revision-candidates list call not recorded exactly once\n"; }
+  [ "$(grep -cxF -- '<issue><list><--label><red-main><--state><open><--json><number,title,url><--limit><100>' "$dir/.argv-calls")" = "1" ] \
+    || { __ok=0; __why="${__why}red-main list call not recorded exactly once\n"; }
+  [ "$(grep -c '^<issue><list>' "$dir/.argv-calls")" = "3" ] \
+    || { __ok=0; __why="${__why}not exactly three issue list calls\n"; }
 }
 
 # forge-planning-decoy-forge-not-run — find-planning-work.sh runs forge.sh from its own directory
@@ -32942,6 +32966,281 @@ reason=already-open" ] || { __ok=0; __why="${__why}second: rc $planning_rc\n$pla
   gl_repo="" gl_forge="" gl_host=""
 }
 
+# ---------------------------------------------------------------------------------------------
+# red-main issues (#788): the order both discovery scripts give an issue labelled red-main. The
+# GitHub stub cannot filter by label, so red.json is the red-main query's answer as it stands.
+
+# red_items N... — a JSON array of open issues with those numbers, in that order.
+red_items() {
+  local n out=""
+  for n in "$@"; do
+    out="$out${out:+,}{\"number\":$n,\"title\":\"Issue $n\",\"url\":\"https://example.invalid/$n\",\"author\":{\"login\":\"owner\"}}"
+  done
+  printf '[%s]\n' "$out"
+}
+
+# red_rest DIR N... — rest-issues.json giving every N an OWNER author.
+red_rest() {
+  local dir="$1" n out=""
+  shift
+  for n in "$@"; do
+    out="$out${out:+,}{\"number\":$n,\"author_association\":\"OWNER\",\"user\":{\"login\":\"owner\"}}"
+  done
+  printf '[%s]\n' "$out" > "$dir/rest-issues.json"
+}
+
+# red_planned DIR N [FEEDBACK] — issue-N.json with a trusted plan, and with a later trusted comment
+# FEEDBACK when one is given.
+red_planned() {
+  local dir="$1" n="$2" more=""
+  if [ -n "${3:-}" ]; then
+    more=",{\"body\":\"$3\",\"createdAt\":\"2026-01-02T00:00:00Z\",\"author\":{\"login\":\"owner\"},\"authorAssociation\":\"OWNER\",\"url\":\"https://example.invalid/$n#issuecomment-${n}02\"}"
+  fi
+  printf '{"number":%s,"title":"Issue %s","url":"https://example.invalid/%s","author":{"login":"owner"},"comments":[{"body":"<!-- planner-plan -->\\nthe plan","createdAt":"2026-01-01T00:00:00Z","author":{"login":"owner"},"authorAssociation":"OWNER","url":"https://example.invalid/%s#issuecomment-%s01"}%s]}\n' \
+    "$n" "$n" "$n" "$n" "$n" "$more" > "$dir/issue-$n.json"
+}
+
+# red-main-order-initial — a red-main issue that is last in needs_initial_plan comes out first, and
+# trusted. With two of them, both lead, each group in the bucket's own order, not the query's. The
+# array, its counts and the one query are pinned, and no item gains a key.
+# mutant:788-order-initial — needs_initial_plan is not reordered.
+# mutant:788-order-unstable — the reorder sorts by number.
+# mutant:788-order-key-added — a red-main item gains a key.
+case_red_main_order_initial() {
+  local dir; dir="$(mk_fixture red-main-order-initial)"
+  red_items 30 40 10 20 > "$dir/initial.json"
+  red_rest "$dir" 30 40 10 20
+  printf '[]\n' > "$dir/candidates.json"
+  red_items 20 > "$dir/red.json"
+  build_stub_gh "$dir"
+  run_planning "$dir"
+  expect_rc 0
+  expect_jq '.needs_initial_plan | map(.number)' '[20,30,40,10]'
+  expect_jq '.needs_initial_plan[0].trusted_author' 'true'
+  expect_jq '.red_main' '[{"number":20,"title":"Issue 20","url":"https://example.invalid/20"}]'
+  expect_jq '[.counts.red_main, .counts.red_main_untrusted, .counts.red_main_unreadable]' '[1,0,false]'
+  expect_jq '.needs_initial_plan | map(keys) | unique | length' '1'
+  expect_issue_calls "$dir" "--label red-main" 1
+  expect_no_err "red-main"
+  red_items 20 40 > "$dir/red.json"
+  run_planning "$dir"
+  expect_rc 0
+  expect_jq '.needs_initial_plan | map(.number)' '[40,20,30,10]'
+  expect_jq '.red_main | map(.number)' '[20,40]'
+  expect_jq '.counts.red_main' '2'
+}
+
+# red-main-order-revision — needs_revision puts its red-main issues first too.
+# mutant:788-order-revision — needs_revision is not reordered.
+case_red_main_order_revision() {
+  local dir n; dir="$(mk_fixture red-main-order-revision)"
+  printf '[]\n' > "$dir/initial.json"
+  red_items 30 40 10 20 > "$dir/candidates.json"
+  for n in 30 40 10 20; do red_planned "$dir" "$n" "please change step 2"; done
+  red_rest "$dir" 30 40 10 20
+  red_items 20 40 > "$dir/red.json"
+  build_stub_gh "$dir"
+  run_planning "$dir"
+  expect_rc 0
+  expect_jq '.needs_revision | map(.number)' '[40,20,30,10]'
+}
+
+# red-main-order-approval — under --carry-over, awaiting_approval puts its red-main issues first.
+# mutant:788-order-approval — awaiting_approval is not reordered.
+case_red_main_order_approval() {
+  local dir n; dir="$(mk_fixture red-main-order-approval)"
+  printf '[]\n' > "$dir/initial.json"
+  red_items 30 40 10 20 > "$dir/candidates.json"
+  for n in 30 40 10 20; do red_planned "$dir" "$n"; done
+  red_rest "$dir" 30 40 10 20
+  red_items 20 40 > "$dir/red.json"
+  build_stub_gh "$dir"
+  run_planning_args "$dir" --carry-over
+  expect_rc 0
+  expect_jq '.awaiting_approval | map(.number)' '[40,20,30,10]'
+}
+
+# red-main-untrusted — the label on an issue whose author is not trusted, or is not in the author
+# map, moves nothing: the issue is not in red_main, is counted and warned about, and stays
+# trusted_author false. A trusted red-main issue beside it still moves.
+# mutant:788-trust-filter — every red-main issue is listed, whoever wrote it.
+# mutant:788-untrusted-not-counted — counts.red_main_untrusted stays 0.
+# mutant:788-untrusted-no-warn — no warn line names the untrusted issue.
+case_red_main_untrusted() {
+  local dir; dir="$(mk_fixture red-main-untrusted)"
+  red_items 30 10 20 > "$dir/initial.json"
+  cat > "$dir/rest-issues.json" <<'EOF'
+[{"number":30,"author_association":"OWNER","user":{"login":"owner"}},
+ {"number":10,"author_association":"COLLABORATOR","user":{"login":"helper"}},
+ {"number":20,"author_association":"NONE","user":{"login":"outsider"}}]
+EOF
+  printf '[]\n' > "$dir/candidates.json"
+  red_items 20 99 10 > "$dir/red.json"
+  build_stub_gh "$dir"
+  run_planning "$dir"
+  expect_rc 0
+  expect_jq '.needs_initial_plan | map(.number)' '[10,30,20]'
+  expect_jq '.red_main | map(.number)' '[10]'
+  expect_jq '[.counts.red_main, .counts.red_main_untrusted, .counts.red_main_unreadable]' '[1,2,false]'
+  expect_jq '.needs_initial_plan[] | select(.number == 20) | .trusted_author' 'false'
+  expect_warn_count "the red-main label is on an issue by an untrusted author" 2
+  expect_err "warn: issue #20: the red-main label is on an issue by an untrusted author (outsider/NONE)"
+  expect_err "warn: issue #99: the red-main label is on an issue by an untrusted author (unknown/MISSING)"
+}
+
+# red-main-not-in-bucket — red_main is the query's answer: an issue that no bucket holds (the
+# no-plan and plan-approved ones) is listed all the same, and the buckets do not change.
+# mutant:788-red-main-intersected — red_main keeps only the issues of needs_initial_plan.
+case_red_main_not_in_bucket() {
+  local dir; dir="$(mk_fixture red-main-not-in-bucket)"
+  red_items 30 10 > "$dir/initial.json"
+  red_rest "$dir" 30 10 5
+  printf '[]\n' > "$dir/candidates.json"
+  red_items 5 > "$dir/red.json"
+  build_stub_gh "$dir"
+  run_planning "$dir"
+  expect_rc 0
+  expect_jq '.red_main | map(.number)' '[5]'
+  expect_jq '.needs_initial_plan | map(.number)' '[30,10]'
+  expect_jq '.needs_revision' '[]'
+}
+
+# red-main-none — with no red-main issue the array is empty, the counts are zero and nothing warns.
+# mutant:788-none-unreadable — a good answer is still reported unreadable.
+case_red_main_none() {
+  local dir; dir="$(mk_fixture red-main-none)"
+  red_items 30 10 > "$dir/initial.json"
+  red_rest "$dir" 30 10
+  printf '[]\n' > "$dir/candidates.json"
+  build_stub_gh "$dir"
+  run_planning "$dir"
+  expect_rc 0
+  expect_jq '.red_main' '[]'
+  expect_jq '[.counts.red_main, .counts.red_main_untrusted, .counts.red_main_unreadable]' '[0,0,false]'
+  expect_jq '.needs_initial_plan | map(.number)' '[30,10]'
+  expect_no_err "red-main"
+}
+
+# red-main-query-fails — a failed query costs the order only: exit 0, red_main empty, the flag set,
+# one warn line, no retry, and harness-status does not call the run degraded.
+# mutant:788-unreadable-flag — the flag starts false, so a failed query is not reported.
+# mutant:788-unreadable-degrades — the flag's name ends in _unavailable.
+case_red_main_query_fails() {
+  local dir; dir="$(mk_fixture red-main-query-fails)"
+  red_items 30 10 > "$dir/initial.json"
+  red_rest "$dir" 30 10
+  printf '[]\n' > "$dir/candidates.json"
+  printf '[]\n' > "$dir/ready.json"
+  : > "$dir/reject-red"
+  build_stub_gh "$dir"
+  run_planning "$dir"
+  expect_rc 0
+  expect_jq '.needs_initial_plan | map(.number)' '[30,10]'
+  expect_jq '.red_main' '[]'
+  expect_jq '[.counts.red_main, .counts.red_main_untrusted, .counts.red_main_unreadable]' '[0,0,true]'
+  expect_warn_count "could not list red-main issues" 1
+  expect_issue_calls "$dir" "--label red-main" 1
+  expect_sleep_calls "$dir" 0
+  run_status "$dir"
+  expect_rc 0
+  expect_jq '.degraded' 'false'
+}
+
+# red-main-bad-answer — an answer that is not one JSON array of issues with numeric numbers reads
+# like a failed query: the run goes on, the order is unchanged and the flag is set.
+# mutant:788-shape-check — any document is taken for the list.
+# mutant:788-bad-answer-fatal — a bad answer ends the run.
+case_red_main_bad_answer() {
+  local dir answer; dir="$(mk_fixture red-main-bad-answer)"
+  red_items 30 10 > "$dir/initial.json"
+  red_rest "$dir" 30 10
+  printf '[]\n' > "$dir/candidates.json"
+  build_stub_gh "$dir"
+  for answer in '4' '{}' '[] []' '[{"number":"10"}]' '[{"title":"x"}]' '["x"]' '' 'not json'; do
+    printf '%s\n' "$answer" > "$dir/red.json"
+    run_planning "$dir"
+    expect_rc 0
+    expect_jq '[(.needs_initial_plan | map(.number)), .red_main, .counts.red_main_unreadable]' '[[30,10],[],true]'
+    expect_warn_count "did not answer with a list of issues" 1
+  done
+}
+
+# red-main-authors-unavailable — without author associations no red-main issue can be trusted, so
+# the query is not made and the flag is set.
+# mutant:788-authors-gate — the query runs without an author map.
+case_red_main_authors_unavailable() {
+  local dir; dir="$(mk_fixture red-main-authors-unavailable)"
+  red_items 30 10 > "$dir/initial.json"
+  printf '[]\n' > "$dir/candidates.json"
+  red_items 10 > "$dir/red.json"
+  : > "$dir/reject-association"
+  build_stub_gh "$dir"
+  run_planning "$dir"
+  expect_rc 0
+  expect_jq '[(.needs_initial_plan | map(.number)), .red_main, .counts.red_main_unreadable]' '[[30,10],[],true]'
+  expect_jq '.counts.red_main_untrusted' '0'
+  expect_issue_calls "$dir" "--label red-main" 0
+  expect_err "warn: red-main issues were not read, because issue author associations are unavailable"
+}
+
+# gl-red-main — the same on the fake GitLab, whose list calls filter by label: a trusted red-main
+# issue leads needs_initial_plan, one that also has no-plan or plan-approved is in red_main and in
+# no bucket, and one by a user below the threshold stays where it was.
+case_gl_red_main() {
+  local dir; dir="$(mk_fixture gl-red-main)"
+  build_gl_fixture "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_issue 1 '[]' "$(gl_alice)")" \
+    "$(gl_issue 4 '["red-main"]' "$(gl_dave)")" \
+    "$(gl_issue 2 '["red-main"]' "$(gl_alice)")" \
+    "$(gl_issue 3 '["red-main","no-plan"]' "$(gl_alice)")" \
+    "$(gl_issue 5 '["red-main","plan-approved"]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_run "$dir" "$root/bin/find-planning-work.sh"
+  expect_rc 0
+  expect_jq '.needs_initial_plan | map(.number)' '[2,1,4]'
+  expect_jq '.red_main | map(.number)' '[2,3,5]'
+  expect_jq '[.counts.red_main, .counts.red_main_untrusted, .counts.red_main_unreadable]' '[3,1,false]'
+  expect_err "warn: issue #4: the red-main label is on an issue by an untrusted author (dave/NONE)"
+  gl_only_gets "$dir"
+}
+
+# impl-red-main-order — `ready` and plan_selection list the issues labelled red-main first, each
+# group in the query's order, with the label read as an object or as a bare string and matched
+# whole. An issue whose fetch failed keeps its place. --issue prints what it would print without
+# the label.
+# mutant:788-impl-order-ready — `ready` is not reordered.
+# mutant:788-impl-order-selection — plan_selection is not reordered.
+# mutant:788-impl-label-bare-string — only an object label is read.
+# mutant:788-impl-label-prefix — a label that only starts with red-main counts.
+case_impl_red_main_order() {
+  local dir n labels first
+  dir="$(mk_fixture impl-red-main-order)"
+  red_items 30 40 10 20 50 > "$dir/ready.json"
+  for n in 30 40 10 20; do
+    case "$n" in
+      30) labels='[{"name":"plan-approved"},{"name":"red-main-notes"}]' ;;
+      40) labels='[{"name":"plan-approved"},{"name":"red-main"}]' ;;
+      10) labels='["plan-approved"]' ;;
+      20) labels='["plan-approved","red-main"]' ;;
+    esac
+    printf '{"number":%s,"title":"Issue %s","url":"https://example.invalid/%s","comments":[],"labels":%s}\n' \
+      "$n" "$n" "$n" "$labels" > "$dir/issue-$n.json"
+  done
+  build_stub_gh "$dir"
+  run_implementation "$dir"
+  expect_rc 0
+  expect_jq '.ready | map(.number)' '[40,20,30,10,50]'
+  expect_jq '.plan_selection | map(.number)' '[40,20,30,10]'
+  expect_jq '[.counts.ready, .counts.fetch_failures]' '[5,1]'
+  run_implementation_args "$dir" --issue 40
+  expect_rc 0
+  expect_jq '[(.ready | map(.number)), (.plan_selection | map(.number))]' '[[40],[40]]'
+  first="$planning_out"
+  printf '{"number":40,"title":"Issue 40","url":"https://example.invalid/40","comments":[],"labels":[{"name":"plan-approved"}]}\n' > "$dir/issue-40.json"
+  run_implementation_args "$dir" --issue 40
+  [ "$planning_out" = "$first" ] || { __ok=0; __why="${__why}--issue differs with the label: $first\n"; }
+}
+
 cases=(
   "untrusted-comment-no-revision|case_untrusted_no_revision|NONE comment after the plan: no revision, reported in untrusted_comments"
   "contributor-comment-no-revision|case_contributor_no_revision|CONTRIBUTOR comment after the plan: no revision, reported"
@@ -33348,7 +33647,7 @@ cases=(
   "forge-list-rejects-labels|case_forge_list_rejects_labels|a label that breaks the label rule is refused for both flags"
   "forge-list-rejects-fields-and-limit|case_forge_list_rejects_fields_and_limit|--json required once and charset-limited, --limit digits once, --jq once, no dangling or unknown flag"
   "forge-planning-bogus-exits-2|case_forge_planning_bogus_exits_2|find-planning-work.sh exits 2 before any query when the backend is unusable"
-  "forge-planning-intent-argv|case_forge_planning_intent_argv|find-planning-work.sh's two list queries reach gh with exactly the search strings, field lists, limit and jq they always carried"
+  "forge-planning-intent-argv|case_forge_planning_intent_argv|find-planning-work.sh's three list queries reach gh with exactly their search strings or label and state, field lists, limit and jq"
   "forge-planning-decoy-forge-not-run|case_forge_planning_decoy_forge_not_run|find-planning-work.sh runs forge.sh from its own directory only, never a decoy on PATH"
   "forge-impl-intent-argv|case_forge_impl_intent_argv|find-implementation-work.sh's batch pass reaches gh with exactly the ready search, view, events filter, comment lookups and, on a covered plan, the edits lookup"
   "forge-impl-single-issue-argv|case_forge_impl_single_issue_argv|--issue N makes one issue view and no issue list, then the same events, comment and edits lookups"
@@ -33848,6 +34147,17 @@ cases=(
   "intsetup-reads|case_intsetup_reads|#761: an unreadable list or branch refuses before any push"
   "intsetup-usage|case_intsetup_usage|#761: usage and environment errors exit 2 with empty stdout"
   "intsetup-gitlab|case_intsetup_gitlab|#761: the same on GitLab, with no second merge request"
+  "red-main-order-initial|case_red_main_order_initial|#788: a red-main issue leads needs_initial_plan, the rest keep their order"
+  "red-main-order-revision|case_red_main_order_revision|#788: red-main issues lead needs_revision"
+  "red-main-order-approval|case_red_main_order_approval|#788: red-main issues lead awaiting_approval under --carry-over"
+  "red-main-untrusted|case_red_main_untrusted|#788: the label on an untrusted author's issue moves nothing and is counted and warned about"
+  "red-main-not-in-bucket|case_red_main_not_in_bucket|#788: an issue in no bucket is still listed in red_main"
+  "red-main-none|case_red_main_none|#788: no red-main issue gives an empty array, zero counts and no warn"
+  "red-main-query-fails|case_red_main_query_fails|#788: a failed red-main query keeps the order, sets the flag and degrades nothing"
+  "red-main-bad-answer|case_red_main_bad_answer|#788: an answer that is not a list of issues keeps the order and ends nothing"
+  "red-main-authors-unavailable|case_red_main_authors_unavailable|#788: without author associations no red-main query is made"
+  "gl-red-main|case_gl_red_main|#788: on GitLab a trusted red-main issue leads the queue"
+  "impl-red-main-order|case_impl_red_main_order|#788: ready and plan_selection list red-main issues first, and --issue is unchanged"
 )
 
 # MEASURED MUTANTS (#275/#281) — #281 replaced #275's exclusion-based $planC test

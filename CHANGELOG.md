@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #788: a new `red-main` label, listed first by discovery and the planner. With `on-red: issue` in
+  "Post-merge CI", a red push run files that fix issue, and the merge train holds other PRs while
+  it is open. Consumer step: re-run `setup-labels.sh`.
 - #789: a pull request now runs each test case it adds or edits many times in parallel
   (`dev/repeat-cases.sh`), and every suite takes `=<name>` to run one case. Changes only this
   repository's own CI: no consumer step.

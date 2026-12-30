@@ -12,7 +12,7 @@ description: >
 
 # Test Ratchet
 
-This is the only skill in the harness that files **machine-authored** issues — proposals derived
+This skill files **machine-authored** coverage issues — proposals derived
 from tool output that no human wrote or reviewed. It measures the repo's test coverage and files
 issues proposing the tests that would close the biggest gaps. It is a *ratchet* because the work
 it proposes may only move coverage up — an issue it files can add tests and nothing else.
