@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #781: the contract's item 12 now says that a release which retitles the declared changelog heading
+  should leave a fresh, empty one in the same commit. No new grant or setting.
+
 ## v4.2.0
 
 A milestone can be built on an integration branch: an optional `CLAUDE.md` section declares the

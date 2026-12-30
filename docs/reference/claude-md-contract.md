@@ -575,7 +575,11 @@ generic subagents need:
     is not a plain file, holds a NUL byte or lacks a final newline, a new tree that differs from
     the base tip or the head in an unexpected path, a malformed or unreadable declaration, a failed
     git or build step, no single merge base, a moved or missing origin branch. Only a single contiguous insertion is settled; a changelog organised in subsections
-    (Keep a Changelog's `### Added`) holds whenever the lane's bullet is not at an edge.
+    (Keep a Changelog's `### Added`) holds whenever the lane's bullet is not at an edge. The heading
+    must already be there, exactly once, when a lane is cut: before it rebuilds the file, the script
+    looks for it in the merge base, the lane's head and the base tip, so a release that retitles the
+    heading should leave a fresh, empty one in the same commit, or the next full-auto wave can merge
+    one PR that adds an entry and hold the others with `reason=section-missing`.
 
 13. **Post-merge CI** (optional) — a section titled exactly "Post-merge CI" at any heading depth,
     whose first fenced block names the workflows whose push run the serial merge train waits for
