@@ -43,7 +43,7 @@
 #   forge.sh change view --branch <branch> --json <fields> [--jq <filter>]
 #   forge.sh change checks <number> --json <fields>
 #   forge.sh change checks <number> --text
-#   forge.sh change checks --branch <branch> --watch
+#   forge.sh change checks --branch <branch> --watch [--commit <sha>]
 #   forge.sh change create --title <text> --body-file <path> [--head <branch>] [--base <branch>]
 #   forge.sh change edit [--branch <branch>] --body-file <path>
 #   forge.sh change update-branch <number>
@@ -667,10 +667,14 @@ case "$group" in
             usage_err "change view: '$7' is not --jq"
           fi
         elif [ "$2" = "checks" ] && [ "$#" -ge 3 ] && [ "$3" = "--branch" ]; then
-          [ "$#" -eq 5 ] || usage_err "change checks --branch <branch> --watch"
+          [ "$#" -eq 5 ] || [ "$#" -eq 7 ] || usage_err "change checks --branch <branch> --watch [--commit <sha>]"
           valid_branch "$4" || usage_err "change checks: '$4' is not an acceptable branch name"
           valid_number "$4" && usage_err "change checks: '$4' is all digits, which names a change number, not a branch"
           [ "$5" = "--watch" ] || usage_err "change checks: expected --watch after the branch"
+          if [ "$#" -eq 7 ]; then
+            [ "$6" = "--commit" ] || usage_err "change checks: expected --commit after --watch"
+            valid_commit "$7" || usage_err "change checks: --commit value '$7' is not 40 or 64 lowercase hexadecimal digits"
+          fi
         elif [ "$2" = "checks" ] && [ "$#" -eq 4 ]; then
           valid_number "$3" || usage_err "change checks: '$3' is not a change number"
           [ "$4" = "--text" ] || usage_err "change checks: expected --text, or --json and a field list, after the number"

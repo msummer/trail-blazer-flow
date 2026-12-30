@@ -84,8 +84,9 @@
 #                                exactly `none` and exits 0 (the contract value for a change with no
 #                                checks); any other non-zero status is gh's own, its output on stderr
 #   change checks N --text       gh pr checks N, handled exactly as the --json form
-#   change checks --branch B --watch
-#                                gh pr checks B --watch, exec'd: output and status untouched
+#   change checks --branch B --watch [--commit SHA]
+#                                gh pr checks B --watch, exec'd: output and status untouched.
+#                                --commit is accepted and not used
 #   change create --title T --body-file P [--head B] [--base C]
 #                                gh pr create with those arguments
 #   change edit [--branch B] --body-file P

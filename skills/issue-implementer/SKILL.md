@@ -855,9 +855,13 @@ forge.sh issue label-remove <number> building   # its own call, never combined w
      file it; record the decline in the PR body (title plus one line of why) so the judgement
      reaches the reviewer instead of becoming an issue nobody triages.
 
-     **Watch CI** so a red run doesn't sit unnoticed (`forge.sh change checks --branch
-     "claude/<number>-<slug>" --watch`); record the outcome (pass / fail / no checks configured —
-     here never `none` but the host's own "no checks reported" text, non-zero; not a fail).
+     **Watch CI** so a red run doesn't sit unnoticed: run `git rev-parse HEAD` on the pushed
+     branch, then `forge.sh change checks --branch "claude/<number>-<slug>" --watch --commit
+     <sha>`, the sha pasted literally (after a CI-fix push, the new commit). Record the outcome
+     (pass / fail / no checks configured — here never `none` but the host's own "no checks
+     reported" text, non-zero; not a fail). A non-zero exit whose stderr has `head-not-shown`
+     (GitLab) is not a CI result: run the same watch once more, and if that one says so too,
+     record CI as `unknown` — no CI-fix attempt, no `ci-red-after-fix`, the PR stays open.
 
      **Red CI → one bounded fix attempt** (as safe as the kickback loop; the PR isn't merged
      yet). Classify the failure first (`forge.sh ci run-log <run-id>`):
@@ -878,11 +882,13 @@ forge.sh issue label-remove <number> building   # its own call, never combined w
        instead (`git commit --allow-empty -m "fix: <what> (CI, #<number>)"`) — never amend the
        already-pushed `feat:` commit (force-push is denied, so the push would be rejected). Push —
        CI re-runs; watch again. **Maximum ONE CI-fix attempt per issue** (not counted toward the
-       kickback limit). Escalate exactly once, when the watch concludes: still red → escalate per
+       kickback limit). Escalate at most once, when the watch concludes: still red
+       (`head-not-shown` is never red) → escalate per
        "Durable escalation" above (stage `2e`, reason `ci-red-after-fix`), quoting the failing log
-       excerpt (plus the denied `change edit` command, if any); green but `change edit` was denied
-       above → escalate instead (reason `permission-denied`), quoting the exact denied command.
-       Either way, move to the next issue (step 2g) — the PR stays open, `pr-open` unchanged.
+       excerpt (plus the denied `change edit` command, if any); green or `unknown` but `change
+       edit` was denied above → escalate instead (reason `permission-denied`), quoting the exact
+       denied command. In every case, move to the next issue (step 2g) — the PR stays open,
+       `pr-open` unchanged.
      - **Not caused by this PR** (infra flake, unrelated breakage, quota) → don't burn the
        attempt; escalate per "Durable escalation" above (stage `2e`, reason `ci-red-unrelated`),
        quoting the failure classification as the evidence, then move to the next issue (step 2g).
@@ -923,7 +929,7 @@ line when `issue-cycle` acquired it instead (composed run) — its own report ca
 Report a table: issue number, title, outcome (PR opened → link / blocked → branch name),
 verification rounds (1 = clean; 2+ = kickbacks or the wording fast path — say what the verifier caught), retries (ladder
 retries per stage, resume relaunches out of the cap of 2), CI status (pass / fixed after 1
-attempt / fail / no checks), and any issues skipped and why — a stage with no recorded outcome is
+attempt / fail / no checks / unknown), and any issues skipped and why — a stage with no recorded outcome is
 a gap to report, never a silent skip (a `plan: null`, a missing `plan_selection` entry, or
 `approval.covers_plan` not `true` at step 2a or step 2e — named by `approval.reason`, together
 with which remedy ran: `plan-approved` removed for most `false` reasons, or left untouched behind

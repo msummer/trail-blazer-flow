@@ -99,7 +99,7 @@ forge.sh change view <number> --json <fields> [--jq <filter>]
 forge.sh change view --branch <branch> --json <fields> [--jq <filter>]
 forge.sh change checks <number> --json <fields>
 forge.sh change checks <number> --text
-forge.sh change checks --branch <branch> --watch
+forge.sh change checks --branch <branch> --watch [--commit <sha>]
 forge.sh change create --title <text> --body-file <path> [--head <branch>] [--base <branch>]
 forge.sh change edit [--branch <branch>] --body-file <path>
 forge.sh change update-branch <number>
@@ -156,7 +156,7 @@ the PATH (see "Own-directory resolution").
 | `change view --branch` | `--branch <branch> --json <fields>`, then optionally `--jq <filter>` | the same, for the change whose head is `<branch>`; with `--jq`, whatever the filter prints |
 | `change checks` | `<number>` then `--json <fields>` | the JSON array of the change's checks with the requested fields, or exactly `none` (one line, exit 0) when the change has no checks at all |
 | `change checks --text` | `<number> --text` | a text listing of the change's checks (GitHub: `gh`'s own), or exactly `none` as above |
-| `change checks --watch` | `--branch <branch> --watch` | waits until the checks finish. GitHub: `gh`'s own watch output, untouched; GitLab: the final listing. A change with no checks is not shown as `none`: it is a message with a non-zero status, which on GitLab comes only after about a minute with no pipeline |
+| `change checks --watch` | `--branch <branch> --watch`, then optionally `--commit <sha>`, the commit the caller has just pushed | waits until the checks finish. GitHub: `gh`'s own watch output, untouched (`--commit` is not used); GitLab: the final listing, of that commit when `--commit` is given. A change with no checks is not shown as `none`: it is a message with a non-zero status, which on GitLab comes only after about a minute with no pipeline |
 | `change create` | `--title <text>` (non-empty), `--body-file <path>`, then optionally `--head <branch>`, then optionally `--base <branch>`, in that order; without `--base` the change targets the default branch | for GitHub, the host's own output (the new pull request's url); for GitLab, one line, the new merge request's url. The url's last path part is the change's number on both |
 | `change edit` | optionally `--branch <branch>`, then `--body-file <path>`: replaces the body of that change, or with no `--branch` of the current branch's | stdout is not part of the contract |
 | `change update-branch` | `<number>`: merges the base branch into the change's branch | stdout is not part of the contract. Refused for a change whose head is an integration branch (see "Exit codes") |
@@ -258,7 +258,7 @@ parse rejects rather than a clean list. On failure the combined text goes to std
 | 5 | From `forge.sh` itself, a refusal: `change merge` when the settings check refuses (no backend run), and `change update-branch` or `change merge` when the change's head is an `integration/*` branch (#761; the backend reads the head and writes nothing). One stderr line, nothing on stdout. The head is read only inside a repository that has some `refs/remotes/origin/integration/*` ref (or whose refs cannot be listed); a head that cannot be read exits 1, with a stderr line from `forge.sh` after any the backend printed, and writes nothing |
 | 6 | Not supported on this backend: the host has no counterpart the backend offers. One stderr line containing `is not supported on this backend`, nothing on stdout, no call. Only the GitLab backend exits it, for every `snapshot` verb, for `repo protection --rules` and for `change merge` with `--merge` or `--rebase` |
 | 127 | `auth check` only: the forge CLI is not installed (the backend says so on stderr). Every other verb leaves 127 to the backend's own status |
-| anything else | The backend's own status — for GitHub, `gh`'s (1, 2, 4 and 8 are all possible; `change checks` exits 8 while checks are pending); for GitLab, 1 for a failed or unreadable call, for a write whose label or milestone does not exist or whose answer does not show the change, for a branch with no merge request or no protection rule, for a detached `HEAD` where a branch is needed or a project with no default branch where one is needed, for a `change update-branch` whose merge request is closed, merged, from another project, from the default branch or not at the head on `origin`, that cannot read the project or its default branch, that meets a conflict or a failed git step, or whose push GitLab does not show, for a `change merge` whose merge request is not open, has another head or does not become mergeable, or that a failed or unreadable merge call leaves unmerged or unreadable, for a `repo create` that finds no git repository or an `origin` already, cannot confirm the host, the username or the namespace, gets no readable answer or another path or visibility back, or cannot set `origin`, for an `<owner/name>` that is not this directory's project, and for a failed or canceled check in `change checks --text` or `--watch`, and 8 for a pending one in `--text`. A caller treats any non-zero status of a verb as a failure, except that 8 from `change checks` means pending, and uses `forge.sh backend` to tell a missing backend from an outage |
+| anything else | The backend's own status — for GitHub, `gh`'s (1, 2, 4 and 8 are all possible; `change checks` exits 8 while checks are pending); for GitLab, 1 for a failed or unreadable call, for a write whose label or milestone does not exist or whose answer does not show the change, for a branch with no merge request or no protection rule, for a detached `HEAD` where a branch is needed or a project with no default branch where one is needed, for a `change update-branch` whose merge request is closed, merged, from another project, from the default branch or not at the head on `origin`, that cannot read the project or its default branch, that meets a conflict or a failed git step, or whose push GitLab does not show, for a `change merge` whose merge request is not open, has another head or does not become mergeable, or that a failed or unreadable merge call leaves unmerged or unreadable, for a `repo create` that finds no git repository or an `origin` already, cannot confirm the host, the username or the namespace, gets no readable answer or another path or visibility back, or cannot set `origin`, for an `<owner/name>` that is not this directory's project, and for a failed or canceled check in `change checks --text` or `--watch`, for a `--watch --commit` whose commit GitLab does not show as the head, and 8 for a pending one in `--text`. A caller treats any non-zero status of a verb as a failure, except that 8 from `change checks` means pending, and uses `forge.sh backend` to tell a missing backend from an outage |
 
 ## Backend choice
 
@@ -415,7 +415,7 @@ files beside it.
 | `change view --branch` | `gh pr view <branch> --json <fields>`, then `--jq <filter>` if given |
 | `change checks` | `gh pr checks <number> --json <fields>`, stdout and stderr read together. Exit 0 prints that output. Exit 1 with output that **starts** with `no checks reported on the` (measured on gh 2.102.0) prints exactly `none` and exits 0. Any other result prints the output on stderr and exits with `gh`'s own status |
 | `change checks --text` | `gh pr checks <number>`, read and judged exactly as the `--json` form (`gh` exits 8 while checks are pending) |
-| `change checks --watch` | `gh pr checks <branch> --watch`, `exec`ed: nothing is captured or rewritten |
+| `change checks --watch` | `gh pr checks <branch> --watch`, `exec`ed: nothing is captured or rewritten. A `--commit` is accepted and not passed on |
 | `change create` | `gh pr create --title <text> --body-file <path>`, then `--head <branch>` if given, then `--base <branch>` if given |
 | `change edit` | `gh pr edit`, then `<branch>` if given, then `--body-file <path>` |
 | `change update-branch` | `gh pr update-branch <number>` |
@@ -1010,6 +1010,16 @@ there is still no pipeline does it exit 1, with a `no checks reported` line on s
 shows a pipeline starts that count again. A project with no CI therefore waits about a minute on
 every watch. The 6 waits are a choice: nobody has measured on a live GitLab how long the first
 pipeline takes.
+
+Just after a push GitLab can still show the old head, whose finished pipeline would end the watch
+at once. With `--commit <sha>`, `--watch` therefore judges no read, the first or a later one, unless
+the merge request's `sha` is that commit. After any other read it waits 2 seconds and reads again,
+at most 30 times over the whole watch; a shown head does not start that count again. When the
+commit is then still not shown, it exits 1 with nothing on stdout and a line starting
+`forge-gitlab.sh: head-not-shown: ` on stderr, which names the merge request, the commit shown and
+the commit asked for. That is no result about the checks. The 30 waits are the choice
+`change update-branch` makes: nobody has measured on a live GitLab how long it takes to show a
+push. Without `--commit` the head shown is the one judged.
 
 A child pipeline whose failure does not fail its parent reads as passing, as GitLab gates on the
 parent. `--json` and `--text` do not wait: just after a push, before GitLab has made a pipeline, a
