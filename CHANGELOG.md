@@ -21,6 +21,11 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+## v4.1.1
+
+The mutant driver balances its CI shards by recorded cost. This changes only this repository's own
+CI, so there is no consumer step.
+
 - #768: the mutant driver spreads its records over CI shards by recorded cost and starts the slowest
   first. No consumer step.
 
