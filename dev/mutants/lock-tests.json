@@ -106,13 +106,14 @@
       "filter": "reclaim-",
       "edits": [
         {
-          "from": "if ! mkdir \"$reclaimdir\" 2>/dev/null; then",
-          "to": "if ! mkdir -p \"$reclaimdir\" 2>/dev/null; then"
+          "from": "if ! create_exclusive \"$reclaimdir\" pid \"$$\"; then",
+          "to": "if ! { mkdir -p \"$reclaimdir\" 2>/dev/null && printf '%s' \"$$\" > \"$reclaimdir/pid\"; }; then"
         }
       ],
       "expect_fail": [
         "reclaim-marker-dead",
-        "reclaim-race-concurrent"
+        "reclaim-race-concurrent",
+        "reclaim-marker-lax-mkdir"
       ]
     },
     {
@@ -129,7 +130,9 @@
       "expect_fail": [
         "reclaim-race-concurrent",
         "reclaim-race-replaced",
-        "reclaim-race-serial"
+        "reclaim-race-serial",
+        "reclaim-marker-lax-mkdir",
+        "reclaim-lock-lax-mkdir"
       ]
     },
     {
@@ -145,6 +148,91 @@
       ],
       "expect_fail": [
         "reclaim-marker-dead"
+      ]
+    },
+    {
+      "name": "809-create-not-exclusive",
+      "target": "bin/harness-lock.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "lax-mkdir",
+      "edits": [
+        {
+          "from": "( set -C; printf '%s' \"$3\" > \"$1/$2\" ) 2>/dev/null",
+          "to": "( printf '%s' \"$3\" > \"$1/$2\" ) 2>/dev/null"
+        }
+      ],
+      "expect_fail": [
+        "acquire-race-lax-mkdir",
+        "reclaim-marker-lax-mkdir",
+        "reclaim-lock-lax-mkdir"
+      ]
+    },
+    {
+      "name": "809-reclaim-lock-mkdir-only",
+      "target": "bin/harness-lock.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=reclaim-lock-lax-mkdir",
+      "edits": [
+        {
+          "from": "  if ! take_lock \"$owner\"; then",
+          "to": "  if ! mkdir \"$lockdir\" 2>/dev/null; then"
+        },
+        {
+          "from": "    return 3\n  fi\n  journal_lock_event",
+          "to": "    return 3\n  fi\n  printf '%s' \"run-$(date -u +%Y%m%dT%H%M%SZ)-${owner}\" > \"$lockdir/run-id\"\n  write_record \"$owner\"\n  journal_lock_event"
+        }
+      ],
+      "expect_fail": [
+        "reclaim-lock-lax-mkdir"
+      ]
+    },
+    {
+      "name": "809-run-id-removed-first",
+      "target": "bin/harness-lock.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=release-race-lax-mkdir",
+      "edits": [
+        {
+          "from": "rm -f \"$lockdir/pid\" \"$lockdir/host\" \"$lockdir/started-at\" \\\n        \"$lockdir/harness-version\" \"$lockdir/checkout-path\" \"$lockdir/run-id\"",
+          "to": "rm -f \"$lockdir/run-id\" \"$lockdir/pid\" \"$lockdir/host\" \"$lockdir/started-at\" \\\n        \"$lockdir/harness-version\" \"$lockdir/checkout-path\""
+        }
+      ],
+      "expect_fail": [
+        "release-race-lax-mkdir"
+      ]
+    },
+    {
+      "name": "809-mkdir-existing-accepted",
+      "target": "bin/harness-lock.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=refuse-empty-lock-dir",
+      "edits": [
+        {
+          "from": "  mkdir \"$1\" 2>/dev/null || return 1",
+          "to": "  mkdir -p \"$1\" 2>/dev/null || return 1"
+        }
+      ],
+      "expect_fail": [
+        "refuse-empty-lock-dir"
+      ]
+    },
+    {
+      "name": "809-create-always-succeeds",
+      "target": "bin/harness-lock.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=acquire-twice-refused",
+      "edits": [
+        {
+          "from": "  mkdir \"$1\" 2>/dev/null || return 1",
+          "to": "  mkdir -p \"$1\" 2>/dev/null || return 1"
+        },
+        {
+          "from": "( set -C; printf '%s' \"$3\" > \"$1/$2\" ) 2>/dev/null",
+          "to": "( printf '%s' \"$3\" > \"$1/$2\" ) 2>/dev/null"
+        }
+      ],
+      "expect_fail": [
+        "acquire-twice-refused"
       ]
     },
     {

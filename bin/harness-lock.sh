@@ -13,10 +13,12 @@
 #                           [waited=<n>:<reason>[:<path>]]... [left=<n>:<reason>[:<path>]]...
 #   harness-lock.sh --help
 #
-# An atomic `mkdir` of <git-common-dir>/trail-blazer/lock (git rev-parse --git-common-dir, so
+# The lock is the directory <git-common-dir>/trail-blazer/lock (git rev-parse --git-common-dir, so
 # every worktree of one checkout shares a single lock — never inside the tracked tree, never
-# committed). The lock directory holds six plain files: run-id, pid, host, started-at,
-# harness-version, checkout-path.
+# committed). It holds six plain files: run-id, pid, host, started-at, harness-version,
+# checkout-path. It is owned by the one process that made the directory with a plain `mkdir` and
+# then created run-id with the shell's no-overwrite redirection (`set -C`). `mkdir` alone does not
+# decide it: uutils `mkdir`, the default on Ubuntu 26.04, can report success to two racing calls.
 #
 # EXIT CODES: 0 = success (acquired, released, or a status query in either state); 2 = usage or
 # environment error (bad/missing arguments, not inside a git repository, a malformed owner pid, an
@@ -35,9 +37,10 @@
 #     acquires normally
 #
 # RECLAIM MARKER (#482): two contenders can both judge one holder stale, so a reclaim is
-# serialized behind a second atomic `mkdir` of the sibling directory
-# <git-common-dir>/trail-blazer/reclaim (never inside lock/, so remove_lock's rmdir is never
-# blocked by it). Only the process that creates it may delete the stale record. Under the marker
+# serialized behind a marker, the sibling directory <git-common-dir>/trail-blazer/reclaim (never
+# inside lock/, so remove_lock's rmdir is never blocked by it). It is owned the way the lock is: a
+# plain `mkdir`, then an exclusive create of its `pid`. Only the process that made both may delete
+# the stale record. Under the marker
 # the holder's run-id and pid are re-read and compared with what the stale check saw; a changed
 # record, or a pid that is alive again, releases the marker and REFUSES (exit 3), deleting
 # nothing. An `acquire` that finds the marker already present REFUSES at once (exit 3, naming the
@@ -105,8 +108,10 @@
 # empty — e.g. Git-Bash's `ps` has no `-o`), this check fails OPEN (proceeds) rather than refuse on
 # a guess; see HONEST LIMITS below.
 #
-# HONEST LIMITS: advisory, not a kernel mutex — `mkdir` atomicity holds on a local filesystem
+# HONEST LIMITS: advisory, not a kernel mutex — exclusive creation holds on a local filesystem
 # only, not a synced/shared network volume, where the host-equality assumption also breaks down.
+# A run-id or marker pid that cannot be created or written (a full disk) makes `acquire` refuse and
+# can leave the directory behind, with `release --force` as the remedy.
 # Same-host only: a lock held on a different machine is never inspected for liveness, only
 # refused. Pid reuse (a dead pid recycled by an unrelated process before this script re-checks
 # it) fails CLOSED — such a lock refuses, never silently reclaims; the remedy is always
@@ -119,8 +124,9 @@
 # blocks every later stale reclaim — a fresh acquire of a free lock is unaffected — until
 # `release --force`; there is deliberately no trap and no auto-clearing. `release --force` run
 # while a reclaim is live is a human override and can let a second reclaimer in. A fresh
-# `mkdir` of the lock directory does not consult the marker: one that lands between a reclaimer's
-# remove_lock and its own mkdir wins the lock, and the reclaimer then refuses ("lost the race").
+# `acquire` of a free lock does not consult the marker: one that lands between a reclaimer's
+# remove_lock and its own create of run-id wins the lock, and the reclaimer then refuses ("lost the
+# race").
 # The run journal is advisory and local-only, not tamper-evident (anything with write access to
 # .git can edit it, and the model holds the grant to append false stage records); a missing
 # record does not prove nothing happened. Append atomicity assumes a local filesystem, like the
@@ -166,9 +172,11 @@ usage: harness-lock.sh acquire [--owner-pid <pid>]
                                [waited=<n>:<reason>[:<path>]]... [left=<n>:<reason>[:<path>]]...
        harness-lock.sh --help
 
-Single-flight lock for one harness checkout: an atomic `mkdir` of
-<git-common-dir>/trail-blazer/lock (every worktree of one checkout shares it). The lock
-directory holds six plain files: run-id, pid, host, started-at, harness-version, checkout-path.
+Single-flight lock for one harness checkout: the directory <git-common-dir>/trail-blazer/lock
+(every worktree of one checkout shares it), owned by the one process that made it with `mkdir` and
+then created its run-id with the shell's no-overwrite redirection (`set -C`), because `mkdir` alone
+can report success to two racing calls. The lock directory holds six plain files: run-id, pid,
+host, started-at, harness-version, checkout-path.
 
   acquire          Create the lock. Prints `run-id=<id>` as the LAST stdout line on success
                     (exit 0). If already held: refuses (exit 3, prints the holder record) unless
@@ -257,11 +265,13 @@ print_holder() {
 }
 
 # remove_lock — bounded deletion: rm -f only the six known filenames, then rmdir (never rm -rf,
-# and never anywhere outside $lockdir). An rmdir failure (an unexpected extra file inside) is
-# reported, not forced.
+# and never anywhere outside $lockdir). run-id is removed last: it is the file a new holder creates
+# exclusively (take_lock), so while it stands nobody else can take this directory and then lose its
+# other files to this rm. An rmdir failure (an unexpected extra file inside, or a new holder's
+# record) is reported, not forced.
 remove_lock() {
-  rm -f "$lockdir/run-id" "$lockdir/pid" "$lockdir/host" "$lockdir/started-at" \
-        "$lockdir/harness-version" "$lockdir/checkout-path"
+  rm -f "$lockdir/pid" "$lockdir/host" "$lockdir/started-at" \
+        "$lockdir/harness-version" "$lockdir/checkout-path" "$lockdir/run-id"
   if ! rmdir "$lockdir" 2>/dev/null; then
     echo "harness-lock.sh: warning: rmdir $lockdir failed — an unexpected file may remain inside it" >&2
   fi
@@ -277,17 +287,33 @@ remove_reclaim() {
   fi
 }
 
-# write_record PID — writes all six files for a newly (re)acquired lock, using PID as the
-# recorded pid.
+# create_exclusive DIR FILE TEXT — returns 0 only to the one process that made DIR/FILE, holding
+# TEXT. Both steps must succeed: the plain `mkdir` (never `-p`) counts any existing directory as
+# held, and `set -C` makes the redirection refuse a file that already exists, which settles the case
+# where `mkdir` reports success to two racing calls (uutils, the default on Ubuntu 26.04). The
+# subshell keeps `set -C` from the rest of the script. A caller that gets non-zero removes nothing.
+create_exclusive() {
+  mkdir "$1" 2>/dev/null || return 1
+  ( set -C; printf '%s' "$3" > "$1/$2" ) 2>/dev/null
+}
+
+# write_record PID — writes the other five files of a newly (re)acquired lock (take_lock has
+# already created run-id), using PID as the recorded pid.
 write_record() {
-  local p="$1" id
-  id="run-$(date -u +%Y%m%dT%H%M%SZ)-${p}"
-  printf '%s' "$id" > "$lockdir/run-id"
+  local p="$1"
   printf '%s' "$p" > "$lockdir/pid"
   printf '%s' "$(uname -n)" > "$lockdir/host"
   printf '%s' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$lockdir/started-at"
   printf '%s' "$version" > "$lockdir/harness-version"
   printf '%s' "$(pwd -P)" > "$lockdir/checkout-path"
+}
+
+# take_lock OWNER — takes the free lock for OWNER's pid: returns 0 once this process has made lock/
+# and its run-id (run-<UTC stamp>-<pid>) and written the rest of the record, 1 when it has not.
+take_lock() {
+  create_exclusive "$lockdir" run-id "run-$(date -u +%Y%m%dT%H%M%SZ)-$1" || return 1
+  write_record "$1"
+  return 0
 }
 
 # --- run journal (#251) --------------------------------------------------------------------------
@@ -442,11 +468,11 @@ resolved_pid() {
 }
 
 # reclaim_stale OBS_IDENT OWNER_PID — the critical section of a stale-lock reclaim (#482). The
-# caller already holds the reclaim marker (it created $reclaimdir) and releases it afterwards, on
-# every path. OBS_IDENT is "<run-id>:<pid>" as the stale check saw it. Returns 0 (acquired, the
-# new run-id printed) or 3 (refused); never calls `exit`, and runs in the main shell, never inside
-# a `$(…)`. Nothing is deleted unless the holder record is still exactly the one the stale check
-# judged stale.
+# caller already holds the reclaim marker (create_exclusive gave it $reclaimdir) and releases it
+# afterwards, on every path. OBS_IDENT is "<run-id>:<pid>" as the stale check saw it. Returns 0
+# (acquired, the new run-id printed) or 3 (refused); never calls `exit`, and runs in the main shell,
+# never inside a `$(…)`. Nothing is deleted unless the holder record is still exactly the one the
+# stale check judged stale.
 reclaim_stale() {
   local obs_ident="$1" owner="$2" now_pid now_ident
   now_pid="$(cat "$lockdir/pid" 2>/dev/null || true)"
@@ -469,11 +495,10 @@ reclaim_stale() {
   # then reclaim.
   echo "stale reclaim: run-id=$(cat "$lockdir/run-id" 2>/dev/null) pid=$now_pid host=$(cat "$lockdir/host" 2>/dev/null) started-at=$(cat "$lockdir/started-at" 2>/dev/null) harness-version=$(cat "$lockdir/harness-version" 2>/dev/null) checkout-path=$(cat "$lockdir/checkout-path" 2>/dev/null)"
   remove_lock
-  if ! mkdir "$lockdir" 2>/dev/null; then
+  if ! take_lock "$owner"; then
     echo "harness-lock.sh: lost the race reclaiming the lock — refusing" >&2
     return 3
   fi
-  write_record "$owner"
   journal_lock_event acquire "$(cat "$lockdir/run-id")" "${obs_ident%:*}"
   prune_journal "$(cat "$lockdir/run-id")"
   echo "run-id=$(cat "$lockdir/run-id")"
@@ -554,8 +579,7 @@ cmd_acquire() {
     exit 2
   fi
 
-  if mkdir "$lockdir" 2>/dev/null; then
-    write_record "$used_pid"
+  if take_lock "$used_pid"; then
     journal_lock_event acquire "$(cat "$lockdir/run-id")"
     prune_journal "$(cat "$lockdir/run-id")"
     echo "run-id=$(cat "$lockdir/run-id")"
@@ -596,16 +620,15 @@ cmd_acquire() {
   fi
 
   # Same host, pid not alive -> stale. Two contenders can both reach this point for one holder, so
-  # the reclaim is serialized behind a second atomic mkdir (the marker, see the header's RECLAIM
-  # MARKER). A marker already present means a reclaim is in progress or was interrupted: refuse
-  # at once — never wait on it, never clear it here.
-  if ! mkdir "$reclaimdir" 2>/dev/null; then
+  # the reclaim is serialized behind the marker (see the header's RECLAIM MARKER). A marker already
+  # present means a reclaim is in progress or was interrupted: refuse at once — never wait on it,
+  # never clear it here.
+  if ! create_exclusive "$reclaimdir" pid "$$"; then
     echo "harness-lock.sh: a stale-lock reclaim is already in progress or was interrupted (marker $reclaimdir, pid $(cat "$reclaimdir/pid" 2>/dev/null)) — refusing" >&2
     print_holder >&2
     echo "remedy: harness-lock.sh release --force" >&2
     exit 3
   fi
-  printf '%s' "$$" > "$reclaimdir/pid"
   local rc
   reclaim_stale "$held_runid:$held_pid" "$used_pid"; rc=$?
   remove_reclaim

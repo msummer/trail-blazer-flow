@@ -510,7 +510,7 @@ step 5.
   re-read of a transiently failed read, the serial train's update-branch CI wait, and its
   declared post-merge CI watch — are the five bounded exceptions). On Codex there is no `/loop`: recurrence is `bin/codex-scheduled-run.sh`
   under a launchd LaunchAgent (`docs/reference/codex.md` "Scheduling unattended runs (macOS)").
-- **Single-flight:** mechanically enforced by `harness-lock.sh`, an atomic `mkdir` under
+- **Single-flight:** mechanically enforced by `harness-lock.sh`, an exclusive-create lock at
   `<git-common-dir>/trail-blazer/lock` acquired at step 0 and released at step 5 (see step 0
   above for the full ownership/abort/release-before-every-exit rules) — never start a cycle while
   another runs in the same checkout (they'd share a working tree exactly like two implementers
