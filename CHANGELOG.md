@@ -21,6 +21,14 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+## v4.3.0
+
+Scratch copies stay inside the checkout: agents make them with `harness-scratch.sh copy` and never
+act on `ls` output (#816). `harness-lock.sh` holds on Ubuntu 26.04, where `mkdir` alone could give
+the lock to two runs (#809). A full-auto run can merge the fix for a red default branch that is in
+its scope (#806). This repository's own CI is faster, and its `CLAUDE.md` declares "Post-merge CI"
+(#813, #788). One consumer step, on Codex only: re-run `codex-setup.sh`.
+
 - #788: this repository's `CLAUDE.md` now declares "Post-merge CI" (`selfcheck`, `on-red: issue`).
   Merge it only once a release holding the first two pull requests of #788 is installed: an older one
   reads `on-red:` as malformed. No consumer step.
