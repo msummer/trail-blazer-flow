@@ -499,7 +499,9 @@ that also names an order, `order:<n>` (#702, ADR 0004). The procedure is
   `merge-floor.sh`, with the serial train's update-branch fallback (and its changelog route for
   that declared section), before the next wave is cut, so overlapping issues land in later waves
   from a tip that already holds the earlier merge. An issue overlapping an in-scope issue's
-  still-open PR is not dispatched this run. Where every plan names a shared file other than the
+  still-open PR is not dispatched this run, with one exception: on the default branch, a
+  `red-main` issue is not held back by the open PR of an issue that is not one, since that PR
+  cannot merge before the fix. Where every plan names a shared file other than the
   declared changelog, every wave holds one issue.
 - **Budgets and stops.** One kickback (two verifier rounds), or a lower declared
   `kickback-budget:`; the wording fast path stays outside the budget. A failure after round 2
@@ -514,8 +516,9 @@ that also names an order, `order:<n>` (#702, ADR 0004). The procedure is
   once per run, on Claude Code only. The pin is mechanical: the local tip is the merge commit,
   and either the local baseline's recorded commit is that merge's first parent and the failing
   commands fail again on a re-run, or (with the watch below) every declared workflow is red on
-  the merge commit and green on its parent. The run files one issue carrying the failing output,
-  adds it to the frozen scope, and plans, approves (under the same hard floor), builds and
+  the merge commit and green on its parent. A merge made onto a `red` tip to fix an in-scope
+  `red-main` issue (#806) is never pinned, so a red after it stops the run. The run files one
+  issue carrying the failing output, adds it to the frozen scope, and plans, approves (under the same hard floor), builds and
   merges it through the unchanged merge floor, reserve check and governance hold. When it lands
   green the run resumes. A second red, a red it cannot pin, a plan that does not approve, or any
   hold on the fix stops the run exactly as before.
@@ -523,7 +526,9 @@ that also names an order, `order:<n>` (#702, ADR 0004). The procedure is
   of the contract) makes each merge wait, up to its `wait` minutes, for the declared workflows'
   push run on the merge commit. Green continues; red feeds fix forward; still pending when the
   wait is spent, or any other result, stops the run. The run's first merge first checks the base
-  tip's push run, and anything but green there stops the run. Merges then serialise at CI pace,
+  tip's push run, and anything but green there stops the run, with one exception (#806): on the
+  default branch, a `red` tip does not stop the PR that fixes an in-scope `red-main` issue, with
+  or without `on-red: issue`. Merges then serialise at CI pace,
   and the watch needs the `Bash(forge.sh ci runs:*)` grant.
 - **Provenance and audit.** Each approval posts the plan, then the label, then an audit comment
   whose first line is `<!-- harness-audit -->` naming the grant (`full-auto <scope as typed>`, or
@@ -536,7 +541,8 @@ that also names an order, `order:<n>` (#702, ADR 0004). The procedure is
 - **Not covered.** Overlap with an out-of-scope open PR is not checked when waves are cut (it
   counts at approval while the PR's issue still carries `plan-approved`), and a red base branch
   the run cannot pin on its own confirmed merge, or a second one, stops the run rather than being
-  fixed forward.
+  fixed forward (except that the fix for an in-scope `red-main` issue may merge onto a `red`
+  default branch).
 
 ## Integration branches
 

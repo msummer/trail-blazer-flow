@@ -1444,8 +1444,9 @@ other reason names: on Codex any such stop; on Claude Code a denied `forge.sh au
 stop about the run's base branch, #761), the Codex-only `permission-denied` (a stop with no issue
 in hand), and
 `post-merge-ci` (the serial train's post-merge CI watch (item 13) stopped the run: a malformed
-section, a non-green pre-first-merge check (bar the `red` that `on-red: issue` lets the fix PR
-through), a `pending` or `unknown` result, a `red` outside a full-auto fix forward, or a
+section, a non-green pre-first-merge check (bar the `red` that lets a `red-main` fix PR through:
+with `on-red: issue`, or in a full-auto run for an in-scope issue), a `pending` or `unknown`
+result, a `red` outside a full-auto fix forward, or a
 full-auto fix forward for a CI-detected red stopped). Any other value exits 2 and writes nothing.
 Each line is one JSON object, `"v":1`, with keys in a fixed order: `ts`, `run_id`, `event`
 (`acquire`, `release`, `release-force`, `stage`), `session`, then the event's own keys (`host`,
