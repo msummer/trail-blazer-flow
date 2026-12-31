@@ -15,7 +15,8 @@ applies whether or not the conditions below do.
 All of these:
 
 - Claude Code (never Codex);
-- not a full-auto run (`full-auto.md` has its own Fix forward);
+- not a full-auto run (`full-auto.md` has its own Fix forward, and its own rule for an in-scope
+  `red-main` issue);
 - the run's base branch is the default branch;
 - `CLAUDE.md`'s "Post-merge CI" section (`docs/reference/claude-md-contract.md`, item 13) holds
   `on-red: issue`.

@@ -1368,11 +1368,15 @@ dispatch). The honest limit: this mechanical coverage (the `has_harness_marker` 
 `cleanup-after-merge.sh` too — its comment-marker trust gate (#231, above) is real, but the
 verifier-side half of the untrusted-data rule is still prompt-enforced, not mechanically checked.
 
-**One active cycle per checkout (#232).** `bin/harness-lock.sh` is a single-flight lock: an
-atomic `mkdir` of `<git-common-dir>/trail-blazer/lock` (`git rev-parse --git-common-dir`, so
+**One active cycle per checkout (#232).** `bin/harness-lock.sh` is a single-flight lock: the
+directory `<git-common-dir>/trail-blazer/lock` (`git rev-parse --git-common-dir`, so
 every worktree of one checkout — including a worktree-parallel swarm — shares a single lock;
-never inside the tracked working tree, never committed). The lock directory holds six plain
-files: `run-id`, `pid`, `host`, `started-at`, `harness-version`, `checkout-path`. The
+never inside the tracked working tree, never committed). It is owned by the one process that made
+the directory with a plain `mkdir` and then created its `run-id` file with the shell's
+no-overwrite redirection (`set -C`). `mkdir` alone does not decide it, because uutils `mkdir`,
+the default on Ubuntu 26.04, can report success to two racing calls (#809). The lock directory
+holds six plain files: `run-id`, `pid`, `host`, `started-at`, `harness-version`,
+`checkout-path`. The
 `issue-cycle`, `issue-planner`, and `issue-implementer` skills each `acquire` it at their own
 step 0 and `release` it at their closing step — except that the outermost run owns the lock:
 when `issue-cycle` runs the planner or implementer's own step 0 as part of a composed pass, that
@@ -1396,15 +1400,16 @@ where `$PPID` is the session's own `codex` process under `codex exec`/`codex --n
 owner never dies, so a lock recorded against it could never be reclaimed; see
 `docs/reference/codex.md`. **Reclaim rule:** a lock held by a live process on the SAME host, or by ANY process on a
 DIFFERENT host, refuses; a same-host holder whose pid is no longer alive is reclaimed
-automatically (one audit line quoting the stale record), but only while holding a second atomic
-`mkdir` marker, `<git-common-dir>/trail-blazer/reclaim` (#482): under it `acquire` re-reads the
+automatically (one audit line quoting the stale record), but only while holding a marker,
+`<git-common-dir>/trail-blazer/reclaim` (#482), owned the way the lock is (a plain `mkdir`, then
+an exclusive create of its `pid`): under it `acquire` re-reads the
 holder's run-id and pid and refuses (exit 3) if they changed since the stale check, so two
 contenders that both judged one holder stale cannot both succeed; an `acquire` that finds the
 marker already present refuses at once (exit 3), never waiting on it or clearing it, and `status`
 reports it as `reclaim=held`; a record with a missing or non-digits
 `pid`/`host` file always refuses rather than reclaiming — the remedy is always
 `harness-lock.sh release --force`, which also clears the marker. **Honest limits:** this is an advisory lock, not a kernel
-mutex — `mkdir` atomicity holds on a local filesystem only, not a synced/shared network volume;
+mutex — exclusive creation holds on a local filesystem only, not a synced/shared network volume;
 liveness is same-host only, so a lock held on a different machine is never inspected, only
 refused; a dead pid recycled by an unrelated process before the next check fails CLOSED (refuses,
 never silently reclaims); a marker left by an `acquire` killed mid-reclaim blocks every later
@@ -1439,8 +1444,9 @@ other reason names: on Codex any such stop; on Claude Code a denied `forge.sh au
 stop about the run's base branch, #761), the Codex-only `permission-denied` (a stop with no issue
 in hand), and
 `post-merge-ci` (the serial train's post-merge CI watch (item 13) stopped the run: a malformed
-section, a non-green pre-first-merge check (bar the `red` that `on-red: issue` lets the fix PR
-through), a `pending` or `unknown` result, a `red` outside a full-auto fix forward, or a
+section, a non-green pre-first-merge check (bar the `red` that lets a `red-main` fix PR through:
+with `on-red: issue`, or in a full-auto run for an in-scope issue), a `pending` or `unknown`
+result, a `red` outside a full-auto fix forward, or a
 full-auto fix forward for a CI-detected red stopped). Any other value exits 2 and writes nothing.
 Each line is one JSON object, `"v":1`, with keys in a fixed order: `ts`, `run_id`, `event`
 (`acquire`, `release`, `release-force`, `stage`), `session`, then the event's own keys (`host`,
@@ -1537,16 +1543,33 @@ orchestrator's own checks) go under one directory,
 `${TMPDIR:-/tmp}/tbf-scratch-<run-id>.<6 letters or digits>`, made and removed by
 `bin/harness-scratch.sh`. The run that holds the checkout's lock calls `start <run-id>` right
 after `acquire`, and passes the path to every implementer and verifier as a `Scratch root:` line;
-each copies only into a folder of its own under it and deletes nothing. `end <run-id>` removes the
-root, and the skills call it only on a **clean end** (the `issue-implementer` skill's "Scratch root"
+each copies only into a folder of its own under it, with `copy` (below), and deletes nothing.
+`end <run-id>` removes the root, and the skills call it only on a **clean end** (the `issue-implementer` skill's "Scratch root"
 defines it: the run reached its final report, took no STOP or abort path, and no stage ended
 `died`, `incomplete` or with the retry ladder exhausted). A stopped, failed or dead run therefore
 keeps its root, to help find the cause. A later `start` in the same checkout removes a kept root
 once it is more than 3 days old (`SCRATCH_KEEP_DAYS`), age being the later of the root
-directory's mtime and the run journal file's, and prints one `removed … freed-kb=<n>` line. `start`
-and `end` exit 3 and change nothing unless the run holds the lock. `status` is read-only, and
+directory's mtime and the run journal file's, and prints one `removed … freed-kb=<n>` line. `start`,
+`end` and `copy` exit 3 and change nothing unless the run holds the lock. `status` is read-only, and
 `check-harness.sh` reports it: the number of recorded roots and their total size, a WARN above
 10 GB (`SCRATCH_WARN_GB`) or when a size cannot be read.
+
+**How a copy is made (#816).** `copy <scratch root> <folder> [<top-level name>...]` is the one way
+the implementer and verifier are told to copy the checkout. It takes the source from the checkout
+the caller stands in (`git rev-parse --show-toplevel`, so a linked worktree is copied as itself),
+and copies every top-level entry but `.git`, hidden names included, or only the named ones, into
+`<root>/<folder>/repo` with `cp -RP`, which copies a symlink as a link. It prints
+`from=<checkout> source-kb=<n> copy-kb=<n>`, then `copy=<path>`. It refuses, with exit 1 and one
+`no copy made: <reason>` line: a root argument that is not character for character the recorded root
+of the run it names, or that fails a check below; a root at or under the checkout; a name the
+checkout has no entry for; a folder that is a symlink or already holds `repo`; a failed `cp` or an
+unreadable size; and a copy larger than 2 times its source plus 10 MB (`COPY_MAX_FACTOR`,
+`COPY_MARGIN_KB`), both measured with `du -sk`. A malformed operand is a usage error instead (exit
+2, the reason and the usage text on stderr): a root argument that names no run; a name that is
+empty, `.`, `..`, `.git` in any letter case, or holds a `/`; a folder name other than lower-case
+letters, digits and `-`, or one starting with `-`. A copy that fails after `repo` was made is
+emptied from inside and removed with `rmdir`; if something is left, the line says so and `end`
+removes it with the root.
 
 **What removal can touch.** Candidates come only from the records in
 `<git-common-dir>/trail-blazer/scratch/<run-id>`, never from searching the temp folder, so a folder
@@ -1574,10 +1597,22 @@ exact name pattern.
 a copy, or link them back to the checkout: a linked dependency folder lets a test write into the
 real checkout, workspace links inside it can resolve to the unmutated source (so a mutant could
 wrongly appear to survive), and whether build output is needed depends on the project. What keeps
-the volume down is that an agent copies only what its probe needs, once per dispatch.
+the volume down is that an agent makes one copy per dispatch and can name only the entries its probe
+needs, and `copy`'s size limit.
 
-**Honest limits:** where agents put copies, and when `end` is called, are instructions in the skills
-and agent files — nothing mechanical checks either. Liveness is decided by the lock, so a run whose
+**Where removal is verified.** `end` prints `removed run-id=…` only after `rmdir` of the root
+succeeded, the skills put that line in the run's report, and `dev/lock-tests.sh`'s `scratch-end`
+and `copy-tree` cases pin it. A stopped or dead run keeps its root by design, until a later `start`
+in the same checkout finds it more than 3 days old, and `check-harness.sh` reports the roots that
+are still there.
+
+**Honest limits:** that agents copy with `copy` at all, and when `end` is called, are instructions
+in the skills and agent files; nothing mechanical checks either, and a copy made by hand, inside or
+outside the root, is not detected, whatever its size. A copy includes the checkout's own ignored
+files (its `.env` too) and any `.git` below the top level. A symlink with an absolute target still
+points there from inside a copy, so a write through it reaches that target. Hard-linked or sparse
+files can take more room in a copy than in the source, and then fail the size limit; the limit is
+checked once the copy is written. Liveness is decided by the lock, so a run whose
 lock was cleared with `release --force` while it was still going is protected only by the 3-day
 rule. The operating system may clean the temp folder first; a root that lost its marker is then
 reported, not removed. A root that is gone has its record dropped and is not looked for again. A
@@ -1588,4 +1623,4 @@ so another checkout's root made inside one of these (its `TMPDIR` pointing there
 partial removal restarts the 3 days only when it deleted an entry directly under the root. The owner
 and mount checks have no fixture. A checkout that never runs again keeps its last kept roots, and
 copies made before this script existed carry no marker, so both are yours to delete. On Codex the
-script has not been run live. `dev/lock-tests.sh`'s `scratch-` cases pin the script.
+script has not been run live. `dev/lock-tests.sh`'s `scratch-` and `copy-` cases pin the script.

@@ -24,6 +24,29 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 - #788: this repository's `CLAUDE.md` now declares "Post-merge CI" (`selfcheck`, `on-red: issue`).
   Merge it only once a release holding the first two pull requests of #788 is installed: an older one
   reads `on-red:` as malformed. No consumer step.
+- #806: a full-auto run may merge the PR that fixes an in-scope `red-main` issue although the
+  default branch's push CI is red. No consumer step.
+- #816: agents copy the checkout with the new `harness-scratch.sh copy`, which stays inside the
+  checkout and limits a copy's size, and they never act on `ls` output. On Codex, re-run
+  `codex-setup.sh`.
+- #809: `harness-lock.sh` no longer takes a successful `mkdir` as owning the lock, because uutils
+  `mkdir` (Ubuntu 26.04) can report success to two racing calls, so two runs could both take it. It
+  must also create a file in the directory with `set -C`. No consumer step.
+- #813: second part. CI runs the suites in two jobs, with more shards for the gate tests, the
+  planning suite and the ubuntu mutant driver. `dev/repeat-cases.sh` now repeats each case more
+  times by default, with a larger time budget. No consumer step.
+- #813: first part. The live-suite cases in `dev/planning-tests.sh` that ran the suite many times
+  are split, and their mutant records, with many of the `tracker-` and `forge-` records, run a
+  narrower filter. No consumer step.
+
+## v4.2.1
+
+A red default branch gets fixed first: a `red-main` label puts the fix at the front of the queue, a
+cycle can file that issue when "Post-merge CI" says `on-red: issue`, and the merge floor holds other
+pull requests while it is open (#788). Plan overlap is decided by `plan-overlap.sh` (#784), and
+this repository's own CI repeats changed test cases (#789). One consumer step: re-run
+`setup-labels.sh`.
+
 - #788: while a maintainer's `red-main` issue is open, `merge-floor.sh` holds every other PR into
   the default branch (`fail=red-main`), with or without `on-red: issue`. Re-run `setup-labels.sh`
   for the label's new description.

@@ -51,6 +51,16 @@ fence_lines() {
 # feeds `comm`/`sort` as zero lines rather than one blank line.
 _lines() { [ -n "$1" ] && printf '%s\n' "$1" || true; }
 
+# _sh_names DIR — the base name of each *.sh in DIR, one per line; nothing for an empty or missing
+# folder.
+_sh_names() {
+  local f
+  for f in "$1"/*.sh; do
+    [ -e "$f" ] && printf '%s\n' "${f##*/}"
+  done
+  return 0
+}
+
 echo "== trail-blazer-flow selfcheck: $root =="
 
 # ============================================================================
@@ -451,7 +461,7 @@ allow_verbs_24="$(printf '%s\n' "$allow_entries_24" \
   | grep -E '^Bash\([A-Za-z0-9._-]+\.sh [a-z]' \
   | sed -E 's/^Bash\(([A-Za-z0-9._-]+\.sh).*/\1/' \
   | sort -u || true)"
-bin_list="$( (cd "$root/bin" 2>/dev/null && ls -1 *.sh 2>/dev/null) | sed '/^forge-.*\.sh$/d' | sort -u)"
+bin_list="$(_sh_names "$root/bin" | sed '/^forge-.*\.sh$/d' | sort -u)"
 scripts_without_grant="$(comm -13 <(_lines "$allow_list") <(_lines "$bin_list"))"
 grants_without_script="$(comm -23 <(_lines "$allow_list") <(_lines "$bin_list"))"
 blanket_with_verbs_24="$(comm -12 <(_lines "$allow_blanket_24") <(_lines "$allow_verbs_24"))"
@@ -866,17 +876,17 @@ if [ ! -f "$wf" ]; then
   bad "4.9 .github/workflows/selfcheck.yml not found"
 else
   wf_steps="$(sed -nE 's|^[[:space:]]*-[[:space:]]*run:[[:space:]]*bash[[:space:]]+dev/([A-Za-z0-9._-]+\.sh)[[:space:]]*$|\1|p' "$wf" | sort -u)"
-  dev_list="$( (cd "$root/dev" 2>/dev/null && ls -1 *.sh 2>/dev/null) | sort -u)"
+  dev_list="$(_sh_names "$root/dev" | sort -u)"
   scripts_without_step="$(comm -13 <(_lines "$wf_steps") <(_lines "$dev_list"))"
   steps_without_script="$(comm -23 <(_lines "$wf_steps") <(_lines "$dev_list"))"
   job_count="$(grep -cE '^[[:space:]]+runs-on:' "$wf")"
   # split_jobs — space-separated "<job>=<partner>" pairs. <job>'s steps are folded into
   # <partner>'s coverage group instead of forming a group of their own. selfcheck-macos-driver
   # (#471), selfcheck-macos-gate-tests and selfcheck-macos-planning (#753) carry the steps split out
-  # of selfcheck-macos; selfcheck-driver (#526) and the four part jobs (#728, #789) carry the steps
-  # of the selfcheck group, whose selfcheck job runs none itself. Each group must still cover every
-  # dev/*.sh script exactly once.
-  split_jobs="selfcheck-macos-driver=selfcheck-macos selfcheck-macos-gate-tests=selfcheck-macos selfcheck-macos-planning=selfcheck-macos selfcheck-driver=selfcheck selfcheck-suites=selfcheck selfcheck-gate-tests=selfcheck selfcheck-planning=selfcheck selfcheck-repeat=selfcheck"
+  # of selfcheck-macos; selfcheck-driver (#526) and the five part jobs (#728, #789, #813) carry the
+  # steps of the selfcheck group, whose selfcheck job runs none itself. Each group must still cover
+  # every dev/*.sh script exactly once.
+  split_jobs="selfcheck-macos-driver=selfcheck-macos selfcheck-macos-gate-tests=selfcheck-macos selfcheck-macos-planning=selfcheck-macos selfcheck-driver=selfcheck selfcheck-suites=selfcheck selfcheck-suites-2=selfcheck selfcheck-gate-tests=selfcheck selfcheck-planning=selfcheck selfcheck-repeat=selfcheck"
   wf9_pairs="$(awk -v decl="$split_jobs" '
     BEGIN {
       npairs = split(decl, pairlist, " ")

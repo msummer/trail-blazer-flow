@@ -123,7 +123,8 @@ policy: a declared "Plan auto-approval policy" or "Merge autonomy policy" still 
   `plan-approved`) **outside** the scope, on a path other than the declared changelog file.
   Overlap with another in-scope plan does not block:
   this run's own sequencing is the human call the clause defers to — overlapping issues never
-  share a wave, and rule (c) below holds an issue behind an in-scope open PR it overlaps.
+  share a wave, and rule (c) below holds an issue behind an in-scope open PR it overlaps, bar rule
+  (c)'s one exception.
   The comparison is `issue-planner` step 4's, run without `--count-changelog`, over every pending
   plan in and out of the scope. The script reads the changelog declaration itself and leaves out
   the declared file in its declared spelling only (any other spelling of it, a glob or a
@@ -199,7 +200,10 @@ fallback as written, with these differences.
   a time, plus Phase B's post-merge rules; then the next wave starts.
 - **(c) Behind an open PR.** At each wave's start, an issue whose pair with an in-scope issue with
   an open, unmerged PR is not `disjoint` in rule (b)'s table is not dispatched this run; report
-  "waits behind PR #<x>". A failed or denied run counts as overlapping. On GitLab a change is
+  "waits behind PR #<x>". A failed or denied run counts as overlapping. One exception, on the
+  default branch: an issue in `red_main` is not held back by an open PR whose own issue is not in
+  `red_main`, because that PR cannot merge before the fix ("An in-scope red-main issue" below).
+  Rule (b) still applies to that issue. On GitLab a change is
   `!<n>`, not `#<n>`: write it so after "PR" here and in the issue title, audit line and report
   line of "Fix forward" below. The hidden markers keep `PR #<n>`.
 - **(d) Once.** Each in-scope issue is dispatched in at most one wave per run.
@@ -257,7 +261,35 @@ When step 3's merge pass is not active for this run, every merge step is skipped
 - **A `red` after a merge this run confirmed** goes to Fix forward's attribution below instead
   of stopping the train.
 - **A non-green pre-first-merge check** is never fixed forward (Fix forward's second condition
-  needs a merge this run confirmed) and is train-stopping.
+  needs a merge this run confirmed) and is train-stopping, bar the one `red` that "An in-scope
+  red-main issue" below lets through.
+
+## An in-scope red-main issue (#806)
+
+A `red-main` issue reports a failed push run on the default branch (`red-main.md`, next to this
+file). A full-auto run runs no start check from that file and files no such issue. It may still
+merge the fix for an in-scope one onto the red tip.
+
+This section applies only when the run's base is the default branch, and whatever the "Post-merge
+CI" section's `on-red:` says. `red_main` is the list in `find-planning-work.sh`'s output, from the
+run's latest discovery. The "It goes first" order and rule (c)'s exception also apply without a
+"Post-merge CI" section, because the floor's hold does.
+
+- **The fix may merge onto the red tip.** A `red` pre-first-merge check proceeds to guard (b) when
+  that PR's most recent `merge-floor.sh` run printed `red-main=this-issue`, and only then.
+  `pending` and `unknown` stop the train. So does a `red` where that run printed another
+  `red-main=` value, or no such line. Everything else about the merge is unchanged: the floor, the
+  reserve check, the judgment checks and the merge guards. The merge's audit evidence adds the
+  `red-main=this-issue` line and the red tip's run URLs.
+- **It goes first.** In the drain and in its wave, a PR whose issue is in `red_main` is evaluated
+  before the others. A PR's issue is the number in its `claude/<n>-…` head branch. While any
+  `red-main` issue by a maintainer is open, `merge-floor.sh` holds every PR whose own issue is not
+  one of them, on `fail=red-main`. That is a per-PR hold, which does not stop the train.
+- **After a merge onto a red tip.** The post-merge watch decides, as for every merge: `green`
+  continues, and anything else stops the run. Such a red is never fixed forward ("Fix forward"
+  below).
+- **Limits.** The exception is about push CI only: a red local baseline at step 0 still stops the
+  run. The exception is prompt-enforced; the floor's hold is not.
 
 ## Fix forward (one red base branch per run)
 
@@ -266,7 +298,8 @@ fixed forward by a single new issue instead of ending the run. It adds no author
 grant above.
 
 **When.** Only if ALL of these hold; any other red is train-stopping, exactly as `serial-train.md`'s
-Queue policy says:
+Queue policy says, bar the pre-first-merge `red` that "An in-scope red-main issue" above lets
+through:
 
 1. a full-auto grant is in effect on Claude Code;
 2. the red follows a merge this run confirmed (guard (d) `MERGED`, in Phase A or Phase B);
@@ -277,7 +310,9 @@ Queue policy says:
 
 **Attribution.** Any doubt means not attributable. Let `<oid>` be the merge's `mergeCommit` oid.
 
-- Always: `git rev-parse <base>` equals `<oid>`, `<base>` being the run's base branch.
+- Always: `git rev-parse <base>` equals `<oid>`, `<base>` being the run's base branch, and the
+  merge was not made onto a red tip under "An in-scope red-main issue" above. The branch was
+  already red there, so a red after that merge cannot be pinned on it.
 - A local baseline red: `git rev-parse <oid>^1` equals the `- commit:` SHA in
   `.claude/BASELINE.md` (a missing file or a mismatch is not attributable), and every failing
   verification command fails again on one immediate re-run on the same tip.

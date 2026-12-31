@@ -14,8 +14,8 @@
 #                  repeat that one case, to reproduce a failure. <suite> is a repo-relative path,
 #                  such as dev/lock-tests.sh.
 #   Environment: REPEAT_CASES_SINCE (--since wins), REPEAT_CASES_RUNS (runs of each case, default
-#   20), REPEAT_CASES_JOBS (runs at once, default 12), REPEAT_CASES_BUDGET (seconds after which no
-#   new run starts; default 60 + 15 x <selected cases>, at most 300).
+#   40), REPEAT_CASES_JOBS (runs at once, default 12), REPEAT_CASES_BUDGET (seconds after which no
+#   new run starts; default 60 + 30 x <selected cases>, at most 300).
 #
 # Selection, per changed dev/*-tests.sh: a case is selected when its row in the cases=() table is
 # added or edited, or when a line inside its function is added, edited or deleted. A function named
@@ -82,8 +82,8 @@ usage: bash dev/repeat-cases.sh [--since <ref>] [--list]
   --list                 print the selected cases and run nothing
   --case <suite> <name>  repeat one case; <suite> is a path such as dev/lock-tests.sh
 
-Environment: REPEAT_CASES_SINCE, REPEAT_CASES_RUNS (20), REPEAT_CASES_JOBS (12),
-REPEAT_CASES_BUDGET (seconds; 60 + 15 per case, at most 300).
+Environment: REPEAT_CASES_SINCE, REPEAT_CASES_RUNS (40), REPEAT_CASES_JOBS (12),
+REPEAT_CASES_BUDGET (seconds; 60 + 30 per case, at most 300).
 EOF
 }
 
@@ -121,7 +121,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-runs="${REPEAT_CASES_RUNS:-20}"
+runs="${REPEAT_CASES_RUNS:-40}"
 jobs="${REPEAT_CASES_JOBS:-12}"
 budget="${REPEAT_CASES_BUDGET:-}"
 case "$runs" in *[!0-9]*|0*) usage_die "REPEAT_CASES_RUNS must be a positive integer, got '$runs'" ;; esac
@@ -334,7 +334,7 @@ if [ "$ncases" -eq 0 ]; then
 fi
 
 if [ -z "$budget" ]; then
-  budget=$((60 + 15 * ncases))
+  budget=$((60 + 30 * ncases))
   [ "$budget" -le 300 ] || budget=300
 fi
 

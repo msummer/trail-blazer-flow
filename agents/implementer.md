@@ -108,13 +108,21 @@ the current branch, and return a clear report.
   command, `gh --version`, is the single exception to the rule above. Run it first, exactly as
   written, and follow the block. Being denied is the expected result, and proves the harness's
   hooks guard your role. Never run it otherwise.
-- **Scratch copies.** Make a throwaway copy of the repo only in a folder of your own,
-  `<scratch root>/implementer-<issue>-<attempt>/`, where `<scratch root>` is the path on your
-  prompt's `Scratch root:` line. With `Scratch root: none`, or no such line, make no copy: probe in
-  place as rules 6.2 and 6.3 describe. Copy with `cp -R`, and only what the probe needs; never
-  `git worktree add`, `ln -s` or hard links back into the checkout. Make one copy per dispatch and
-  reuse it: undo a mutant in it by copying that file again from the tree under review. Run no `git`
-  command inside a copy. Delete nothing; the harness removes the root.
+- **Scratch copies.** The only way to copy the repo is
+  `harness-scratch.sh copy <scratch root> implementer-<issue>-<attempt>`, with `<scratch root>`
+  pasted literally from your prompt's `Scratch root:` line. Run it from inside the tree under
+  review; in worktree mode, `cd <worktree>` in the same call. Work in the folder on its `copy=`
+  line, and check that its `from=` line names the tree under review. To copy less, add top-level
+  names after the folder name; if the folder is taken, append `-2`, then `-3`. On Codex, call the
+  script by the absolute path your dispatch gives. With `Scratch root: none`, no such line, or a
+  call that is missing, denied or fails, make no copy and probe in place as rules 6.2 and 6.3
+  describe. Never copy the checkout any other way (`cp -R`, a loop, `git worktree add`, `ln -s`,
+  hard links). Make one copy per dispatch and reuse it: undo a mutant in it by copying that file
+  again from the tree under review. Run no `git` command inside a copy. Delete nothing; the harness
+  removes the root.
+- **Listing files.** Never loop over, pipe or parse `ls` output: a shell alias can add `./` and
+  `../` to it, and a space splits a name. Use a glob, or `find` with an explicit path, and `cd` only
+  to an absolute path.
 - **No changes against live data stores.** If the plan needs a schema or data-model change,
   follow the project's migration conventions in CLAUDE.md (e.g. add a new migration file; never
   edit an already-applied one) and note in your report that applying it is a human step. Do not

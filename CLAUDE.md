@@ -34,12 +34,15 @@ bash dev/selfcheck.sh
 
 It prints a `PASS`/`FAIL` line per assertion (grouped and labelled in its own output) and a
 `== summary: N pass, M fail ==` footer, and exits 0 iff nothing failed. The same command runs in
-CI (`.github/workflows/selfcheck.yml`, ten jobs — `selfcheck` on `ubuntu-latest`, the only
+CI (`.github/workflows/selfcheck.yml`, eleven jobs — `selfcheck` on `ubuntu-latest`, the only
 required check on every pull request, a gate that runs no command itself and passes only when each
-of its four part jobs succeeded; the parts, on `ubuntu-latest`: `selfcheck-suites` (eight
-commands, one after another), `selfcheck-gate-tests` (`dev/selfcheck-tests.sh`, a two-shard matrix),
+of its five part jobs succeeded; the parts, on `ubuntu-latest`: `selfcheck-suites`
+(`dev/selfcheck.sh`, `dev/doctor-tests.sh` and `dev/mutant-driver-tests.sh`, one after another),
+`selfcheck-suites-2` (`dev/hook-tests.sh`, `dev/cleanup-tests.sh`, `dev/lock-tests.sh`,
+`dev/stop-tests.sh` and `dev/repeat-cases-tests.sh`, one after another) (#813),
+`selfcheck-gate-tests` (`dev/selfcheck-tests.sh`, a three-shard matrix),
 `selfcheck-repeat` (`dev/repeat-cases.sh`, which runs cases only on a pull request) (#789)
-and `selfcheck-planning` (`dev/planning-tests.sh`, a four-shard matrix) (#728);
+and `selfcheck-planning` (`dev/planning-tests.sh`, a six-shard matrix) (#728);
 the macOS suite jobs, on `macos-latest`: `selfcheck-macos` (nine commands),
 `selfcheck-macos-gate-tests` (`dev/selfcheck-tests.sh`, a two-shard matrix) and
 `selfcheck-macos-planning` (`dev/planning-tests.sh`, a three-shard matrix) (#753), which prepend `/bin`
@@ -52,11 +55,11 @@ runs only `bash dev/mutant-driver.sh`, only on the workflow's weekly (Sunday) `s
 on `workflow_dispatch`, in parallel with the three macOS suite jobs (the workflow's two `schedule`
 entries split the week at the same time of day, so each of the other scheduled jobs still runs once
 a night).
-The driver (#359) runs as an eight-shard matrix on each platform (#526, #753): the
-ubuntu shards are the `selfcheck-driver` job, gated by `if: github.event_name != 'pull_request'`
-and on a push running only the records the pushed range can affect (#464), and the macOS shards
-are `selfcheck-macos-driver`; each shard's `timeout-minutes` is sized for its own slice of a
-*full* driver run. The four parts together run the other eleven commands on every event, and the
+The driver (#359) runs as a matrix on each platform (#526, #753): twelve
+ubuntu shards, the `selfcheck-driver` job, gated by `if: github.event_name != 'pull_request'`
+and on a push running only the records the pushed range can affect (#464), and eight macOS shards,
+`selfcheck-macos-driver`; each shard's `timeout-minutes` is sized for its own slice of a
+*full* driver run. The five parts together run the other eleven commands on every event, and the
 three macOS suite jobs together run the same eleven and never the driver. So a pull request runs
 eleven commands on `ubuntu` only (driver-tests still runs; the driver itself, and every macOS job
 entirely, never run on a pull request), a merge to `main` runs all twelve on `ubuntu` and nothing on
@@ -321,7 +324,7 @@ no mutant starts before its own baseline has finished — and prints results in
 declared order regardless of completion order, with its own `PASS <name> <total> <set>`/
 `FAIL <name> <total|-> <set|->` grammar and a `== summary: N pass, M fail ==` footer. Run it by
 hand before pushing any change to a registry `target`, a registry `suite`, or the registry itself
-— it runs in CI as eight parallel shards in the `selfcheck-driver` (ubuntu) job, post-merge on
+— it runs in CI as twelve parallel shards in the `selfcheck-driver` (ubuntu) job, post-merge on
 `main`, nightly, and on manual dispatch, and as eight more in its own parallel
 `selfcheck-macos-driver` job (#471), weekly and on manual dispatch only; never on a pull
 request. Sharding (#526): `--shard <i>/<n>` (or `MUTANT_DRIVER_SHARD=<i>/<n>`; the flag wins)
@@ -599,6 +602,6 @@ request checks here do not run the mutant driver; outside full auto, a red run i
 
 ```
 workflow: selfcheck
-wait: 40
+wait: 15
 on-red: issue
 ```

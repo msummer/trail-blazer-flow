@@ -28,11 +28,12 @@
 # $$) — so wrapping the invocation in a subshell would fork an extra process whose pid becomes
 # bin/harness-lock.sh's own $PPID, which would never equal this file's own top-level $$, breaking
 # cases 19/20's fallback-pid assertion (case 19's own comment below records the measured proof).
-# Avoiding subshells everywhere (not just for 19/20) keeps one runner for every case that drives
-# the script synchronously. The one exception is the reclaim-race cases (#482): they need two
-# real `acquire` processes alive at once, held at barriers, so start_contender launches those as
-# backgrounded processes instead (see RECLAIM RACE HARNESS below); reclaim-marker-dead stays on
-# run_lock.
+# Avoiding subshells everywhere (not just for 19/20) keeps one runner for the cases that drive
+# the script synchronously; not-a-git-repo and release-race-lax-mkdir need another environment and
+# invoke the script directly, also outside any subshell. The one exception is the race cases (#482's reclaim races and #809's
+# lax-`mkdir` acquire and reclaim races): they need two real `acquire` processes alive at once, held
+# at barriers, so start_contender launches those as backgrounded processes instead (see RECLAIM RACE
+# HARNESS below); reclaim-marker-dead stays on run_lock.
 #
 # CLAUDE_PID PER FIXTURE (RESOLVED): every case passes an explicit CLAUDE_PID value to run_lock —
 # live-holder fixtures pass "$$" (this harness's own pid, alive for the whole run), stale
@@ -42,7 +43,7 @@
 # 19 passes the sentinel "UNSET", routing run_lock through
 # `bash -c 'unset CLAUDE_PID; exec "$@"' _ bash harness-lock.sh acquire` (exec keeps the same
 # pid, so bin/harness-lock.sh's own $PPID is this file's $$); 20 passes the literal garbage value
-# "not-a-pid" through the normal direct-invocation branch. The reclaim-race contenders (#482) are
+# "not-a-pid" through the normal direct-invocation branch. The race contenders (#482, #809) are
 # the other exception: each is launched with its own live owner pid, passed both as CLAUDE_PID and
 # as --owner-pid, never this harness's $$.
 #
@@ -95,6 +96,7 @@ real_sleep="$(command -v sleep)"
 real_find="$(command -v find)"
 real_git="$(command -v git)"
 real_pwd="$(type -P pwd)"
+real_cp="$(command -v cp)"
 
 pass=0; fail=0
 case_ok()  { echo "  PASS  $1 — $2"; pass=$((pass+1)); }
@@ -318,15 +320,17 @@ run_id_from_out() { printf '%s\n' "$lock_stdout" | sed -n 's/^run-id=//p' | tail
 
 # ---------------------------------------------------------------------------------------------
 # RECLAIM RACE HARNESS (#482). Two real `acquire` processes are held at barriers inside
-# bin/harness-lock.sh's stale-reclaim path, so the interleaving is decided by files, never by
-# sleeps. A barrier is a PATH shim for `mkdir` or `rm` that, only for the one command the
-# script's reclaim path issues (mkdir of .../trail-blazer/reclaim; rm of .../trail-blazer/lock/
-# run-id, remove_lock's first argument), writes `arrived-<cmd>-<id>` into $dir/.barrier, then
-# waits for `go-<cmd>-<id>` and finally `exec`s the real binary with its argv unchanged. The
-# shim only ever delays: every other mkdir/rm call (and a gated one, once released) is the real
-# binary. `arrived-mkdir-a` AND `arrived-mkdir-b` both existing proves both contenders passed the
-# stale check before either took the marker. Every wait polls in 1s slices against a $SECONDS
-# deadline; a timeout fails the case, releases every barrier and reaps every contender and owner.
+# bin/harness-lock.sh, so the interleaving is decided by files, never by sleeps. A barrier is a
+# PATH shim for `mkdir` or `rm` that, only for one command of the script (in mk_barrier_shims:
+# mkdir of .../trail-blazer/reclaim, and remove_lock's rm, whose arguments include
+# .../trail-blazer/lock/run-id), writes `arrived-<point>-<id>` into $dir/.barrier, then waits for
+# `go-<point>-<id>` and finally `exec`s the real binary with its argv unchanged. That shim only ever
+# delays: every other mkdir/rm call (and a gated one, once released) is the real binary.
+# `arrived-mkdir-a` AND `arrived-mkdir-b` both existing proves both contenders passed the stale
+# check before either took the marker. The #809 race cases replace the `mkdir` shim with
+# mk_lax_mkdir's, which also gates the lock's own mkdir (point `mkdir-lock`) and, unlike the other,
+# changes what a gated call reports. Every wait polls in 1s slices against a $SECONDS deadline; a
+# timeout fails the case, releases every barrier and reaps every contender and owner.
 
 # mk_barrier_shims DIR — writes DIR/.shims/{mkdir,rm} and DIR/.barrier. Built with printf lines;
 # the real binaries' absolute paths are substituted in at build time.
@@ -363,6 +367,65 @@ mk_barrier_shims() {
   done
 }
 
+# mk_lax_mkdir DIR — replaces DIR/.shims/mkdir (call it after mk_barrier_shims) with a `mkdir` that
+# reports success to two racing calls, as uutils' can. It treats .../trail-blazer/lock and
+# .../trail-blazer/reclaim specially: a call that starts while the path is absent stops at its
+# barrier (`mkdir-lock` for the lock, `mkdir` for the marker) when LOCK_BARRIER_POINTS names it,
+# then runs the real `mkdir -p`, which succeeds even if the other contender made the directory
+# meanwhile. A call that finds the path present, and every other call, is the real `mkdir` with its
+# arguments unchanged.
+mk_lax_mkdir() {
+  local f="$1/.shims/mkdir"
+  {
+    printf '%s\n' "#!$bash_bin"
+    printf '%s\n' 'point=""'
+    printf '%s\n' 'path=""'
+    printf '%s\n' 'for a in "$@"; do'
+    printf '%s\n' '  case "$a" in'
+    printf '%s\n' '    */trail-blazer/lock) point=mkdir-lock; path="$a" ;;'
+    printf '%s\n' '    */trail-blazer/reclaim) point=mkdir; path="$a" ;;'
+    printf '%s\n' '  esac'
+    printf '%s\n' 'done'
+    printf '%s\n' "if [ -z \"\$point\" ] || [ -e \"\$path\" ]; then exec \"$real_mkdir\" \"\$@\"; fi"
+    printf '%s\n' 'case " ${LOCK_BARRIER_POINTS:-} " in'
+    printf '%s\n' '  *" $point "*)'
+    printf '%s\n' '    : > "$LOCK_BARRIER_DIR/arrived-$point-$LOCK_BARRIER_ID"'
+    printf '%s\n' '    deadline=$((SECONDS+60))'
+    printf '%s\n' '    while [ ! -e "$LOCK_BARRIER_DIR/go-$point-$LOCK_BARRIER_ID" ] && [ "$SECONDS" -lt "$deadline" ]; do'
+    printf '%s\n' "      \"$real_sleep\" 1"
+    printf '%s\n' '    done ;;'
+    printf '%s\n' 'esac'
+    printf '%s\n' "exec \"$real_mkdir\" -p \"\$@\""
+  } > "$f"
+  chmod +x "$f"
+}
+
+# mk_rival_rm DIR — writes DIR/.shims/rm, an `rm` that deletes its arguments one at a time, in
+# order, and right after deleting .../trail-blazer/lock/run-id writes a second holder's full record
+# (each file holding `rival-<name>`) into that directory.
+mk_rival_rm() {
+  local f="$1/.shims/rm"
+  mkdir -p "$1/.shims"
+  {
+    printf '%s\n' "#!$bash_bin"
+    printf '%s\n' 'flags=""'
+    printf '%s\n' 'for a in "$@"; do'
+    printf '%s\n' '  case "$a" in'
+    printf '%s\n' '    -*) flags="$a" ;;'
+    printf '%s\n' '    *)'
+    printf '%s\n' "      \"$real_rm\" \$flags \"\$a\""
+    printf '%s\n' '      case "$a" in'
+    printf '%s\n' '        */trail-blazer/lock/run-id)'
+    printf '%s\n' '          for n in run-id pid host started-at harness-version checkout-path; do'
+    printf '%s\n' '            printf "%s" "rival-$n" > "${a%/run-id}/$n"'
+    printf '%s\n' '          done ;;'
+    printf '%s\n' '      esac ;;'
+    printf '%s\n' '  esac'
+    printf '%s\n' 'done'
+  } > "$f"
+  chmod +x "$f"
+}
+
 # start_contender DIR ID OWNER POINTS — backgrounds one `acquire --owner-pid OWNER` in DIR behind
 # the shims, with LOCK_BARRIER_POINTS naming the barrier commands it stops at. `exec` makes the
 # recorded $! the script's own pid. Sets $contender_pid. stdout/stderr go to DIR/.out-ID/.err-ID.
@@ -380,7 +443,7 @@ start_contender() {
 # release_all_barriers DIR — lets every possible barrier through.
 release_all_barriers() {
   local dir="$1" c i
-  for c in mkdir rm; do
+  for c in mkdir mkdir-lock rm; do
     for i in a b; do
       : > "$dir/.barrier/go-$c-$i"
     done
@@ -444,9 +507,10 @@ race_cleanup() {
   done
 }
 
-# reclaim_race MODE — the shared body of the three reclaim-race cases. MODE is serial, replaced or
-# concurrent (see each case). A stale lock (dead holder, this host) is contended by A and B, each
-# with its own live owner process; both are held at the reclaim-marker mkdir.
+# reclaim_race MODE — the shared body of the three reclaim-race cases and of
+# reclaim-marker-lax-mkdir. MODE is serial, replaced, concurrent or lax (see each case); lax is the
+# concurrent order behind mk_lax_mkdir's `mkdir`. A stale lock (dead holder, this host) is contended
+# by A and B, each with its own live owner process; both are held at the reclaim-marker mkdir.
 reclaim_race() {
   local mode="$1" dir host dead oa ob pa pb rca=0 rcb=0 ld rid f pts_a rd
   dir="$(mk_repo "reclaim-race-$mode")"
@@ -456,12 +520,13 @@ reclaim_race() {
   dead="$(dead_pid)"
   write_lock "$dir" "run-old-$dead" "$dead" "$host" "2020-01-01T00:00:00Z" "0.0.0" "/nowhere"
   mk_barrier_shims "$dir"
+  [ "$mode" = lax ] && mk_lax_mkdir "$dir"
   sleep 60 &
   oa=$!
   sleep 60 &
   ob=$!
   pts_a="mkdir"
-  [ "$mode" = concurrent ] && pts_a="mkdir rm"
+  case "$mode" in concurrent|lax) pts_a="mkdir rm" ;; esac
   start_contender "$dir" a "$oa" "$pts_a"
   pa="$contender_pid"
   start_contender "$dir" b "$ob" mkdir
@@ -486,7 +551,7 @@ reclaim_race() {
       : > "$dir/.barrier/go-mkdir-b"
       await_exit "$pb" 20 "$dir"; rcb=$await_rc; pb=""
       ;;
-    concurrent)
+    concurrent|lax)
       : > "$dir/.barrier/go-mkdir-a"
       if ! await_file "$dir/.barrier/arrived-rm-a" 20; then
         __ok=0; __why="${__why}contender a never reached the remove_lock barrier\n"
@@ -520,9 +585,25 @@ reclaim_race() {
   expect_last_line_prefix "run-id=$rid"
   load_capture "$dir" b
   expect_absent_out "run-id="
-  if [ "$mode" = concurrent ]; then
-    expect_err "release --force"
-  fi
+  case "$mode" in
+    concurrent|lax) expect_err "release --force" ;;
+  esac
+}
+
+# race_record_is LOCKDIR OWNER — the six files are all there, the recorded pid is OWNER and the
+# run-id ends with it.
+race_record_is() {
+  local ld="$1" owner="$2" f rid
+  for f in run-id pid host started-at harness-version checkout-path; do
+    [ -s "$ld/$f" ] || { __ok=0; __why="${__why}missing/empty record file: $f\n"; }
+  done
+  [ "$(cat "$ld/pid" 2>/dev/null)" = "$owner" ] \
+    || { __ok=0; __why="${__why}recorded pid: expected $owner, got '$(cat "$ld/pid" 2>/dev/null)'\n"; }
+  rid="$(cat "$ld/run-id" 2>/dev/null)"
+  case "$rid" in
+    *"-$owner") : ;;
+    *) __ok=0; __why="${__why}run-id does not end with -$owner: '$rid'\n" ;;
+  esac
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -569,11 +650,12 @@ case_acquire_fresh() {
   esac
 }
 
-# 2. acquire-twice-refused. Mutant: drop the mkdir-failure (else) branch in cmd_acquire —
-# `mkdir "$lockdir"` -> `mkdir -p "$lockdir"`, which never fails on an already-existing lock dir,
-# so the entire already-held branch (reclaim rule, refuse-foreign-host, refuse-live-pid,
-# refuse-incomplete-record, refuse-unparseable-pid) never runs. Fails this case, and every other
-# case that pre-writes or acquires a lock and expects the already-held branch.
+# 2. acquire-twice-refused. A second acquire reaches the already-held branch (reclaim rule,
+# refuse-foreign-host, refuse-live-pid, refuse-incomplete-record, refuse-unparseable-pid) only if
+# create_exclusive refuses it, and either of its two steps does: the plain `mkdir` on the existing
+# directory, or `set -C` on the existing run-id.
+# mutant:809-create-always-succeeds — `mkdir -p` and no `set -C` in create_exclusive, so the second
+#   acquire takes the held lock.
 case_acquire_twice_refused() {
   local dir; dir="$(mk_repo acquire-twice-refused)"
   local ld; ld="$(lockdir_of "$dir")"
@@ -622,9 +704,8 @@ case_refuse_foreign_host() {
 }
 
 # 5. refuse-live-pid-same-host — pins the liveness conjunct. Mutant: pid_alive() body replaced
-# with `return 1` unconditionally (never alive). Fails
-# acquire-twice-refused, refuse-live-pid-same-host (this case), worktree-shares-lock (all three
-# depend on a live-pid refusal).
+# with `return 1` unconditionally (never alive). Fails this case and the others that depend on a
+# live-pid refusal.
 case_refuse_live_pid_same_host() {
   local dir; dir="$(mk_repo refuse-live-pid-same-host)"
   local host; host="$(uname -n)"
@@ -665,8 +746,8 @@ case_refuse_unparseable_pid() {
 
 # 8. release-own-run-id. Mutant: remove_lock — drop the `rmdir "$lockdir"` call (and its warning
 # branch), so the lock dir's six files are removed but the now-empty directory itself is left
-# behind. A reclaim's own `mkdir "$lockdir"` after remove_lock then loses to the leftover empty
-# dir, so every case that reclaims fails too, alongside this case and release-force.
+# behind. A reclaim's own take_lock after remove_lock then loses to the leftover empty dir (its
+# `mkdir` fails), so every case that reclaims fails too, alongside this case and release-force.
 case_release_own_run_id() {
   local dir; dir="$(mk_repo release-own-run-id)"
   run_lock "$dir" "$$" acquire
@@ -1029,8 +1110,9 @@ case_reclaim_race_replaced() {
 # 31. reclaim-race-concurrent (#482) — A holds the marker, paused at remove_lock's rm; B is
 # released meanwhile. B must refuse at once (rc 3, stderr names `release --force`) without
 # touching the marker or the lock; A then finishes (rc 0) and its record stands.
-# mutant:482-lock-arbiter-bypassed — turns the marker's `mkdir` into `mkdir -p`, which succeeds on
-#   an existing directory, so B enters the critical section beside A.
+# mutant:482-lock-arbiter-bypassed — replaces the marker's create_exclusive with `mkdir -p` and a
+#   plain write of pid, both of which succeed on an existing marker, so B enters the critical
+#   section beside A.
 case_reclaim_race_concurrent() {
   reclaim_race concurrent
 }
@@ -1092,6 +1174,161 @@ case_reclaim_marker_dead() {
   expect_out "reclaim=cleared"
   expect_out "released=none"
   [ -d "$rd" ] && { __ok=0; __why="${__why}marker-only fixture: marker still present after --force\n"; }
+}
+
+# 32b. acquire-race-lax-mkdir (#809) — no lock, two contenders, and a `mkdir` that tells both they
+# made the lock directory. A runs to completion, then B: B must refuse (rc 3, no `run-id=` on its
+# stdout), leave A's record and write no journal file.
+# mutant:809-create-not-exclusive — drops `set -C` from create_exclusive, so the second create
+#   overwrites the first and both contenders take what the lax `mkdir` offered them.
+case_acquire_race_lax_mkdir() {
+  local dir oa ob pa pb rca=0 rcb=0 ld rid
+  dir="$(mk_repo acquire-race-lax-mkdir)"
+  ld="$(lockdir_of "$dir")"
+  mk_barrier_shims "$dir"
+  mk_lax_mkdir "$dir"
+  sleep 60 &
+  oa=$!
+  sleep 60 &
+  ob=$!
+  start_contender "$dir" a "$oa" mkdir-lock
+  pa="$contender_pid"
+  start_contender "$dir" b "$ob" mkdir-lock
+  pb="$contender_pid"
+
+  if ! await_file "$dir/.barrier/arrived-mkdir-lock-a" 20 || ! await_file "$dir/.barrier/arrived-mkdir-lock-b" 20; then
+    __ok=0; __why="${__why}a contender never reached the lock mkdir barrier\n"
+    race_cleanup "$dir" "$pa" "$pb" "$oa" "$ob"
+    return
+  fi
+  : > "$dir/.barrier/go-mkdir-lock-a"
+  await_exit "$pa" 20 "$dir"; rca=$await_rc; pa=""
+  : > "$dir/.barrier/go-mkdir-lock-b"
+  await_exit "$pb" 20 "$dir"; rcb=$await_rc; pb=""
+  race_cleanup "$dir" "$pa" "$pb" "$oa" "$ob"
+
+  [ "$rca" -eq 0 ] || { __ok=0; __why="${__why}contender a rc: expected 0, got $rca\n"; }
+  [ "$rcb" -eq 3 ] || { __ok=0; __why="${__why}contender b rc: expected 3, got $rcb\n"; }
+  race_record_is "$ld" "$oa"
+  rid="$(cat "$ld/run-id" 2>/dev/null)"
+  [ "$(ls "$(journal_dir_of "$dir")" 2>/dev/null)" = "$rid.jsonl" ] \
+    || { __ok=0; __why="${__why}journal files: expected only $rid.jsonl, got '$(ls "$(journal_dir_of "$dir")" 2>/dev/null)'\n"; }
+  load_capture "$dir" a
+  expect_last_line_prefix "run-id=$rid"
+  load_capture "$dir" b
+  expect_absent_out "run-id="
+}
+
+# 32c. reclaim-marker-lax-mkdir (#809) — reclaim-race-concurrent's order with a `mkdir` that tells
+# both contenders they made reclaim/. B must refuse while A is paused inside remove_lock, with the
+# marker still naming A; A then finishes and its record stands.
+case_reclaim_marker_lax_mkdir() {
+  reclaim_race lax
+}
+
+# 32d. reclaim-lock-lax-mkdir (#809) — A reclaims a stale lock and is held at its own re-create of
+# it, after the stale directory is gone; a fresh acquirer B then takes the free lock and finishes;
+# A's `mkdir` is then told it succeeded too. A must refuse as having lost the race, leave B's record
+# and remove its marker. A's stdout carries the stale-reclaim audit line, which quotes a run-id, so
+# only a line starting `run-id=` counts against it.
+# mutant:809-reclaim-lock-mkdir-only — the reclaimer's re-create goes back to a bare `mkdir` and a
+#   plain write of run-id, so A overwrites B's record.
+case_reclaim_lock_lax_mkdir() {
+  local dir host dead oa ob pa pb rca=0 rcb=0 ld rd rid
+  dir="$(mk_repo reclaim-lock-lax-mkdir)"
+  ld="$(lockdir_of "$dir")"
+  rd="$(reclaimdir_of "$dir")"
+  host="$(uname -n)"
+  dead="$(dead_pid)"
+  write_lock "$dir" "run-old-$dead" "$dead" "$host" "2020-01-01T00:00:00Z" "0.0.0" "/nowhere"
+  mk_barrier_shims "$dir"
+  mk_lax_mkdir "$dir"
+  sleep 60 &
+  oa=$!
+  sleep 60 &
+  ob=$!
+  start_contender "$dir" a "$oa" mkdir-lock
+  pa="$contender_pid"
+  if ! await_file "$dir/.barrier/arrived-mkdir-lock-a" 20; then
+    __ok=0; __why="${__why}the reclaimer never reached the lock mkdir barrier\n"
+    race_cleanup "$dir" "$pa" "" "$oa" "$ob"
+    return
+  fi
+  [ -e "$ld" ] && { __ok=0; __why="${__why}stale lock still there at the reclaimer's re-create\n"; }
+  start_contender "$dir" b "$ob" mkdir-lock
+  pb="$contender_pid"
+  if ! await_file "$dir/.barrier/arrived-mkdir-lock-b" 20; then
+    __ok=0; __why="${__why}the fresh acquirer never reached the lock mkdir barrier\n"
+    race_cleanup "$dir" "$pa" "$pb" "$oa" "$ob"
+    return
+  fi
+  : > "$dir/.barrier/go-mkdir-lock-b"
+  await_exit "$pb" 20 "$dir"; rcb=$await_rc; pb=""
+  : > "$dir/.barrier/go-mkdir-lock-a"
+  await_exit "$pa" 20 "$dir"; rca=$await_rc; pa=""
+  race_cleanup "$dir" "$pa" "$pb" "$oa" "$ob"
+
+  [ "$rcb" -eq 0 ] || { __ok=0; __why="${__why}fresh acquirer rc: expected 0, got $rcb\n"; }
+  [ "$rca" -eq 3 ] || { __ok=0; __why="${__why}reclaimer rc: expected 3, got $rca\n"; }
+  race_record_is "$ld" "$ob"
+  rid="$(cat "$ld/run-id" 2>/dev/null)"
+  [ -e "$rd" ] && { __ok=0; __why="${__why}reclaim marker still present: $rd\n"; }
+  load_capture "$dir" b
+  expect_last_line_prefix "run-id=$rid"
+  load_capture "$dir" a
+  expect_err "lost the race"
+  case $'\n'"$lock_stdout" in
+    *$'\n'"run-id="*) __ok=0; __why="${__why}the reclaimer printed a run-id= line\n" ;;
+  esac
+}
+
+# 32e. release-race-lax-mkdir (#809) — a second holder's record appears the moment `release` removes
+# run-id (mk_rival_rm): all six of its files must survive the rest of that release.
+# mutant:809-run-id-removed-first — remove_lock removes run-id first again, so the rm that follows
+#   takes the new holder's other files.
+case_release_race_lax_mkdir() {
+  local dir ld rid f orig
+  dir="$(mk_repo release-race-lax-mkdir)"
+  ld="$(lockdir_of "$dir")"
+  run_lock "$dir" "$$" acquire
+  expect_rc 0
+  rid="$(run_id_from_out)"
+  mk_rival_rm "$dir"
+  orig="$(pwd)"
+  cd "$dir" || { __ok=0; __why="${__why}cd failed\n"; return; }
+  PATH="$dir/.shims:$PATH" HOME="$dir/home" XDG_CONFIG_HOME="$dir/xdgcfg" CLAUDE_PID="$$" \
+    TBF_OWNER_PID="" "$bash_bin" "$root/bin/harness-lock.sh" release "$rid" \
+    > "$dir/.lock-out" 2> "$dir/.lock-err"
+  lock_rc=$?
+  cd "$orig" || true
+  lock_stdout="$(cat "$dir/.lock-out" 2>/dev/null)"
+  lock_stderr="$(cat "$dir/.lock-err" 2>/dev/null)"
+  lock_out="$(cat "$dir/.lock-out" "$dir/.lock-err" 2>/dev/null)"
+  expect_rc 0
+  for f in run-id pid host started-at harness-version checkout-path; do
+    [ "$(cat "$ld/$f" 2>/dev/null)" = "rival-$f" ] \
+      || { __ok=0; __why="${__why}new holder's file lost: $f\n"; }
+  done
+}
+
+# 32f. refuse-empty-lock-dir (#809) — an existing, empty lock/ counts as held: rc 3, reported as an
+# unreadable record (what a contender also reads while a winner is still writing its own), naming
+# `release --force`, and nothing is written into it. The exclusive create of run-id would succeed
+# there, so it is the plain `mkdir` that this pins.
+# mutant:809-mkdir-existing-accepted — `mkdir` becomes `mkdir -p` in create_exclusive, so an empty
+#   lock/ is taken.
+case_refuse_empty_lock_dir() {
+  local dir ld
+  dir="$(mk_repo refuse-empty-lock-dir)"
+  ld="$(lockdir_of "$dir")"
+  mkdir -p "$ld"
+  run_lock "$dir" "$$" acquire
+  expect_rc 3
+  expect_err "unreadable record"
+  expect_err "release --force"
+  expect_absent_out "run-id="
+  [ -d "$ld" ] || { __ok=0; __why="${__why}lock dir gone\n"; }
+  [ -z "$(ls -A "$ld" 2>/dev/null)" ] || { __ok=0; __why="${__why}lock dir no longer empty: '$(ls -A "$ld")'\n"; }
 }
 
 
@@ -1439,7 +1676,7 @@ case_journal_prune() {
   run_lock "$dir" "$$" acquire
   expect_rc 0
   rid="$(run_id_from_out)"
-  count="$(ls "$jd" | grep -cE '^run-[0-9]{8}T[0-9]{6}Z-[0-9]+\.jsonl$')"
+  count="$(find "$jd" -mindepth 1 -maxdepth 1 | grep -cE '/run-[0-9]{8}T[0-9]{6}Z-[0-9]+\.jsonl$')"
   [ "$count" = "$keep" ] || { __ok=0; __why="${__why}shaped files after prune: expected $keep, got $count\n"; }
   [ -e "$jd/run-20200101T000000Z-00001.jsonl" ] && { __ok=0; __why="${__why}oldest file survived\n"; }
   [ -e "$jd/run-20200101T000000Z-00002.jsonl" ] && { __ok=0; __why="${__why}second-oldest file survived\n"; }
@@ -1462,7 +1699,7 @@ case_journal_prune() {
   expect_rc 0
   rid="$(run_id_from_out)"
   [ -f "$jd/$rid.jsonl" ] || { __ok=0; __why="${__why}current run's file was pruned while oldest\n"; }
-  count="$(ls "$jd" | grep -cE '^run-[0-9]{8}T[0-9]{6}Z-[0-9]+\.jsonl$')"
+  count="$(find "$jd" -mindepth 1 -maxdepth 1 | grep -cE '/run-[0-9]{8}T[0-9]{6}Z-[0-9]+\.jsonl$')"
   [ "$count" = "$keep" ] || { __ok=0; __why="${__why}future-dated fixture: expected $keep shaped files, got $count\n"; }
 }
 
@@ -1686,8 +1923,8 @@ case_journal_wave_size() {
 # SCRATCH ROOTS (#742) — bin/harness-scratch.sh. run_scratch sets the same
 # $lock_rc/$lock_stdout/$lock_stderr/$lock_out globals run_lock does, so the expect* helpers above
 # apply unchanged. Every run gets TMPDIR="<fixture>/tmp dir" (the space is deliberate) unless a
-# case sets $scratch_tmpdir; a case that needs a shimmed find/git/pwd/rmdir sets $scratch_shim to a
-# directory put first on PATH. Ages are set with `touch -t` in UTC, after the contents are written.
+# case sets $scratch_tmpdir; a case that needs a shimmed cp/du/find/git/pwd/rmdir sets
+# $scratch_shim to a directory put first on PATH. Ages are set with `touch -t` in UTC, after the contents are written.
 # No fixture reaches the owner check or a mounted filesystem.
 RID_A="run-20260101T000000Z-111"
 RID_B="run-20260102T000000Z-222"
@@ -2771,6 +3008,361 @@ scratch=$made"
 }
 
 # ---------------------------------------------------------------------------------------------
+# COPIES (#816) — `harness-scratch.sh copy`, run through run_scratch. Each checkout is
+# $tmpbase/<case>/co, so a sibling of it lives inside the fixture, and, except in
+# copy-root-in-checkout, the temp folder is outside it: a mutant that copied the checkout's parent
+# could not copy into its own output.
+
+# copy_fixture NAME — a checkout with a file `f` and a folder `d`, its path in $copy_dir, and a root
+# for RID_A, its path in $made. Call it directly, never in a subshell.
+copy_dir=""
+copy_fixture() {
+  copy_dir="$(mk_repo "$1/co")"
+  scratch_tmpdir="$tmpbase/$1-tmp dir"
+  mkdir -p "$scratch_tmpdir" "$copy_dir/d"
+  printf 'x\n' > "$copy_dir/f"
+  printf 'y\n' > "$copy_dir/d/g"
+  make_root "$copy_dir" "$RID_A"
+}
+
+# refused_copy RC REASON ARGS... — `copy ARGS` from $copy_dir exits RC with nothing on stdout and
+# REASON on stderr, and changes nothing in the fixture or under the temp folder.
+refused_copy() {
+  local rc="$1" why="$2" before
+  shift 2
+  before="$(tree_of "${copy_dir%/co}" "$scratch_tmpdir")"
+  run_scratch "$copy_dir" copy "$@"
+  expect_rc "$rc"
+  expect_stdout_is ""
+  expect_err "$why"
+  expect_unchanged "$before" "$(tree_of "${copy_dir%/co}" "$scratch_tmpdir")" "a refused copy ($why)"
+}
+
+# entries_of DIR — how many entries DIR holds.
+entries_of() { find "$1" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' '; }
+
+# mutant:816-git-copied — the top-level .git is copied too.
+# mutant:816-hidden-glob-dropped — hidden names are left out.
+# mutant:816-dotdot-glob-dropped — names starting with two dots are left out.
+# mutant:816-dangling-skipped — a link with no target is left out.
+# mutant:816-links-followed — cp copies what a link points at.
+# mutant:816-copy-line-first — the copy= line is not the last one.
+case_copy_tree() {
+  local r c sib before name first
+  copy_fixture copy-tree; r="$made"
+  sib="$tmpbase/copy-tree/sib"
+  mkdir -p "$sib" "$copy_dir/.hid dir"
+  printf 'SECRET-SIBLING\n' > "$sib/.env"
+  printf 'h\n' > "$copy_dir/.hidden"
+  printf 'i\n' > "$copy_dir/.hid dir/in"
+  printf 's\n' > "$copy_dir/a name"
+  printf 'o\n' > "$copy_dir/..odd"
+  printf 'r\n' > "$copy_dir/run"
+  chmod +x "$copy_dir/run"
+  ln -s ../sib "$copy_dir/link"
+  ln -s nowhere "$copy_dir/dangling"
+  before="$(tree_of "$tmpbase/copy-tree")"
+  run_scratch "$copy_dir" copy "$r" me-1
+  expect_rc 0
+  expect_no_stderr
+  c="$r/me-1/repo"
+  expect_last_is "copy=$c"
+  first="$(printf '%s\n' "$lock_stdout" | sed -n 1p)"
+  case "$first" in
+    "from=$copy_dir source-kb="[0-9]*" copy-kb="[0-9]*) ;;
+    *) __ok=0; __why="${__why}first stdout line wrong: $first\n" ;;
+  esac
+  [ "$(printf '%s\n' "$lock_stdout" | wc -l | tr -d ' ')" = "2" ] ||
+    { __ok=0; __why="${__why}stdout is not two lines: $lock_stdout\n"; }
+  for name in f d/g .hidden ".hid dir/in" "a name" ..odd run; do
+    cmp -s "$copy_dir/$name" "$c/$name" || { __ok=0; __why="${__why}not copied: $name\n"; }
+  done
+  [ -x "$c/run" ] || { __ok=0; __why="${__why}executable bit lost\n"; }
+  { [ -L "$c/link" ] && [ "$(readlink "$c/link")" = "../sib" ]; } ||
+    { __ok=0; __why="${__why}the link to the sibling was not copied as a link\n"; }
+  [ -L "$c/dangling" ] || { __ok=0; __why="${__why}the dangling link was not copied\n"; }
+  expect_gone "$c/.git"
+  [ -z "$(find "$r" -type f -exec grep -l SECRET-SIBLING {} +)" ] ||
+    { __ok=0; __why="${__why}the sibling's content is in the root\n"; }
+  expect_unchanged "$before" "$(tree_of "$tmpbase/copy-tree")" "copy"
+  run_scratch "$copy_dir" end "$RID_A"
+  expect_rc 0
+  expect_gone "$r"
+  # end drops its own record under .git/trail-blazer; everything else is as it was.
+  expect_unchanged "$(grep -v '/trail-blazer' <<<"$before")" \
+    "$(tree_of "$tmpbase/copy-tree" | grep -v '/trail-blazer')" "end after a copy"
+}
+
+# mutant:816-named-ignored — names given, the whole checkout is copied.
+# mutant:816-named-dangling — a named link with no target counts as missing.
+case_copy_named() {
+  local r c
+  copy_fixture copy-named; r="$made"
+  printf 's\n' > "$copy_dir/a name"
+  ln -s nowhere "$copy_dir/dangling"
+  run_scratch "$copy_dir" copy "$r" me-1 f "a name" dangling
+  expect_rc 0
+  c="$r/me-1/repo"
+  expect_last_is "copy=$c"
+  [ "$(entries_of "$c")" = "3" ] || { __ok=0; __why="${__why}expected 3 entries, got $(entries_of "$c")\n"; }
+  cmp -s "$copy_dir/f" "$c/f" && cmp -s "$copy_dir/a name" "$c/a name" && [ -L "$c/dangling" ] ||
+    { __ok=0; __why="${__why}a named entry is missing\n"; }
+}
+
+# mutant:816-name-empty — an empty name is accepted.
+# mutant:816-name-dot — `.` is accepted as a name.
+# mutant:816-name-dotdot — `..` is accepted as a name.
+# mutant:816-name-slash — a name with a `/` is accepted.
+# mutant:816-name-git — `.git` is accepted as a name.
+# mutant:816-name-git-case — only the lower-case `.git` is refused.
+# mutant:816-name-missing — a named entry that does not exist is passed over.
+# mutant:816-nothing-to-copy — a checkout with nothing but .git gives an empty copy.
+case_copy_names_refused() {
+  local r name empty out
+  copy_fixture copy-names-refused; r="$made"
+  mkdir "$tmpbase/copy-names-refused/sib"
+  for name in "" . .. d/g ../sib .git .GIT; do
+    refused_copy 2 "not a top-level name: '$name'" "$r" me-1 f "$name"
+  done
+  refused_copy 1 "the checkout has no entry 'nosuch'" "$r" me-1 f nosuch
+
+  # A checkout holding nothing but .git: run directly, so that no output file lands in it.
+  empty="$(mk_repo copy-empty/co)"
+  rmdir "$empty/home" "$empty/xdgcfg"
+  make_root "$empty" "$RID_B"
+  rm "$empty/.lock-out" "$empty/.lock-err"
+  out="$tmpbase/copy-empty"
+  ( cd "$empty" && HOME="$out" XDG_CONFIG_HOME="$out" \
+      "$bash_bin" "$root/bin/harness-scratch.sh" copy "$made" me-1 ) > "$out/out" 2> "$out/err"
+  lock_rc=$?
+  lock_stdout="$(cat "$out/out")"
+  lock_stderr="$(cat "$out/err")"
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "no copy made: nothing to copy in $empty"
+  expect_gone "$made/me-1"
+}
+
+# mutant:816-root-unequal — any path naming the run is taken for its recorded root.
+# mutant:816-runid-unchecked — a path naming no run id gets as far as the lock.
+# mutant:816-checks-skipped — a root that fails a check is copied into.
+case_copy_wrong_root() {
+  local r rb other arg
+  copy_fixture copy-wrong-root; r="$made"
+  other="$tmpbase/copy-wrong-root/elsewhere/${r##*/}"
+  mkdir -p "$other" "$r/sub"
+  cp "$r/.tbf-scratch-root" "$other/"
+  for arg in "$other" "$r/sub" "$r/"; do
+    refused_copy 1 "no copy made: not this run's recorded scratch root: $arg" "$arg" me-1
+  done
+  for arg in "$scratch_tmpdir" "$scratch_tmpdir/tbf-scratch-bogus.abcdef"; do
+    refused_copy 2 "not a scratch root path: '$arg'" "$arg" me-1
+  done
+  make_root "$copy_dir" "$RID_B"; rb="$made"
+  hold_lock "$copy_dir" "$RID_A"
+  refused_copy 3 "not held by run $RID_B" "$rb" me-1
+  rm "$r/.tbf-scratch-root"
+  refused_copy 1 "fails its checks (reason=marker)" "$r" me-1
+}
+
+# mutant:816-folder-empty — an empty folder name is accepted.
+# mutant:816-folder-dash — a folder name starting with `-` is accepted.
+# mutant:816-folder-charset — any character is accepted in a folder name.
+# mutant:816-folder-link — a folder that is a symlink is followed.
+# mutant:816-folder-unmade — a folder that cannot be made is not reported as such.
+# mutant:816-dest-unchecked — where the new folder resolves to is not checked.
+case_copy_folder_refused() {
+  local r name target
+  copy_fixture copy-folder-refused; r="$made"
+  for name in "" A a_b "a b" a/b -x . ..; do
+    refused_copy 2 "not a folder name: '$name'" "$r" "$name"
+  done
+  target="$tmpbase/copy-folder-refused/target"
+  mkdir "$target"
+  printf 'keep\n' > "$target/k"
+  ln -s "$target" "$r/ln"
+  refused_copy 1 "the folder ln is a symlink" "$r" ln
+  printf 'x\n' > "$r/plain"
+  refused_copy 1 "cannot make the folder plain" "$r" plain
+
+  mk_pwd_shim "$copy_dir" '*/me-1/repo' 1
+  scratch_shim="$copy_dir/.shim"
+  run_scratch "$copy_dir" copy "$r" me-1
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "me-1/repo does not resolve to a folder in the scratch root"
+  expect_gone "$r/me-1/repo"
+}
+
+# mutant:816-lock — copy no longer requires the lock.
+case_copy_lock_required() {
+  local r state
+  copy_fixture copy-lock-required; r="$made"
+  for state in free other; do
+    rm -rf "$(lockdir_of "$copy_dir")"
+    [ "$state" = free ] || hold_lock "$copy_dir" "$RID_B"
+    refused_copy 3 "not held by run $RID_A" "$r" me-1
+  done
+}
+
+# mutant:816-taken — a folder that already holds repo is copied into.
+case_copy_taken() {
+  local r
+  copy_fixture copy-taken; r="$made"
+  mkdir "$r/me-1"
+  printf 'notes\n' > "$r/me-1/notes"
+  run_scratch "$copy_dir" copy "$r" me-1 f
+  expect_rc 0
+  expect_exists "$r/me-1/repo/f"
+  refused_copy 1 "a folder that already holds repo is taken" "$r" me-1
+}
+
+# mutant:816-root-in-checkout — a root inside the checkout is copied into.
+# The entry is named, so that a mutant copies only that file and never the root into itself.
+case_copy_root_in_checkout() {
+  copy_dir="$(mk_repo copy-root-in-checkout/co)"
+  scratch_tmpdir="$copy_dir/tmp dir"
+  mkdir "$scratch_tmpdir"
+  printf 'x\n' > "$copy_dir/f"
+  make_root "$copy_dir" "$RID_A"
+  refused_copy 1 "the scratch root is inside the checkout $copy_dir" "$made" me-1 f
+}
+
+# mk_du_shim DIR COPYKB [FAILS] — DIR/.shim/du: COPYKB for a path ending in /repo, 100 for any
+# other; exits 1 for a last argument matching the pattern FAILS.
+mk_du_shim() {
+  mkdir -p "$1/.shim"
+  {
+    printf '#!%s\n' "$bash_bin"
+    printf '%s\n' 'for last in "$@"; do :; done'
+    [ -z "${3:-}" ] || printf 'case "$last" in %s) exit 1 ;; esac\n' "$3"
+    printf 'case "$last" in */repo) kb="%s" ;; *) kb=100 ;; esac\n' "$2"
+    printf '%s\n' 'printf "%s\t%s\n" "$kb" "$last"'
+  } > "$1/.shim/du"
+  chmod +x "$1/.shim/du"
+}
+
+# mutant:816-limit-inclusive — a copy exactly at the limit is refused.
+# mutant:816-limit-dropped — no copy is too large.
+# mutant:816-limit-factor — the source counts three times in the limit.
+# mutant:816-limit-margin — the margin is doubled.
+# mutant:816-source-sum — the source is the last entry's size alone.
+# mutant:816-source-size-ignored — an entry whose size cannot be read counts as nothing.
+# mutant:816-empty-size-accepted — a `du` that prints no number counts as having answered.
+# mutant:816-copy-size-unread — a copy whose size cannot be read is kept.
+# Two named entries of 100 KB each, so the limit is 2 x 200 + 10240.
+case_copy_size_limit() {
+  local r
+  copy_fixture copy-size-limit; r="$made"
+  scratch_shim="$copy_dir/.shim"
+  mk_du_shim "$copy_dir" 10640
+  run_scratch "$copy_dir" copy "$r" at-limit f d
+  expect_rc 0
+  expect_stdout_is "from=$copy_dir source-kb=200 copy-kb=10640
+copy=$r/at-limit/repo"
+
+  mk_du_shim "$copy_dir" 10641
+  run_scratch "$copy_dir" copy "$r" over f d
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "no copy made: the copy is 10641 KB, over the limit of 10640 KB for 200 KB of source"
+  expect_absent_err "part of it is left"
+  expect_gone "$r/over/repo"
+
+  mk_du_shim "$copy_dir" 1 '*/repo'
+  run_scratch "$copy_dir" copy "$r" unread f d
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "cannot read the size of the copy"
+  expect_gone "$r/unread/repo"
+
+  mk_du_shim "$copy_dir" 1 '*/f'
+  refused_copy 1 "cannot read the size of $copy_dir/f" "$r" source f d
+
+  printf '#!%s\nexit 0\n' "$bash_bin" > "$copy_dir/.shim/du"
+  refused_copy 1 "cannot read the size of $copy_dir/f" "$r" silent f d
+}
+
+# mutant:816-cp-status-ignored — a failing cp is not noticed.
+# mutant:816-failed-copy-kept — what a failed copy wrote stays.
+# mutant:816-drop-no-chmod — a read-only folder in a failed copy is not emptied.
+# mutant:816-left-unsaid — what could not be removed is not mentioned.
+# The shim copies for real and then fails for the read-only folder, so there is something to remove.
+case_copy_cp_fails() {
+  local r
+  copy_fixture copy-cp-fails; r="$made"
+  mkdir "$copy_dir/ro"
+  printf 'x\n' > "$copy_dir/ro/inner"
+  chmod a-w "$copy_dir/ro"
+  mkdir "$copy_dir/.shim"
+  {
+    printf '#!%s\n' "$bash_bin"
+    printf '"%s" "$@" || exit\n' "$real_cp"
+    printf '%s\n' 'case "$2" in */ro) exit 1 ;; esac'
+  } > "$copy_dir/.shim/cp"
+  chmod +x "$copy_dir/.shim/cp"
+  scratch_shim="$copy_dir/.shim"
+  run_scratch "$copy_dir" copy "$r" me-1 f ro
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "no copy made: cp failed on $copy_dir/ro"
+  expect_absent_err "part of it is left"
+  expect_gone "$r/me-1/repo"
+
+  printf '#!%s\nexit 1\n' "$bash_bin" > "$copy_dir/.shim/rmdir"
+  chmod +x "$copy_dir/.shim/rmdir"
+  run_scratch "$copy_dir" copy "$r" me-2 f ro
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "part of it is left in $r/me-2/repo until end removes the root"
+  scratch_shim=""
+  run_scratch "$copy_dir" end "$RID_A"
+  expect_rc 0
+  expect_gone "$r"
+}
+
+# mutant:816-source-common-dir — the checkout is taken from the git common dir, not the worktree.
+# mutant:816-checkout-none — outside a work tree, the current folder is copied.
+# mutant:816-checkout-unresolved — a checkout path that cannot be resolved is not reported as such.
+case_copy_worktree() {
+  local r main wt c
+  copy_fixture copy-worktree; r="$made"; main="$copy_dir"
+  wt="$tmpbase/copy-worktree/wt"
+  git -C "$main" worktree add -q "$wt" -b linked
+  printf 'm\n' > "$main/main-only"
+  printf 'w\n' > "$wt/wt-only"
+  run_scratch "$wt" copy "$r" me-1
+  expect_rc 0
+  c="$r/me-1/repo"
+  expect_out "from=$wt source-kb="
+  expect_exists "$c/wt-only"
+  expect_gone "$c/main-only"
+  expect_gone "$c/.git"
+
+  run_scratch "$main/.git" copy "$r" me-2
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "no copy made: no checkout here"
+  rm "$main/.git/.lock-out" "$main/.git/.lock-err"
+
+  mk_pwd_shim "$main" '*/co' 1
+  scratch_shim="$main/.shim"
+  refused_copy 1 "no copy made: the checkout's path cannot be resolved" "$r" me-3
+}
+
+# mutant:816-usage-operands — too few operands are not refused as usage.
+# mutant:816-usage-stdout — copy's usage error goes to stdout.
+case_copy_usage() {
+  local r
+  copy_fixture copy-usage; r="$made"
+  refused_copy 2 "usage: harness-scratch.sh start <run-id>"
+  refused_copy 2 "harness-scratch.sh copy <scratch root> <folder>" "$r"
+  run_scratch "$copy_dir" --help
+  expect_rc 0
+  expect_out "harness-scratch.sh copy <scratch root> <folder> [<top-level name>...]"
+}
+
+# ---------------------------------------------------------------------------------------------
 # name|fn|desc
 cases=(
   "acquire-fresh|case_acquire_fresh|control: rc 0, run-id= last line, all six files written, pid == fixture's CLAUDE_PID"
@@ -2805,6 +3397,11 @@ cases=(
   "reclaim-race-replaced|case_reclaim_race_replaced|#482: as serial, but A's owner dies before B is released: B still rc 3 (only the record re-read stops it), record still A's"
   "reclaim-race-concurrent|case_reclaim_race_concurrent|#482: B is released while A holds the marker paused inside remove_lock: B rc 3 naming release --force, marker untouched, then A rc 0"
   "reclaim-marker-dead|case_reclaim_marker_dead|#482: stale lock plus a marker with a dead pid: acquire rc 3, status shows reclaim=held, release --force clears both, next acquire rc 0; a marker-only fixture is cleared too"
+  "acquire-race-lax-mkdir|case_acquire_race_lax_mkdir|#809: no lock and a mkdir that reports success to both contenders: A rc 0, B rc 3 with no run-id= on stdout, record still A's, only A has a journal file"
+  "reclaim-marker-lax-mkdir|case_reclaim_marker_lax_mkdir|#809: both contenders told they created reclaim/: B rc 3 while A is paused inside remove_lock and the marker still names A, then A rc 0, no marker left"
+  "reclaim-lock-lax-mkdir|case_reclaim_lock_lax_mkdir|#809: a fresh acquirer takes the lock before the reclaimer's re-create, whose mkdir falsely succeeds: reclaimer rc 3 lost the race, the acquirer's record intact, no marker left"
+  "release-race-lax-mkdir|case_release_race_lax_mkdir|#809: a new holder's record appearing right after release removes run-id keeps all six files"
+  "refuse-empty-lock-dir|case_refuse_empty_lock_dir|#809: an existing empty lock/: rc 3, names release --force, stays empty"
   "journal-acquire-release|case_journal_acquire_release|#251: acquire appends one valid acquire record, stdout keeps run-id= last; release appends one; a mismatch and released=none append none"
   "journal-stage-record|case_journal_stage_record|#251: journal appends a stage record with fixed key order and numeric issue/pr/retries; a minimal call omits optional keys"
   "journal-rejects-unsafe-values|case_journal_rejects_unsafe_values|#251: unknown/duplicate/missing keys, out-of-set or over-long values and malformed run ids exit 2 and change nothing"
@@ -2870,6 +3467,18 @@ cases=(
   "scratch-letter-case|case_scratch_letter_case|#742: a checkout entered in another letter case reuses, sweeps, measures and ends its own roots"
   "scratch-letter-case-nested|case_scratch_letter_case_nested|#742: TMPDIR in another letter case inside an expired root keeps both, reason=nested"
   "scratch-nested-unreadable|case_scratch_nested_unreadable|#742: another record that cannot be read keeps the root, reason=nested"
+  "copy-tree|case_copy_tree|#816: copy takes every entry but .git, links as links, nothing outside the checkout; end removes it"
+  "copy-named|case_copy_named|#816: with names, only those entries"
+  "copy-names-refused|case_copy_names_refused|#816: a refused name form is a usage error; a missing name or nothing to copy exits 1"
+  "copy-wrong-root|case_copy_wrong_root|#816: only the recorded root of the run holding the lock, passing its checks, is copied into"
+  "copy-folder-refused|case_copy_folder_refused|#816: a bad folder name, a symlinked or unusable folder and a destination resolving elsewhere are refused"
+  "copy-lock-required|case_copy_lock_required|#816: a free lock or another run's lock: rc 3, nothing changed"
+  "copy-taken|case_copy_taken|#816: a folder holding notes is used; one that already holds repo is refused unchanged"
+  "copy-root-in-checkout|case_copy_root_in_checkout|#816: a root inside the checkout is refused"
+  "copy-size-limit|case_copy_size_limit|#816: a copy at the limit passes, one KB over is removed, an unreadable size refuses"
+  "copy-cp-fails|case_copy_cp_fails|#816: a failing cp leaves no repo folder, or says what is left"
+  "copy-worktree|case_copy_worktree|#816: a linked worktree is copied as itself; no checkout, or an unresolvable one, refuses"
+  "copy-usage|case_copy_usage|#816: too few operands: rc 2, usage on stderr only"
 )
 
 matched=0

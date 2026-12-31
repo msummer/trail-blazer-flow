@@ -45,7 +45,8 @@ When a "Post-merge CI" section is declared, its Read (see "Post-merge CI watch")
 Take the open harness PRs that exist at train start (and Dependabot PRs only if a declared
 policy covers them). Evaluate them one at a time with step 3's per-PR evaluation, exactly as
 written, applying the update-branch fallback below where eligible; "Red main" says which PR goes
-first, and which are held, while a `red-main` issue is open. Draining first means each
+first, and which are held, while a `red-main` issue is open. In a full-auto run,
+`full-auto.md`'s "An in-scope red-main issue" gives that order. Draining first means each
 train branch this run cuts is cut from a tip that already contains them.
 
 ## Phase B — train
@@ -93,7 +94,8 @@ Three classes:
   `merge attempted, unconfirmed` is merge-halting even when a failing read caused it.
 - **Train-stopping**: a red baseline after a merge (the existing "One at a time" STOP), a
   fast-forward that did not land, a stop-switch stop, a non-green post-merge CI watch or
-  pre-first-merge check result (bar the one `red` "Red main" lets through), or a malformed
+  pre-first-merge check result (bar the one `red` that "Red main", or in a full-auto run
+  `full-auto.md`'s "An in-scope red-main issue", lets through), or a malformed
   "Post-merge CI" section (see "Post-merge CI watch", which also says what stopping means for
   it). No further issue is dispatched. Then continue exactly as `SKILL.md` already does after
   that event.
@@ -187,7 +189,8 @@ train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this. 
   polled is `<tip>`, the `base-tip=` value that PR's most recent `merge-floor.sh` run printed
   (after an update-branch, the re-run's), pasted literally. Poll, Classify and Wait below apply
   with `<tip>` in place of `<oid>`. `green` proceeds to guard (b); anything else is
-  train-stopping before any merge, bar the one `red` "Red main" lets through.
+  train-stopping before any merge, bar the one `red` that "Red main", or in a full-auto run
+  `full-auto.md`'s "An in-scope red-main issue", lets through.
 - **When.** After every merge this run confirms (Phase A or Phase B), once the "One at a time"
   refresh is green, guard (e) has passed and the merge-commit ancestry check has passed. For a
   Phase A merge, read the oid first (`forge.sh change view <pr> --json mergeCommit --jq
@@ -210,7 +213,8 @@ train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this. 
 - **Outcome.** `green`: continue. `red`, `pending` or `unknown`, and a malformed section, are
   train-stopping (Queue policy). There are two exceptions: a `red` after a merge a full-auto run
   confirmed, which `full-auto.md`'s Fix forward attribution decides, and the pre-first-merge
-  `red` that "Red main" lets through. On every train-stopping result, journal
+  `red` that "Red main", or in a full-auto run `full-auto.md`'s "An in-scope red-main issue",
+  lets through. On every train-stopping result, journal
   `harness-lock.sh journal <run-id> stage=run outcome=stopped reason=post-merge-ci`; quote the
   last poll's lines and never guess, never run another query in its place. This file never fixes
   forward: that is a full-auto grant's power only. Filing a `red-main` issue is not that: the run
@@ -240,7 +244,8 @@ train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this. 
 ### Red main (`on-red: issue`)
 
 All of this applies only when `red-main.md` (next to this file) applies, so never in a full-auto
-run. `red_main` is the list in `find-planning-work.sh`'s output. Apart from this section,
+run; `full-auto.md` has its own rule, "An in-scope red-main issue". `red_main` is the list in
+`find-planning-work.sh`'s output. Apart from this section,
 `merge-floor.sh` holds every other PR into the default branch while such an issue is open
 (`fail=red-main`), with or without `on-red: issue` and in a full-auto run too.
 

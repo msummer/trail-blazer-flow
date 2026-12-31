@@ -893,10 +893,12 @@ are their own calls with literal tokens, never chained:
 The scratch root (#742, the `issue-implementer` skill's "Scratch root") is made after `acquire`
 and removed on a clean end, each as its own call, by absolute path:
 `<plugin root>/bin/harness-scratch.sh start <run-id>` and
-`<plugin root>/bin/harness-scratch.sh end <run-id>`. Neither has been run live on Codex: the
-script and its rule are shipped, but whether a Codex session and its subagents can write under
-the temp folder it picks is unverified. A failed or refused `start` leaves the run on
-`Scratch root: none`.
+`<plugin root>/bin/harness-scratch.sh end <run-id>`. A copy of the checkout into it (#816) is its
+own call too: `<plugin root>/bin/harness-scratch.sh copy <scratch root> <folder>`. The dispatch must
+give the subagent that absolute path; without it the subagent makes no copy. None of the three has
+been run live on Codex: the script and its rule are shipped, but whether a Codex session and its
+subagents can write under the temp folder it picks is unverified. A failed or refused `start` leaves
+the run on `Scratch root: none`.
 
 ### One simple command per call
 
