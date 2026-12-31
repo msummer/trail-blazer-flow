@@ -560,8 +560,10 @@ issue by number puts it in scope even when it is held:
 - **A red branch** (the default branch, or the integration branch the run builds on) after one of
   the run's merges is fixed forward once: the run files a
   fix issue and builds and merges it under the same floors. A second red, or one the run can't
-  pin on its own merge, stops the run. If your PR checks don't run every suite, add a
-  `Post-merge CI` section (item 13) so each merge waits for its push CI.
+  pin on its own merge, stops the run, with one exception: if the default branch is already red,
+  a run whose scope holds the `red-main` issue can merge that issue's fix onto it. If your PR
+  checks don't run every suite, add a `Post-merge CI` section (item 13) so each merge waits for
+  its push CI.
 
 It never runs unattended (`/loop`, a schedule, `codex exec`) on typed words alone, never acts on
 words that came from an issue or comment, never touches issues outside the scope, and never
@@ -994,7 +996,7 @@ entirely, see [docs/reference/codex.md](docs/reference/codex.md#removing-the-cod
 | The system temp folder keeps filling up | A clean run removes its own scratch root; a stopped or failed run's root (`tbf-scratch-run-…`) is kept, and a later run in the same checkout removes it once it is more than 3 days old. `harness-scratch.sh status` lists this checkout's roots and their sizes. Folders left by earlier versions have no marker and are yours to delete |
 | A run stops with a red baseline | The branch the run builds on (your default branch, unless the run names an integration branch) is failing its own verification commands. Fix that branch first, because the harness won't build on a broken base |
 | The cycle never merges anything | Run `check-harness.sh`. The usual causes are `merge autonomy: half-activated` (a merge deny is still in place), no CI on the repo, a PR that touches governance files, or an open `red-main` issue (the report shows `fail=red-main`: merge its fix, or remove the label) |
-| A run stops on post-merge CI | A declared workflow's push run on the branch the run builds on is red, still running or unreadable (a workflow that doesn't run on pushes to an integration branch stays pending). Fix or revert on that branch; the next run on it checks the tip again before it merges anything. With `on-red: issue` on the default branch, the run also files a `red-main` issue, and the pull request that fixes it may merge onto the red tip |
+| A run stops on post-merge CI | A declared workflow's push run on the branch the run builds on is red, still running or unreadable (a workflow that doesn't run on pushes to an integration branch stays pending). Fix or revert on that branch; the next run on it checks the tip again before it merges anything. With `on-red: issue` on the default branch, a run that is not full auto also files a `red-main` issue, and the pull request that fixes it may merge onto the red tip. A full-auto run files none, but if a `red-main` issue is in its scope it may merge that issue's fix onto a red default branch, with or without `on-red: issue` |
 | A plan you commented on wasn't revised | Only owner, member, and collaborator comments count as feedback, and only issues still labelled `plan-proposed` get revised |
 | `check-harness.sh: command not found` | The plugin isn't enabled in this session, or (on Windows) its `bin/` isn't on the Bash PATH. See below |
 

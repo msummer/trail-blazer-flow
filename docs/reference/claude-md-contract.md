@@ -619,7 +619,9 @@ generic subagents need:
     files no issue. Only a full-auto run fixes a red forward, once, on a merge whose parent commit
     was green (see [workflow.md](workflow.md)'s "Full auto"); it ignores `on-red:`, and in it a
     run still pending when the wait is spent, any other result, a non-green base tip, or a failed
-    query stops the run with a report.
+    query stops the run with a report. One exception to the base-tip stop, on the default branch:
+    a `red` tip does not stop the PR that fixes an in-scope `red-main` issue (#806), which may
+    merge onto it.
 
     With `on-red: issue`, on Claude Code, outside a full-auto run and on the default branch, a
     `red` push run is filed as one `red-main` issue without `no-plan`, so the planner takes it in
