@@ -633,9 +633,9 @@ case_run_defaults() {
   set_runs=""; set_jobs=""; set_budget=""
   repeat --since "$base"
   expect_rc 0
-  expect_line "== repeat-cases: 1 case(s), 20 runs each, 12 at a time, no new run after 75 s =="
-  expect_line "  PASS  alpha — dev/fix-tests.sh: 20 of 20 runs passed"
-  [ "$(grep -cx alpha "$repo/runs.log")" -eq 20 ] || why "expected 20 runs of alpha"
+  expect_line "== repeat-cases: 1 case(s), 40 runs each, 12 at a time, no new run after 90 s =="
+  expect_line "  PASS  alpha — dev/fix-tests.sh: 40 of 40 runs passed"
+  [ "$(grep -cx alpha "$repo/runs.log")" -eq 40 ] || why "expected 40 runs of alpha"
 }
 
 case_run_formula() {
@@ -655,7 +655,7 @@ case_run_formula() {
   set_runs=1; set_budget=""
   repeat --since "$base"
   expect_rc 0
-  expect_line "== repeat-cases: 2 case(s), 1 runs each, 2 at a time, no new run after 90 s =="
+  expect_line "== repeat-cases: 2 case(s), 1 runs each, 2 at a time, no new run after 120 s =="
   write_suite "$suite" "$functions" "${edited%?}"
   repeat --since "$base"
   expect_rc 0
@@ -875,8 +875,8 @@ cases=(
   "run-no-result|case_run_no_result|a run that leaves no result failed, and the other runs still happen"
   "run-parallel|case_run_parallel|two jobs run two runs at once"
   "run-budget|case_run_budget|no run starts past the budget, the runs alternate between cases and a shortfall is printed"
-  "run-defaults|case_run_defaults|20 runs, 12 at a time, when nothing is set"
-  "run-formula|case_run_formula|the budget is 60 plus 15 a case, at most 300"
+  "run-defaults|case_run_defaults|40 runs, 12 at a time, when nothing is set"
+  "run-formula|case_run_formula|the budget is 60 plus 30 a case, at most 300"
   "run-environment|case_run_environment|a run sees the github forge, no REPEAT_CASES_ or shard variable and an empty stdin"
   "refuse-base|case_refuse_base|a base that cannot be used exits 2 with nothing run"
   "refuse-table|case_refuse_table|a changed suite that cannot be parsed exits 2 with nothing run"

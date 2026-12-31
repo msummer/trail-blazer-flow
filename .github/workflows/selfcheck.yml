@@ -23,12 +23,12 @@ permissions:
 
 jobs:
   selfcheck:
-    # The gate (#728): the one check a branch rule asks for by name. The work runs in the four part
+    # The gate (#728): the one check a branch rule asks for by name. The work runs in the five part
     # jobs below; this job runs after them whatever their outcome, and passes only when every entry
     # in `needs` succeeded, so a failed, cancelled or skipped part turns it red. Keep `needs:` on
     # one line: dev/selfcheck.sh 4.9 reads it, and fails when a job that runs a dev/*.sh step for
     # this check is not listed there (the mutant driver's own step excepted).
-    needs: [selfcheck-suites, selfcheck-gate-tests, selfcheck-repeat, selfcheck-planning]
+    needs: [selfcheck-suites, selfcheck-suites-2, selfcheck-gate-tests, selfcheck-repeat, selfcheck-planning]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -41,9 +41,10 @@ jobs:
           jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS"
 
   selfcheck-suites:
-    # A part of selfcheck: every command of that check except the two sharded suites and the
-    # repeat check below and the driver. Declared against selfcheck in dev/selfcheck.sh 4.9's
-    # split_jobs, as are the other three parts and selfcheck-driver, so together they must run every
+    # A part of selfcheck: with selfcheck-suites-2 below, every command of that check except the two
+    # sharded suites, the repeat check and the driver. The two jobs divide those commands so that
+    # they run at the same time (#813). Declared against selfcheck in dev/selfcheck.sh 4.9's
+    # split_jobs, as are the other four parts and selfcheck-driver, so together they must run every
     # dev/*.sh exactly once.
     # No part has an `if:`: they run on every event.
     runs-on: ubuntu-latest
@@ -52,19 +53,28 @@ jobs:
     # as its completed steps plus an estimate for the unfinished ones. Re-apply the rule whenever
     # any run passes 2/3 of the ceiling.
     #
-    # Basis: slowest of the suite, gate-test and planning parts 319 s (dispatch run 52045722565);
-    # the rule asks for at least 10, and 15 is set.
+    # Basis: slowest of the suite, gate-test and planning parts 438 s (pull request run
+    # 52774669814, when the layout was one suites job, two gate-test shards and four planning
+    # shards); the rule asks for at least 15, and 15 is set.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash dev/selfcheck.sh
       - run: bash dev/doctor-tests.sh
+      - run: bash dev/mutant-driver-tests.sh
+
+  selfcheck-suites-2:
+    # A part of selfcheck: the other half of the split described in selfcheck-suites above.
+    runs-on: ubuntu-latest
+    # Ceiling per the headroom rule in selfcheck-suites above.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash dev/hook-tests.sh
       - run: bash dev/cleanup-tests.sh
       - run: bash dev/lock-tests.sh
       - run: bash dev/stop-tests.sh
       - run: bash dev/repeat-cases-tests.sh
-      - run: bash dev/mutant-driver-tests.sh
 
   selfcheck-gate-tests:
     # A part of selfcheck: the gate's negative-test harness, split over a matrix. The harness takes
@@ -78,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash dev/selfcheck-tests.sh
@@ -113,7 +123,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash dev/planning-tests.sh
@@ -121,23 +131,23 @@ jobs:
           PLANNING_TESTS_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
 
   selfcheck-driver:
-    # The mutant driver, kept out of the selfcheck parts (#526) and sharded eight ways: each shard
+    # The mutant driver, kept out of the selfcheck parts (#526) and sharded twelve ways: each shard
     # is a parallel job running a deterministic slice of the records (dev/mutant-driver.sh --shard,
     # which balances the shards by the costs in dev/mutants/group-costs.txt and can spread one slow
     # group over shards). Declared against selfcheck in dev/selfcheck.sh 4.9's
-    # split_jobs, so together with the four part jobs it must still run every dev/*.sh exactly once.
+    # split_jobs, so together with the five part jobs it must still run every dev/*.sh exactly once.
     # Post-merge, nightly and manual dispatch only — never a pull request, and not in selfcheck's
     # `needs:`, so the required `selfcheck` check is unaffected.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     # Per-shard ceiling, per the headroom rule in selfcheck-suites above.
-    # Basis: slowest shard 1607 s (push run 52059590953, a full run);
-    # the rule asks for at least 45, and 50 is set.
-    timeout-minutes: 50
+    # Basis: slowest shard 785 s (push run 53002438848, a full run on eight shards);
+    # the rule asks for at least 20, and 25 is set.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # Full history (#464): the driver step below diffs github.event.before..HEAD to select
@@ -165,7 +175,7 @@ jobs:
   selfcheck-macos-driver:
     # The mutant driver's own bash-3.2 run, split out of selfcheck-macos (#471) so it runs in
     # parallel with the macOS suite jobs instead of one runner absorbing both, and sharded eight
-    # ways like selfcheck-driver above (#526). Post-merge, selfcheck-driver already runs the driver (#464:
+    # ways (#526). Post-merge, selfcheck-driver already runs the driver (#464:
     # only the records the pushed range can affect), so this job runs only on the weekly (Sunday)
     # schedule entry and on manual dispatch (#581). Declared against its partner in
     # dev/selfcheck.sh 4.9's split_jobs, as are selfcheck-macos-gate-tests and

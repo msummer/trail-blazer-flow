@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #813: second part. CI runs the suites in two jobs, with more shards for the gate tests, the
+  planning suite and the ubuntu mutant driver. `dev/repeat-cases.sh` now repeats each case more
+  times by default, with a larger time budget. No consumer step.
 - #813: first part. The live-suite cases in `dev/planning-tests.sh` that ran the suite many times
   are split, and their mutant records, with many of the `tracker-` and `forge-` records, run a
   narrower filter. No consumer step.

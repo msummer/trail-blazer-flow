@@ -873,10 +873,10 @@ else
   # split_jobs — space-separated "<job>=<partner>" pairs. <job>'s steps are folded into
   # <partner>'s coverage group instead of forming a group of their own. selfcheck-macos-driver
   # (#471), selfcheck-macos-gate-tests and selfcheck-macos-planning (#753) carry the steps split out
-  # of selfcheck-macos; selfcheck-driver (#526) and the four part jobs (#728, #789) carry the steps
-  # of the selfcheck group, whose selfcheck job runs none itself. Each group must still cover every
-  # dev/*.sh script exactly once.
-  split_jobs="selfcheck-macos-driver=selfcheck-macos selfcheck-macos-gate-tests=selfcheck-macos selfcheck-macos-planning=selfcheck-macos selfcheck-driver=selfcheck selfcheck-suites=selfcheck selfcheck-gate-tests=selfcheck selfcheck-planning=selfcheck selfcheck-repeat=selfcheck"
+  # of selfcheck-macos; selfcheck-driver (#526) and the five part jobs (#728, #789, #813) carry the
+  # steps of the selfcheck group, whose selfcheck job runs none itself. Each group must still cover
+  # every dev/*.sh script exactly once.
+  split_jobs="selfcheck-macos-driver=selfcheck-macos selfcheck-macos-gate-tests=selfcheck-macos selfcheck-macos-planning=selfcheck-macos selfcheck-driver=selfcheck selfcheck-suites=selfcheck selfcheck-suites-2=selfcheck selfcheck-gate-tests=selfcheck selfcheck-planning=selfcheck selfcheck-repeat=selfcheck"
   wf9_pairs="$(awk -v decl="$split_jobs" '
     BEGIN {
       npairs = split(decl, pairlist, " ")
