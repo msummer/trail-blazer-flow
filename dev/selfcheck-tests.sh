@@ -894,14 +894,14 @@ p_4_9_cross_job_move() {
 # p_4_9_ungated_part — takes one part job out of the selfcheck job's needs: list, so that job's
 # script runs outside the required check while every group count still holds.
 p_4_9_ungated_part() { edit "$1/.github/workflows/selfcheck.yml" 's/^\(    needs: \[.*\), selfcheck-planning\]/\1]/'; }
-# p_4_9_ungated_move — moves the hook-tests.sh run step out of selfcheck-suites into
+# p_4_9_ungated_move — moves the hook-tests.sh run step out of selfcheck-suites-2 into
 # selfcheck-driver, which folds into the same coverage group but is not in needs: and never runs on
 # a pull request. Every group count and the set bijection still hold.
 p_4_9_ungated_move() {
   local f="$1/.github/workflows/selfcheck.yml"
   awk '
     /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { job = $0; sub(/^  /, "", job); sub(/:.*/, "", job) }
-    job == "selfcheck-suites" && /run: bash dev\/hook-tests\.sh/ { next }
+    job == "selfcheck-suites-2" && /run: bash dev\/hook-tests\.sh/ { next }
     job == "selfcheck-driver" && /run: bash dev\/mutant-driver\.sh/ { print "      - run: bash dev/hook-tests.sh" }
     { print }
   ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
