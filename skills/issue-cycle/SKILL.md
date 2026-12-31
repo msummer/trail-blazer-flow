@@ -24,8 +24,9 @@ which reads a missing auto-approval section as present (hard floor only) and a m
 section as present for harness PRs only (hard floor always applies), implement through the verifier gate, open PRs,
 merge PRs **only** under a merge autonomy policy, declared or implied by "Autonomy mode" (own hard
 floor — see the merge pass), file
-coverage-increasing issues **only** under a test-suite ratchet policy (see the ratchet pass), and
-repair queue hygiene. No auto-approval policy, no "Autonomy mode" and no full-auto grant → ends
+coverage-increasing issues **only** under a test-suite ratchet policy (see the ratchet pass), file
+a fix issue for a red default branch **only** where "Post-merge CI" says `on-red: issue` (step 0),
+and repair queue hygiene. No auto-approval policy, no "Autonomy mode" and no full-auto grant → ends
 with plans awaiting review; no merge autonomy policy, implied autonomy or full-auto grant (or
 a merge deny still standing) → ends with PRs awaiting merge — both the human's.
 
@@ -122,6 +123,11 @@ the corresponding bucket failed closed, not "nothing to do" — record it in the
 than reading an empty bucket as a clean result. This seed run of `find-planning-work.sh` is
 deliberately WITHOUT `--carry-over` (#312) — a carry-over auto-approval the planner reports in
 step 1 below gets its own `<n> seed -` row then, not here.
+
+**Red main** (#788) — on Claude Code, outside a full-auto run, when the base branch is the default
+branch and the "Post-merge CI" section has `on-red: issue`: read `references/red-main.md` (next to
+this SKILL.md), run its start check now and follow it for the rest of the run. Otherwise skip it,
+silently.
 
 ### 1. Planning pass
 
@@ -437,7 +443,8 @@ implementer's step 3 or the planner's step 7 report), and (#353) the stop switch
 (`stop.state`; a set stop's carriers, from `waiting_on_human.stop_routes`, each with its own `clear=`
 command pasted verbatim — see "Stop switch" below) — copy-paste
 actionable (a `degraded: true` status JSON means naming each `degraded_reasons` entry here too,
-since that bucket may under-report). Nothing done and nothing waiting (`counts.human_actions` is
+since that bucket may under-report). Where `references/red-main.md` applies, its "Report" lines go
+in both halves. Nothing done and nothing waiting (`counts.human_actions` is
 0 AND `stop.state` is `"false"` — a set, unknown or unreadable stop is never "all quiet", even at
 0) → say "all quiet" in one line and stop (still an empty ledger, not a skipped
 reconciliation — only applies when there was
@@ -456,7 +463,8 @@ pre-implementation check (before step 2), the pre-merge-pass check (before step 
 check (once per PR; `merge-floor.sh` runs it as its first step and applies this same status
 mapping, `floor=stop` being the stop path and `stop-check=install-fault` the install-fault
 exception), and the pre-ratchet check (before step 4); a full-auto run adds one before it files
-a fix-forward issue (`references/full-auto.md`):
+a fix-forward issue (`references/full-auto.md`), and `references/red-main.md` one before it files
+a `red-main` issue:
 ```bash
 harness-stop.sh
 ```
@@ -525,7 +533,8 @@ step 5.
   authority is defined once, in the merge pass's activation conditions (which, for a full-auto
   grant, cite that file's "Authority") and hard floor (step 3, and the `merge-floor.sh` it runs),
   nowhere else; the ratchet pass files
-  issues and nothing else; never touch a dirty tree that isn't the harness's own.
+  issues and nothing else; `references/red-main.md` files its one issue and nothing else; never
+  touch a dirty tree that isn't the harness's own.
 - **Fail towards the human.** Any pass in an unexpected state (red baseline, bar a full-auto
   run's one fix forward; repeated crash recovery on the same issue, discovery truncation that
   won't drain, a resume cap exceeded, an exhausted retry ladder) stops that issue's progress and

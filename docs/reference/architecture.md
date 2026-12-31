@@ -30,6 +30,7 @@
 │   ├── issue-cycle/SKILL.md      # steady-state loop: cleanup → plan → implement → status report
 │   ├── issue-cycle/references/full-auto.md  # one-run full-auto procedure (read on demand)
 │   ├── issue-cycle/references/cycle-note.md  # opt-in tracker cycle note push procedure (read on demand, #650)
+│   ├── issue-cycle/references/red-main.md  # a red default branch filed as a `red-main` fix issue, opt-in (read on demand, #788)
 │   ├── issue-cycle/references/integration-branch.md  # a run on an integration branch, and the sync and final pull requests (read on demand, #761)
 │   ├── test-ratchet/SKILL.md     # optional, policy-gated: files coverage-increasing issues (never implements)
 │   ├── tracker/SKILL.md          # optional live tracker: creates the artifact page and syncs it; orchestrating session only (#622)

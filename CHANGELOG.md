@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #788: a new `red-main` label, listed first by discovery and the planner. With `on-red: issue` in
+  "Post-merge CI", a red push run files that fix issue, and the merge train holds other PRs while
+  it is open. Consumer step: re-run `setup-labels.sh`.
 - #807: the `run-parallel` case no longer relies on `mkdir` being exclusive between two racing runs,
   which it is not with Ubuntu 26.04's uutils `mkdir` and which made the case fail at random. Changes
   only this repository's own tests: no consumer step.

@@ -34,9 +34,10 @@ in filed follow-up issue numbers, and replacing the verifier status line and mut
 with a fresh verdict's after a CI-fix round; the layer has no verb that comments on a PR — the
 verifier's verdict is archived on the *issue* instead (`Bash(forge.sh issue comment:*)`), which is
 also where the merge floor reads it back with one issue read.
-`Bash(forge.sh ci runs:*)` is used only by the serial merge train's post-merge CI watch (item 13; an
-Autonomy-mode train or a full-auto run); it is read-only, and without it the watch stops the run
-naming the grant.
+`Bash(forge.sh ci runs:*)` is used by the serial merge train's post-merge CI watch (item 13; an
+Autonomy-mode train or a full-auto run) and, with item 13's `on-red: issue`, by `issue-cycle`'s
+step 0 check of the default branch's tip; it is read-only, and without it the watch stops the run
+naming the grant (the step 0 check reports it and continues).
 `Bash(forge.sh change update-branch:*)` is used by the serial merge train's update-branch fallback
 (item 9; a full-auto run reuses it) and, on a person's request, once on the sync pull request of an
 integration branch (#761). It merges the change's base branch (the default branch, or an integration

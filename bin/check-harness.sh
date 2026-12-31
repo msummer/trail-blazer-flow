@@ -733,14 +733,14 @@ existing=""
 if $gh_ready; then
   existing="$("$FORGE" label list --limit 200 --json name --jq '.[].name' 2>/dev/null | tr -d '\r' || true)"
   missing=""
-  for l in plan-proposed plan-approved pr-open impl-blocked no-plan no-auto-approve test-ratchet multi-pr needs-human harness-stop triaged-held building; do
+  for l in plan-proposed plan-approved pr-open impl-blocked no-plan no-auto-approve test-ratchet multi-pr needs-human harness-stop triaged-held building red-main; do
     # Here-string, not an `echo` writer piped into `grep`'s quiet mode (#255): that early-exit
     # reader exits on its first match, which can send the echo writer SIGPIPE and, under this
     # file's `set -uo pipefail`, turn a genuine match into a reported pipeline failure.
     grep -qx -- "$l" <<<"$existing" || missing="$missing $l"
   done
   if [ -z "$missing" ]; then
-    ok "all 12 lifecycle labels exist"
+    ok "all 13 lifecycle labels exist"
   else
     bad "missing labels:$missing — run: setup-labels.sh"
   fi

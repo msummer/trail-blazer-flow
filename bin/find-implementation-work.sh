@@ -19,7 +19,13 @@
 # plan comment and the binding post-plan comments itself, so the issue-implementer orchestrator
 # reads a filtered artifact instead of applying the trusted-provenance rule from memory (#176).
 #
-# Output (JSON): ready (as before, unchanged shape: {number,title,url}) plus plan_selection — an
+# Red-main issues come first (#788): in the no-argument form, the issues whose labels include
+# red-main (RED_MAIN_LABEL below) are listed first in both `ready` and plan_selection, and every
+# other relative order is kept. The labels come from the per-issue fetch, so no call is added; an
+# issue whose fetch failed keeps its place in `ready`. No author test applies here: the order
+# changes no approval or merge decision. A label list can trail a label edit by several seconds.
+#
+# Output (JSON): ready (unchanged shape: {number,title,url}) plus plan_selection — an
 # array with one entry per ready issue that could be fetched, {number, plan, trusted_post_plan,
 # untrusted_post_plan, approval, binding_line, untrusted_approval_labels, untrusted_edits} (the last:
 # see "The issue's own text" below), plus, off GitHub only, uncounted_approvals (see "The approval
@@ -392,6 +398,9 @@ RETRY_SLEEP=30
 # removes it. Declared byte-identically in bin/find-planning-work.sh and bin/harness-status.sh
 # (gate assertion 4.48).
 ESCALATION_LABEL="needs-human"
+# RED_MAIN_LABEL (#788) — a push run on the default branch failed; see "Red-main issues come first"
+# above. Declared in bin/find-planning-work.sh too.
+RED_MAIN_LABEL="red-main"
 PLAN_MARKER="<!-- planner-plan -->"
 VERDICT_MARKER="<!-- verifier-verdict -->"
 AUDIT_MARKER="<!-- harness-audit -->"
@@ -551,6 +560,7 @@ else
 fi
 
 plan_selection="[]"
+red_numbers=""
 no_trusted_plan=0
 trusted_post_plan_total=0
 untrusted_post_plan_total=0
@@ -602,6 +612,12 @@ for n in $ready_numbers; do
   has_approval_label=$(printf '%s' "$issue" | jq -r '
     [ (.labels // [])[] | if type == "object" then (.name // "") else tostring end ]
     | index("plan-approved") != null')
+
+  # #788 — the same tolerant label read, for the order of the two lists.
+  if printf '%s' "$issue" | jq -e --arg red "$RED_MAIN_LABEL" \
+    'any((.labels // [])[] | if type == "object" then (.name // "") else tostring end; . == $red)' >/dev/null; then
+    red_numbers="$red_numbers $n"
+  fi
 
   result=$(printf '%s' "$issue" | jq --arg m "$PLAN_MARKER" --arg v "$VERDICT_MARKER" --arg a "$AUDIT_MARKER" --arg e "$ESCALATION_MARKER" --arg hrm "$HARNESS_RECORD_MARKERS" --arg trusted "$TRUSTED_ASSOCIATIONS" --arg backend "$FORGE_BACKEND" "$APPROVAL_JQ_DEF"'
     ($trusted | split(" ")) as $ok
@@ -1369,8 +1385,13 @@ jq -n \
   --argjson ued "$untrusted_edits_total" \
   --argjson ieu "$issue_edit_unreadable" \
   --arg backend "$FORGE_BACKEND" \
-  '{ready: $ready,
-    plan_selection: $selection,
+  --arg red "$red_numbers" \
+  'def red_first:
+     ($red | split(" ") | map(select(length > 0) | tonumber)) as $r
+     | [ .[] | select(.number as $x | ($r | index($x)) != null) ]
+       + [ .[] | select(.number as $x | ($r | index($x)) == null) ];
+   {ready: ($ready | red_first),
+    plan_selection: ($selection | red_first),
     counts: {ready: ($ready | length), truncated: (($ready | length) >= $limit),
              fetch_failures: $ff,
              no_trusted_plan: $ntp,

@@ -39,6 +39,10 @@ The `issue-planner` skill:
    trusted plan), via `find-planning-work.sh`. Comments from anyone else are reported, never
    acted on — see "Safety model" below. Each issue also carries its author's association;
    non-maintainer-authored issues are still planned but can never be auto-approved (step 6).
+   A maintainer's issue labelled `red-main` (a failed push run on the default branch, #788) is
+   listed first, and the skill plans it, compares it and judges its auto-approval before it
+   dispatches any other issue (in a full-auto run only the order applies). A plan written later in
+   that run therefore cannot hold the fix; a plan already pending still can.
 3. Dispatches the read-only `planner` subagent per issue (parallel dispatches OK — each is
    scoped to one issue). Prompts include relevant `LESSONS.md` entries and any orchestrator
    context the issue lacks (recently merged PRs, corrected measurements).
@@ -319,8 +323,10 @@ The orchestrator never turns an overlap or an unreadable plan into a parallel bu
 sequence a disjoint pair. The script compares what plans name, not what a change will touch.
 
 The planner uses the same script for its overlap flag and the auto-approval hard floor (#784).
-Once per run it lists the open `plan-proposed` and `plan-approved` issues, adds the ones the run
-itself planned or revised, and compares them with `--count-changelog`, so in an ordinary run two
+Once per run, after its plans are posted, it lists the open `plan-proposed` and `plan-approved`
+issues, adds the ones the run itself planned or revised, and compares them with
+`--count-changelog` (with `red-main` issues to plan it also compares once earlier, for those, over
+the plans pending at that moment), so in an ordinary run two
 pending plans that both name the changelog overlap. Only a `disjoint` line from a run that exited 0
 clears a pair. A missing line, a failed or denied call, or a list query that failed or printed
 exactly 100 lines (possibly cut) counts as overlap. A pending plan the script cannot read overlaps
@@ -418,7 +424,7 @@ policy" *and* both merge denies lifted, or with "Autonomy mode" declaring `mode:
 (item 9), which implies the policy for harness PRs only — the deny still has to be lifted by
 hand either way; guarded per PR, one at a time, re-verified between,
 audited in the report — in autonomous mode, item 9's serial merge train instead interleaves the
-implementation and merge passes per issue; with a "Post-merge CI" section, item 13, each merge also waits for its push CI, and anything but green stops the train) → a closing reconciliation, comparing the run's **dispatch ledger**
+implementation and merge passes per issue; with a "Post-merge CI" section, item 13, each merge also waits for its push CI, and anything but green stops the train, except that `on-red: issue` there files a `red-main` issue on a red, holds the other PRs while it is open and lets its fix merge onto the red tip) → a closing reconciliation, comparing the run's **dispatch ledger**
 against `harness-status.sh`'s live queues via `reconcile-ledger.sh` (an issue with no recorded
 outcome is escalated, never dropped; a degraded live read is escalated too, never reported
 clean), then a best-effort **tracker sync** (the `tracker` skill; silent without a "Tracker"
@@ -564,7 +570,7 @@ run on an integration base. One run at a time per clone, as always.
 
 ## The test-suite ratchet (opt-in)
 
-The `test-ratchet` skill is the harness's only skill that files **machine-authored** issues —
+The `test-ratchet` skill files **machine-authored** coverage issues —
 proposals derived from tool output, closing measurable test coverage gaps. Off unless `CLAUDE.md`
 has a section titled exactly **"Test-suite ratchet policy"**, which must state a measurement
 command (required — no command means no ratchet) and may add a scope, per-run/open-backlog caps
@@ -715,7 +721,11 @@ answers and removes the label. `harness-stop` (#310) is a human-only stop switch
 carrying it stops an `issue-cycle` run — one already in progress included — at its next checked
 boundary, and a standalone `issue-planner`/`issue-implementer` run at its own per-issue dispatch
 loop (`bin/harness-stop.sh`) — see "Stopping a cycle" above; the harness only ever reads this
-label, and never applies or removes it. `triaged-held` (#346) is human-applied: it marks a held
+label, and never applies or removes it. `red-main` (#788) marks an issue for a failed push run on
+the default branch: `issue-cycle` files it where the "Post-merge CI" section says `on-red: issue`,
+and a human may add it too. Both discovery scripts list such issues first (the planning script
+only those a maintainer opened), and with `on-red: issue` the serial merge train holds every other
+PR while one is open; removing the label releases them. `triaged-held` (#346) is human-applied: it marks a held
 follow-up issue you have read and deliberately decided to keep parked — see "Returning to a
 laptop" above for the `followups_to_triage` bucket this excludes from and the `gh issue edit`
 set/clear commands; the harness never applies or removes it either. `building` (#486) is

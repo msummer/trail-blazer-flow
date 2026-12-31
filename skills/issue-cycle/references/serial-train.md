@@ -27,7 +27,7 @@ everything here applies as written.
 
 ## Stop-check mapping
 
-No new check point is added:
+No new check point is added, bar the one stop check `red-main.md` makes before it files:
 - the pre-implementation check (before step 2) runs first, before the train;
 - the pre-merge-pass check runs immediately before the drain;
 - each issue's own check is the implementer's own step-2 per-issue stop check
@@ -44,7 +44,8 @@ On stop: `SKILL.md`'s "Stop switch" paths apply unchanged. Undispatched train is
 When a "Post-merge CI" section is declared, its Read (see "Post-merge CI watch") runs first.
 Take the open harness PRs that exist at train start (and Dependabot PRs only if a declared
 policy covers them). Evaluate them one at a time with step 3's per-PR evaluation, exactly as
-written, applying the update-branch fallback below where eligible. Draining first means each
+written, applying the update-branch fallback below where eligible; "Red main" says which PR goes
+first, and which are held, while a `red-main` issue is open. Draining first means each
 train branch this run cuts is cut from a tip that already contains them.
 
 ## Phase B — train
@@ -79,9 +80,9 @@ Three classes:
 - **Per-PR hold** (any floor "not eligible", including red CI after the implementer's fix
   attempt, a governance or `governance-paths.sh` hold, uncovered post-approval comments, a
   provenance mismatch, a transient pre-merge read still failing, a base-mismatch escalation, a
-  guard (d) `head moved` refusal (not re-evaluated or updated again this pass), or a blocked
-  issue with no PR): **continue with the next issue.** The held PR stays open with its one-line
-  reason; the next pass's drain re-evaluates it.
+  guard (d) `head moved` refusal (not re-evaluated or updated again this pass), an open
+  `red-main` issue ("Red main"), or a blocked issue with no PR): **continue with the next issue.**
+  The held PR stays open with its one-line reason; the next pass's drain re-evaluates it.
 - **Merge-halting**, for the rest of the run: guard (c) refusal; guard (d) `merge attempted,
   unconfirmed`; the pre-first-merge recheck `failed`/`pending`; guard (e) `deploy=failed`. No
   further floor evaluation, update-branch, or merge attempt runs. Remaining issues are still
@@ -92,9 +93,10 @@ Three classes:
   `merge attempted, unconfirmed` is merge-halting even when a failing read caused it.
 - **Train-stopping**: a red baseline after a merge (the existing "One at a time" STOP), a
   fast-forward that did not land, a stop-switch stop, a non-green post-merge CI watch or
-  pre-first-merge check result, or a malformed "Post-merge CI" section (see "Post-merge CI
-  watch", which also says what stopping means for it). No further issue is dispatched. Then
-  continue exactly as `SKILL.md` already does after that event.
+  pre-first-merge check result (bar the one `red` "Red main" lets through), or a malformed
+  "Post-merge CI" section (see "Post-merge CI watch", which also says what stopping means for
+  it). No further issue is dispatched. Then continue exactly as `SKILL.md` already does after
+  that event.
 
 ## Update-branch fallback (#257)
 
@@ -172,19 +174,20 @@ Optional, and only for a repo whose `CLAUDE.md` declares a "Post-merge CI" secti
 (`docs/reference/claude-md-contract.md`, item 13): its PR checks do not run every suite, so a
 merge can turn the base branch red where no pull request could show it. No section means no
 watch and no pre-first-merge check, silently, and the train runs exactly as written above. The
-train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this.
+train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this. A section with
+`on-red: issue` also turns on `red-main.md` and "Red main" below.
 
 - **Read.** Once, at the train's start: after the pre-merge-pass stop check, before Phase A's
   drain. A full-auto run reads it earlier instead (`full-auto.md`'s Scope). A malformed section
   (the item's own rules) is train-stopping, naming the offending line. `wait` is the declared
-  minutes (1–60), default 30.
+  minutes (1–60), default 30. `on-red` is `report` (the default) or `issue`.
 - **Pre-first-merge check.** Once per run, immediately before the run's first merge attempt:
   after the pre-first-merge deploy recheck (if declared) proceeds, before guard (b) for the first
   PR that reaches it. It never runs again, and never runs if no PR reaches guard (b). The commit
   polled is `<tip>`, the `base-tip=` value that PR's most recent `merge-floor.sh` run printed
   (after an update-branch, the re-run's), pasted literally. Poll, Classify and Wait below apply
   with `<tip>` in place of `<oid>`. `green` proceeds to guard (b); anything else is
-  train-stopping before any merge.
+  train-stopping before any merge, bar the one `red` "Red main" lets through.
 - **When.** After every merge this run confirms (Phase A or Phase B), once the "One at a time"
   refresh is green, guard (e) has passed and the merge-commit ancestry check has passed. For a
   Phase A merge, read the oid first (`forge.sh change view <pr> --json mergeCommit --jq
@@ -205,11 +208,13 @@ train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this.
   "backoff unavailable — grant `Bash(sleep:*)`". If `forge.sh ci runs` is denied, the result is
   `unknown`, naming the grant `Bash(forge.sh ci runs:*)`.
 - **Outcome.** `green`: continue. `red`, `pending` or `unknown`, and a malformed section, are
-  train-stopping (Queue policy). The one exception is a `red` after a merge a full-auto run
-  confirmed, which `full-auto.md`'s Fix forward attribution decides. On every train-stopping
-  result, journal `harness-lock.sh journal <run-id> stage=run outcome=stopped reason=post-merge-ci`;
-  quote the last poll's lines and never guess, never run another query in its place. This file
-  never fixes forward: that is a full-auto grant's power only.
+  train-stopping (Queue policy). There are two exceptions: a `red` after a merge a full-auto run
+  confirmed, which `full-auto.md`'s Fix forward attribution decides, and the pre-first-merge
+  `red` that "Red main" lets through. On every train-stopping result, journal
+  `harness-lock.sh journal <run-id> stage=run outcome=stopped reason=post-merge-ci`; quote the
+  last poll's lines and never guess, never run another query in its place. This file never fixes
+  forward: that is a full-auto grant's power only. Filing a `red-main` issue is not that: the run
+  stops as above, and the fix goes through the ordinary queue.
 
 ### What stopping means
 
@@ -224,17 +229,38 @@ train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this.
 - Step 5 runs in full (status, reconciliation, tracker sync, report, lock release).
 - One journal record is written: the `reason=post-merge-ci` call above.
 - The run adds no label, posts no issue or PR comment, files no issue, writes no file and never
-  sets the stop switch.
+  sets the stop switch. The one exception is a `red` where `red-main.md` applies: it files one
+  issue first, as that file says, with its labels and temp body file.
 - "What waits on the human" names the base branch, the commit, the state, the run URLs and
   the last poll's lines, plus the way out: push a fix or revert so a new base-branch tip's
-  push run is green. The next run's pre-first-merge check keeps later runs from merging on top
-  of the red tip until then.
+  push run is green, or, where `red-main.md` applies, let the `red-main` issue's fix be planned,
+  built and merged ("Red main"). The next run's pre-first-merge check keeps later runs from
+  merging anything else on top of the red tip until then.
+
+### Red main (`on-red: issue`)
+
+All of this applies only when `red-main.md` (next to this file) applies, so never in a full-auto
+run. `red_main` is the list in `find-planning-work.sh`'s output.
+
+- **The fix goes first.** Phase A evaluates a PR whose issue is in `red_main` before the others.
+  A PR's issue is the number in its `claude/<n>-…` head branch.
+- **Every other PR is held** while a `red_main` issue from the run's latest discovery, or one this
+  run filed, is still open. Dependabot PRs are held too. Each is a per-PR hold with the reason
+  "red-main issue #<n> is open", recorded `outcome=not-eligible`: it is not evaluated, updated or
+  merged, and it never reaches the pre-first-merge check. The train continues, so Phase B still
+  builds the fix. The hold ends for this run once every such issue's fix PR has its merge
+  confirmed, that merge's watch is `green` and the issue is closed.
+- **The fix may merge onto the red tip.** A `red` pre-first-merge check proceeds to guard (b)
+  when this PR's issue is in `red_main`, and only then. For any other PR, file (`red-main.md`'s
+  "File"), then stop. `pending` and `unknown` stop as they always do.
+- **A `red` after a merge** files, then stops.
 
 ### Report and limits
 
 - **Report.** One line per merge: `post-merge-ci: PR #<pr> <first 12 of oid> <state> <run urls>`
   (`!<pr>`, not `#<pr>`, on GitLab), and one for the pre-first-merge check:
-  `post-merge-ci: base <first 12 of tip> <state> <run urls>`.
+  `post-merge-ci: base <first 12 of tip> <state> <run urls>`. `red-main.md`'s "Report" lines are
+  extra.
 - **Limits.** Classification is prompt-enforced. A declared workflow that does not run on every
   push to the base branch (path filters, skip-ci commits) leaves the result `pending` and
   stops the run. A flaky red is not re-run (no forge verb re-runs a CI run).
