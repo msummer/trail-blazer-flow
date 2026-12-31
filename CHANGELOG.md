@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #807: the `run-parallel` case no longer relies on `mkdir` being exclusive between two racing runs,
+  which it is not with Ubuntu 26.04's uutils `mkdir` and which made the case fail at random. Changes
+  only this repository's own tests: no consumer step.
 - #789: a pull request now runs each test case it adds or edits many times in parallel
   (`dev/repeat-cases.sh`), and every suite takes `=<name>` to run one case. Changes only this
   repository's own CI: no consumer step.
