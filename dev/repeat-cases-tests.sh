@@ -569,15 +569,17 @@ case_run_no_result() {
   expect_log steady
 }
 
-# Each of the two runs waits, for a bounded number of polls, for the other's directory.
+# Each run leaves a marker named by its process id and waits, for a bounded number of polls, until
+# two exist, so the first run can pass only if the second starts before the first gives up. The
+# marker needs no exclusive create: uutils mkdir, the default on Ubuntu 26.04, can report success
+# to two racing calls on one path.
+# mutant:807-one-job — the runs go one at a time, so the first run waits out its bound alone and fails.
 case_run_parallel() {
   local functions rows
   functions="$(printf '%s\n' \
     'case_meet() {' \
-    '  n=1' \
-    '  while ! mkdir "$froot/meet.$n" 2>/dev/null; do n=$((n+1)); done' \
-    '  other=$((3-n)); i=0' \
-    '  while [ ! -d "$froot/meet.$other" ]; do' \
+    '  : > "$froot/meet.$$"; i=0' \
+    '  while set -- "$froot"/meet.*; [ "$#" -lt 2 ]; do' \
     '    [ "$i" -lt 600 ] || { __ok=0; return 0; }' \
     '    sleep 0.1; i=$((i+1))' \
     '  done' \

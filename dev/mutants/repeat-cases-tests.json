@@ -106,6 +106,21 @@
       ]
     },
     {
+      "name": "807-one-job",
+      "target": "dev/repeat-cases.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "run-parallel",
+      "edits": [
+        {
+          "from": "xargs -n 2 -P \"$jobs\" \"$BASH\"",
+          "to": "xargs -n 2 -P 1 \"$BASH\""
+        }
+      ],
+      "expect_fail": [
+        "run-parallel"
+      ]
+    },
+    {
       "name": "789-bad-base",
       "target": "dev/repeat-cases.sh",
       "suite": "dev/repeat-cases-tests.sh",
