@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #816: agents copy the checkout with the new `harness-scratch.sh copy`, which stays inside the
+  checkout and limits a copy's size, and they never act on `ls` output. On Codex, re-run
+  `codex-setup.sh`.
 - #809: `harness-lock.sh` no longer takes a successful `mkdir` as owning the lock, because uutils
   `mkdir` (Ubuntu 26.04) can report success to two racing calls, so two runs could both take it. It
   must also create a file in the directory with `set -C`. No consumer step.

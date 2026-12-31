@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 #
-# harness-scratch.sh — one marked scratch root per harness run, and its removal (#742).
+# harness-scratch.sh — one marked scratch root per harness run, its removal (#742) and copies of
+# the checkout into it (#816).
 #
 # Usage:
 #   harness-scratch.sh start <run-id>
 #   harness-scratch.sh end <run-id>
+#   harness-scratch.sh copy <scratch root> <folder> [<top-level name>...]
 #   harness-scratch.sh status
 #   harness-scratch.sh --help
 #
@@ -58,14 +60,26 @@
 # status: read-only. One `root run-id=<id> size-kb=<n|unknown> path=<path>` line per record (0 for a
 #         root that is gone, unknown for a root that fails a check), then
 #         `roots=<n> total-kb=<n>` last, the total counting the known sizes only.
+# copy:   needs the lock too. Copies the checkout the caller stands in (in a linked worktree, that
+#         worktree) into <scratch root>/<folder>/repo: every top-level entry but `.git`, or only
+#         the named ones. A symlink is copied as a link; nothing outside the checkout is read
+#         through one. <scratch root> must equal the recorded root of the run its path names and
+#         pass the checks above, and may not be at or under the checkout. <folder> is lower-case
+#         letters, digits and `-`, not starting with `-`; a name is one entry of the checkout,
+#         never `.`, `..`, `.git` in any letter case, or anything with a `/`. A folder that already
+#         holds `repo` is refused. A copy larger than COPY_MAX_FACTOR times its source plus
+#         COPY_MARGIN_KB KB is removed again, both measured with `du -sk`. Prints
+#         `from=<checkout> source-kb=<n> copy-kb=<n>`, then `copy=<path>` last. Every refusal that
+#         exits 1 prints one `no copy made: <reason>` line on stderr and nothing on stdout.
 # A root that is kept prints `kept run-id=<id> reason=<slug> path=<path>`; path=unknown for a
 # record that could not be read as one.
 #
 # AGE is the later of the root directory's own mtime and the mtime of the run's journal file
 # <git-common-dir>/trail-blazer/journal/<run-id>.jsonl. A test that errors counts as recent.
 #
-# EXIT CODES: 0 = done; 1 = the root could not be created or removed; 2 = usage or environment
-# error (usage on stderr for a usage error); 3 = the lock is not held by this run.
+# EXIT CODES: 0 = done; 1 = the root could not be created or removed, or `copy` made no copy;
+# 2 = usage or environment error (usage on stderr for a usage error); 3 = the lock is not held by
+# this run.
 #
 # HONEST LIMITS:
 # - Liveness is decided by the lock. A run whose lock was cleared with `release --force` while it
@@ -81,12 +95,21 @@
 # - A partial removal restarts the age only when it deleted an entry directly under the root (that
 #   changes the directory's mtime); deleting deeper entries only, or nothing, does not.
 # - The owner and mount checks have no fixture.
+# - A copy holds the checkout's own ignored files (a `.env` included), and any `.git` below the top
+#   level.
+# - A symlink with an absolute target still points there from inside a copy, so a write through it
+#   reaches the original.
+# - Hard-linked or sparse files can take more room in a copy than in the source, and so fail the
+#   size limit.
+# - The size limit is checked after the copy is written, and only on what `copy` made.
 #
 # Writes only the roots it makes and <git-common-dir>/trail-blazer/scratch/; makes no network call.
 set -uo pipefail
 export LC_ALL=C
 
 SCRATCH_KEEP_DAYS=3
+COPY_MAX_FACTOR=2
+COPY_MARGIN_KB=10240
 MARKER=".tbf-scratch-root"
 MARKER_HEADER="trail-blazer-flow scratch root v1"
 
@@ -94,6 +117,7 @@ usage() {
   cat <<'EOF'
 usage: harness-scratch.sh start <run-id>
        harness-scratch.sh end <run-id>
+       harness-scratch.sh copy <scratch root> <folder> [<top-level name>...]
        harness-scratch.sh status
        harness-scratch.sh --help
 
@@ -102,11 +126,14 @@ One marked scratch root per harness run, under ${TMPDIR:-/tmp}.
   start <run-id>  Make (or reuse) the run's root and remove this checkout's expired kept roots.
                    The LAST stdout line is `scratch=<path>`.
   end <run-id>    Remove the run's root (`removed …`), or print `removed=none`.
+  copy <scratch root> <folder> [<top-level name>...]
+                  Copy this checkout, or only the named top-level entries, without `.git`, into
+                  <scratch root>/<folder>/repo. The LAST stdout line is `copy=<path>`.
   status          Read-only: each recorded root with its size, then `roots=<n> total-kb=<n>`.
 
-start and end need the run to hold the checkout's lock (harness-lock.sh acquire).
-Exit codes: 0 = done, 1 = the root could not be created or removed, 2 = usage or environment
-error, 3 = the lock is not held by this run.
+start, end and copy need the run to hold the checkout's lock (harness-lock.sh acquire).
+Exit codes: 0 = done, 1 = the root could not be created or removed, or no copy was made,
+2 = usage or environment error, 3 = the lock is not held by this run.
 EOF
 }
 
@@ -249,18 +276,23 @@ something_left() {
 
 delete_contents() { find . -xdev -mindepth 1 ! -path "./$MARKER" -delete 2>/dev/null; }
 
+# empty_here — delete what the current directory holds but the marker, with a second pass after
+# granting the owner rwx on the remaining directories. Fails when something is left.
+empty_here() {
+  delete_contents
+  something_left || return 0
+  find . -xdev -type d -exec chmod u+rwx {} + 2>/dev/null
+  delete_contents
+  ! something_left
+}
+
 # remove_here ID PATH — the current directory is the checked root. Prints the `removed` line, or
 # returns 1 with the marker and the record in place.
 remove_here() {
   local id="$1" p="$2" kb
   kb="$(du -sk . 2>/dev/null)"
   kb="${kb%%[!0-9]*}"
-  delete_contents
-  if something_left; then
-    find . -xdev -type d -exec chmod u+rwx {} + 2>/dev/null
-    delete_contents
-    something_left && return 1
-  fi
+  empty_here || return 1
   rm -f "./$MARKER" 2>/dev/null
   [ -e "./$MARKER" ] && return 1
   cd / || return 1
@@ -414,6 +446,123 @@ cmd_status() {
   echo "roots=$n total-kb=$total"
 }
 
+# copy_args_ok ROOT FOLDER [NAME...] — the shape of `copy`'s operands, checked before anything is
+# read or written. Sets copy_id to the run the root's path names (its tbf-scratch-<id>.<6> part);
+# whether the argument is that run's recorded root is cmd_copy's own check. On failure $reason says
+# which operand is wrong.
+copy_args_ok() {
+  local rest name
+  [ "$#" -ge 2 ] || { reason="copy needs a scratch root and a folder name"; return 1; }
+  reason="not a scratch root path: '$1'"
+  rest="${1##*/tbf-scratch-}"
+  [ "$rest" != "$1" ] || return 1
+  rest="${rest%%/*}"
+  case "$rest" in *.??????) ;; *) return 1 ;; esac
+  copy_id="${rest%.??????}"
+  runid_ok "$copy_id" || return 1
+  reason="not a folder name: '$2'"
+  case "$2" in ''|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) return 1 ;; esac
+  shift 2
+  for name in "$@"; do
+    reason="not a top-level name: '$name'"
+    case "$name" in ''|.|..|*/*|.[gG][iI][tT]) return 1 ;; esac
+  done
+  return 0
+}
+
+copy_refused() {
+  echo "harness-scratch.sh: no copy made: $1" >&2
+  exit 1
+}
+
+# size_kb PATH — PATH's size in KB from `du -sk`; fails when du does, or prints no number.
+size_kb() {
+  local got
+  got="$(du -sk "$1" 2>/dev/null)" || return 1
+  got="${got%%[!0-9]*}"
+  [ -n "$got" ] && printf '%s' "$got"
+}
+
+# drop_copy FOLDER PATH — the current directory is the checked root. Empties FOLDER/repo from inside
+# it, once that resolves to PATH, and removes it with `rmdir`.
+drop_copy() {
+  ( cd "./$1/repo" 2>/dev/null && [ "$(physical_dir)" = "$2" ] && empty_here ) || return 1
+  rmdir "./$1/repo" 2>/dev/null
+}
+
+# cmd_copy ROOT FOLDER [NAME...] — a subshell body, because enter_root leaves the shell inside the
+# root. The entries are collected as positional parameters by absolute path.
+cmd_copy() (
+  want="$1" folder="$2"
+  shift 2
+  top="$(git rev-parse --show-toplevel 2>/dev/null)"
+  [ -n "$top" ] || copy_refused "no checkout here (git rev-parse --show-toplevel gave nothing)"
+  top="$(cd "$top" 2>/dev/null && physical_dir)"
+  [ -n "$top" ] || copy_refused "the checkout's path cannot be resolved"
+  require_lock "$copy_id"
+  enter_root "$copy_id" || copy_refused "the run's scratch root fails its checks (reason=$reason)"
+  [ "$rec_path" = "$want" ] || copy_refused "not this run's recorded scratch root: $want"
+  case "$rec_path/" in "${top%/}"/*) copy_refused "the scratch root is inside the checkout $top" ;; esac
+
+  if [ "$#" -gt 0 ]; then
+    n=$#
+    while [ "$n" -gt 0 ]; do
+      [ -e "$top/$1" ] || [ -L "$top/$1" ] || copy_refused "the checkout has no entry '$1'"
+      set -- "$@" "$top/$1"
+      shift
+      n=$((n - 1))
+    done
+  else
+    set -- "$top"/* "$top"/.[!.]* "$top"/..?*
+  fi
+  n=$#
+  while [ "$n" -gt 0 ]; do
+    e="$1"
+    shift
+    n=$((n - 1))
+    # A pattern that matched nothing stays as typed, and names nothing.
+    [ -e "$e" ] || [ -L "$e" ] || continue
+    case "${e##*/}" in .[gG][iI][tT]) continue ;; esac
+    set -- "$@" "$e"
+  done
+  [ "$#" -gt 0 ] || copy_refused "nothing to copy in $top"
+
+  src=0
+  for e in "$@"; do
+    got="$(size_kb "$e")" || copy_refused "cannot read the size of $e"
+    src=$((src + got))
+  done
+
+  [ ! -L "./$folder" ] || copy_refused "the folder $folder is a symlink"
+  [ -d "./$folder" ] || mkdir "./$folder" 2>/dev/null || copy_refused "cannot make the folder $folder"
+  mkdir "./$folder/repo" 2>/dev/null ||
+    copy_refused "cannot make $folder/repo; a folder that already holds repo is taken"
+  dest="$rec_path/$folder/repo"
+  if [ "$(cd "./$folder/repo" 2>/dev/null && physical_dir)" != "$dest" ]; then
+    rmdir "./$folder/repo" 2>/dev/null
+    copy_refused "$folder/repo does not resolve to a folder in the scratch root"
+  fi
+
+  why=""
+  for e in "$@"; do
+    cp -RP "$e" "./$folder/repo/" 2>/dev/null || { why="cp failed on $e"; break; }
+  done
+  if [ -z "$why" ]; then
+    limit=$((src * COPY_MAX_FACTOR + COPY_MARGIN_KB))
+    if ! got="$(size_kb "./$folder/repo")"; then
+      why="cannot read the size of the copy"
+    elif [ "$got" -gt "$limit" ]; then
+      why="the copy is $got KB, over the limit of $limit KB for $src KB of source"
+    fi
+  fi
+  if [ -n "$why" ]; then
+    drop_copy "$folder" "$dest" || why="$why; part of it is left in $dest until end removes the root"
+    copy_refused "$why"
+  fi
+  printf 'from=%s source-kb=%s copy-kb=%s\n' "$top" "$src" "$got"
+  printf 'copy=%s\n' "$dest"
+)
+
 sub="${1:-}"
 case "$sub" in
   -h|--help) usage; exit 0 ;;
@@ -426,6 +575,14 @@ case "$sub" in
     fi
     ;;
   status) [ "$#" -eq 1 ] || { usage >&2; exit 2; } ;;
+  copy)
+    shift
+    if ! copy_args_ok "$@"; then
+      echo "harness-scratch.sh: $reason" >&2
+      usage >&2
+      exit 2
+    fi
+    ;;
   *) usage >&2; exit 2 ;;
 esac
 
@@ -447,4 +604,5 @@ case "$sub" in
   start)  cmd_start "$2" ;;
   end)    cmd_end "$2" ;;
   status) cmd_status ;;
+  copy)   cmd_copy "$@" ;;
 esac

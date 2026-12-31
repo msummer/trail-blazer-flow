@@ -2001,6 +2001,681 @@
         "journal-wave-single",
         "journal-wave-size"
       ]
+    },
+    {
+      "name": "816-git-copied",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-tree",
+      "edits": [
+        {
+          "from": "case \"${e##*/}\" in .[gG][iI][tT]) continue ;; esac",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "copy-tree"
+      ]
+    },
+    {
+      "name": "816-hidden-glob-dropped",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-tree",
+      "edits": [
+        {
+          "from": "set -- \"$top\"/* \"$top\"/.[!.]* \"$top\"/..?*",
+          "to": "set -- \"$top\"/* \"$top\"/..?*"
+        }
+      ],
+      "expect_fail": [
+        "copy-tree"
+      ]
+    },
+    {
+      "name": "816-dotdot-glob-dropped",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-tree",
+      "edits": [
+        {
+          "from": "set -- \"$top\"/* \"$top\"/.[!.]* \"$top\"/..?*",
+          "to": "set -- \"$top\"/* \"$top\"/.[!.]*"
+        }
+      ],
+      "expect_fail": [
+        "copy-tree"
+      ]
+    },
+    {
+      "name": "816-dangling-skipped",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-tree",
+      "edits": [
+        {
+          "from": "[ -e \"$e\" ] || [ -L \"$e\" ] || continue",
+          "to": "[ -e \"$e\" ] || continue"
+        }
+      ],
+      "expect_fail": [
+        "copy-tree"
+      ]
+    },
+    {
+      "name": "816-links-followed",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-tree",
+      "edits": [
+        {
+          "from": "cp -RP \"$e\"",
+          "to": "cp -RL \"$e\""
+        }
+      ],
+      "expect_fail": [
+        "copy-tree"
+      ]
+    },
+    {
+      "name": "816-copy-line-first",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-tree",
+      "edits": [
+        {
+          "from": "  printf 'from=%s source-kb=%s copy-kb=%s\\n' \"$top\" \"$src\" \"$got\"\n  printf 'copy=%s\\n' \"$dest\"\n",
+          "to": "  printf 'copy=%s\\n' \"$dest\"\n  printf 'from=%s source-kb=%s copy-kb=%s\\n' \"$top\" \"$src\" \"$got\"\n"
+        }
+      ],
+      "expect_fail": [
+        "copy-tree"
+      ]
+    },
+    {
+      "name": "816-named-ignored",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-named",
+      "edits": [
+        {
+          "from": "if [ \"$#\" -gt 0 ]; then\n    n=$#",
+          "to": "if false; then\n    n=$#"
+        }
+      ],
+      "expect_fail": [
+        "copy-named"
+      ]
+    },
+    {
+      "name": "816-named-dangling",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-named",
+      "edits": [
+        {
+          "from": "[ -e \"$top/$1\" ] || [ -L \"$top/$1\" ] ||",
+          "to": "[ -e \"$top/$1\" ] ||"
+        }
+      ],
+      "expect_fail": [
+        "copy-named"
+      ]
+    },
+    {
+      "name": "816-name-empty",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-names-refused",
+      "edits": [
+        {
+          "from": "''|.|..|*/*|.[gG][iI][tT]) return 1",
+          "to": ".|..|*/*|.[gG][iI][tT]) return 1"
+        }
+      ],
+      "expect_fail": [
+        "copy-names-refused"
+      ]
+    },
+    {
+      "name": "816-name-dot",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-names-refused",
+      "edits": [
+        {
+          "from": "''|.|..|*/*|.[gG][iI][tT]) return 1",
+          "to": "''|..|*/*|.[gG][iI][tT]) return 1"
+        }
+      ],
+      "expect_fail": [
+        "copy-names-refused"
+      ]
+    },
+    {
+      "name": "816-name-dotdot",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-names-refused",
+      "edits": [
+        {
+          "from": "''|.|..|*/*|.[gG][iI][tT]) return 1",
+          "to": "''|.|*/*|.[gG][iI][tT]) return 1"
+        }
+      ],
+      "expect_fail": [
+        "copy-names-refused"
+      ]
+    },
+    {
+      "name": "816-name-slash",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-names-refused",
+      "edits": [
+        {
+          "from": "''|.|..|*/*|.[gG][iI][tT]) return 1",
+          "to": "''|.|..|.[gG][iI][tT]) return 1"
+        }
+      ],
+      "expect_fail": [
+        "copy-names-refused"
+      ]
+    },
+    {
+      "name": "816-name-git",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-names-refused",
+      "edits": [
+        {
+          "from": "''|.|..|*/*|.[gG][iI][tT]) return 1",
+          "to": "''|.|..|*/*) return 1"
+        }
+      ],
+      "expect_fail": [
+        "copy-names-refused"
+      ]
+    },
+    {
+      "name": "816-name-git-case",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-names-refused",
+      "edits": [
+        {
+          "from": "''|.|..|*/*|.[gG][iI][tT]) return 1",
+          "to": "''|.|..|*/*|.git) return 1"
+        }
+      ],
+      "expect_fail": [
+        "copy-names-refused"
+      ]
+    },
+    {
+      "name": "816-name-missing",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-names-refused",
+      "edits": [
+        {
+          "from": "[ -e \"$top/$1\" ] || [ -L \"$top/$1\" ] ||",
+          "to": ": ||"
+        }
+      ],
+      "expect_fail": [
+        "copy-names-refused"
+      ]
+    },
+    {
+      "name": "816-nothing-to-copy",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-names-refused",
+      "edits": [
+        {
+          "from": "[ \"$#\" -gt 0 ] || copy_refused \"nothing to copy",
+          "to": ": || copy_refused \"nothing to copy"
+        }
+      ],
+      "expect_fail": [
+        "copy-names-refused"
+      ]
+    },
+    {
+      "name": "816-root-unequal",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-wrong-root",
+      "edits": [
+        {
+          "from": "[ \"$rec_path\" = \"$want\" ] ||",
+          "to": ": ||"
+        }
+      ],
+      "expect_fail": [
+        "copy-wrong-root"
+      ]
+    },
+    {
+      "name": "816-runid-unchecked",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-wrong-root",
+      "edits": [
+        {
+          "from": "runid_ok \"$copy_id\" || return 1",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "copy-wrong-root"
+      ]
+    },
+    {
+      "name": "816-checks-skipped",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-wrong-root",
+      "edits": [
+        {
+          "from": "enter_root \"$copy_id\" || copy_refused",
+          "to": "enter_root \"$copy_id\" || cd \"$rec_path\" || copy_refused"
+        }
+      ],
+      "expect_fail": [
+        "copy-wrong-root"
+      ]
+    },
+    {
+      "name": "816-folder-empty",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-folder-refused",
+      "edits": [
+        {
+          "from": "case \"$2\" in ''|-*|",
+          "to": "case \"$2\" in -*|"
+        }
+      ],
+      "expect_fail": [
+        "copy-folder-refused"
+      ]
+    },
+    {
+      "name": "816-folder-dash",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-folder-refused",
+      "edits": [
+        {
+          "from": "case \"$2\" in ''|-*|",
+          "to": "case \"$2\" in ''|"
+        }
+      ],
+      "expect_fail": [
+        "copy-folder-refused"
+      ]
+    },
+    {
+      "name": "816-folder-charset",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-folder-refused",
+      "edits": [
+        {
+          "from": "|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) return 1 ;; esac\n  shift 2",
+          "to": ") return 1 ;; esac\n  shift 2"
+        }
+      ],
+      "expect_fail": [
+        "copy-folder-refused"
+      ]
+    },
+    {
+      "name": "816-folder-link",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-folder-refused",
+      "edits": [
+        {
+          "from": "[ ! -L \"./$folder\" ] ||",
+          "to": ": ||"
+        }
+      ],
+      "expect_fail": [
+        "copy-folder-refused"
+      ]
+    },
+    {
+      "name": "816-folder-unmade",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-folder-refused",
+      "edits": [
+        {
+          "from": "|| copy_refused \"cannot make the folder $folder\"",
+          "to": "|| :"
+        }
+      ],
+      "expect_fail": [
+        "copy-folder-refused"
+      ]
+    },
+    {
+      "name": "816-dest-unchecked",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-folder-refused",
+      "edits": [
+        {
+          "from": "if [ \"$(cd \"./$folder/repo\" 2>/dev/null && physical_dir)\" != \"$dest\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "copy-folder-refused"
+      ]
+    },
+    {
+      "name": "816-lock",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-lock-required",
+      "edits": [
+        {
+          "from": "require_lock \"$copy_id\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "copy-lock-required"
+      ]
+    },
+    {
+      "name": "816-taken",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-taken",
+      "edits": [
+        {
+          "from": "mkdir \"./$folder/repo\" 2>/dev/null ||",
+          "to": "mkdir -p \"./$folder/repo\" 2>/dev/null ||"
+        }
+      ],
+      "expect_fail": [
+        "copy-taken"
+      ]
+    },
+    {
+      "name": "816-root-in-checkout",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-root-in-checkout",
+      "edits": [
+        {
+          "from": "case \"$rec_path/\" in \"${top%/}\"/*)",
+          "to": "case \"$rec_path/\" in ZZZNEVERMATCHZZZ)"
+        }
+      ],
+      "expect_fail": [
+        "copy-root-in-checkout"
+      ]
+    },
+    {
+      "name": "816-limit-inclusive",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-size-limit",
+      "edits": [
+        {
+          "from": "[ \"$got\" -gt \"$limit\" ]",
+          "to": "[ \"$got\" -ge \"$limit\" ]"
+        }
+      ],
+      "expect_fail": [
+        "copy-size-limit"
+      ]
+    },
+    {
+      "name": "816-limit-dropped",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-size-limit",
+      "edits": [
+        {
+          "from": "elif [ \"$got\" -gt \"$limit\" ]; then",
+          "to": "elif false; then"
+        }
+      ],
+      "expect_fail": [
+        "copy-size-limit"
+      ]
+    },
+    {
+      "name": "816-limit-factor",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-size-limit",
+      "edits": [
+        {
+          "from": "COPY_MAX_FACTOR=2",
+          "to": "COPY_MAX_FACTOR=3"
+        }
+      ],
+      "expect_fail": [
+        "copy-size-limit"
+      ]
+    },
+    {
+      "name": "816-limit-margin",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-size-limit",
+      "edits": [
+        {
+          "from": "COPY_MARGIN_KB=10240",
+          "to": "COPY_MARGIN_KB=20480"
+        }
+      ],
+      "expect_fail": [
+        "copy-size-limit"
+      ]
+    },
+    {
+      "name": "816-source-sum",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-size-limit",
+      "edits": [
+        {
+          "from": "src=$((src + got))",
+          "to": "src=$got"
+        }
+      ],
+      "expect_fail": [
+        "copy-size-limit"
+      ]
+    },
+    {
+      "name": "816-source-size-ignored",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-size-limit",
+      "edits": [
+        {
+          "from": "|| copy_refused \"cannot read the size of $e\"",
+          "to": "|| got=0"
+        }
+      ],
+      "expect_fail": [
+        "copy-size-limit"
+      ]
+    },
+    {
+      "name": "816-empty-size-accepted",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-size-limit",
+      "edits": [
+        {
+          "from": "[ -n \"$got\" ] && printf '%s' \"$got\"",
+          "to": "printf '%s' \"$got\""
+        }
+      ],
+      "expect_fail": [
+        "copy-size-limit"
+      ]
+    },
+    {
+      "name": "816-copy-size-unread",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-size-limit",
+      "edits": [
+        {
+          "from": "why=\"cannot read the size of the copy\"",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "copy-size-limit"
+      ]
+    },
+    {
+      "name": "816-cp-status-ignored",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-cp-fails",
+      "edits": [
+        {
+          "from": "|| { why=\"cp failed on $e\"; break; }",
+          "to": "|| :"
+        }
+      ],
+      "expect_fail": [
+        "copy-cp-fails"
+      ]
+    },
+    {
+      "name": "816-failed-copy-kept",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-cp-fails",
+      "edits": [
+        {
+          "from": "drop_copy \"$folder\" \"$dest\" || why=",
+          "to": ": || why="
+        }
+      ],
+      "expect_fail": [
+        "copy-cp-fails"
+      ]
+    },
+    {
+      "name": "816-drop-no-chmod",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-cp-fails",
+      "edits": [
+        {
+          "from": "&& empty_here ) || return 1",
+          "to": "&& delete_contents ) || return 1"
+        }
+      ],
+      "expect_fail": [
+        "copy-cp-fails"
+      ]
+    },
+    {
+      "name": "816-left-unsaid",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-cp-fails",
+      "edits": [
+        {
+          "from": "|| why=\"$why; part of it is left in $dest until end removes the root\"",
+          "to": "|| :"
+        }
+      ],
+      "expect_fail": [
+        "copy-cp-fails"
+      ]
+    },
+    {
+      "name": "816-source-common-dir",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-worktree",
+      "edits": [
+        {
+          "from": "top=\"$(git rev-parse --show-toplevel 2>/dev/null)\"",
+          "to": "top=\"${common_abs%/.git}\""
+        }
+      ],
+      "expect_fail": [
+        "copy-worktree"
+      ]
+    },
+    {
+      "name": "816-checkout-none",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-worktree",
+      "edits": [
+        {
+          "from": "[ -n \"$top\" ] || copy_refused \"no checkout here",
+          "to": ": || copy_refused \"no checkout here"
+        }
+      ],
+      "expect_fail": [
+        "copy-worktree"
+      ]
+    },
+    {
+      "name": "816-checkout-unresolved",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-worktree",
+      "edits": [
+        {
+          "from": "[ -n \"$top\" ] || copy_refused \"the checkout's",
+          "to": ": || copy_refused \"the checkout's"
+        }
+      ],
+      "expect_fail": [
+        "copy-worktree"
+      ]
+    },
+    {
+      "name": "816-usage-operands",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-usage",
+      "edits": [
+        {
+          "from": "[ \"$#\" -ge 2 ] || { reason=\"copy needs a scratch root and a folder name\"; return 1; }",
+          "to": ":"
+        }
+      ],
+      "expect_fail": [
+        "copy-usage"
+      ]
+    },
+    {
+      "name": "816-usage-stdout",
+      "target": "bin/harness-scratch.sh",
+      "suite": "dev/lock-tests.sh",
+      "filter": "=copy-usage",
+      "edits": [
+        {
+          "from": "$reason\" >&2\n      usage >&2",
+          "to": "$reason\" >&2\n      usage"
+        }
+      ],
+      "expect_fail": [
+        "copy-usage"
+      ]
     }
   ]
 }

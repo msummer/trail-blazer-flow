@@ -1542,16 +1542,33 @@ orchestrator's own checks) go under one directory,
 `${TMPDIR:-/tmp}/tbf-scratch-<run-id>.<6 letters or digits>`, made and removed by
 `bin/harness-scratch.sh`. The run that holds the checkout's lock calls `start <run-id>` right
 after `acquire`, and passes the path to every implementer and verifier as a `Scratch root:` line;
-each copies only into a folder of its own under it and deletes nothing. `end <run-id>` removes the
-root, and the skills call it only on a **clean end** (the `issue-implementer` skill's "Scratch root"
+each copies only into a folder of its own under it, with `copy` (below), and deletes nothing.
+`end <run-id>` removes the root, and the skills call it only on a **clean end** (the `issue-implementer` skill's "Scratch root"
 defines it: the run reached its final report, took no STOP or abort path, and no stage ended
 `died`, `incomplete` or with the retry ladder exhausted). A stopped, failed or dead run therefore
 keeps its root, to help find the cause. A later `start` in the same checkout removes a kept root
 once it is more than 3 days old (`SCRATCH_KEEP_DAYS`), age being the later of the root
-directory's mtime and the run journal file's, and prints one `removed … freed-kb=<n>` line. `start`
-and `end` exit 3 and change nothing unless the run holds the lock. `status` is read-only, and
+directory's mtime and the run journal file's, and prints one `removed … freed-kb=<n>` line. `start`,
+`end` and `copy` exit 3 and change nothing unless the run holds the lock. `status` is read-only, and
 `check-harness.sh` reports it: the number of recorded roots and their total size, a WARN above
 10 GB (`SCRATCH_WARN_GB`) or when a size cannot be read.
+
+**How a copy is made (#816).** `copy <scratch root> <folder> [<top-level name>...]` is the one way
+the implementer and verifier are told to copy the checkout. It takes the source from the checkout
+the caller stands in (`git rev-parse --show-toplevel`, so a linked worktree is copied as itself),
+and copies every top-level entry but `.git`, hidden names included, or only the named ones, into
+`<root>/<folder>/repo` with `cp -RP`, which copies a symlink as a link. It prints
+`from=<checkout> source-kb=<n> copy-kb=<n>`, then `copy=<path>`. It refuses, with exit 1 and one
+`no copy made: <reason>` line: a root argument that is not character for character the recorded root
+of the run it names, or that fails a check below; a root at or under the checkout; a name the
+checkout has no entry for; a folder that is a symlink or already holds `repo`; a failed `cp` or an
+unreadable size; and a copy larger than 2 times its source plus 10 MB (`COPY_MAX_FACTOR`,
+`COPY_MARGIN_KB`), both measured with `du -sk`. A malformed operand is a usage error instead (exit
+2, the reason and the usage text on stderr): a root argument that names no run; a name that is
+empty, `.`, `..`, `.git` in any letter case, or holds a `/`; a folder name other than lower-case
+letters, digits and `-`, or one starting with `-`. A copy that fails after `repo` was made is
+emptied from inside and removed with `rmdir`; if something is left, the line says so and `end`
+removes it with the root.
 
 **What removal can touch.** Candidates come only from the records in
 `<git-common-dir>/trail-blazer/scratch/<run-id>`, never from searching the temp folder, so a folder
@@ -1579,10 +1596,22 @@ exact name pattern.
 a copy, or link them back to the checkout: a linked dependency folder lets a test write into the
 real checkout, workspace links inside it can resolve to the unmutated source (so a mutant could
 wrongly appear to survive), and whether build output is needed depends on the project. What keeps
-the volume down is that an agent copies only what its probe needs, once per dispatch.
+the volume down is that an agent makes one copy per dispatch and can name only the entries its probe
+needs, and `copy`'s size limit.
 
-**Honest limits:** where agents put copies, and when `end` is called, are instructions in the skills
-and agent files — nothing mechanical checks either. Liveness is decided by the lock, so a run whose
+**Where removal is verified.** `end` prints `removed run-id=…` only after `rmdir` of the root
+succeeded, the skills put that line in the run's report, and `dev/lock-tests.sh`'s `scratch-end`
+and `copy-tree` cases pin it. A stopped or dead run keeps its root by design, until a later `start`
+in the same checkout finds it more than 3 days old, and `check-harness.sh` reports the roots that
+are still there.
+
+**Honest limits:** that agents copy with `copy` at all, and when `end` is called, are instructions
+in the skills and agent files; nothing mechanical checks either, and a copy made by hand, inside or
+outside the root, is not detected, whatever its size. A copy includes the checkout's own ignored
+files (its `.env` too) and any `.git` below the top level. A symlink with an absolute target still
+points there from inside a copy, so a write through it reaches that target. Hard-linked or sparse
+files can take more room in a copy than in the source, and then fail the size limit; the limit is
+checked once the copy is written. Liveness is decided by the lock, so a run whose
 lock was cleared with `release --force` while it was still going is protected only by the 3-day
 rule. The operating system may clean the temp folder first; a root that lost its marker is then
 reported, not removed. A root that is gone has its record dropped and is not looked for again. A
@@ -1593,4 +1622,4 @@ so another checkout's root made inside one of these (its `TMPDIR` pointing there
 partial removal restarts the 3 days only when it deleted an entry directly under the root. The owner
 and mount checks have no fixture. A checkout that never runs again keeps its last kept roots, and
 copies made before this script existed carry no marker, so both are yours to delete. On Codex the
-script has not been run live. `dev/lock-tests.sh`'s `scratch-` cases pin the script.
+script has not been run live. `dev/lock-tests.sh`'s `scratch-` and `copy-` cases pin the script.
