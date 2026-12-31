@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #788: this repository's `CLAUDE.md` now declares "Post-merge CI" (`selfcheck`, `on-red: issue`).
+  Merge it only once a release holding the first two pull requests of #788 is installed: an older one
+  reads `on-red:` as malformed. No consumer step.
 - #788: while a maintainer's `red-main` issue is open, `merge-floor.sh` holds every other PR into
   the default branch (`fail=red-main`), with or without `on-red: issue`. Re-run `setup-labels.sh`
   for the label's new description.

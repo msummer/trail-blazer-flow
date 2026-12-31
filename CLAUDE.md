@@ -590,3 +590,15 @@ Names the changelog that full auto leaves out of its overlap comparisons and who
 file: CHANGELOG.md
 section: ## Unreleased
 ```
+
+## Post-merge CI
+
+Names the workflow whose push run the serial merge train waits for after each merge, because pull
+request checks here do not run the mutant driver; outside full auto, a red run is filed as a
+`red-main` issue (see `docs/reference/claude-md-contract.md`, item 13).
+
+```
+workflow: selfcheck
+wait: 40
+on-red: issue
+```
