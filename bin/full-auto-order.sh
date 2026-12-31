@@ -132,7 +132,7 @@
 #   - Not verified live: the REST spelling of an app-authored issue's login, the app applying
 #     no-plan at creation, and whether deleting a body edit from the forge's edit history clears
 #     lastEditedAt. A wrong guess about the first two rejects, it never passes.
-#   - Wall clock: up to eight 30-second backoffs, as bin/merge-floor.sh.
+#   - Wall clock: up to eight 30-second backoffs.
 set -uo pipefail
 export LC_ALL=C
 

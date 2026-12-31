@@ -240,7 +240,9 @@ train never runs on Codex (`SKILL.md`'s Codex paragraph), so neither does this. 
 ### Red main (`on-red: issue`)
 
 All of this applies only when `red-main.md` (next to this file) applies, so never in a full-auto
-run. `red_main` is the list in `find-planning-work.sh`'s output.
+run. `red_main` is the list in `find-planning-work.sh`'s output. Apart from this section,
+`merge-floor.sh` holds every other PR into the default branch while such an issue is open
+(`fail=red-main`), with or without `on-red: issue` and in a full-auto run too.
 
 - **The fix goes first.** Phase A evaluates a PR whose issue is in `red_main` before the others.
   A PR's issue is the number in its `claude/<n>-…` head branch.

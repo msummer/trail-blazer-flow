@@ -31,8 +31,9 @@
 #                      "Post-merge CI" section says `on-red: issue`, and a human may add it. Both
 #                      discovery scripts list such issues first (find-planning-work.sh only those
 #                      whose author is trusted), and outside a full-auto run issue-planner plans them
-#                      and judges their auto-approval before it dispatches any other issue. With `on-red: issue` the serial merge train
-#                      holds every other PR while such an issue is open (see
+#                      and judges their auto-approval before it dispatches any other issue. While
+#                      such an issue by a trusted author is open, merge-floor.sh holds every other PR
+#                      into the default branch, with or without `on-red: issue` (see
 #                      skills/issue-cycle/references/red-main.md).
 #   needs-human     -> a durable escalation (#309): a skill asked a question and moved on rather
 #                      than blocking. The label is the dedupe — all three discovery queries
@@ -98,7 +99,7 @@ create_or_update "no-plan"         "EEEEEE" "Excluded from the planning workflow
 create_or_update "no-auto-approve" "FBCA04" "Human-only veto: never auto-approve this issue's plans (the harness never applies it)"
 create_or_update "test-ratchet"    "006B75" "Filed by the test-suite ratchet; harness-authored coverage work"
 create_or_update "multi-pr"        "C5DEF5" "Multi-PR issue: cleanup leaves it open when a slice's PR merges"
-create_or_update "red-main"        "E11D21" "A push run on the default branch failed: planned first; on-red: issue holds other train merges"
+create_or_update "red-main"        "E11D21" "A push run on the default branch failed: planned first; the merge floor holds other PRs while open"
 create_or_update "needs-human"     "D93F0B" "Harness asked a question and moved on; answer, then remove this label to release the issue"
 create_or_update "harness-stop"    "000000" "Human-only stop switch: stops a run in progress, not just the next one (harness-stop.sh)"
 create_or_update "triaged-held"    "C2E0C6" "Human-applied: triaged and deliberately parked; the harness never applies it"

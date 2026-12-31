@@ -417,8 +417,8 @@ edit that only a human can make.
   a PR is only held because it's behind, the train updates the branch once, waits for CI, and
   re-checks the whole floor. If your PR checks don't run every suite, add a `Post-merge CI` section (item 13): each merge then waits for its push CI, and anything but green stops the run with a report.
   With `on-red: issue` there, a red push run on your default branch is also filed as a `red-main`
-  issue that the queue takes first. While it is open the train holds your other PRs, and the one
-  exception to that stop is the fix itself, which may merge onto the red tip
+  issue that the queue takes first. While it is open the harness holds your other PRs into that
+  branch, and the one exception to that stop is the fix itself, which may merge onto the red tip
   ([how](docs/reference/claude-md-contract.md)).
 - **The retry budget is configurable.** `kickback-budget:` (0–3, default 2) sets how many times a
   failed verifier review goes back to the implementer before the issue is marked `impl-blocked`. A
@@ -439,6 +439,8 @@ its own in-scope plans, and for a declared changelog.)
   CI is green on the head commit, the branch contains the latest default branch (or the integration
   branch, on a run that names one), the approval still
   covers the exact plan that was built, and no maintainer comment arrived after approval.
+  While a maintainer's issue labelled `red-main` is open, the only PR it merges into the default
+  branch is the one for that issue.
   **"No checks configured" doesn't count as green**, so a repo without CI doesn't auto-merge.
   Autonomous mode never changes that; only a written "Merge autonomy policy" can explicitly opt a
   no-CI repo in.
@@ -639,7 +641,7 @@ passes 300 lines or 20,000 bytes.
 | `needs-human` | harness | The harness asked you a question and moved on. Answer it, then remove the label |
 | `no-plan` | you, or the harness on follow-ups | Keep this issue out of planning |
 | `no-auto-approve` | **you only** | Never auto-approve this issue's plans |
-| `red-main` | harness (with `on-red: issue`), or you | A push run on the default branch failed. Planned and built first; with `on-red: issue`, the merge train holds your other PRs until it closes or you remove the label |
+| `red-main` | harness (with `on-red: issue`), or you | A push run on the default branch failed. Planned and built first; the harness merges no other PR into that branch until it closes or you remove the label |
 | `test-ratchet` | harness | Filed by the test ratchet. Always needs human approval |
 | `multi-pr` | **you only** | This issue ships as several PRs, so keep it open when one merges |
 | `triaged-held` | **you only** | A follow-up you've read and decided to park |
@@ -988,7 +990,7 @@ entirely, see [docs/reference/codex.md](docs/reference/codex.md#removing-the-cod
 | You need to know what a past or unattended run did | Each run appends JSONL records of identifiers (a full-auto wave record also holds repository file paths) under `.git/trail-blazer/journal/`. See the "Run journal" paragraph in `docs/reference/safety-model.md` for the format and a `jq` one-liner |
 | The system temp folder keeps filling up | A clean run removes its own scratch root; a stopped or failed run's root (`tbf-scratch-run-…`) is kept, and a later run in the same checkout removes it once it is more than 3 days old. `harness-scratch.sh status` lists this checkout's roots and their sizes. Folders left by earlier versions have no marker and are yours to delete |
 | A run stops with a red baseline | The branch the run builds on (your default branch, unless the run names an integration branch) is failing its own verification commands. Fix that branch first, because the harness won't build on a broken base |
-| The cycle never merges anything | Run `check-harness.sh`. The usual causes are `merge autonomy: half-activated` (a merge deny is still in place), no CI on the repo, or a PR that touches governance files |
+| The cycle never merges anything | Run `check-harness.sh`. The usual causes are `merge autonomy: half-activated` (a merge deny is still in place), no CI on the repo, a PR that touches governance files, or an open `red-main` issue (the report shows `fail=red-main`: merge its fix, or remove the label) |
 | A run stops on post-merge CI | A declared workflow's push run on the branch the run builds on is red, still running or unreadable (a workflow that doesn't run on pushes to an integration branch stays pending). Fix or revert on that branch; the next run on it checks the tip again before it merges anything. With `on-red: issue` on the default branch, the run also files a `red-main` issue, and the pull request that fixes it may merge onto the red tip |
 | A plan you commented on wasn't revised | Only owner, member, and collaborator comments count as feedback, and only issues still labelled `plan-proposed` get revised |
 | `check-harness.sh: command not found` | The plugin isn't enabled in this session, or (on Windows) its `bin/` isn't on the Bash PATH. See below |

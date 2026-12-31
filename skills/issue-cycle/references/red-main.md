@@ -6,6 +6,10 @@ This file says when to look, when to file, what to file and what to report. `ser
 `skills/issue-cycle/references/`. The issue is planned, approved, built and merged under the
 ordinary rules: this file approves nothing and merges nothing.
 
+`merge-floor.sh` also holds every other PR into the default branch while a `red-main` issue by a
+maintainer is open (`fail=red-main`). It reads the label and nothing in this file, so that hold
+applies whether or not the conditions below do.
+
 ## When it applies
 
 All of these:
@@ -16,8 +20,8 @@ All of these:
 - `CLAUDE.md`'s "Post-merge CI" section (`docs/reference/claude-md-contract.md`, item 13) holds
   `on-red: issue`.
 
-Otherwise do nothing and say nothing: no early check, no filing, no hold, and `serial-train.md`
-runs as if this file did not exist. A malformed section gets no check: report it, naming the line.
+Otherwise do nothing and say nothing: no early check, no filing, no train hold, and
+`serial-train.md` runs as if this file did not exist. A malformed section gets no check: report it, naming the line.
 It stops the train later, as `serial-train.md` says.
 
 ## Start check
@@ -99,10 +103,9 @@ this section too, never through a `no-plan` follow-up.
 
 ## Limits
 
-- The check, the filing and the train's hold and exception are prompt-enforced. Nothing mechanical
-  checks them.
-- Only an issue whose author is `OWNER`, `MEMBER` or `COLLABORATOR` is in `red_main`. If the
-  identity the harness files as is none of these, its issue neither holds other PRs nor stops a
-  later run from filing another.
-- The hold is the serial train's. A merge pass outside the train (`SKILL.md` step 3 without
-  "Autonomy mode") holds nothing on account of a `red-main` issue.
+- The check, the filing, the train's not evaluating the held PRs and its exception are
+  prompt-enforced. Nothing mechanical checks them. The hold itself is `merge-floor.sh`'s, in every
+  merge pass, the train or not.
+- Only an issue whose author is `OWNER`, `MEMBER` or `COLLABORATOR` is in `red_main`, and only such
+  an issue holds at the floor. If the identity the harness files as is none of these, its issue
+  neither holds other PRs nor stops a later run from filing another.

@@ -31,6 +31,7 @@
 #     ancestry-rc=, ci=, check| <name,state,bucket as a JSON array>, verifier-line=, archive-url=,
 #     approved-at=, approved-by=, the governance:/changed: lines governance-paths.sh printed,
 #     governance=<none|lessons-only|hold>, lessons-files=, added| <LESSONS.md added line>,
+#     red-main=<none|this-issue|open>, red-main-ignored=<issue numbers> (both absent with --base),
 #     stop-check=install-fault exit=<rc>
 # A pass needs no fail= line AND every check its mode requires recorded a pass, so a skipped or
 # forgotten check can never read as a pass. Untrusted text appears only behind a fixed prefix, and
@@ -93,15 +94,28 @@
 #                  any other answer holds; and, for every origin/integration/* ref but the run's
 #                  base, each commit of git merge-base --all <head> <ref> is an ancestor of
 #                  base-tip (a git error holds)                                     fail=base
+#   red-main       (#788) no open red-main issue by a trusted author stands in the way: forge.sh
+#                  issue list --direct --label red-main, then forge.sh issue authors only when that
+#                  list is not empty (one retried attempt; a listed number the authors answer does
+#                  not name fails it, fail=read). It passes when no listed issue has a trusted
+#                  author (red-main=none) or when the PR's own issue <n> is one of those that have
+#                  (red-main=this-issue); otherwise every PR holds, a Dependabot one and one whose
+#                  <n> is unknown included (red-main=open). A listed issue by anyone else holds
+#                  nothing and is named on red-main-ignored=. With --base it passes with no call:
+#                  a red-main issue is about the default branch                    fail=red-main
 # The skill still reviews what a script cannot decide: the changed: paths on governance=none, the
 # added| lines of a lessons carve-out, the ledger cross-check, and the repo's policy.
 #
 # RETRY RULE: each read marked "retried" is attempted at most twice with one sleep 30 between. An
-# attempt is the call PLUS its shape validation; a failed attempt's output is discarded, so every
+# attempt is its call or calls PLUS their shape validation; a failed attempt's output is discarded, so every
 # value comes from one attempt. A determinate answer (CI pending, failing or no checks,
 # covers_plan false, no archive, an archive mismatch) is read once and never retried. Not retried:
 # harness-stop.sh, git rev-parse, git for-each-ref, git merge-base, governance-paths.sh,
 # integration-base.sh (which retries its own issue read), and the two lessons reads.
+#
+# TRUST (#788): the red-main label counts only on an issue whose author association is in
+# TRUSTED_ASSOCIATIONS. The label is read whatever the "Post-merge CI" section says, and nothing
+# checks who added it.
 #
 # TRUST (v3.7.1): a verdict comment counts only when its author is the PR's own author and its
 # authorAssociation is OWNER, MEMBER or COLLABORATOR. The implementer opens the PR and archives the
@@ -109,8 +123,8 @@
 # commenter's comment (CONTRIBUTOR, NONE, ...) or a trusted user's verdict on someone else's PR
 # releases nothing. The PR author is therefore a trusted account whenever archive passes.
 #
-# READ-ONLY: the only forge reads (through forge.sh) are change view, change checks, issue view and
-# repo info; the only git calls of its own are rev-parse, the two fetches above (remote-tracking
+# READ-ONLY: the only forge reads (through forge.sh) are change view, change checks, issue view,
+# issue list, issue authors and repo info; the only git calls of its own are rev-parse, the two fetches above (remote-tracking
 # updates), for-each-ref, merge-base (--is-ancestor and --all) and diff. It writes no file and never
 # merges or edits a label or comment: the merge stays the model-issued, head-pinned call in the
 # skill's guard (b), gated by the human's deny.
@@ -119,9 +133,9 @@
 # forge.sh) are resolved from this script's own directory only, never by PATH lookup, so a planted
 # copy earlier on PATH cannot forge a pass.
 #
-# WALL CLOCK: worst case is about eight 30-second backoffs (default branch, fetch, PR read, archive,
-# discovery, checks, integration-base.sh's issue read, plus harness-stop.sh's own), longer than a
-# default Bash timeout. A killed run is a hold in the skill, so this fails closed.
+# WALL CLOCK: worst case is about nine 30-second backoffs (default branch, fetch, PR read, archive,
+# discovery, checks, integration-base.sh's issue read, the red-main read, plus harness-stop.sh's
+# own), longer than a default Bash timeout. A killed run is a hold in the skill, so this fails closed.
 #
 # HONEST LIMITS:
 #   - No-checks is the contract value `none` that forge.sh change checks prints; the GitHub backend
@@ -135,6 +149,11 @@
 #     left for a deleted one (nothing is pruned), so it can hold on a stale ref: fail closed.
 #   - A PR opened by one account and verified (verdict archived) by another holds on archive, by
 #     design: re-run the verifier from the PR author's account, or merge by hand.
+#   - A label list can trail a label edit by several seconds, so the red-main hold can miss a label
+#     added moments earlier, and can last moments after the fix issue closes or loses the label.
+#   - The red-main list is cut at 100 open issues before authors are checked; one beyond the cut is
+#     not seen. Where an issue form sets red-main, outsiders who open enough such issues can push a
+#     maintainer's issue out of the list, which lifts the hold.
 #   - Dependabot is recognised by the login gh prints for it (app/dependabot, or the REST spelling
 #     dependabot[bot]) with is_bot true. If gh changes that spelling, every Dependabot PR holds on
 #     fail=author: fail closed, and loud.
@@ -142,16 +161,24 @@ set -uo pipefail
 export LC_ALL=C
 
 RETRY_SLEEP=30
-# The comment authorAssociation values the archive check trusts — the same set as the two discovery
-# scripts and cleanup-after-merge.sh (gate assertion 4.26 pins all four together).
+# The authorAssociation values the archive and red-main checks trust — the same set as the two
+# discovery scripts and cleanup-after-merge.sh (gate assertion 4.26 pins all four together).
 TRUSTED_ASSOCIATIONS="OWNER MEMBER COLLABORATOR"
+# RED_MAIN_LABEL (#788) — the label of an issue about a failed push run on the default branch.
+RED_MAIN_LABEL="red-main"
 # The jq programs below are single-quoted one-liners so dev/selfcheck.sh can extract and run them
-# offline (assertions 5.5-5.9, 5.15). Untrusted values arrive as --arg n/outcome/branch/author/needle.
+# offline (assertions 5.5-5.9, 5.15). Untrusted values arrive as --arg n/outcome/branch/author/needle
+# and --argjson listed.
 PROVENANCE_JQ='(.body // "") | contains("<!-- harness-status: stage=verifier issue=" + $n + " outcome=" + $outcome + " ")'
 ARCHIVE_JQ='[.comments[] | select((.body | contains("<!-- verifier-verdict -->")) and (.body | contains("<!-- verifier-verdict-branch: " + $branch + " -->")) and ($author != "") and ((.author.login // "") == $author) and (((.authorAssociation // "") | ascii_upcase) as $a | ($trusted | split(" ") | index($a)) != null))] | sort_by(.createdAt) | last | ((.url // "none"), ((.body // "") | split("\n") | map(select(startswith("<!-- harness-status:"))) | last // "none"))'
 BODY_CONTAINS_JQ='(.body // "") | contains($needle)'
 LESSONS_FILES_JQ='[.files[] | select(.path | ascii_downcase | startswith(".claude/"))] as $c | if (.files | length) != .changedFiles then "incomplete" elif ([.files[] | select(.changeType == "RENAMED")] | length) > 0 then "renamed" elif ($c | length) != 1 or $c[0].path != ".claude/LESSONS.md" then "not-lessons-only" elif (["ADDED","MODIFIED"] | index($c[0].changeType)) == null or $c[0].deletions != 0 or $c[0].additions < 1 then "not-add-only" elif $c[0].additions > 40 then "too-large" else "lessons-append" end'
 CI_JQ='if type != "array" or length == 0 or any(.[]; type != "object") then "invalid" else (map(.bucket)) as $b | if any($b[]; . == "fail" or . == "cancel") then "failing" elif any($b[]; . == "pending") then "pending" elif all($b[]; . == "pass" or . == "skipping") then (if any($b[]; . == "pass") then "green" else "skipped" end) else "failing" end end'
+# RED_LIST_JQ reads the red-main list (with -s, so an empty or doubled answer fails like a
+# non-array) into its issue numbers. RED_SPLIT_JQ reads the issue authors lines (with -R -s) and
+# prints the listed numbers with a trusted author on one line, then the others on the next.
+RED_LIST_JQ='if length == 1 and (.[0] | type) == "array" and all(.[0][]; type == "object" and (.number | type) == "number") then [.[0][].number] else error("not a list of issues") end'
+RED_SPLIT_JQ='(split("\n") | map(rtrimstr("\r") | split(" ") | select(length >= 3)) | map({key: .[0], value: (.[1] | ascii_upcase)}) | from_entries) as $role | ($trusted | split(" ")) as $ok | if any($listed[]; $role[tostring] == null) then error("an issue without an author") else . end | ([$listed[] | select($role[tostring] as $r | ($ok | index($r)) != null) | tostring] | join(" ")), ([$listed[] | select($role[tostring] as $r | ($ok | index($r)) == null) | tostring] | join(" "))'
 POST_APPROVAL_JQ='.plan_selection[0].trusted_post_plan[] | select(.covered_by_approval != true) | (if (.url | type) == "string" and (.url | length) > 0 then .url else (((.author // "unknown") | tostring) + " " + ((.createdAt // "unknown") | tostring)) end)'
 
 script_dir="$(cd "$(dirname "$0")" && pwd)"
@@ -387,6 +414,37 @@ attempt_ci() {
       ;;
   esac
   ATTEMPT_ERR="gh pr checks printed no usable check list"; return 1
+}
+
+# attempt_red_main — the open red-main issues and, only when there are any, who opened each.
+# Success sets red_trusted and red_untrusted, space-separated issue numbers.
+attempt_red_main() {
+  local out listed authors split
+  if ! out="$("$FORGE" issue list --direct --state open --label "$RED_MAIN_LABEL" --json number --limit 100)"; then
+    ATTEMPT_ERR="gh issue list failed"; return 1
+  fi
+  if ! listed="$(printf '%s' "$out" | jq -s -c "$RED_LIST_JQ" 2>/dev/null | tr -d '\r')"; then
+    ATTEMPT_ERR="unexpected response shape"; return 1
+  fi
+  if [ "$listed" = "[]" ]; then
+    red_trusted=""
+    red_untrusted=""
+    return 0
+  fi
+  if ! authors="$("$FORGE" issue authors)"; then ATTEMPT_ERR="the issue authors read failed"; return 1; fi
+  if ! split="$(printf '%s\n' "$authors" | jq -R -s -r --argjson listed "$listed" --arg trusted "$TRUSTED_ASSOCIATIONS" "$RED_SPLIT_JQ" 2>/dev/null | tr -d '\r')"; then
+    ATTEMPT_ERR="the issue authors answer does not name every red-main issue"; return 1
+  fi
+  red_trusted="$(printf '%s\n' "$split" | sed -n '1p')"
+  red_untrusted="$(printf '%s\n' "$split" | sed -n '2p')"
+  return 0
+}
+
+# issue_refs NUMBERS — "12 13" as "#12, #13".
+issue_refs() {
+  local out="" n
+  for n in $1; do out="${out:+$out, }#$n"; done
+  printf '%s' "$out"
 }
 
 # lessons_eof — the end-of-file check over the LESSONS.md diff, one awk state machine. Lines before
@@ -853,13 +911,36 @@ if $default_ok && $fetch_ok && $pr_ok; then
   fi
 fi
 
+# ---- 17. red-main --------------------------------------------------------------------------------
+
+# It needs no other check's result: an unknown <n> (Dependabot, an unread PR) matches no issue.
+red_main_ev=""
+red_trusted=""
+red_untrusted=""
+if $have_base; then
+  add_pass red-main
+elif retry_read attempt_red_main; then
+  if [ -z "$red_trusted" ]; then
+    add_pass red-main
+    red_main_ev="none"
+  elif [ -n "$issue_n" ] && [[ " $red_trusted " == *" $issue_n "* ]]; then
+    add_pass red-main
+    red_main_ev="this-issue"
+  else
+    red_main_ev="open"
+    add_fail red-main "red-main issue(s) open: $(issue_refs "$red_trusted") — only the PR that fixes one may merge; this clears when none is open with the $RED_MAIN_LABEL label"
+  fi
+else
+  add_fail read "red-main: could not read the open red-main issues after one retry ($ATTEMPT_ERR)"
+fi
+
 # ---- verdict and output --------------------------------------------------------------------------
 
 if $dependabot; then
-  required="stop branch author ci fetch rail ancestry merge-state governance base"
+  required="stop branch author ci fetch rail ancestry merge-state governance base red-main"
   mode="dependabot"
 else
-  required="stop branch provenance archive binding post-approval ci fetch rail ancestry merge-state governance base"
+  required="stop branch provenance archive binding post-approval ci fetch rail ancestry merge-state governance base red-main"
   mode="harness"
   [ "$governance" = "lessons-only" ] && required="$required lessons-files lessons-eof"
 fi
@@ -893,6 +974,8 @@ ev approved-by "$(c "$approved_by")"
 ev governance "$governance"
 ev lessons-files "$lessons_files_ev"
 [ -z "$added_lines" ] || out="${out}${added_lines}"$'\n'
+ev red-main "$red_main_ev"
+ev red-main-ignored "$(c "$(issue_refs "$red_untrusted")")"
 ev stop-check "$stop_check"
 
 printf '%s' "$out"

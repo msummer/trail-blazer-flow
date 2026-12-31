@@ -424,7 +424,7 @@ policy" *and* both merge denies lifted, or with "Autonomy mode" declaring `mode:
 (item 9), which implies the policy for harness PRs only — the deny still has to be lifted by
 hand either way; guarded per PR, one at a time, re-verified between,
 audited in the report — in autonomous mode, item 9's serial merge train instead interleaves the
-implementation and merge passes per issue; with a "Post-merge CI" section, item 13, each merge also waits for its push CI, and anything but green stops the train, except that `on-red: issue` there files a `red-main` issue on a red, holds the other PRs while it is open and lets its fix merge onto the red tip) → a closing reconciliation, comparing the run's **dispatch ledger**
+implementation and merge passes per issue; with a "Post-merge CI" section, item 13, each merge also waits for its push CI, and anything but green stops the train, except that `on-red: issue` there files a `red-main` issue on a red and lets its fix merge onto the red tip; while a maintainer's `red-main` issue is open, the merge floor holds every other PR into the default branch) → a closing reconciliation, comparing the run's **dispatch ledger**
 against `harness-status.sh`'s live queues via `reconcile-ledger.sh` (an issue with no recorded
 outcome is escalated, never dropped; a degraded live read is escalated too, never reported
 clean), then a best-effort **tracker sync** (the `tracker` skill; silent without a "Tracker"
@@ -724,8 +724,9 @@ loop (`bin/harness-stop.sh`) — see "Stopping a cycle" above; the harness only 
 label, and never applies or removes it. `red-main` (#788) marks an issue for a failed push run on
 the default branch: `issue-cycle` files it where the "Post-merge CI" section says `on-red: issue`,
 and a human may add it too. Both discovery scripts list such issues first (the planning script
-only those a maintainer opened), and with `on-red: issue` the serial merge train holds every other
-PR while one is open; removing the label releases them. `triaged-held` (#346) is human-applied: it marks a held
+only those a maintainer opened). While one a maintainer opened is open, the merge floor holds
+every other PR into the default branch, with or without `on-red: issue` (`fail=red-main`);
+removing the label releases them. `triaged-held` (#346) is human-applied: it marks a held
 follow-up issue you have read and deliberately decided to keep parked — see "Returning to a
 laptop" above for the `followups_to_triage` bucket this excludes from and the `gh issue edit`
 set/clear commands; the harness never applies or removes it either. `building` (#486) is
