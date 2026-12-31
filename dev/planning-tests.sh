@@ -25265,28 +25265,34 @@ gl_no_line() {
   grep -qF -- "$1" <<<"$planning_out" && { __ok=0; __why="${__why}unexpected: $1\n$planning_out\n"; }
 }
 
-# gl-live-probe — the live suite prints the head pipeline's kind as one fixed word, checks what fits
-# that kind, says what a Free instance cannot show, and removes what it made.
+# gl_live_listed_server DIR — gl_live_server whose merge request pipeline list has one entry, for the
+# head commit.
+gl_live_listed_server() {
+  gl_live_server "$1"
+  printf '[{"sha":"%s","id":9}]\n' "$gl_head" > "$1/list.json"
+}
+
+# The gl-live-probe- cases: the live suite prints the head pipeline's kind as one fixed word, checks
+# what fits that kind, says what a Free instance cannot show, and removes what it made. Each case
+# gives it one kind, or one broken thing.
+gl_probe_note='  note  probe merge-request-pipeline: the head pipeline kind is'
+# gl_probe_server DIR — gl_live_listed_server with a pipeline commit that has the head commit as a
+# parent.
+gl_probe_server() {
+  gl_live_listed_server "$1"
+  printf '{"parent_ids":["%s","%s"]}\n' "$gl_other" "$gl_head" > "$1/commit.json"
+}
+
+# gl-live-probe-merge-request — a merge request pipeline: its head commit, pipeline list and diffs are
+# checked, the pipeline is cancelled, and the merge request and branch are deleted.
 # mutant:721-live-kind-head — a merge request pipeline is not recognised.
-# mutant:721-live-kind-merged — a merged result is not recognised.
-# mutant:721-live-kind-branch — a branch pipeline is not recognised.
-# mutant:721-live-kind-none — no pipeline reads other.
 # mutant:721-live-free-note — the Free instance line is dropped.
-# mutant:721-live-head-sha — the head commit is not compared.
-# mutant:721-live-parent — the merged result's parents are not compared.
-# mutant:721-live-ci-put — an existing CI file ends the probe.
-# mutant:721-live-close — a merge request that cannot be deleted is not closed.
-# mutant:721-live-branch-left — a branch that stays is not reported.
 # mutant:721-live-cancel — no pipeline is cancelled.
-# mutant:721-live-list-head — any listed pipeline counts for the head commit.
-case_gl_live_probe() {
-  local dir branch list; dir="$(mk_fixture gl-live-probe)"
-  local note='  note  probe merge-request-pipeline: the head pipeline kind is'
-  gl_live_server "$dir"
-  printf '[{"sha":"%s","id":9}]\n' "$gl_head" > "$dir/list.json"
-  printf '{"parent_ids":["%s","%s"]}\n' "$gl_other" "$gl_head" > "$dir/commit.json"
+case_gl_live_probe_merge_request() {
+  local dir branch list; dir="$(mk_fixture gl-live-probe-merge-request)"
+  gl_probe_server "$dir"
   gl_probe "$dir" "{\"sha\":\"$gl_head\",\"ref\":\"refs/merge-requests/5/head\"}"
-  gl_line "$note merge-request"
+  gl_line "$gl_probe_note merge-request"
   gl_line '  note  probe merge-request-pipeline: a Free instance can only show branch, merge-request or none, so merged-result stays unmeasured there'
   gl_line '  PASS  seed-change'
   gl_line '  PASS  assumption-head-sha'
@@ -25300,32 +25306,80 @@ case_gl_live_probe() {
     grep -qxF -- "$list" "$dir/.glab-calls" || { __ok=0; __why="${__why}not called: $list\n"; }
   done
   gl_no_line 'cleanup'
+}
+
+# gl-live-probe-branch — a branch pipeline of another commit: the kind reads branch and the head
+# commit check fails.
+# mutant:721-live-kind-branch — a branch pipeline is not recognised.
+# mutant:721-live-head-sha — the head commit is not compared.
+case_gl_live_probe_branch() {
+  local dir; dir="$(mk_fixture gl-live-probe-branch)"
+  gl_probe_server "$dir"
   gl_probe "$dir" "{\"sha\":\"$gl_other\",\"ref\":\"__BRANCH__\"}"
-  gl_line "$note branch"
+  gl_line "$gl_probe_note branch"
   gl_line '  FAIL  assumption-head-sha — head_pipeline.sha is not the head commit'
+  gl_live_silent "branch"
+}
+
+# gl-live-probe-merged — a merged result pipeline, with a CI file already there and a merge request
+# that cannot be deleted: the parent check runs in place of the head commit check, the file is
+# written with PUT and the merge request is closed.
+# mutant:721-live-kind-merged — a merged result is not recognised.
+# mutant:721-live-ci-put — an existing CI file ends the probe.
+# mutant:721-live-close — a merge request that cannot be deleted is not closed.
+case_gl_live_probe_merged() {
+  local dir; dir="$(mk_fixture gl-live-probe-merged)"
+  gl_probe_server "$dir"
   : > "$dir/has-ci"
   : > "$dir/keep-mr"
   gl_probe "$dir" "{\"sha\":\"$gl_merged\",\"ref\":\"refs/merge-requests/5/merge\"}"
-  gl_line "$note merged-result"
+  gl_line "$gl_probe_note merged-result"
   gl_line '  PASS  seed-change'
   gl_line '  PASS  assumption-merged-result-parent'
   gl_no_line 'assumption-head-sha'
   grep -qxF -- "<projects/secretgroup%2Fsecretproject/merge_requests/5><PUT>" "$dir/.glab-calls" \
     || { __ok=0; __why="${__why}the merge request was not closed\n"; }
   gl_no_line 'could not be removed'
+  gl_live_silent "merged"
+}
+
+# gl-live-probe-merged-left — a merged result whose commit has no such parent, and a branch that
+# cannot be deleted: both are reported.
+# mutant:721-live-parent — the merged result's parents are not compared.
+# mutant:721-live-branch-left — a branch that stays is not reported.
+case_gl_live_probe_merged_left() {
+  local dir; dir="$(mk_fixture gl-live-probe-merged-left)"
+  gl_probe_server "$dir"
   printf '{"parent_ids":["%s"]}\n' "$gl_other" > "$dir/commit.json"
   : > "$dir/keep-branch"
   gl_probe "$dir" "{\"sha\":\"$gl_merged\",\"ref\":\"refs/merge-requests/5/merge\"}"
   gl_line '  FAIL  assumption-merged-result-parent — the head commit is not a parent of the pipeline'"'"'s commit'
   gl_line "  FAIL  cleanup — the probe's merge request or branch could not be removed"
+  gl_live_silent "merged left"
+}
+
+# gl-live-probe-pipeline-list — a pipeline list with no entry for the head commit fails.
+# mutant:721-live-list-head — any listed pipeline counts for the head commit.
+case_gl_live_probe_pipeline_list() {
+  local dir; dir="$(mk_fixture gl-live-probe-pipeline-list)"
+  gl_probe_server "$dir"
   printf '[{"sha":"%s","id":9}]\n' "$gl_other" > "$dir/list.json"
   gl_probe "$dir" "{\"sha\":\"$gl_head\",\"ref\":\"refs/merge-requests/5/head\"}"
   gl_line '  FAIL  assumption-pipeline-list — the pipeline list has no entry for the head commit'
+  gl_live_silent "pipeline list"
+}
+
+# gl-live-probe-other — no head pipeline reads none and is compared with nothing; the pipeline of
+# another merge request reads other.
+# mutant:721-live-kind-none — no pipeline reads other.
+case_gl_live_probe_other() {
+  local dir; dir="$(mk_fixture gl-live-probe-other)"
+  gl_probe_server "$dir"
   gl_probe "$dir" 'null'
-  gl_line "$note none"
+  gl_line "$gl_probe_note none"
   gl_line '  note  probe merge-request-pipeline: no head pipeline to compare with the head commit'
   gl_probe "$dir" '{"ref":"refs/merge-requests/6/head","sha":"x"}'
-  gl_line "$note other"
+  gl_line "$gl_probe_note other"
   gl_live_silent "other"
 }
 
@@ -25368,15 +25422,11 @@ gl_made_change() {
   grep -qF -- 'POST projects/:id/merge_requests {' "$1/w/.glab-writes" 2>/dev/null
 }
 
-# gl-live-merge — without TBF_LIVE_GITLAB_MERGE=1 the suite says the open-to-merged case was not
-# run and writes nothing for it. With it, every check of the case passes against a fake that merges
-# in a real repository, main gains the direct commit and one squashed commit, the branch is deleted,
-# git gets the token from a helper that reads the environment, and no variable's value is printed.
+# gl-live-merge-off — without TBF_LIVE_GITLAB_MERGE=1 the suite says the open-to-merged case was not
+# run and writes nothing for it.
 # mutant:724-live-merge-gate — the case runs without the variable.
-# mutant:724-live-merge-helper — the credential helper gives no password.
-# mutant:724-live-merge-branch-left — the merged change's branch is not deleted.
-case_gl_live_merge() {
-  local dir root_dir probe value; root_dir="$(mk_fixture gl-live-merge)"
+case_gl_live_merge_off() {
+  local dir root_dir value; root_dir="$(mk_fixture gl-live-merge-off)"
   local off="  note  open-to-merged case not run: set TBF_LIVE_GITLAB_MERGE=1; it leaves commits on the default branch"
   for value in "" TBF_LIVE_GITLAB_MERGE=0; do
     dir="$root_dir/off${value##*=}"
@@ -25388,9 +25438,18 @@ case_gl_live_merge() {
     gl_no_line 'FAIL  merge-'
     ! gl_made_change "$dir" || { __ok=0; __why="${__why}off ($value): a merge request was made\n"; }
     [ "$(gl_main_commits "$dir")" = "1" ] || { __ok=0; __why="${__why}off ($value): main moved\n"; }
+    gl_live_silent "off ($value)"
   done
+}
 
-  dir="$root_dir/on"
+# gl-live-merge-on — with TBF_LIVE_GITLAB_MERGE=1 every check of the case passes against a fake that
+# merges in a real repository, main gains the direct commit and one squashed commit, the branch is
+# deleted, git gets the token from a helper that reads the environment, and no variable's value is
+# printed.
+# mutant:724-live-merge-helper — the credential helper gives no password.
+# mutant:724-live-merge-branch-left — the merged change's branch is not deleted.
+case_gl_live_merge_on() {
+  local dir probe; dir="$(mk_fixture gl-live-merge-on)"
   gl_live_merge_server "$dir"
   # The receiving side of a local push has the suite's environment, so it can ask git for the
   # credential the suite set up.
@@ -25418,40 +25477,18 @@ cat \"\$GIT_CONFIG_GLOBAL\" > '$dir/.cred-config'"
   gl_live_silent "merge case"
 }
 
-# gl-live-merge-fails — one server per row behaves otherwise in one way: the check that looks at it
-# fails, and the case goes no further. A project that does not meet the preconditions fails each of
-# them by name and gets no merge request.
-# mutant:724-live-merge-method — any merge method passes.
-# mutant:724-live-merge-squash — a squash setting of never passes.
-# mutant:724-live-merge-autoclose — auto-close off passes.
-# mutant:724-live-merge-pipeline — a required pipeline passes.
-# mutant:724-live-merge-preconditions — a failed precondition does not stop the case.
-# mutant:724-live-merge-stale — any refusal of the old head passes.
-# mutant:724-live-merge-raw — the raw merge passes although the server took it.
-# mutant:724-live-merge-one-commit — any new tip counts as one commit.
-# mutant:724-live-merge-closed — any closed or open issue passes.
-# mutant:724-live-merge-step — a failed step does not stop the case.
-case_gl_live_merge_fails() {
-  local root_dir dir row i what next; root_dir="$(mk_fixture gl-live-merge-fails)"
-  # the check that fails | what differs (run in DIR/w, or a named hook of the origin) | the next check
-  local rows=(
-    "merge-issue|printf '403\n' > reject-POST-issues|merge-branch"
-    "merge-branch|hook-branch|merge-change-create"
-    "merge-change-create|printf '403\n' > reject-POST-changes|merge-change-edit"
-    "merge-change-edit|printf '403\n' > reject-PUT-change|merge-default-commit"
-    "merge-default-commit|hook-main|merge-update-branch"
-    "merge-update-branch|hook-merges|merge-stale-head-refused"
-    "merge-stale-head-refused|printf -- '-\n-\n-\nfail\n' > statuses|merge-raw-stale-sha"
-    "merge-raw-stale-sha|: > any-sha|merge-change-merge"
-    "merge-change-merge|printf '405\n' > reject-PUT-merge|merge-one-commit"
-    "merge-one-commit|: > merge-commit|merge-issue-closed"
-    "merge-issue-closed|: > no-autoclose|"
-    "all-settings|jq -c '.merge_method = \"merge\" | .squash_option = \"never\" | .autoclose_referenced_issues = false | .only_allow_merge_if_pipeline_succeeds = true' project.json > p && mv p project.json|merge-issue"
-    "merge-no-required-pipeline|jq -c '.only_allow_merge_if_pipeline_succeeds = true' project.json > p && mv p project.json|merge-issue"
-  )
+# The gl-live-merge-fails- cases: one server per row behaves otherwise in one way, the check that
+# looks at it fails, and the case goes no further. A project that does not meet the preconditions
+# fails each of them by name and gets no merge request.
+# gl_live_merge_rows ROOT ROW... — runs one open-to-merged case per ROW under ROOT and asserts it. A
+# row is: the check that fails | what differs (run in DIR/w, or a named hook of the origin) | the
+# next check.
+gl_live_merge_rows() {
+  local root_dir="$1" dir row i what next
+  shift
   # Four runs at a time: each is a whole run of the suite.
   i=0
-  for row in "${rows[@]}"; do
+  for row in "$@"; do
     dir="$root_dir/$i"
     i=$((i + 1))
     (
@@ -25470,7 +25507,7 @@ case_gl_live_merge_fails() {
   done
   wait
   i=0
-  for row in "${rows[@]}"; do
+  for row in "$@"; do
     dir="$root_dir/$i"
     i=$((i + 1))
     what="${row%%|*}"
@@ -25497,33 +25534,65 @@ case_gl_live_merge_fails() {
   done
 }
 
-# gl-live-writes — the live suite's write checks and probes against a fake that changes what it
-# serves: every check passes, B2 and B3 are reported as not run without TBF_LIVE_GITLAB_PAGE_EDIT,
-# or without an answer or an edit with it, and a server that behaves otherwise fails the check that
-# looks at it.
-# mutant:723-live-q1 — Q1 passes although the raw command did not run.
-# mutant:723-live-q2-comment — Q2 passes a comment whose command ran.
-# mutant:723-live-q2-create — Q2 passes a new issue whose command ran.
-# mutant:723-live-q3-edit — Q3 passes an edit that lost the markers.
-# mutant:723-live-q3-events — Q3 passes without the label events.
-# mutant:723-live-q4 — Q4 passes although no label was created.
-# mutant:723-live-b1 — B1 passes a body that came back changed.
-# mutant:723-live-b2 — the page edit check passes a body without the line.
-# mutant:723-live-unchanged — an unchanged description counts as an edit.
-# mutant:723-live-b4 — B4 passes with a "mentioned in" note.
+# gl-live-merge-fails-steps — the issue, the branch, the change and its edit each fail in turn.
+# mutant:724-live-merge-step — a failed step does not stop the case.
+case_gl_live_merge_fails_steps() {
+  local root_dir; root_dir="$(mk_fixture gl-live-merge-fails-steps)"
+  gl_live_merge_rows "$root_dir" \
+    "merge-issue|printf '403\n' > reject-POST-issues|merge-branch" \
+    "merge-branch|hook-branch|merge-change-create" \
+    "merge-change-create|printf '403\n' > reject-POST-changes|merge-change-edit" \
+    "merge-change-edit|printf '403\n' > reject-PUT-change|merge-default-commit"
+}
+
+# gl-live-merge-fails-head — the direct commit, the branch update and the two refusals of the old head.
+# mutant:724-live-merge-stale — any refusal of the old head passes.
+# mutant:724-live-merge-raw — the raw merge passes although the server took it.
+case_gl_live_merge_fails_head() {
+  local root_dir; root_dir="$(mk_fixture gl-live-merge-fails-head)"
+  gl_live_merge_rows "$root_dir" \
+    "merge-default-commit|hook-main|merge-update-branch" \
+    "merge-update-branch|hook-merges|merge-stale-head-refused" \
+    "merge-stale-head-refused|printf -- '-\n-\n-\nfail\n' > statuses|merge-raw-stale-sha" \
+    "merge-raw-stale-sha|: > any-sha|merge-change-merge"
+}
+
+# gl-live-merge-fails-result — the merge itself, the one commit on main and the closed issue.
+# mutant:724-live-merge-one-commit — any new tip counts as one commit.
+# mutant:724-live-merge-closed — any closed or open issue passes.
+case_gl_live_merge_fails_result() {
+  local root_dir; root_dir="$(mk_fixture gl-live-merge-fails-result)"
+  gl_live_merge_rows "$root_dir" \
+    "merge-change-merge|printf '405\n' > reject-PUT-merge|merge-one-commit" \
+    "merge-one-commit|: > merge-commit|merge-issue-closed" \
+    "merge-issue-closed|: > no-autoclose|"
+}
+
+# gl-live-merge-fails-preconditions — a project with all four settings wrong, and one with only a
+# required pipeline.
+# mutant:724-live-merge-method — any merge method passes.
+# mutant:724-live-merge-squash — a squash setting of never passes.
+# mutant:724-live-merge-autoclose — auto-close off passes.
+# mutant:724-live-merge-pipeline — a required pipeline passes.
+# mutant:724-live-merge-preconditions — a failed precondition does not stop the case.
+case_gl_live_merge_fails_preconditions() {
+  local root_dir; root_dir="$(mk_fixture gl-live-merge-fails-preconditions)"
+  gl_live_merge_rows "$root_dir" \
+    "all-settings|jq -c '.merge_method = \"merge\" | .squash_option = \"never\" | .autoclose_referenced_issues = false | .only_allow_merge_if_pipeline_succeeds = true' project.json > p && mv p project.json|merge-issue" \
+    "merge-no-required-pipeline|jq -c '.only_allow_merge_if_pipeline_succeeds = true' project.json > p && mv p project.json|merge-issue"
+}
+
+# The gl-live-writes- cases: the live suite's write checks and probes against a fake that changes what
+# it serves. Every check passes, B2 and B3 are reported as not run without
+# TBF_LIVE_GITLAB_PAGE_EDIT, or without an answer or an edit with it, and a server that behaves
+# otherwise fails the check that looks at it.
+# gl-live-writes-pass — a server that behaves: every check passes, the body holds the line the B probes
+# try, and B2 and B3 are not asked for.
 # mutant:723-live-page-unset — the page edit is asked for without the variable.
-# mutant:733-live-a-unposted — approval probes that could not start are not reported.
 # mutant:723-block-live-line — the B probes try the HTML comment line.
-# mutant:723-block-live-verb — the issue block check passes whatever blockedBy reads.
-# mutant:723-block-live-read-back — a failed page edit prints no line.
-# mutant:723-block-live-read-back-all — a line holding a variable's value is printed.
-# mutant:723-block-live-read-back-case — such a line in another case is printed.
-# mutant:723-block-live-read-back-port — a host named without its port is printed.
-case_gl_live_writes() {
-  local dir probe line; dir="$(mk_fixture gl-live-writes)"
-  gl_live_server "$dir"
-  printf '[{"sha":"%s","id":9}]\n' "$gl_head" > "$dir/list.json"
-  printf '\n\n' > "$dir/enter"
+case_gl_live_writes_pass() {
+  local dir probe; dir="$(mk_fixture gl-live-writes-pass)"
+  gl_live_listed_server "$dir"
   gl_probe "$dir" 'null'
   for probe in write-label-ensure write-issue-create write-plan-comment probe-q3-edit write-label-add-remove \
       probe-q3-events write-unknown-label probe-q1-raw-command probe-q2-comment probe-q2-create \
@@ -25540,19 +25609,46 @@ case_gl_live_writes() {
   gl_line '  note  probes B2 and B3 not run: set TBF_LIVE_GITLAB_PAGE_EDIT=1 and edit the issue in the page when asked'
   gl_no_line 'press Enter'
   gl_live_silent "all pass"
+}
+
+# gl-live-writes-page-edit — with TBF_LIVE_GITLAB_PAGE_EDIT, no answer on standard input leaves B2 and
+# B3 not run, and an edit that keeps the line passes both.
+case_gl_live_writes_page_edit() {
+  local dir; dir="$(mk_fixture gl-live-writes-page-edit)"
+  gl_live_listed_server "$dir"
+  printf '\n\n' > "$dir/enter"
   gl_probe "$dir" 'null' TBF_LIVE_GITLAB_PAGE_EDIT=1 </dev/null
   gl_line '  note  probe-b2-plain-editor not run: no answer on standard input'
   gl_line '  note  probe-b3-rich-editor not run: no answer on standard input'
-  gl_probe "$dir" 'null' TBF_LIVE_GITLAB_PAGE_EDIT=1 <"$dir/enter"
-  gl_line '  note  probe-b2-plain-editor not run: the description did not change'
-  gl_no_line 'PASS  probe-b2'
   : > "$dir/w/page-edit"
   gl_probe "$dir" 'null' TBF_LIVE_GITLAB_PAGE_EDIT=1 <"$dir/enter"
   gl_line '  PASS  probe-b2-plain-editor'
   gl_line '  PASS  probe-b3-rich-editor'
   gl_no_line 'read back'
   gl_live_silent "page edit"
-  rm -f "${dir:?}/w/page-edit"
+}
+
+# gl-live-writes-unchanged — an answer with no edit behind it leaves B2 not run.
+# mutant:723-live-unchanged — an unchanged description counts as an edit.
+case_gl_live_writes_unchanged() {
+  local dir; dir="$(mk_fixture gl-live-writes-unchanged)"
+  gl_live_listed_server "$dir"
+  printf '\n\n' > "$dir/enter"
+  gl_probe "$dir" 'null' TBF_LIVE_GITLAB_PAGE_EDIT=1 <"$dir/enter"
+  gl_line '  note  probe-b2-plain-editor not run: the description did not change'
+  gl_no_line 'PASS  probe-b2'
+  gl_live_silent "unchanged"
+}
+
+# gl-live-writes-line-eaten — an edit that loses the line fails B2, prints what reads back, and leaves
+# `issue block` with no blocker to read.
+# mutant:723-live-b2 — the page edit check passes a body without the line.
+# mutant:723-block-live-verb — the issue block check passes whatever blockedBy reads.
+# mutant:723-block-live-read-back — a failed page edit prints no line.
+case_gl_live_writes_line_eaten() {
+  local dir; dir="$(mk_fixture gl-live-writes-line-eaten)"
+  gl_live_listed_server "$dir"
+  printf '\n\n' > "$dir/enter"
   : > "$dir/w/page-eats-line"
   gl_probe "$dir" 'null' TBF_LIVE_GITLAB_PAGE_EDIT=1 <"$dir/enter"
   gl_line '  FAIL  probe-b2-plain-editor — the line is not there unchanged after the edit'
@@ -25561,14 +25657,33 @@ case_gl_live_writes() {
   # By now every read has lost the line, so blockedBy reads nothing back.
   gl_line '  FAIL  write-issue-block — forge.sh issue block did not leave both blockers on the issue'
   gl_live_silent "line eaten"
-  # The edited line names the host, the project and the token, one of them in capitals.
+}
+
+# gl-live-writes-values-hidden — the edited line names the host, the project and the token, one of them
+# in capitals, and the host variable has a port: those lines are not printed.
+# mutant:723-block-live-read-back-all — a line holding a variable's value is printed.
+# mutant:723-block-live-read-back-case — such a line in another case is printed.
+# mutant:723-block-live-read-back-port — a host named without its port is printed.
+case_gl_live_writes_values_hidden() {
+  local dir; dir="$(mk_fixture gl-live-writes-values-hidden)"
+  gl_live_listed_server "$dir"
+  printf '\n\n' > "$dir/enter"
   printf 'at SECRET-HOST.EXAMPLE.INVALID\nin secretgroup/secretproject\nwith glpat-SENTINELTOKEN\nkept' > "$dir/w/page-eats-line"
   gl_probe "$dir" 'null' TBF_LIVE_GITLAB_PAGE_EDIT=1 TBF_LIVE_GITLAB_HOST=secret-host.example.invalid:8443 <"$dir/enter"
   gl_line '  note  probe-b2-plain-editor read back: "kept"'
   gl_line "  note  probe-b2-plain-editor read back: (a line holding a variable's value, not printed)"
   gl_no_line 'SECRET-HOST'
   gl_live_silent "values read back"
-  rm -f "${dir:?}/w/page-eats-line"
+}
+
+# gl-live-writes-commands — a server that runs no command, mentions the blocked issue and creates no
+# label fails Q1, B4 and Q4.
+# mutant:723-live-q1 — Q1 passes although the raw command did not run.
+# mutant:723-live-b4 — B4 passes with a "mentioned in" note.
+# mutant:723-live-q4 — Q4 passes although no label was created.
+case_gl_live_writes_commands() {
+  local dir; dir="$(mk_fixture gl-live-writes-commands)"
+  gl_live_listed_server "$dir"
   : > "$dir/w/no-commands"
   : > "$dir/w/mention"
   : > "$dir/w/no-label-create"
@@ -25576,7 +25691,18 @@ case_gl_live_writes() {
   gl_line "  FAIL  probe-q1-raw-command — a raw note's command did not run, so the protection is untested: record the result"
   gl_line '  FAIL  probe-b4-no-mention — the blocking issue has a "mentioned in" note, or its notes could not be read'
   gl_line '  FAIL  probe-q4-unknown-label-created — a raw add of an unknown label did not create it'
-  rm -f "${dir:?}/w/no-commands" "${dir:?}/w/mention" "${dir:?}/w/no-label-create"
+  gl_live_silent "commands"
+}
+
+# gl-live-writes-text — a server that runs indented commands and cuts HTML comments and the line from
+# stored text fails Q2, the plan comment, Q3 and B1.
+# mutant:723-live-q2-comment — Q2 passes a comment whose command ran.
+# mutant:723-live-q2-create — Q2 passes a new issue whose command ran.
+# mutant:723-live-q3-edit — Q3 passes an edit that lost the markers.
+# mutant:723-live-b1 — B1 passes a body that came back changed.
+case_gl_live_writes_text() {
+  local dir line; dir="$(mk_fixture gl-live-writes-text)"
+  gl_live_listed_server "$dir"
   : > "$dir/w/loose-commands"
   : > "$dir/w/eat-markers"
   : > "$dir/w/eat-line"
@@ -25588,13 +25714,29 @@ case_gl_live_writes() {
       'probe-b1-body-line — a body holding the line did not come back identical'; do
     gl_line "  FAIL  $line"
   done
-  rm -f "${dir:?}/w/loose-commands" "${dir:?}/w/eat-markers" "${dir:?}/w/eat-line"
+  gl_live_silent "text"
+}
+
+# gl-live-writes-refused-edit — an issue PUT the server refuses fails the label round, its events and
+# the close.
+# mutant:723-live-q3-events — Q3 passes without the label events.
+case_gl_live_writes_refused_edit() {
+  local dir; dir="$(mk_fixture gl-live-writes-refused-edit)"
+  gl_live_listed_server "$dir"
   printf '403\n' > "$dir/w/reject-PUT-issue"
   gl_probe "$dir" 'null'
   gl_line '  FAIL  write-label-add-remove — forge.sh issue label-add or label-remove failed'
   gl_line '  FAIL  probe-q3-events — the label events did not list the add and the remove'
   gl_line '  FAIL  write-issue-close — forge.sh issue close did not leave the issue closed, or failed on a closed one'
-  rm -f "${dir:?}/w/reject-PUT-issue"
+  gl_live_silent "refused edit"
+}
+
+# gl-live-writes-refused-create — a new issue the server refuses: the probes that need one are reported
+# as not started, and the merge request probe still runs.
+# mutant:733-live-a-unposted — approval probes that could not start are not reported.
+case_gl_live_writes_refused_create() {
+  local dir; dir="$(mk_fixture gl-live-writes-refused-create)"
+  gl_live_listed_server "$dir"
   : > "$dir/w/reject-POST-issues"
   gl_probe "$dir" 'null'
   gl_line "  FAIL  write-issue-create — forge.sh issue create did not print the new issue's url"
@@ -25613,52 +25755,96 @@ gl_marked() {
   rm -f "${1:?}/w/$2"
 }
 
-# gl-live-approval — the live suite's approval probes against a server that behaves otherwise: each
-# way fails the probe that looks at it. A later REST updated_at on a comment with a link is noted
-# and fails nothing.
+# The gl-live-approval- cases: the live suite's approval probes against a server that behaves
+# otherwise, each way failing the probe that looks at it. A later REST updated_at on a comment with a
+# link is noted and fails nothing.
+gl_live_a1="  FAIL  probe-a1-never-edited — a comment nobody edited has an editor, or comment-updated did not print its creation time"
+gl_live_a2="  FAIL  probe-a2-reaction — a reaction gave the comment an editor, or changed the answer of comment-updated"
+gl_live_a3="  FAIL  probe-a3-edit — an edit set no editor or no later edit time: an edited approval would count, so do not merge"
+gl_live_a5="  FAIL  probe-a5-label-line — a /label line below the approval was stored, or added no label"
+gl_live_a6="  FAIL  probe-a6-approval-gate — an approval did not read covered, or still counted after its comment was deleted: do not merge"
+
+# gl-live-approval-a1-editor — a new comment that reads as edited, without a link and then with one.
 # mutant:733-live-a1-editor — A1 passes a comment that has an editor.
-# mutant:733-live-a1-time — A1 passes although the verb did not print the creation time.
 # mutant:733-live-a1-link — only the comment without a link is looked at.
 # mutant:733-live-a1-plain — only the comment with a link is looked at.
+case_gl_live_approval_a1_editor() {
+  local dir; dir="$(mk_fixture gl-live-approval-a1-editor)"
+  gl_live_listed_server "$dir"
+  gl_marked "$dir" plain-edited "$gl_live_a1"
+  gl_marked "$dir" link-edited "$gl_live_a1"
+}
+
+# gl-live-approval-a1-time — an edit time with no editor fails A1; a later REST updated_at is noted.
+# mutant:733-live-a1-time — A1 passes although the verb did not print the creation time.
 # mutant:733-live-a1-rest — the REST times always read equal.
-# mutant:733-live-a2-editor — A2 passes a reaction that set an editor.
-# mutant:733-live-a2-answer — A2 passes a changed answer.
-# mutant:733-live-a3-editor — A3 passes an edit without an editor.
-# mutant:733-live-a3-later — A3 passes an edit time that did not move.
-# mutant:733-live-a4 — A4 passes a changed approval.
-# mutant:733-live-a5-label — A5 passes although no label was added.
-# mutant:733-live-a5-body — A5 passes a stored /label line.
-# mutant:733-live-a-no-ref — the probes run although the plan comment gave no link.
-# mutant:733r-live-a6-approved — A6 passes although the approval did not count.
-# mutant:733r-live-a6-deleted — A6 passes although a deleted approval still counts.
-case_gl_live_approval() {
-  local dir; dir="$(mk_fixture gl-live-approval)"
-  local a1="  FAIL  probe-a1-never-edited — a comment nobody edited has an editor, or comment-updated did not print its creation time"
-  local a2="  FAIL  probe-a2-reaction — a reaction gave the comment an editor, or changed the answer of comment-updated"
-  local a3="  FAIL  probe-a3-edit — an edit set no editor or no later edit time: an edited approval would count, so do not merge"
-  local a5="  FAIL  probe-a5-label-line — a /label line below the approval was stored, or added no label"
-  gl_live_server "$dir"
-  printf '[{"sha":"%s","id":9}]\n' "$gl_head" > "$dir/list.json"
-  gl_marked "$dir" plain-edited "$a1"
-  gl_marked "$dir" link-edited "$a1"
-  gl_marked "$dir" stale-edit-time "$a1"
+case_gl_live_approval_a1_time() {
+  local dir; dir="$(mk_fixture gl-live-approval-a1-time)"
+  gl_live_listed_server "$dir"
+  gl_marked "$dir" stale-edit-time "$gl_live_a1"
   gl_marked "$dir" link-touched '  note  probe-a1: REST updated_at equals created_at: no'
   gl_line '  PASS  probe-a1-never-edited'
-  gl_marked "$dir" reaction-edits "$a2"
-  gl_marked "$dir" reaction-moves "$a2"
-  gl_marked "$dir" edit-unmarked "$a3"
-  gl_marked "$dir" edit-unstamped "$a3"
+}
+
+# gl-live-approval-a2 — a reaction that sets an editor, and one that moves the edit time.
+# mutant:733-live-a2-editor — A2 passes a reaction that set an editor.
+# mutant:733-live-a2-answer — A2 passes a changed answer.
+case_gl_live_approval_a2() {
+  local dir; dir="$(mk_fixture gl-live-approval-a2)"
+  gl_live_listed_server "$dir"
+  gl_marked "$dir" reaction-edits "$gl_live_a2"
+  gl_marked "$dir" reaction-moves "$gl_live_a2"
+}
+
+# gl-live-approval-a3 — an edit that sets no editor, and one that sets no new edit time.
+# mutant:733-live-a3-editor — A3 passes an edit without an editor.
+# mutant:733-live-a3-later — A3 passes an edit time that did not move.
+case_gl_live_approval_a3() {
+  local dir; dir="$(mk_fixture gl-live-approval-a3)"
+  gl_live_listed_server "$dir"
+  gl_marked "$dir" edit-unmarked "$gl_live_a3"
+  gl_marked "$dir" edit-unstamped "$gl_live_a3"
+}
+
+# gl-live-approval-autolink — a server that stores a link in angle brackets fails A4 and A6.
+# mutant:733-live-a4 — A4 passes a changed approval.
+# mutant:733r-live-a6-approved — A6 passes although the approval did not count.
+case_gl_live_approval_autolink() {
+  local dir; dir="$(mk_fixture gl-live-approval-autolink)"
+  gl_live_listed_server "$dir"
   gl_marked "$dir" autolink "  FAIL  probe-a4-approval-bytes — approve and the plan's link did not read back byte for byte"
-  gl_marked "$dir" inert-commands "$a5"
-  gl_marked "$dir" keep-commands "$a5"
-  local a6="  FAIL  probe-a6-approval-gate — an approval did not read covered, or still counted after its comment was deleted: do not merge"
-  gl_marked "$dir" autolink "$a6"
-  gl_marked "$dir" keep-deleted "$a6"
-  # Every issue read fails, so issue comment posts no plan, while a raw note can still be posted.
+  gl_line "$gl_live_a6"
+}
+
+# gl-live-approval-a5 — a /label line removed without running, and one run and left in.
+# mutant:733-live-a5-label — A5 passes although no label was added.
+# mutant:733-live-a5-body — A5 passes a stored /label line.
+case_gl_live_approval_a5() {
+  local dir; dir="$(mk_fixture gl-live-approval-a5)"
+  gl_live_listed_server "$dir"
+  gl_marked "$dir" inert-commands "$gl_live_a5"
+  gl_marked "$dir" keep-commands "$gl_live_a5"
+}
+
+# gl-live-approval-a6-deleted — a deleted comment that the server keeps still counts, so A6 fails.
+# mutant:733r-live-a6-deleted — A6 passes although a deleted approval still counts.
+case_gl_live_approval_a6_deleted() {
+  local dir; dir="$(mk_fixture gl-live-approval-a6-deleted)"
+  gl_live_listed_server "$dir"
+  gl_marked "$dir" keep-deleted "$gl_live_a6"
+}
+
+# gl-live-approval-no-plan — every issue read fails, so issue comment posts no plan, while a raw note
+# can still be posted: the probes are reported as not started.
+# mutant:733-live-a-no-ref — the probes run although the plan comment gave no link.
+case_gl_live_approval_no_plan() {
+  local dir; dir="$(mk_fixture gl-live-approval-no-plan)"
+  gl_live_listed_server "$dir"
   printf '403\n' > "$dir/w/reject-issue"
   gl_probe "$dir" 'null'
   gl_line '  FAIL  probes-a — the approval comment for the probes could not be posted'
   gl_no_line 'probe-a4'
+  gl_live_silent "no plan"
 }
 
 # gl_wrong_tokens DIR — the calls of the run whose token does not fit the path: a verb names the
@@ -25675,23 +25861,25 @@ gl_tokens_are() {
   [ "$n" = "$3" ] || { __ok=0; __why="${__why}$2: expected $3 call(s), got $n\n"; }
 }
 
-# gl-live-verb-token — with TBF_LIVE_GITLAB_VERB_TOKEN every call of a verb, those of the script the
-# suite runs for the approval probe included, carries that token and every raw call the other, apart
-# from the read of the verb token's user. Unset or empty, every call carries
+# The gl-live-verb-token- cases: with TBF_LIVE_GITLAB_VERB_TOKEN every call of a verb, those of the
+# script the suite runs for the approval probe included, carries that token and every raw call the
+# other, apart from the read of the verb token's user. Unset or empty, every call carries
 # TBF_LIVE_GITLAB_TOKEN. Tokens of two users end the run before any write. Neither token is printed,
 # on a command line, in a file of the suite's directory or in a line read back from the test issue.
+# gl_live_verb_server DIR — gl_live_listed_server that answers GET user as the second fake's user.
+gl_live_verb_server() {
+  gl_live_listed_server "$1"
+  : > "$1/answer-user"
+}
+
+# gl-live-verb-token-used — with the variable, each call carries the token that fits it.
 # mutant:725-live-verb-ignored — the verbs keep the raw calls' token.
 # mutant:725-live-verb-gate — find-implementation-work.sh keeps the raw calls' token.
-# mutant:725-live-verb-user — the two users are not compared.
-# mutant:725-live-verb-continue — tokens of two users do not end the run.
 # mutant:725-live-verb-embedded — the wrapper holds the token.
-# mutant:725-live-verb-read-back — a line holding the verb token is printed.
 # mutant:725-live-verb-raw — the raw calls take the verbs' token.
-case_gl_live_verb_token() {
-  local dir row; dir="$(mk_fixture gl-live-verb-token)"
-  gl_live_server "$dir"
-  printf '[{"sha":"%s","id":9}]\n' "$gl_head" > "$dir/list.json"
-  : > "$dir/answer-user"
+case_gl_live_verb_token_used() {
+  local dir row; dir="$(mk_fixture gl-live-verb-token-used)"
+  gl_live_verb_server "$dir"
   gl_probe "$dir" 'null' "$gl_live_verb"
   for row in verb-token-user auth-check repo-info write-label-ensure probe-a6-approval-gate; do
     gl_line "  PASS  $row"
@@ -25705,7 +25893,12 @@ case_gl_live_verb_token() {
   [ -f "$dir/.token-files" ] && [ ! -s "$dir/.token-files" ] \
     || { __ok=0; __why="${__why}a file of the suite holds a token, or none was looked at: $(cat "$dir/.token-files" 2>/dev/null)\n"; }
   gl_live_silent "verb token"
+}
 
+# gl-live-verb-token-unset — unset or empty, every call carries the one token.
+case_gl_live_verb_token_unset() {
+  local dir row; dir="$(mk_fixture gl-live-verb-token-unset)"
+  gl_live_verb_server "$dir"
   for row in "" TBF_LIVE_GITLAB_VERB_TOKEN=; do
     rm -f "${dir:?}/.glab-tokens"
     gl_probe "$dir" 'null' ${row:+"$row"}
@@ -25713,18 +25906,30 @@ case_gl_live_verb_token() {
     gl_no_line 'verb-token-user'
     [ -s "$dir/.glab-tokens" ] && [ -z "$(awk -F'|' '$1 != "glpat-SENTINELTOKEN"' "$dir/.glab-tokens")" ] \
       || { __ok=0; __why="${__why}unset ($row): a call had another token, or none was made\n"; }
+    gl_live_silent "unset ($row)"
   done
+}
 
+# gl-live-verb-token-read-back — a line read back that holds the verb token is not printed.
+# mutant:725-live-verb-read-back — a line holding the verb token is printed.
+case_gl_live_verb_token_read_back() {
+  local dir; dir="$(mk_fixture gl-live-verb-token-read-back)"
+  gl_live_verb_server "$dir"
   printf '\n\n' > "$dir/enter"
   printf 'with glpat-VERBSENTINEL\nkept' > "$dir/w/page-eats-line"
   gl_probe "$dir" 'null' "$gl_live_verb" TBF_LIVE_GITLAB_PAGE_EDIT=1 <"$dir/enter"
   gl_line '  note  probe-b2-plain-editor read back: "kept"'
   gl_line "  note  probe-b2-plain-editor read back: (a line holding a variable's value, not printed)"
   gl_live_silent "verb token read back"
-  rm -f "${dir:?}/w/page-eats-line"
+}
 
+# gl-live-verb-token-two-users — tokens of two users end the run before any write.
+# mutant:725-live-verb-user — the two users are not compared.
+# mutant:725-live-verb-continue — tokens of two users do not end the run.
+case_gl_live_verb_token_two_users() {
+  local dir; dir="$(mk_fixture gl-live-verb-token-two-users)"
+  gl_live_verb_server "$dir"
   : > "$dir/other-user"
-  rm -f "${dir:?}/.glab-tokens" "${dir:?}/w/.glab-writes"
   gl_probe "$dir" 'null' "$gl_live_verb"
   expect_rc 1
   gl_line '  FAIL  verb-token-user — the two tokens are not of one user, or a user could not be read; nothing was written'
@@ -25735,54 +25940,21 @@ case_gl_live_verb_token() {
   gl_live_silent "two users"
 }
 
-# gl-live-create — without TBF_LIVE_GITLAB_CREATE=1 the suite says the case was not run, and creates
-# and deletes no project. With it, it makes one private project, checks its origin, settings, labels
-# and listing, and deletes that one by its id, also when it is stopped part way. A project that
-# cannot be read back, or reads back under another path, is not deleted, and a failed delete is
-# noted, before the verdict: both notes name the generated project only. With no username to read,
-# nothing is created.
-# mutant:725-live-create-gate — the case runs without the variable.
-# mutant:725-live-create-path — a project of another path is deleted.
-# mutant:725-live-create-trap — a stopped run leaves the project.
-# mutant:725-live-create-finish — the project is removed only after the verdict.
-# mutant:725-live-create-noname — the case runs without the token user's name.
-# mutant:725-live-create-attempt — only a create that succeeded is cleaned up.
-# mutant:725-live-create-delete-note — a failed delete says nothing.
-# mutant:725-live-create-origin — any origin passes.
-# mutant:725-live-create-method — any merge method passes.
-# mutant:725-live-create-squash — any squash setting passes.
-# mutant:725-live-create-autoclose — auto-close off passes.
-# mutant:725-live-create-labels — the labels are not looked at.
-# mutant:725-live-create-labels-token — setup-labels.sh keeps the raw calls' token.
-# mutant:725-live-create-list — any listing passes.
-# mutant:725-live-create-visibility — the project is made internal.
-case_gl_live_create() {
-  local root_dir dir row i what setup value; root_dir="$(mk_fixture gl-live-create)"
+# The gl-live-create- cases: without TBF_LIVE_GITLAB_CREATE=1 the suite says the case was not run, and
+# creates and deletes no project. With it, it makes one private project, checks its origin, settings,
+# labels and listing, and deletes that one by its id, also when it is stopped part way. A project that
+# cannot be read back, or reads back under another path, is not deleted, and a failed delete is noted,
+# before the verdict: both notes name the generated project only. With no username to read, nothing
+# is created.
+# gl_live_create_rows ROOT ROW... — one run of the live suite per ROW under ROOT, each asserted by
+# gl_create_row. A row is: its name | what differs (run in DIR) | the variables.
+gl_live_create_rows() {
+  local root_dir="$1" dir row i what setup value
+  shift
   local off="  note  create case not run: set TBF_LIVE_GITLAB_CREATE=1; it creates a private project and deletes it"
-  # the row | what differs (run in DIR) | the variables
-  local rows=(
-    "unset|:|"
-    "zero|:|TBF_LIVE_GITLAB_CREATE=0"
-    "on|:|TBF_LIVE_GITLAB_CREATE=1"
-    "verb|:|TBF_LIVE_GITLAB_CREATE=1 $gl_live_verb"
-    "keep|: > keep-project|TBF_LIVE_GITLAB_CREATE=1"
-    "blind|: > no-read-back|TBF_LIVE_GITLAB_CREATE=1"
-    "other|: > other-path|TBF_LIVE_GITLAB_CREATE=1"
-    "refused|printf '403\n' > w/reject-POST-projects|TBF_LIVE_GITLAB_CREATE=1"
-    "lost|: > w/lost-POST-projects|TBF_LIVE_GITLAB_CREATE=1"
-    "killed|: > kill-suite|TBF_LIVE_GITLAB_CREATE=1"
-    "origin|:|TBF_LIVE_GITLAB_CREATE=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://elsewhere.example.invalid/me/.insteadOf GIT_CONFIG_VALUE_0=https://secret-host.example.invalid/me/"
-    "method|echo '.merge_method = \"merge\"' > odd-settings|TBF_LIVE_GITLAB_CREATE=1"
-    "squash|echo '.squash_option = \"never\"' > odd-settings|TBF_LIVE_GITLAB_CREATE=1"
-    "autoclose|echo '.autoclose_referenced_issues = false' > odd-settings|TBF_LIVE_GITLAB_CREATE=1"
-    "labels|printf '403\n' > w/reject-POST-labels|TBF_LIVE_GITLAB_CREATE=1"
-    "list|: > empty-list|TBF_LIVE_GITLAB_CREATE=1"
-    "nolabels|: > empty-labels|TBF_LIVE_GITLAB_CREATE=1"
-    "noname|: > no-name|TBF_LIVE_GITLAB_CREATE=1 $gl_live_verb"
-  )
   # Four runs at a time: each is a whole run of the suite.
   i=0
-  for row in "${rows[@]}"; do
+  for row in "$@"; do
     what="${row%%|*}"
     setup="${row#*|}"
     setup="${setup%|*}"
@@ -25802,7 +25974,7 @@ case_gl_live_create() {
     [ $((i % 4)) -ne 0 ] || wait
   done
   wait
-  for row in "${rows[@]}"; do
+  for row in "$@"; do
     what="${row%%|*}"
     dir="$root_dir/$what"
     planning_out="$(cat "$dir/.stdout" 2>/dev/null || true)"
@@ -25812,7 +25984,73 @@ case_gl_live_create() {
     gl_live_silent "$what"
   done
 }
-# gl_create_row DIR ROW OFF_LINE — the assertions of one gl-live-create run.
+
+# gl-live-create-off — unset or 0, no project is created or deleted.
+# mutant:725-live-create-gate — the case runs without the variable.
+case_gl_live_create_off() {
+  local root_dir; root_dir="$(mk_fixture gl-live-create-off)"
+  gl_live_create_rows "$root_dir" \
+    "unset|:|" \
+    "zero|:|TBF_LIVE_GITLAB_CREATE=0"
+}
+
+# gl-live-create-made — a project made and listed, with and without the verbs' own token, one whose
+# delete fails, and no username to make it under.
+# mutant:725-live-create-visibility — the project is made internal.
+# mutant:725-live-create-labels-token — setup-labels.sh keeps the raw calls' token.
+# mutant:725-live-create-finish — the project is removed only after the verdict.
+# mutant:725-live-create-delete-note — a failed delete says nothing.
+# mutant:725-live-create-noname — the case runs without the token user's name.
+case_gl_live_create_made() {
+  local root_dir; root_dir="$(mk_fixture gl-live-create-made)"
+  gl_live_create_rows "$root_dir" \
+    "on|:|TBF_LIVE_GITLAB_CREATE=1" \
+    "verb|:|TBF_LIVE_GITLAB_CREATE=1 $gl_live_verb" \
+    "keep|: > keep-project|TBF_LIVE_GITLAB_CREATE=1" \
+    "noname|: > no-name|TBF_LIVE_GITLAB_CREATE=1 $gl_live_verb"
+}
+
+# gl-live-create-unread — a project that cannot be read back, one under another path, a create the
+# server refuses and one whose answer is lost.
+# mutant:725-live-create-path — a project of another path is deleted.
+# mutant:725-live-create-attempt — only a create that succeeded is cleaned up.
+case_gl_live_create_unread() {
+  local root_dir; root_dir="$(mk_fixture gl-live-create-unread)"
+  gl_live_create_rows "$root_dir" \
+    "blind|: > no-read-back|TBF_LIVE_GITLAB_CREATE=1" \
+    "other|: > other-path|TBF_LIVE_GITLAB_CREATE=1" \
+    "refused|printf '403\n' > w/reject-POST-projects|TBF_LIVE_GITLAB_CREATE=1" \
+    "lost|: > w/lost-POST-projects|TBF_LIVE_GITLAB_CREATE=1"
+}
+
+# gl-live-create-stopped — a run stopped part way, another origin, and another merge method or squash
+# setting.
+# mutant:725-live-create-trap — a stopped run leaves the project.
+# mutant:725-live-create-origin — any origin passes.
+# mutant:725-live-create-method — any merge method passes.
+# mutant:725-live-create-squash — any squash setting passes.
+case_gl_live_create_stopped() {
+  local root_dir; root_dir="$(mk_fixture gl-live-create-stopped)"
+  gl_live_create_rows "$root_dir" \
+    "killed|: > kill-suite|TBF_LIVE_GITLAB_CREATE=1" \
+    "origin|:|TBF_LIVE_GITLAB_CREATE=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://elsewhere.example.invalid/me/.insteadOf GIT_CONFIG_VALUE_0=https://secret-host.example.invalid/me/" \
+    "method|echo '.merge_method = \"merge\"' > odd-settings|TBF_LIVE_GITLAB_CREATE=1" \
+    "squash|echo '.squash_option = \"never\"' > odd-settings|TBF_LIVE_GITLAB_CREATE=1"
+}
+
+# gl-live-create-checks — auto-close off, labels refused or missing, and an empty project list.
+# mutant:725-live-create-autoclose — auto-close off passes.
+# mutant:725-live-create-labels — the labels are not looked at.
+# mutant:725-live-create-list — any listing passes.
+case_gl_live_create_checks() {
+  local root_dir; root_dir="$(mk_fixture gl-live-create-checks)"
+  gl_live_create_rows "$root_dir" \
+    "autoclose|echo '.autoclose_referenced_issues = false' > odd-settings|TBF_LIVE_GITLAB_CREATE=1" \
+    "labels|printf '403\n' > w/reject-POST-labels|TBF_LIVE_GITLAB_CREATE=1" \
+    "list|: > empty-list|TBF_LIVE_GITLAB_CREATE=1" \
+    "nolabels|: > empty-labels|TBF_LIVE_GITLAB_CREATE=1"
+}
+# gl_create_row DIR ROW OFF_LINE — the assertions of one row of a gl-live-create- case.
 gl_create_row() {
   local dir="$1" what="$2" off="$3" posts deletes id name probe
   posts="$(grep -c '^POST projects ' "$dir/w/.glab-writes" 2>/dev/null)"
@@ -30812,59 +31050,106 @@ gl_marked_text() {
   rm -f "${1:?}/w/$2"
 }
 
-# gl-live-edits — probes E1 to E4 pass against the fake, and each fails against a server that behaves
-# otherwise.
-# mutant:735-live-e1-label — E1 passes a label change that reads as an edit.
-# mutant:735-live-e1-count — E1 passes two entries for one change.
-# mutant:735-live-e1-what — E1 passes a description change listed as a title change.
-# mutant:735-live-e1-role — E1 passes whatever role the editor has.
-# mutant:735-live-e2 — E2 passes a title change that is not listed.
-# mutant:735-live-e3 — E3 passes a ticked box that adds no entry.
-# mutant:735-live-e4-delete — E4 passes a record that could be deleted.
-# mutant:735-live-e4-listed — E4 passes an entry that is gone.
-case_gl_live_edits() {
-  local dir probe; dir="$(mk_fixture gl-live-edits)"
-  local unseen="an edit would go unnoticed, so do not let GitLab build"
-  local e1="  FAIL  probe-e1-description-edit — a label change read as an edit, or a description change was not listed with the token user's role: $unseen"
-  local e2="  FAIL  probe-e2-title-edit — a title change was not listed: $unseen"
-  local e3="  FAIL  probe-e3-checklist-edit — a change that ticks a box and edits other text was not listed: $unseen"
-  local e4="  FAIL  probe-e4-note-kept — the record of an edit could be deleted, or was no longer listed"
-  gl_live_server "$dir"
-  printf '[{"sha":"%s","id":9}]\n' "$gl_head" > "$dir/list.json"
+# The gl-live-edits- cases: probes E1 to E4 pass against the fake, and each fails against a server
+# that behaves otherwise.
+gl_live_unseen="an edit would go unnoticed, so do not let GitLab build"
+gl_live_e1="  FAIL  probe-e1-description-edit — a label change read as an edit, or a description change was not listed with the token user's role: $gl_live_unseen"
+gl_live_e2="  FAIL  probe-e2-title-edit — a title change was not listed: $gl_live_unseen"
+gl_live_e3="  FAIL  probe-e3-checklist-edit — a change that ticks a box and edits other text was not listed: $gl_live_unseen"
+gl_live_e4="  FAIL  probe-e4-note-kept — the record of an edit could be deleted, or was no longer listed"
+
+# gl-live-edits-pass — every probe passes; with no issue to make, the probes are reported as not
+# started.
+case_gl_live_edits_pass() {
+  local dir probe; dir="$(mk_fixture gl-live-edits-pass)"
+  gl_live_listed_server "$dir"
   gl_probe "$dir" 'null'
   for probe in probe-e1-description-edit probe-e2-title-edit probe-e3-checklist-edit probe-e4-note-kept; do
     gl_line "  PASS  $probe"
   done
   gl_live_silent "all pass"
-  : > "$dir/w/label-edits"
-  gl_probe "$dir" 'null'
-  gl_line "$e1"
-  # The label change alone writes an edit: one entry afterwards, so only the empty read shows it.
-  gl_marked_text "$dir" silent-edits description "$e1"
-  rm -f "${dir:?}/w/label-edits"
-  gl_marked_text "$dir" description-note $'changed the description\nchanged the description' "$e1"
-  gl_marked_text "$dir" description-note 'changed title from **a** to **b**' "$e1"
-  printf '20\n' > "$dir/level"
-  gl_probe "$dir" 'null'
-  gl_line "$e1"
-  rm -f "${dir:?}/level"
-  gl_marked_text "$dir" silent-edits description "$e1"
-  gl_marked_text "$dir" silent-edits title "$e2"
-  gl_line '  PASS  probe-e1-description-edit'
-  gl_marked_text "$dir" silent-edits checklist "$e3"
-  gl_line '  PASS  probe-e1-description-edit'
-  : > "$dir/w/delete-system"
-  gl_probe "$dir" 'null'
-  gl_line "$e4"
-  : > "$dir/w/keep-deleted"
-  gl_probe "$dir" 'null'
-  gl_line "$e4"
-  rm -f "${dir:?}/w/delete-system" "${dir:?}/w/keep-deleted"
-  gl_marked "$dir" lost-delete "$e4"
   printf '403\n' > "$dir/w/reject-POST-issues"
   gl_probe "$dir" 'null'
   gl_line '  FAIL  probes-e — the issue for the edit probes could not be made'
   gl_live_silent "no issue"
+}
+
+# gl-live-edits-e1-label — a label change that writes an edit. The second run needs the first run's
+# marker, so both runs are one case: with the description change silent, the label change alone writes
+# an edit, one entry afterwards, so only the empty read shows it.
+# mutant:735-live-e1-label — E1 passes a label change that reads as an edit.
+case_gl_live_edits_e1_label() {
+  local dir; dir="$(mk_fixture gl-live-edits-e1-label)"
+  gl_live_listed_server "$dir"
+  : > "$dir/w/label-edits"
+  gl_probe "$dir" 'null'
+  gl_line "$gl_live_e1"
+  gl_marked_text "$dir" silent-edits description "$gl_live_e1"
+}
+
+# gl-live-edits-e1-entries — two entries for one change, and a description change listed as a title
+# change.
+# mutant:735-live-e1-count — E1 passes two entries for one change.
+# mutant:735-live-e1-what — E1 passes a description change listed as a title change.
+case_gl_live_edits_e1_entries() {
+  local dir; dir="$(mk_fixture gl-live-edits-e1-entries)"
+  gl_live_listed_server "$dir"
+  gl_marked_text "$dir" description-note $'changed the description\nchanged the description' "$gl_live_e1"
+  gl_marked_text "$dir" description-note 'changed title from **a** to **b**' "$gl_live_e1"
+}
+
+# gl-live-edits-e1-unlisted — a description change by a user below the trusted roles, and one that is
+# not listed.
+# mutant:735-live-e1-role — E1 passes whatever role the editor has.
+case_gl_live_edits_e1_unlisted() {
+  local dir; dir="$(mk_fixture gl-live-edits-e1-unlisted)"
+  gl_live_listed_server "$dir"
+  printf '20\n' > "$dir/level"
+  gl_probe "$dir" 'null'
+  gl_line "$gl_live_e1"
+  rm -f "${dir:?}/level"
+  gl_marked_text "$dir" silent-edits description "$gl_live_e1"
+}
+
+# gl-live-edits-e2 — a title change that is not listed fails E2 alone.
+# mutant:735-live-e2 — E2 passes a title change that is not listed.
+case_gl_live_edits_e2() {
+  local dir; dir="$(mk_fixture gl-live-edits-e2)"
+  gl_live_listed_server "$dir"
+  gl_marked_text "$dir" silent-edits title "$gl_live_e2"
+  gl_line '  PASS  probe-e1-description-edit'
+}
+
+# gl-live-edits-e3 — a ticked box that adds no entry fails E3 alone.
+# mutant:735-live-e3 — E3 passes a ticked box that adds no entry.
+case_gl_live_edits_e3() {
+  local dir; dir="$(mk_fixture gl-live-edits-e3)"
+  gl_live_listed_server "$dir"
+  gl_marked_text "$dir" silent-edits checklist "$gl_live_e3"
+  gl_line '  PASS  probe-e1-description-edit'
+}
+
+# gl-live-edits-e4-delete — a record that can be deleted, then one whose delete reports success and
+# keeps it. The second run adds its marker to the first run's, so both runs are one case.
+# mutant:735-live-e4-delete — E4 passes a record that could be deleted.
+case_gl_live_edits_e4_delete() {
+  local dir; dir="$(mk_fixture gl-live-edits-e4-delete)"
+  gl_live_listed_server "$dir"
+  : > "$dir/w/delete-system"
+  gl_probe "$dir" 'null'
+  gl_line "$gl_live_e4"
+  : > "$dir/w/keep-deleted"
+  gl_probe "$dir" 'null'
+  gl_line "$gl_live_e4"
+  gl_live_silent "delete kept"
+}
+
+# gl-live-edits-e4-lost — a delete that fails and still removes the record.
+# mutant:735-live-e4-listed — E4 passes an entry that is gone.
+case_gl_live_edits_e4_lost() {
+  local dir; dir="$(mk_fixture gl-live-edits-e4-lost)"
+  gl_live_listed_server "$dir"
+  gl_marked "$dir" lost-delete "$gl_live_e4"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -34302,7 +34587,12 @@ cases=(
   "gl-contract-changes|case_gl_contract_changes|#721: change list and view: the same keys and values on both backends"
   "gl-contract-checks|case_gl_contract_checks|#721: change checks: the same rows, words and exit statuses on both backends"
   "gl-contract-ci|case_gl_contract_ci|#721: ci runs and run-log on both backends"
-  "gl-live-probe|case_gl_live_probe|#721: the live suite's pipeline probe prints a fixed word and no variable's value"
+  "gl-live-probe-merge-request|case_gl_live_probe_merge_request|#721: the live suite's pipeline probe on a merge request pipeline"
+  "gl-live-probe-branch|case_gl_live_probe_branch|#721: the live suite's pipeline probe on a branch pipeline of another commit"
+  "gl-live-probe-merged|case_gl_live_probe_merged|#721: the live suite's pipeline probe on a merged result, closing what it cannot delete"
+  "gl-live-probe-merged-left|case_gl_live_probe_merged_left|#721: the live suite's pipeline probe reports a wrong parent and a branch that stays"
+  "gl-live-probe-pipeline-list|case_gl_live_probe_pipeline_list|#721: the live suite's pipeline probe wants a listed pipeline for the head commit"
+  "gl-live-probe-other|case_gl_live_probe_other|#721: the live suite's pipeline probe with no pipeline or another one"
   "gl-fake-writes|case_gl_fake_writes|#723: the fake runs a raw command line and creates a missing label"
   "gl-comment|case_gl_comment|#723: issue comment: one JSON POST, and the url the comment reads back with"
   "gl-create|case_gl_create|#723: issue create: one JSON POST and the /-/issues/ url"
@@ -34337,12 +34627,38 @@ cases=(
   "gl-no-gh-stop|case_gl_no_gh_stop|#748: with no gh, harness-stop on GitLab reads unset and set, and names glab when glab is missing"
   "gl-no-gh-floor|case_gl_no_gh_floor|#748: with no gh, the merge floor passes a GitLab merge request, and names glab when glab is missing"
   "gl-no-gh-record|case_gl_no_gh_record|#748: check-decision-record.sh asks for the backend's own command, gh or glab, after jq"
-  "gl-live-verb-token|case_gl_live_verb_token|#725: the live suite runs the verbs with a token of their own"
-  "gl-live-create|case_gl_live_create|#725: the live suite's new project case, and what its cleanup deletes"
-  "gl-live-merge|case_gl_live_merge|#724: the live suite's open-to-merged case, off without its variable"
-  "gl-live-merge-fails|case_gl_live_merge_fails|#724: each check of the live merge case fails on a server that behaves otherwise"
-  "gl-live-writes|case_gl_live_writes|#723: the live suite's write checks and probes pass, fail and say what was not run"
-  "gl-live-approval|case_gl_live_approval|#733: the live suite's approval probes fail on a server that behaves otherwise"
+  "gl-live-verb-token-used|case_gl_live_verb_token_used|#725: the live suite runs the verbs with a token of their own"
+  "gl-live-verb-token-unset|case_gl_live_verb_token_unset|#725: the live suite uses one token when the verbs have none of their own"
+  "gl-live-verb-token-read-back|case_gl_live_verb_token_read_back|#725: the live suite prints no line read back that holds the verbs' token"
+  "gl-live-verb-token-two-users|case_gl_live_verb_token_two_users|#725: the live suite writes nothing with tokens of two users"
+  "gl-live-create-off|case_gl_live_create_off|#725: the live suite's new project case is off without its variable"
+  "gl-live-create-made|case_gl_live_create_made|#725: the live suite's new project case, and the delete of what it made"
+  "gl-live-create-unread|case_gl_live_create_unread|#725: the live suite's new project case deletes only a project it read back"
+  "gl-live-create-stopped|case_gl_live_create_stopped|#725: the live suite's new project case, stopped part way or with another origin or setting"
+  "gl-live-create-checks|case_gl_live_create_checks|#725: the live suite's new project case checks auto-close, labels and the list"
+  "gl-live-merge-off|case_gl_live_merge_off|#724: the live suite's open-to-merged case, off without its variable"
+  "gl-live-merge-on|case_gl_live_merge_on|#724: the live suite's open-to-merged case passes from open to merged"
+  "gl-live-merge-fails-steps|case_gl_live_merge_fails_steps|#724: each early step of the live merge case fails on a server that behaves otherwise"
+  "gl-live-merge-fails-head|case_gl_live_merge_fails_head|#724: the live merge case fails a server that moves no head or takes the old one"
+  "gl-live-merge-fails-result|case_gl_live_merge_fails_result|#724: the live merge case fails on a wrong merge, commit or issue state"
+  "gl-live-merge-fails-preconditions|case_gl_live_merge_fails_preconditions|#724: the live merge case does nothing on a project with other settings"
+  "gl-live-writes-pass|case_gl_live_writes_pass|#723: the live suite's write checks and probes pass on a server that behaves"
+  "gl-live-writes-page-edit|case_gl_live_writes_page_edit|#723: the live suite's page edit probes, unanswered and kept"
+  "gl-live-writes-unchanged|case_gl_live_writes_unchanged|#723: the live suite reports a page edit that changed nothing as not run"
+  "gl-live-writes-line-eaten|case_gl_live_writes_line_eaten|#723: the live suite fails and reads back a page edit that loses the line"
+  "gl-live-writes-values-hidden|case_gl_live_writes_values_hidden|#723: the live suite hides read back lines that hold a variable's value"
+  "gl-live-writes-commands|case_gl_live_writes_commands|#723: the live suite fails a server that runs no command and mentions the blocker"
+  "gl-live-writes-text|case_gl_live_writes_text|#723: the live suite fails a server that changes stored text or runs a command in it"
+  "gl-live-writes-refused-edit|case_gl_live_writes_refused_edit|#723: the live suite fails the checks of a refused issue edit"
+  "gl-live-writes-refused-create|case_gl_live_writes_refused_create|#723: the live suite reports what it could not start when no issue can be made"
+  "gl-live-approval-a1-editor|case_gl_live_approval_a1_editor|#733: the live suite fails a new comment that reads as edited"
+  "gl-live-approval-a1-time|case_gl_live_approval_a1_time|#733: the live suite fails a stray edit time and notes a later REST one"
+  "gl-live-approval-a2|case_gl_live_approval_a2|#733: the live suite fails a reaction that counts as an edit"
+  "gl-live-approval-a3|case_gl_live_approval_a3|#733: the live suite fails an edit that leaves no mark"
+  "gl-live-approval-autolink|case_gl_live_approval_autolink|#733: the live suite fails an approval stored with another text"
+  "gl-live-approval-a5|case_gl_live_approval_a5|#733: the live suite fails a command line that is not run or not removed"
+  "gl-live-approval-a6-deleted|case_gl_live_approval_a6_deleted|#733: the live suite fails a deleted approval that still counts"
+  "gl-live-approval-no-plan|case_gl_live_approval_no_plan|#733: the live suite reports approval probes it could not start"
   "gl-updated-times|case_gl_updated_times|#733: comment-updated: the creation time of a comment never edited, else the last edit time"
   "gl-updated-bad|case_gl_updated_bad|#733: comment-updated fails with nothing on stdout on an answer it cannot trust"
   "gl-updated-path-closed|case_gl_updated_path_closed|#733: comment-updated answers, and with no approval comment no plan is covered"
@@ -34388,7 +34704,14 @@ cases=(
   "gl-edits-rule|case_gl_edits_rule|#735: an untrusted title or description change as new as the plan voids it"
   "gl-edits-planning|case_gl_edits_planning|#735: planning discovery lists untrusted changes and moves no issue"
   "gl-edits-notice|case_gl_edits_notice|#735: the planner skill's notice command, run as written"
-  "gl-live-edits|case_gl_live_edits|#735: the live suite's edit probes fail on a server that behaves otherwise"
+  "gl-live-edits-pass|case_gl_live_edits_pass|#735: the live suite's edit probes pass, and say when they could not start"
+  "gl-live-edits-e1-label|case_gl_live_edits_e1_label|#735: the live suite fails a label change that reads as an edit"
+  "gl-live-edits-e1-entries|case_gl_live_edits_e1_entries|#735: the live suite fails a description change listed twice or as another"
+  "gl-live-edits-e1-unlisted|case_gl_live_edits_e1_unlisted|#735: the live suite fails a description change with no trusted entry"
+  "gl-live-edits-e2|case_gl_live_edits_e2|#735: the live suite fails a title change that is not listed"
+  "gl-live-edits-e3|case_gl_live_edits_e3|#735: the live suite fails a ticked box that adds no entry"
+  "gl-live-edits-e4-delete|case_gl_live_edits_e4_delete|#735: the live suite fails a record of an edit that can be deleted"
+  "gl-live-edits-e4-lost|case_gl_live_edits_e4_lost|#735: the live suite fails a record of an edit that is gone"
   "gl-repo-create|case_gl_repo_create|#725: repo create: the calls, the body, the url line and origin"
   "gl-repo-create-refused|case_gl_repo_create_refused|#725: repo create refuses before the POST, one broken condition a row"
   "gl-repo-create-answers|case_gl_repo_create_answers|#725: a failed or odd POST answer sets no origin; an unconfirmed merge setting is a note"

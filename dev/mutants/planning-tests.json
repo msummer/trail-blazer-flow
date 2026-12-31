@@ -1199,7 +1199,7 @@
       "name": "622-precedence",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-state-precedence",
       "edits": [
         {
           "from": "      elif any($l[]; . == $l_nh) then \"needs-human\"\n      elif any($l[]; . == $l_blk) then \"blocked\"\n      elif any($l[]; . == $l_pro) then \"pr-open\"\n",
@@ -1214,7 +1214,7 @@
       "name": "622-fail-open",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-query-failed-issues-open",
       "edits": [
         {
           "from": "then q_fail issues-open; fi\n",
@@ -1263,7 +1263,7 @@
       "name": "659-gov-truncated-trusted",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-governance-unknown",
       "edits": [
         {
           "from": "           and (.files | length) == .changedFiles and .changedFiles > 0\n",
@@ -1278,7 +1278,7 @@
       "name": "659-gov-rename-trusted",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-governance-unknown",
       "edits": [
         {
           "from": "\"CHANGED\", \"COPIED\"",
@@ -1293,7 +1293,7 @@
       "name": "659-gov-dup-after-shape",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-governance-unknown",
       "edits": [
         {
           "from": "  [.[] | objects] | group_by(.number) | map(select(length == 1) | .[0])\n  | .[]\n  | select(",
@@ -1312,7 +1312,7 @@
       "name": "659-gov-hold-cleared",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-governance-path",
       "edits": [
         {
           "from": "[ \"$grc\" -eq 0 ] && [ \"$glast\" = \"verdict=none\" ]",
@@ -1327,7 +1327,7 @@
       "name": "659-gov-reason-order",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-governance-",
       "edits": [
         {
           "from": "(if any($clear[]; . == $pn) then empty else \"governance-path\" end),\n                         (if approved_by_other($a) then empty else \"awaiting-review\" end)]",
@@ -1361,7 +1361,7 @@
       "name": "659-pr-files-fail-open",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-query-failed-pr-files",
       "edits": [
         {
           "from": "\"$GOV_FIELDS\" </dev/null 2>/dev/null)\"; then q_fail pr-files; fi",
@@ -1380,7 +1380,7 @@
       "name": "659-reason-text-drop",
       "target": "templates/tracker/index.html",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-template-reason-text",
       "edits": [
         {
           "from": "    \"governance-path\": \"Only you can merge\",\n",
@@ -1395,7 +1395,7 @@
       "name": "622-size-cap",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-too-large",
       "edits": [
         {
           "from": "if [ \"$bytes\" -gt \"$MAX_BYTES\" ]; then",
@@ -1428,7 +1428,7 @@
       "name": "647-matrix-css-drop",
       "target": "templates/tracker/index.html",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-template-matrix-states",
       "edits": [
         {
           "from": ".mx-s[data-m=\"partial\"] { background: var(--active-bg); color: var(--active); }\n",
@@ -1443,7 +1443,7 @@
       "name": "647-matrix-vocab-drift",
       "target": "templates/tracker/index.html",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-template-matrix-states",
       "edits": [
         {
           "from": "\"waiting\", \"none\"];",
@@ -1458,7 +1458,7 @@
       "name": "652-items-or-array",
       "target": "templates/tracker/index.html",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-template-section-guard",
       "edits": [
         {
           "from": "arr(d.items).forEach",
@@ -1473,7 +1473,7 @@
       "name": "652-section-unguarded",
       "target": "templates/tracker/index.html",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-template-section-guard",
       "edits": [
         {
           "from": "guardSection(sectionBlock, s, ctx)",
@@ -1488,7 +1488,7 @@
       "name": "652-guard-no-catch",
       "target": "templates/tracker/index.html",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-template-section-guard",
       "edits": [
         {
           "from": "try {\n      return build(s, ctx);\n    } catch (e) {\n      var id = s && typeof s === \"object\" && typeof s.id === \"string\" && s.id ? s.id : \"\";\n      var box = el(\"div\");\n      box.appendChild(el(\"p\", \"muted\", id ? \"Could not render the section \" + id + \".\" : \"Could not render a section.\"));\n      return box;\n    }",
@@ -1523,7 +1523,7 @@
       "name": "648-ci-precedence",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-health-ci",
       "edits": [
         {
           "from": "     elif any($r[]; ._c == \"failing\") then \"failing\"\n     elif any($r[]; ._c == \"pending\") then \"pending\"\n",
@@ -1538,7 +1538,7 @@
       "name": "648-ci-latest-per-name",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-health-ci",
       "edits": [
         {
           "from": "      | group_by(.name // \"\")\n      | map(max_by(.id // 0) | . + {_c: cls})\n",
@@ -1553,7 +1553,7 @@
       "name": "648-baseline-cap",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-health-baseline-null",
       "edits": [
         {
           "from": "[ -n \"$bl_bytes\" ] && [ \"$bl_bytes\" -le \"$BASELINE_MAX_BYTES\" ]",
@@ -1568,7 +1568,7 @@
       "name": "648-baseline-current",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-health-baseline",
       "edits": [
         {
           "from": "($sha | startswith($b.commit))",
@@ -1583,7 +1583,7 @@
       "name": "646-path-dotdot",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-malformed-bad-section",
       "edits": [
         {
           "from": "      *//*|*/./*|*/../*) return 1 ;;\n",
@@ -1598,7 +1598,7 @@
       "name": "646-reason-order",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-malformed-bad-section",
       "edits": [
         {
           "from": "  if [ \"$urls\" -gt 1 ]; then tracker_reason=\"multiple-urls\"; return 0; fi\n",
@@ -1617,7 +1617,7 @@
       "name": "646-missing-fails-sync",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-section-warn",
       "edits": [
         {
           "from": "      warn_tok=\"section-missing\"\n",
@@ -1632,7 +1632,7 @@
       "name": "646-section-fail-open",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-query-failed-section",
       "edits": [
         {
           "from": "$esha\" </dev/null 2>/dev/null)\"; then q_fail section; fi",
@@ -1647,7 +1647,7 @@
       "name": "646-mode-check",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-section-warn",
       "edits": [
         {
           "from": "    if [ \"$etype\" != \"blob\" ] || { [ \"$emode\" != \"100644\" ] && [ \"$emode\" != \"100755\" ]; }; then\n",
@@ -1662,7 +1662,7 @@
       "name": "646-row-cap",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-section-limits",
       "edits": [
         {
           "from": "($p.rows[0:$maxrows] | map(((. + [",
@@ -1677,7 +1677,7 @@
       "name": "646-fence-decoy",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-section-",
       "edits": [
         {
           "from": "  fc = fencechar(line)\n",
@@ -1693,7 +1693,7 @@
       "name": "646-warn-order",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-section-warn",
       "edits": [
         {
           "from": "printf '%s' \"$warns\"\necho \"result=ready\"\n",
@@ -1708,7 +1708,7 @@
       "name": "646-refs-cap",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-section-refs",
       "edits": [
         {
           "from": "| not)) | .[0:$max]'",
@@ -1723,7 +1723,7 @@
       "name": "644-recent-window",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-recent-window",
       "edits": [
         {
           "from": "and ((.mergedAt | type) == \"string\") and .mergedAt >= $cut)",
@@ -1738,7 +1738,7 @@
       "name": "644-recent-fail-open",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-query-failed-issues-recent",
       "edits": [
         {
           "from": "then q_fail issues-recent; fi\n",
@@ -1757,7 +1757,7 @@
       "name": "644-solo-self-approval",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-solo-merge",
       "edits": [
         {
           "from": "((.author | login) != null) and ((.author | login) != $a))",
@@ -1772,7 +1772,7 @@
       "name": "644-verifier-vocab",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-verifier-token",
       "edits": [
         {
           "from": "(?<o>pass|fail|incomplete|died) ",
@@ -1804,7 +1804,7 @@
       "name": "645-ci-unknown-fails",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-ci-rollup",
       "edits": [
         {
           "from": "any($s[]; IN(\"SUCCESS\", \"NEUTRAL\", \"SKIPPED\", \"\", \"PENDING\", \"QUEUED\", \"IN_PROGRESS\", \"EXPECTED\", \"WAITING\", \"REQUESTED\") | not) then \"failing\"",
@@ -1819,7 +1819,7 @@
       "name": "645-autonomy-inert",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-waiting-autonomy",
       "edits": [
         {
           "from": "if (v == \"autonomous\") { on = 1 }",
@@ -1850,7 +1850,7 @@
       "name": "649-mapped-precedence",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-label-state",
       "edits": [
         {
           "from": "      elif any($l[]; . == $l_appr) then \"approved\"\n      elif any($l[]; . == $l_th) then \"parked\"\n      elif $m != null then $m\n",
@@ -1865,7 +1865,7 @@
       "name": "649-case-fold",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-label-state",
       "edits": [
         {
           "from": "([$l[] | tostring | ascii_downcase]) as $ll",
@@ -1880,7 +1880,7 @@
       "name": "649-first-wins",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-label-state",
       "edits": [
         {
           "from": "| .s] | .[0];",
@@ -1895,7 +1895,7 @@
       "name": "649-reserved-labels",
       "target": "bin/tracker-sync.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-malformed-bad-label-state",
       "edits": [
         {
           "from": "\"$LBL_PROPOSED\"|\"$LBL_APPROVED\"|\"$LBL_PR_OPEN\"|\"$LBL_BLOCKED\"|\"$LBL_NEEDS_HUMAN\"|\"$LBL_NO_PLAN\"|\"$LBL_TRIAGED_HELD\") return 1 ;;",
@@ -2126,7 +2126,7 @@
       "name": "path-css-drop",
       "target": "templates/tracker/index.html",
       "suite": "dev/planning-tests.sh",
-      "filter": "tracker-",
+      "filter": "tracker-template-path-states",
       "edits": [
         {
           "from": "svg .node.late { fill: var(--warn-bg); stroke: var(--warn); }\n",
@@ -2141,7 +2141,7 @@
       "name": "689-fpw-nocheck",
       "target": "bin/find-planning-work.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-planning-",
       "edits": [
         {
           "from": "if ! forge_backend=$(\"$FORGE\" backend); then\n  echo \"find-planning-work.sh: no usable forge backend — see the forge.sh message above; nothing was queried\" >&2\n  exit 2\nfi\n",
@@ -2157,7 +2157,7 @@
       "name": "689-fpw-path-first",
       "target": "bin/find-planning-work.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-planning-decoy-forge-not-run",
       "edits": [
         {
           "from": "FORGE=\"$(cd \"$(dirname \"$0\")\" && pwd)/forge.sh\"",
@@ -2172,7 +2172,7 @@
       "name": "689-fpw-candidates-label",
       "target": "bin/find-planning-work.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-planning-intent-argv",
       "edits": [
         {
           "from": "\n  --state open --label plan-proposed ",
@@ -2187,7 +2187,7 @@
       "name": "689-fpw-initial-label",
       "target": "bin/find-planning-work.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-planning-intent-argv",
       "edits": [
         {
           "from": "\n  --state open --without-label plan-proposed --without-label plan-approved --without-label no-plan --without-label \"$ESCALATION_LABEL\" \\",
@@ -2289,7 +2289,7 @@
       "name": "689-forge-env-bad-falls",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-backend-env-bad",
       "edits": [
         {
           "from": "    *) no_backend \"HARNESS_FORGE is '$HARNESS_FORGE', not github or gitlab\" ;;",
@@ -2304,7 +2304,7 @@
       "name": "689-forge-env-empty-bad",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-backend-env-empty-falls-through",
       "edits": [
         {
           "from": "if [ -n \"${HARNESS_FORGE:-}\" ]; then",
@@ -2319,7 +2319,7 @@
       "name": "689-forge-section-skip",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-backend-",
       "edits": [
         {
           "from": "if [ -n \"$section\" ]; then",
@@ -2339,7 +2339,7 @@
       "name": "689-forge-badhost-falls",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-backend-section-malformed",
       "edits": [
         {
           "from": "      *) no_backend \"the '## Forge' section of CLAUDE.md names host '$host_val', not github or gitlab (bad-host)\" ;;",
@@ -2354,7 +2354,7 @@
       "name": "689-forge-fence-unaware",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-backend-section-comment-in-fence",
       "edits": [
         {
           "from": "if (!infence && $0 ~ /^#+[[:space:]]/)",
@@ -2369,7 +2369,7 @@
       "name": "689-forge-heading-fence-unaware",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-backend-heading-in-other-fence-ignored",
       "edits": [
         {
           "from": "if (!tf && $0 ~ /^#+[[:space:]]+Forge[[:space:]]*$/)",
@@ -2384,7 +2384,7 @@
       "name": "689-forge-heading-depth",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-backend-section-h3",
       "edits": [
         {
           "from": "$0 ~ /^#+[[:space:]]+Forge[[:space:]]*$/",
@@ -2399,7 +2399,7 @@
       "name": "689-forge-origin-case",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-backend-origin-forms",
       "edits": [
         {
           "from": "host_seen=\"$(printf '%s' \"$host_seen\" | tr 'A-Z' 'a-z')\"",
@@ -2414,7 +2414,7 @@
       "name": "689-forge-host-substring",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-backend-origin-lookalikes",
       "edits": [
         {
           "from": "    github.com) backend=\"github\" ;;",
@@ -2429,7 +2429,7 @@
       "name": "689-forge-backend-file-unchecked",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-backend-missing-beside-copy",
       "edits": [
         {
           "from": "if [ ! -f \"$backend_file\" ] || [ ! -x \"$backend_file\" ]; then",
@@ -2444,7 +2444,7 @@
       "name": "689-forge-backend-path",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-backend-found-in-own-dir",
       "edits": [
         {
           "from": "backend_file=\"$script_dir/forge-$backend.sh\"",
@@ -2459,7 +2459,7 @@
       "name": "689-forge-empty-host-github",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-backend-",
       "edits": [
         {
           "from": "    \"\") no_backend \"no HARNESS_FORGE, no '## Forge' section, and no origin remote to read a host from\" ;;",
@@ -2495,7 +2495,7 @@
       "name": "689-forge-verb-unchecked",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-reject-usage",
       "edits": [
         {
           "from": "      *) usage_err \"unknown issue verb '$verb'\" ;;",
@@ -2510,7 +2510,7 @@
       "name": "689-forge-search-accepted",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-list-rejects-search",
       "edits": [
         {
           "from": "--state|--label|--without-label|--json|--limit|--jq|--milestone) ;;",
@@ -2542,7 +2542,7 @@
       "name": "689-forge-state-once-unchecked",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-list-rejects-state",
       "edits": [
         {
           "from": "[ \"$seen_state\" -eq 0 ] || usage_err \"issue list: --state given more than once\"",
@@ -2557,7 +2557,7 @@
       "name": "689-forge-json-required-unchecked",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-list-rejects-fields-and-limit",
       "edits": [
         {
           "from": "[ \"$seen_json\" -eq 1 ] || usage_err \"issue list: --json is required\"",
@@ -2572,7 +2572,7 @@
       "name": "689-forge-limit-unchecked",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-list-rejects-fields-and-limit",
       "edits": [
         {
           "from": "valid_number \"$val\" || usage_err \"issue list: --limit value '$val' is not a number\"",
@@ -2679,7 +2679,7 @@
       "name": "689-gh-state-prefix-only",
       "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-list-flag-order-free",
       "edits": [
         {
           "from": "q=\"is:open is:issue$q\"",
@@ -2712,7 +2712,7 @@
       "name": "689-gh-labels-regrouped",
       "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-list-label-order-kept",
       "edits": [
         {
           "from": "    q=\"\"\n    json=\"\"",
@@ -2735,7 +2735,7 @@
       "name": "689-gh-authors-filter",
       "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-authors-argv",
       "edits": [
         {
           "from": ".[] | select(.pull_request == null)",
@@ -2750,7 +2750,7 @@
       "name": "689-gh-events-label-hardcoded",
       "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-label-events-argv",
       "edits": [
         {
           "from": "\"unlabeled\") and .label.name == \"'\"$label\"'\")",
@@ -2964,7 +2964,7 @@
       "name": "690-gh-repo-info-passthrough",
       "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-repo-info-argv",
       "edits": [
         {
           "from": "    json=\"\"\n    jqf=\"\"\n    while [ \"$#\" -gt 0 ]; do\n      case \"$1\" in\n        --json) json=\"$2\" ;;\n        --jq) jqf=\"$2\" ;;\n      esac\n      shift 2\n    done\n    set -- repo view --json \"$json\"\n    if [ -n \"$jqf\" ]; then set -- \"$@\" --jq \"$jqf\"; fi\n",
@@ -2979,7 +2979,7 @@
       "name": "690-gh-protection-rules-ignored",
       "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-repo-protection-argv",
       "edits": [
         {
           "from": "    if [ \"$#\" -eq 5 ]; then\n      exec gh api \"repos/$3/rules/branches/$4?per_page=100\"\n    fi\n",
@@ -2994,7 +2994,7 @@
       "name": "690-gh-protection-swap",
       "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-repo-protection-argv",
       "edits": [
         {
           "from": "exec gh api \"repos/$3/branches/$4/protection\"",
@@ -3009,7 +3009,7 @@
       "name": "690-gh-label-limit-after-json",
       "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-label-list-argv",
       "edits": [
         {
           "from": "    set -- label list\n    if [ -n \"$limit\" ]; then set -- \"$@\" --limit \"$limit\"; fi\n    set -- \"$@\" --json \"$json\"\n",
@@ -3042,7 +3042,7 @@
       "name": "690-events-label-hardcoded",
       "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-label-events-closed-argv",
       "edits": [
         {
           "from": "(.event == \"labeled\" and .label.name == \"'\"$label\"'\")",
@@ -3057,7 +3057,7 @@
       "name": "690-forge-slug-unchecked",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-reject-part",
       "edits": [
         {
           "from": "    */*/*|/*|*/|*[!A-Za-z0-9._/-]*) return 1 ;;",
@@ -3074,7 +3074,7 @@
       "name": "690-forge-branch-unchecked",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-reject-part",
       "edits": [
         {
           "from": "    \"\"|-*|*..*|*\"@{\"*) return 1 ;;",
@@ -3092,7 +3092,7 @@
       "name": "690-forge-comment-id-unchecked",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-reject-part2",
       "edits": [
         {
           "from": "valid_number \"$3\" || usage_err \"issue comment-updated: '$3' is not a comment id\"",
@@ -3107,7 +3107,7 @@
       "name": "690-forge-shape-flag-unchecked",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-reject-part2",
       "edits": [
         {
           "from": "if [ \"$#\" -eq 5 ] && [ \"$5\" != \"--added-and-closed\" ]; then",
@@ -3122,7 +3122,7 @@
       "name": "690-forge-change-state-unchecked",
       "target": "bin/forge.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-reject-part",
       "edits": [
         {
           "from": "          *) usage_err \"$name: --state must be one of${states% }\" ;;",
@@ -3138,7 +3138,7 @@
       "name": "690-gh-auth-guard-dropped",
       "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-auth-check-missing-gh",
       "edits": [
         {
           "from": "command -v gh >/dev/null 2>&1 || { echo \"forge-github.sh: gh (GitHub CLI) is not installed\" >&2; exit 127; }",
@@ -3153,7 +3153,7 @@
       "name": "690-gh-auth-exec-dropped",
       "target": "bin/forge-github.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "forge-",
+      "filter": "forge-auth-check-status-passthrough",
       "edits": [
         {
           "from": "exec gh auth status",
@@ -14117,7 +14117,7 @@
       "name": "721-live-kind-head",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-probe",
+      "filter": "=gl-live-probe-merge-request",
       "edits": [
         {
           "from": "if $r == \"refs/merge-requests/\\($n)/head\"",
@@ -14125,14 +14125,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-probe"
+        "gl-live-probe-merge-request"
       ]
     },
     {
       "name": "721-live-kind-merged",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-probe",
+      "filter": "=gl-live-probe-merged",
       "edits": [
         {
           "from": "elif $r == \"refs/merge-requests/\\($n)/merge\"",
@@ -14140,14 +14140,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-probe"
+        "gl-live-probe-merged"
       ]
     },
     {
       "name": "721-live-kind-branch",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-probe",
+      "filter": "=gl-live-probe-branch",
       "edits": [
         {
           "from": "elif $r == $branch then \"branch\"",
@@ -14155,14 +14155,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-probe"
+        "gl-live-probe-branch"
       ]
     },
     {
       "name": "721-live-kind-none",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-probe",
+      "filter": "=gl-live-probe-other",
       "edits": [
         {
           "from": "elif .head_pipeline == null then \"none\"",
@@ -14170,14 +14170,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-probe"
+        "gl-live-probe-other"
       ]
     },
     {
       "name": "721-live-free-note",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-probe",
+      "filter": "=gl-live-probe-merge-request",
       "edits": [
         {
           "from": "say \"  note  probe merge-request-pipeline: a Free instance can only show branch, merge-request or none, so merged-result stays unmeasured there\"\n",
@@ -14185,14 +14185,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-probe"
+        "gl-live-probe-merge-request"
       ]
     },
     {
       "name": "721-live-head-sha",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-probe",
+      "filter": "=gl-live-probe-branch",
       "edits": [
         {
           "from": "holds \"$work/mr\" '.head_pipeline.sha == .sha'",
@@ -14200,14 +14200,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-probe"
+        "gl-live-probe-branch"
       ]
     },
     {
       "name": "721-live-parent",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-probe",
+      "filter": "=gl-live-probe-merged-left",
       "edits": [
         {
           "from": "'any(.parent_ids[]; . == $head)'",
@@ -14215,14 +14215,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-probe"
+        "gl-live-probe-merged-left"
       ]
     },
     {
       "name": "721-live-ci-put",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-probe",
+      "filter": "=gl-live-probe-merged",
       "edits": [
         {
           "from": "write_ci POST \"$base\" || write_ci PUT \"$base\" || return 1",
@@ -14230,14 +14230,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-probe"
+        "gl-live-probe-merged"
       ]
     },
     {
       "name": "721-live-close",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-probe",
+      "filter": "=gl-live-probe-merged",
       "edits": [
         {
           "from": "glab api \"projects/$enc/merge_requests/$mr_iid\" --method PUT -f state_event=close",
@@ -14245,14 +14245,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-probe"
+        "gl-live-probe-merged"
       ]
     },
     {
       "name": "721-live-branch-left",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-probe",
+      "filter": "=gl-live-probe-merged-left",
       "edits": [
         {
           "from": "--method DELETE </dev/null >\"$work/cleanup\" 2>&1 || left=1\n  mr_branch=\"\"",
@@ -14260,14 +14260,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-probe"
+        "gl-live-probe-merged-left"
       ]
     },
     {
       "name": "721-live-cancel",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-probe",
+      "filter": "=gl-live-probe-merge-request",
       "edits": [
         {
           "from": "glab api \"projects/$enc/pipelines/$id/cancel\" --method POST",
@@ -14275,7 +14275,7 @@
         }
       ],
       "expect_fail": [
-        "gl-live-probe"
+        "gl-live-probe-merge-request"
       ]
     },
     {
@@ -14432,7 +14432,7 @@
       "name": "721-live-list-head",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-probe",
+      "filter": "=gl-live-probe-pipeline-list",
       "edits": [
         {
           "from": "'add | any(.[]; .sha == $head)'",
@@ -14440,7 +14440,7 @@
         }
       ],
       "expect_fail": [
-        "gl-live-probe"
+        "gl-live-probe-pipeline-list"
       ]
     },
     {
@@ -16934,7 +16934,7 @@
       "name": "723-live-q1",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-commands",
       "edits": [
         {
           "from": "  has_label \"$plan_issue\" \"$label_q\"\n",
@@ -16942,14 +16942,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-commands"
       ]
     },
     {
       "name": "723-live-q2-comment",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-text",
       "edits": [
         {
           "from": "reads_back \"$plan_issue\" \"$(cat \"$work/ref\")\" \"$q2_want\" && lacks_label \"$plan_issue\" \"$label_q\"",
@@ -16957,14 +16957,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-text"
       ]
     },
     {
       "name": "723-live-q2-create",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-text",
       "edits": [
         {
           "from": "&& holds \"$work/raw\" --arg b \"$q2_want\" --arg l \"$label_q\" '.description == $b and (.labels | index($l) == null)'",
@@ -16972,14 +16972,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-text"
       ]
     },
     {
       "name": "723-live-q3-edit",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-text",
       "edits": [
         {
           "from": "  reads_back \"$plan_issue\" \"$plan_ref\" \"$edited\"\n",
@@ -16987,14 +16987,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-text"
       ]
     },
     {
       "name": "723-live-q3-events",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-refused-edit",
       "edits": [
         {
           "from": "    && grep -q ' added ' \"$work/events\" && grep -q ' removed ' \"$work/events\"\n",
@@ -17002,14 +17002,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-refused-edit"
       ]
     },
     {
       "name": "723-live-q4",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-commands",
       "edits": [
         {
           "from": "    && holds \"$work/labels\" --arg u \"$label_u\" 'any(.[]; .name == $u)'\n",
@@ -17017,14 +17017,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-commands"
       ]
     },
     {
       "name": "723-live-b1",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-text",
       "edits": [
         {
           "from": "  raw_issue \"$blocked\" && holds \"$work/raw\" --arg d \"$blocked_body\" '.description == $d'\n",
@@ -17032,14 +17032,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-text"
       ]
     },
     {
       "name": "723-live-b2",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-line-eaten",
       "edits": [
         {
           "from": "check \"$1\" \"the line is not there unchanged after the edit\" line_kept",
@@ -17047,14 +17047,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-line-eaten"
       ]
     },
     {
       "name": "723-live-unchanged",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-unchanged",
       "edits": [
         {
           "from": "if [ \"$(jq -r '.description' \"$work/raw\")\" = \"$before\" ]; then",
@@ -17062,14 +17062,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-unchanged"
       ]
     },
     {
       "name": "723-live-b4",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-commands",
       "edits": [
         {
           "from": "(add | all(.[]; .body | contains(\"mentioned in\") | not))",
@@ -17077,14 +17077,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-commands"
       ]
     },
     {
       "name": "723-live-page-unset",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-pass",
       "edits": [
         {
           "from": "if [ \"${TBF_LIVE_GITLAB_PAGE_EDIT:-}\" = \"1\" ]; then",
@@ -17092,7 +17092,7 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-pass"
       ]
     },
     {
@@ -17825,7 +17825,7 @@
       "name": "723-block-live-line",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-pass",
       "edits": [
         {
           "from": "blocked_line=\"Harness-blocked-by: $plan_issue,$blocker\"",
@@ -17833,14 +17833,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-pass"
       ]
     },
     {
       "name": "723-block-live-verb",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-line-eaten",
       "edits": [
         {
           "from": "      '.blockedBy.totalCount == 2 and [.blockedBy.nodes[].number] == [$a, $b]'\n",
@@ -17848,14 +17848,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-line-eaten"
       ]
     },
     {
       "name": "723-block-live-read-back",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-line-eaten",
       "edits": [
         {
           "from": "  has_line || read_back \"$1\"\n",
@@ -17863,14 +17863,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-line-eaten"
       ]
     },
     {
       "name": "723-block-live-read-back-all",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-values-hidden",
       "edits": [
         {
           "from": "if any($hidden[]; . as $v",
@@ -17878,14 +17878,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-values-hidden"
       ]
     },
     {
       "name": "723-block-live-read-back-case",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-values-hidden",
       "edits": [
         {
           "from": "contains($v | ascii_downcase))",
@@ -17893,14 +17893,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-values-hidden"
       ]
     },
     {
       "name": "723-block-live-read-back-port",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-values-hidden",
       "edits": [
         {
           "from": "(env.TBF_LIVE_GITLAB_HOST | split(\":\")[0]),",
@@ -17908,7 +17908,7 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-values-hidden"
       ]
     },
     {
@@ -18395,7 +18395,7 @@
       "name": "733-live-a1-editor",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-approval",
+      "filter": "=gl-live-approval-a1-editor",
       "edits": [
         {
           "from": "gql_note \"$id\" && holds \"$work/gql\" '.data.note.lastEditedBy == null' && updated",
@@ -18403,14 +18403,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-approval"
+        "gl-live-approval-a1-editor"
       ]
     },
     {
       "name": "733-live-a1-time",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-approval",
+      "filter": "=gl-live-approval-a1-time",
       "edits": [
         {
           "from": "holds \"$work/gql\" --arg t \"$(cat \"$work/updated\")\" '.data.note.createdAt[0:19] == $t[0:19]' || return 1",
@@ -18418,14 +18418,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-approval"
+        "gl-live-approval-a1-time"
       ]
     },
     {
       "name": "733-live-a1-link",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-approval",
+      "filter": "=gl-live-approval-a1-editor",
       "edits": [
         {
           "from": "for id in \"$plain\" \"$approve_id\"; do",
@@ -18433,14 +18433,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-approval"
+        "gl-live-approval-a1-editor"
       ]
     },
     {
       "name": "733-live-a1-plain",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-approval",
+      "filter": "=gl-live-approval-a1-editor",
       "edits": [
         {
           "from": "for id in \"$plain\" \"$approve_id\"; do",
@@ -18448,14 +18448,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-approval"
+        "gl-live-approval-a1-editor"
       ]
     },
     {
       "name": "733-live-a1-rest",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-approval",
+      "filter": "=gl-live-approval-a1-time",
       "edits": [
         {
           "from": "holds \"$work/note\" '.updated_at == .created_at' && same=yes",
@@ -18463,14 +18463,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-approval"
+        "gl-live-approval-a1-time"
       ]
     },
     {
       "name": "733-live-a2-editor",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-approval",
+      "filter": "=gl-live-approval-a2",
       "edits": [
         {
           "from": "gql_note \"$approve_id\" && holds \"$work/gql\" '.data.note.lastEditedBy == null' \\",
@@ -18478,14 +18478,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-approval"
+        "gl-live-approval-a2"
       ]
     },
     {
       "name": "733-live-a2-answer",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-approval",
+      "filter": "=gl-live-approval-a2",
       "edits": [
         {
           "from": " && cmp -s \"$work/before\" \"$work/updated\"",
@@ -18493,14 +18493,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-approval"
+        "gl-live-approval-a2"
       ]
     },
     {
       "name": "733-live-a3-editor",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-approval",
+      "filter": "=gl-live-approval-a3",
       "edits": [
         {
           "from": "gql_note \"$approve_id\" && holds \"$work/gql\" '.data.note.lastEditedBy != null' \\",
@@ -18508,14 +18508,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-approval"
+        "gl-live-approval-a3"
       ]
     },
     {
       "name": "733-live-a3-later",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-approval",
+      "filter": "=gl-live-approval-a3",
       "edits": [
         {
           "from": " && [[ \"$(cat \"$work/updated\")\" > \"$before\" ]]",
@@ -18523,14 +18523,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-approval"
+        "gl-live-approval-a3"
       ]
     },
     {
       "name": "733-live-a4",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-approval",
+      "filter": "=gl-live-approval-autolink",
       "edits": [
         {
           "from": "reads_back \"$plan_issue\" \"${plan_ref%#*}#note_$approve_id\" \"$approve_line\"",
@@ -18538,14 +18538,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-approval"
+        "gl-live-approval-autolink"
       ]
     },
     {
       "name": "733-live-a5-label",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-approval",
+      "filter": "=gl-live-approval-a5",
       "edits": [
         {
           "from": "has_label \"$plan_issue\" \"$label_a\" || return 1",
@@ -18553,14 +18553,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-approval"
+        "gl-live-approval-a5"
       ]
     },
     {
       "name": "733-live-a5-body",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-approval",
+      "filter": "=gl-live-approval-a5",
       "edits": [
         {
           "from": "'any(.comments[]; .url == $u and (.body | sub(\"\\\\s+\\\\z\"; \"\")) == $b)'",
@@ -18568,14 +18568,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-approval"
+        "gl-live-approval-a5"
       ]
     },
     {
       "name": "733-live-a-no-ref",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-approval",
+      "filter": "=gl-live-approval-no-plan",
       "edits": [
         {
           "from": "  [ -n \"$plan_ref\" ] || return 1\n  approve_line=",
@@ -18583,14 +18583,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-approval"
+        "gl-live-approval-no-plan"
       ]
     },
     {
       "name": "733-live-a-unposted",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-writes",
+      "filter": "=gl-live-writes-refused-create",
       "edits": [
         {
           "from": "failed probes-a \"the approval comment for the probes could not be posted\"",
@@ -18598,7 +18598,7 @@
         }
       ],
       "expect_fail": [
-        "gl-live-writes"
+        "gl-live-writes-refused-create"
       ]
     },
     {
@@ -19562,7 +19562,7 @@
       "name": "733r-live-a6-approved",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-approval",
+      "filter": "=gl-live-approval-autolink",
       "edits": [
         {
           "from": "  gate_reads \"$n\" covered || return 1\n",
@@ -19570,14 +19570,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-approval"
+        "gl-live-approval-autolink"
       ]
     },
     {
       "name": "733r-live-a6-deleted",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-approval",
+      "filter": "=gl-live-approval-a6-deleted",
       "edits": [
         {
           "from": "  gate_reads \"$n\" approval-comment-missing\n",
@@ -19585,7 +19585,7 @@
         }
       ],
       "expect_fail": [
-        "gl-live-approval"
+        "gl-live-approval-a6-deleted"
       ]
     },
     {
@@ -21848,7 +21848,7 @@
       "name": "735-live-e1-label",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-edits",
+      "filter": "=gl-live-edits-e1-label",
       "edits": [
         {
           "from": "  edits && holds \"$work/view\" '.contentEdits == []' || return 1\n",
@@ -21856,14 +21856,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-edits"
+        "gl-live-edits-e1-label"
       ]
     },
     {
       "name": "735-live-e1-count",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-edits",
+      "filter": "=gl-live-edits-e1-entries",
       "edits": [
         {
           "from": "'(.contentEdits | length) == 1 and (.contentEdits[0]",
@@ -21871,14 +21871,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-edits"
+        "gl-live-edits-e1-entries"
       ]
     },
     {
       "name": "735-live-e1-what",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-edits",
+      "filter": "=gl-live-edits-e1-entries",
       "edits": [
         {
           "from": "| .what == \"description\" and (",
@@ -21886,14 +21886,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-edits"
+        "gl-live-edits-e1-entries"
       ]
     },
     {
       "name": "735-live-e1-role",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-edits",
+      "filter": "=gl-live-edits-e1-unlisted",
       "edits": [
         {
           "from": "(.authorAssociation | . == \"OWNER\" or . == \"MEMBER\" or . == \"COLLABORATOR\"))'",
@@ -21901,14 +21901,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-edits"
+        "gl-live-edits-e1-unlisted"
       ]
     },
     {
       "name": "735-live-e2",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-edits",
+      "filter": "=gl-live-edits-e2",
       "edits": [
         {
           "from": "edits && [ \"$(count_edits title)\" = \"1\" ]",
@@ -21916,14 +21916,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-edits"
+        "gl-live-edits-e2"
       ]
     },
     {
       "name": "735-live-e3",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-edits",
+      "filter": "=gl-live-edits-e3",
       "edits": [
         {
           "from": "-gt \"$before\" ]",
@@ -21931,14 +21931,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-edits"
+        "gl-live-edits-e3"
       ]
     },
     {
       "name": "735-live-e4-delete",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-edits",
+      "filter": "=gl-live-edits-e4-delete",
       "edits": [
         {
           "from": "  ! glab api \"projects/$enc/issues/$edits_issue/notes/$id\" --method DELETE </dev/null >\"$work/put\" || return 1\n",
@@ -21946,14 +21946,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-edits"
+        "gl-live-edits-e4-delete"
       ]
     },
     {
       "name": "735-live-e4-listed",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-edits",
+      "filter": "=gl-live-edits-e4-lost",
       "edits": [
         {
           "from": "edits && [ \"$(jq -r '.contentEdits | length' \"$work/view\" | tr -d '\\r')\" = \"$before\" ]",
@@ -21961,7 +21961,7 @@
         }
       ],
       "expect_fail": [
-        "gl-live-edits"
+        "gl-live-edits-e4-lost"
       ]
     },
     {
@@ -22192,108 +22192,108 @@
       "name": "724-live-merge-gate",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-merge",
+      "filter": "=gl-live-merge-off",
       "edits": [{"from": "if [ \"${TBF_LIVE_GITLAB_MERGE:-}\" = \"1\" ]; then", "to": "if true; then"}],
-      "expect_fail": ["gl-live-merge"]
+      "expect_fail": ["gl-live-merge-off"]
     },
     {
       "name": "724-live-merge-helper",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-merge",
+      "filter": "=gl-live-merge-on",
       "edits": [{"from": "echo \"password=$GITLAB_TOKEN\"; }; f'", "to": "}; f'"}],
-      "expect_fail": ["gl-live-merge"]
+      "expect_fail": ["gl-live-merge-on"]
     },
     {
       "name": "724-live-merge-branch-left",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-merge",
+      "filter": "=gl-live-merge-on",
       "edits": [{"from": "if ! glab api \"projects/$enc/repository/branches/$merge_branch\" --method DELETE", "to": "if false && ! glab api \"projects/$enc/repository/branches/$merge_branch\" --method DELETE"}],
-      "expect_fail": ["gl-live-merge"]
+      "expect_fail": ["gl-live-merge-on"]
     },
     {
       "name": "724-live-merge-method",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-merge-fails",
+      "filter": "=gl-live-merge-fails-preconditions",
       "edits": [{"from": "'.mergeMethod == \"ff\"'", "to": "'true'"}],
-      "expect_fail": ["gl-live-merge-fails"]
+      "expect_fail": ["gl-live-merge-fails-preconditions"]
     },
     {
       "name": "724-live-merge-squash",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-merge-fails",
+      "filter": "=gl-live-merge-fails-preconditions",
       "edits": [{"from": "'(.squashOption | type) == \"string\" and .squashOption != \"never\"'", "to": "'true'"}],
-      "expect_fail": ["gl-live-merge-fails"]
+      "expect_fail": ["gl-live-merge-fails-preconditions"]
     },
     {
       "name": "724-live-merge-autoclose",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-merge-fails",
+      "filter": "=gl-live-merge-fails-preconditions",
       "edits": [{"from": "'.autocloseIssues == true'", "to": "'true'"}],
-      "expect_fail": ["gl-live-merge-fails"]
+      "expect_fail": ["gl-live-merge-fails-preconditions"]
     },
     {
       "name": "724-live-merge-pipeline",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-merge-fails",
+      "filter": "=gl-live-merge-fails-preconditions",
       "edits": [{"from": "'.pipelinesMustSucceed == false'", "to": "'true'"}],
-      "expect_fail": ["gl-live-merge-fails"]
+      "expect_fail": ["gl-live-merge-fails-preconditions"]
     },
     {
       "name": "724-live-merge-preconditions",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-merge-fails",
+      "filter": "=gl-live-merge-fails-preconditions",
       "edits": [{"from": "  [ \"$fails\" = \"$before\" ]\n}\n# git gets", "to": "  true\n}\n# git gets"}],
-      "expect_fail": ["gl-live-merge-fails"]
+      "expect_fail": ["gl-live-merge-fails-preconditions"]
     },
     {
       "name": "724-live-merge-stale",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-merge-fails",
+      "filter": "=gl-live-merge-fails-head",
       "edits": [{"from": " && grep -qF -- \"the head of merge request $merge_iid moved\" \"$work/err\" && merge_open", "to": " && merge_open"}],
-      "expect_fail": ["gl-live-merge-fails"]
+      "expect_fail": ["gl-live-merge-fails-head"]
     },
     {
       "name": "724-live-merge-raw",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-merge-fails",
+      "filter": "=gl-live-merge-fails-head",
       "edits": [
         {"from": "2>\"$work/err\" || return 1\n  if grep", "to": "2>\"$work/err\" || true\n  if grep"},
         {"from": "  merge_open\n}\nmerge_it()", "to": "  true\n}\nmerge_it()"}
       ],
-      "expect_fail": ["gl-live-merge-fails"]
+      "expect_fail": ["gl-live-merge-fails-head"]
     },
     {
       "name": "724-live-merge-one-commit",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-merge-fails",
+      "filter": "=gl-live-merge-fails-result",
       "edits": [{"from": "[ \"$(git log -1 --format=%P \"$after\")\" = \"$default_before\" ]", "to": "[ \"$after\" != \"$default_before\" ]"}],
-      "expect_fail": ["gl-live-merge-fails"]
+      "expect_fail": ["gl-live-merge-fails-result"]
     },
     {
       "name": "724-live-merge-closed",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-merge-fails",
+      "filter": "=gl-live-merge-fails-result",
       "edits": [{"from": "'.state == \"CLOSED\" and .stateReason == \"COMPLETED\"'", "to": "'true'"}],
-      "expect_fail": ["gl-live-merge-fails"]
+      "expect_fail": ["gl-live-merge-fails-result"]
     },
     {
       "name": "724-live-merge-step",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-merge-fails",
+      "filter": "=gl-live-merge-fails-steps",
       "edits": [{"from": "  check \"$@\"\n  [ \"$fails\" = \"$before\" ]\n}", "to": "  check \"$@\"\n  true\n}"}],
-      "expect_fail": ["gl-live-merge-fails"]
+      "expect_fail": ["gl-live-merge-fails-steps"]
     },
     {
       "name": "724-gate-ignored",
@@ -22443,7 +22443,7 @@
       "name": "725-live-verb-ignored",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-verb-token",
+      "filter": "=gl-live-verb-token-used",
       "edits": [
         {
           "from": "  forge=\"$work/forge-verbs\"\n",
@@ -22451,14 +22451,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-verb-token"
+        "gl-live-verb-token-used"
       ]
     },
     {
       "name": "725-live-verb-gate",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-verb-token",
+      "filter": "=gl-live-verb-token-used",
       "edits": [
         {
           "from": "as_verbs bash \"$repo_root/bin/find-implementation-work.sh\"",
@@ -22466,14 +22466,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-verb-token"
+        "gl-live-verb-token-used"
       ]
     },
     {
       "name": "725-live-verb-user",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-verb-token",
+      "filter": "=gl-live-verb-token-two-users",
       "edits": [
         {
           "from": "[ -n \"$me\" ] && holds \"$work/verb-user\" --arg me \"$me\" '(.id | tostring) == $me'",
@@ -22481,14 +22481,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-verb-token"
+        "gl-live-verb-token-two-users"
       ]
     },
     {
       "name": "725-live-verb-continue",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-verb-token",
+      "filter": "=gl-live-verb-token-two-users",
       "edits": [
         {
           "from": "nothing was written\"\n    finish\n",
@@ -22496,14 +22496,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-verb-token"
+        "gl-live-verb-token-two-users"
       ]
     },
     {
       "name": "725-live-verb-embedded",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-verb-token",
+      "filter": "=gl-live-verb-token-used",
       "edits": [
         {
           "from": "printf 'GITLAB_TOKEN=\"$TBF_LIVE_GITLAB_VERB_TOKEN\" exec bash %q \"$@\"\\n' \"$forge\"",
@@ -22511,14 +22511,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-verb-token"
+        "gl-live-verb-token-used"
       ]
     },
     {
       "name": "725-live-verb-read-back",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-verb-token",
+      "filter": "=gl-live-verb-token-read-back",
       "edits": [
         {
           "from": "env.TBF_LIVE_GITLAB_TOKEN, env.TBF_LIVE_GITLAB_VERB_TOKEN]",
@@ -22526,14 +22526,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-verb-token"
+        "gl-live-verb-token-read-back"
       ]
     },
     {
       "name": "725-live-create-gate",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-create",
+      "filter": "=gl-live-create-off",
       "edits": [
         {
           "from": "if [ \"${TBF_LIVE_GITLAB_CREATE:-}\" = \"1\" ]; then",
@@ -22541,14 +22541,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-create"
+        "gl-live-create-off"
       ]
     },
     {
       "name": "725-live-create-path",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-create",
+      "filter": "=gl-live-create-unread",
       "edits": [
         {
           "from": " and (.path_with_namespace | endswith($end))",
@@ -22556,14 +22556,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-create"
+        "gl-live-create-unread"
       ]
     },
     {
       "name": "725-live-create-trap",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-create",
+      "filter": "=gl-live-create-stopped",
       "edits": [
         {
           "from": "remove_seeded; remove_project; rm -rf \"$work\"' EXIT",
@@ -22571,14 +22571,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-create"
+        "gl-live-create-stopped"
       ]
     },
     {
       "name": "725-live-create-finish",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-create",
+      "filter": "=gl-live-create-made",
       "edits": [
         {
           "from": "  remove_seeded\n  remove_project\n",
@@ -22586,14 +22586,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-create"
+        "gl-live-create-made"
       ]
     },
     {
       "name": "725-live-create-noname",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-create",
+      "filter": "=gl-live-create-made",
       "edits": [
         {
           "from": "  if [ -z \"$new_owner\" ]; then",
@@ -22601,14 +22601,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-create"
+        "gl-live-create-made"
       ]
     },
     {
       "name": "725-live-create-attempt",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-create",
+      "filter": "=gl-live-create-unread",
       "edits": [
         {
           "from": "      check create-list \"forge.sh repo list did not list the new project\" create_list\n    fi\n",
@@ -22616,14 +22616,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-create"
+        "gl-live-create-unread"
       ]
     },
     {
       "name": "725-live-create-delete-note",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-create",
+      "filter": "=gl-live-create-made",
       "edits": [
         {
           "from": "|| say \"  note  cleanup: the project $new_name could not be deleted; delete it by hand\" ;;",
@@ -22631,14 +22631,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-create"
+        "gl-live-create-made"
       ]
     },
     {
       "name": "725-live-create-origin",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-create",
+      "filter": "=gl-live-create-stopped",
       "edits": [
         {
           "from": "[ \"$(git remote get-url origin)\" = \"$(cat \"$work/made-url\").git\" ]",
@@ -22646,14 +22646,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-create"
+        "gl-live-create-stopped"
       ]
     },
     {
       "name": "725-live-create-method",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-create",
+      "filter": "=gl-live-create-stopped",
       "edits": [
         {
           "from": "'.mergeMethod == \"ff\" and .squashOption",
@@ -22661,14 +22661,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-create"
+        "gl-live-create-stopped"
       ]
     },
     {
       "name": "725-live-create-squash",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-create",
+      "filter": "=gl-live-create-stopped",
       "edits": [
         {
           "from": " and .squashOption == \"default_on\"",
@@ -22676,14 +22676,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-create"
+        "gl-live-create-stopped"
       ]
     },
     {
       "name": "725-live-create-autoclose",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-create",
+      "filter": "=gl-live-create-checks",
       "edits": [
         {
           "from": " and .autocloseIssues == true'",
@@ -22691,14 +22691,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-create"
+        "gl-live-create-checks"
       ]
     },
     {
       "name": "725-live-create-labels",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-create",
+      "filter": "=gl-live-create-checks",
       "edits": [
         {
           "from": "holds \"$work/labels\" 'any(.[]; .name == \"harness-stop\")'",
@@ -22706,14 +22706,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-create"
+        "gl-live-create-checks"
       ]
     },
     {
       "name": "725-live-create-labels-token",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-create",
+      "filter": "=gl-live-create-made",
       "edits": [
         {
           "from": "as_verbs bash \"$repo_root/bin/setup-labels.sh\"",
@@ -22721,14 +22721,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-create"
+        "gl-live-create-made"
       ]
     },
     {
       "name": "725-live-create-list",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-create",
+      "filter": "=gl-live-create-checks",
       "edits": [
         {
           "from": "grep -qxF -- \"$new_owner/$new_name\" \"$work/made-paths\"",
@@ -22736,7 +22736,7 @@
         }
       ],
       "expect_fail": [
-        "gl-live-create"
+        "gl-live-create-checks"
       ]
     },
     {
@@ -22758,7 +22758,7 @@
       "name": "725-live-verb-raw",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-verb-token",
+      "filter": "=gl-live-verb-token-used",
       "edits": [
         {
           "from": "export GITLAB_HOST=\"$host\" GITLAB_TOKEN=\"$token\"",
@@ -22766,14 +22766,14 @@
         }
       ],
       "expect_fail": [
-        "gl-live-verb-token"
+        "gl-live-verb-token-used"
       ]
     },
     {
       "name": "725-live-create-visibility",
       "target": "dev/live/gitlab-read.sh",
       "suite": "dev/planning-tests.sh",
-      "filter": "gl-live-create",
+      "filter": "=gl-live-create-made",
       "edits": [
         {
           "from": "repo create \"$new_name\" --private",
@@ -22781,7 +22781,7 @@
         }
       ],
       "expect_fail": [
-        "gl-live-create"
+        "gl-live-create-made"
       ]
     },
     {
