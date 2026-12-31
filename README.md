@@ -786,7 +786,7 @@ check-harness.sh
 It lists what the new version needs that your repo is missing. Fix what it flags and you're done.
 
 <details>
-<summary>Per-version migration notes (v1.9.0 → v4.2.0)</summary>
+<summary>Per-version migration notes (v1.9.0 → v4.2.1)</summary>
 
 For older history, see `CHANGELOG.md`'s archive (the "README.md: per-repo migration notes, v1.9.0
 to v2.7.7" subsection).
@@ -965,6 +965,9 @@ an approved plan whose issue an outside author edited after the plan needs a new
 or add `"Bash(integration-base.sh:*)"` and `"Bash(integration-setup.sh:*)"` to `permissions.allow`,
 and `"Bash(integration-setup.sh:*)"` to `permissions.ask` (#761). On Codex, re-run
 `bin/codex-setup.sh`.
+
+**v4.2.0 → v4.2.1** — re-run `bin/setup-labels.sh` for the new `red-main` label (#788). Nothing to
+re-copy.
 
 </details>
 
