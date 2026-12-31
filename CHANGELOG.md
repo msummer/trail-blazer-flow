@@ -21,6 +21,10 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #813: first part. The live-suite cases in `dev/planning-tests.sh` that ran the suite many times
+  are split, and their mutant records, with many of the `tracker-` and `forge-` records, run a
+  narrower filter. No consumer step.
+
 ## v4.2.1
 
 A red default branch gets fixed first: a `red-main` label puts the fix at the front of the queue, a
