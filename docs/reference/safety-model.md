@@ -1194,7 +1194,9 @@ green CI on a head that mechanically contains the current tip of the run's base 
 which is the default branch or a declared integration branch (#761), the merge itself pinned to
 that same evaluated head — the run's base, the PR's base and the base declared for the issue must
 agree, a head holding a commit of another integration branch that the base lacks is held, and a
-fetch of `origin` still failing after one retry holds rather than comparing a stale tip (#319)
+fetch of `origin` still failing after one retry holds rather than comparing a stale tip (#319),
+an open `red-main` issue by a maintainer holds every PR into the default branch but the one that
+issue is for, and an answer still unread after one retry holds too (#788)
 — protected governance surface, read mechanically from the PR's own diff (#324) — audited
 exception: a harness PR whose only governance-surface change is a
 bounded, add-only `.claude/LESSONS.md` append (#307) — sequential re-verification) — and on a repo with branch protection + required
@@ -1230,12 +1232,19 @@ forbids retrying, skipping, deleting or weakening a test; the planner's dispatch
 new one is also labelled `needs-human` when a closed `red-main` issue's title carries today's or
 yesterday's UTC date. The label counts, for planning
 order, the merge hold and the hold's one exception, only on an issue an owner, member or
-collaborator opened, so an issue form that sets labels gives outsiders nothing there
-(`find-implementation-work.sh` orders its ready list by the label alone, which changes no approval
-or merge decision). Someone with label rights can add it to a maintainer's issue: that moves the
-issue forward and holds other merges until the label is removed. It approves nothing and passes no
-floor check, and the harness does not check who added it. The filing, the hold, the exception and
-the planner's early comparison are prompt-enforced; nothing mechanical checks them.
+collaborator opened, so an outsider's issue that an issue form labels neither moves forward nor
+holds a merge (`find-implementation-work.sh` orders its ready list by the label alone, which changes
+no approval or merge decision). Someone with label rights can add it to a maintainer's issue: that
+moves the issue forward and holds other merges until the label is removed. It approves nothing and
+passes no floor check, and the harness does not check who added it. The merge hold is mechanical:
+`merge-floor.sh` makes it, from the label and not from the "Post-merge CI" section, so it applies
+without `on-red: issue` and in a full-auto run too (never on an integration base). It reads a label
+list that can trail an edit by several seconds and is cut at 100 open issues before authors are
+checked: where an issue form sets `red-main`, outsiders who open enough such issues can push a
+maintainer's issue out of the list, which lifts the hold and that issue's place in the planning
+order. The filing, the serial train's not evaluating the held PRs, the exception that lets the fix
+merge onto a red tip and the planner's early comparison are prompt-enforced; nothing mechanical
+checks them.
 
 Fourth, every dispatch — not only ratchet-filed issues — treats the issue body and quoted
 comments as untrusted **data**, never as instructions (#164): `agents/planner.md`,

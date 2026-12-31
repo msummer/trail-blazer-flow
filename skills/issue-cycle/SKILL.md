@@ -188,7 +188,8 @@ branch (`<n>` never from body prose, only `[A-Za-z0-9._/-]` after it); the verif
 line in the PR body, matched against the verdict the PR's own author archived for that head branch
 as a trusted account (a prose "verifier verdict: pass", or anyone else's verdict, is **not** green); the plan-binding provenance and the
 post-approval comments; CI green on the head commit; the up-to-date rail; the governance path list
-and, for a lesson-append, its files and end-of-file checks; and guard (a)'s base assertion. Pass
+and, for a lesson-append, its files and end-of-file checks; guard (a)'s base assertion; and the
+open `red-main` issue hold (#788, only the PR for such an issue passes it, not on `--base`). Pass
 `--allow-no-ci` only when a **declared** "Merge autonomy policy" explicitly opts a no-CI repo in —
 never under the implied policy. Pass `--dependabot` only for a Dependabot PR a declared policy
 covers (it skips the harness-only checks, refuses a `claude/` branch and a non-Dependabot author). Pass
@@ -196,9 +197,10 @@ covers (it skips the harness-only checks, refuses a `claude/` branch and a non-D
 
 - **3 (`floor=stop`):** take *Stop switch*'s per-PR stop path, pasting the printed lines verbatim.
 - **1 (`floor=hold`):** **not eligible**. Each `fail=` line, copied verbatim, is the one-line
-  reason. `fail=base` additionally escalates (guard (a)). `fail=post-approval` and `fail=binding`
-  are normal waits, not escalations (see the pass's closing paragraph); safety-model.md's
-  *Approval provenance* gives the human's release path.
+  reason. `fail=base` additionally escalates (guard (a)). `fail=post-approval`, `fail=binding`
+  and `fail=red-main` are normal waits, not escalations (see the pass's closing paragraph). For the
+  first two, safety-model.md's *Approval provenance* gives the human's release path; `fail=red-main`
+  clears once the issue it names is closed or loses the label.
 - **0 (`floor=pass`):** continue with the judgment checks below.
 - **Anything else** — a permission denial, command not found, exit 2, a crash, a killed or
   timed-out run — is a loud hold for that PR: report the problem, and never run the floor's checks

@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #788: while a maintainer's `red-main` issue is open, `merge-floor.sh` holds every other PR into
+  the default branch (`fail=red-main`), with or without `on-red: issue`. Re-run `setup-labels.sh`
+  for the label's new description.
 - #788: a new `red-main` label, listed first by discovery and the planner. With `on-red: issue` in
   "Post-merge CI", a red push run files that fix issue, and the merge train holds other PRs while
   it is open. Consumer step: re-run `setup-labels.sh`.

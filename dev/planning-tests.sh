@@ -11693,9 +11693,11 @@ EOF
 # real git — see floor_shadow_case and floor_real_repo), a stub `sleep`, and a DECOY of
 # each sibling that logs to DIR/.decoy-calls and exits 99 — a PATH lookup of any sibling would run
 # the decoy, and the baseline asserts none ever ran. The stub `gh` validates the --json field list
-# of `pr view`, `issue view` and `pr checks` against its own probed field set (`repo view` is
-# deliberately unvalidated, the same carve-out dev/cleanup-tests.sh's repo arm documents), logs
-# every call to DIR/.gh-calls, and models `gh pr checks` on the measured shapes: exit 0 with a JSON
+# of `pr view`, `issue view`, `issue list` and `pr checks` against its own probed field set
+# (`repo view` is deliberately unvalidated, the same carve-out dev/cleanup-tests.sh's repo arm
+# documents, and so is `api`), answers `issue list` only for the red-main label (red.json, or `[]`)
+# and the authors `api` call by applying the caller's --jq filter to authors.json, logs
+# every call to DIR/.gh-calls, one line each, and models `gh pr checks` on the measured shapes: exit 0 with a JSON
 # array for green and pending alike, exit 1 with empty stdout and the "no checks reported on the"
 # stderr line for a PR with no checks. The stub `git` logs to DIR/.git-calls. One-shot failure
 # markers (reject-<site>-once) are consumed by overwriting them with `spent`, never by deleting the
@@ -11749,8 +11751,33 @@ fire() {
   fi
   return 1
 }
-printf '%s\n' "$*" >> "__DIR__/.gh-calls"
+call="$*"
+nl='
+'
+printf '%s\n' "${call//$nl/ }" >> "__DIR__/.gh-calls"
 case "$1 $2" in
+  "issue list")
+    # #788: only the red-main query is answered, red.json or an empty list.
+    case " $* " in
+      *" --label red-main "*) : ;;
+      *) exit 1 ;;
+    esac
+    validate_json_fields "$GH_ISSUE_JSON_FIELDS" "$@"
+    if fire redmain; then echo "stub: simulated gh issue list failure" >&2; exit 1; fi
+    cat "__DIR__/red.json" 2>/dev/null || printf '[]\n'
+    exit 0 ;;
+  "api repos/{owner}/{repo}/issues?state=open&per_page=100")
+    # #788: the authors read. The caller's own --jq filter is applied by real jq to each page
+    # document of authors.json, as gh applies it.
+    if fire authors; then echo "stub: simulated gh api failure" >&2; exit 1; fi
+    filter=""
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = "--jq" ]; then filter="${2:-}"; fi
+      shift
+    done
+    if [ -z "$filter" ]; then cat "__DIR__/authors.json"; exit 0; fi
+    jq -r "$filter" "__DIR__/authors.json"
+    exit $? ;;
   "pr view")
     validate_json_fields "$GH_PR_JSON_FIELDS" "$@"
     case " $* " in
@@ -13585,10 +13612,12 @@ case_floor_untrusted_text_fixed_prefix() {
 }
 
 # floor-positive-accounting — a pass needs BOTH no fail= line and every required check to have
-# RECORDED a pass. Three edited copies of the script, each otherwise clean: `add_pass base` replaced
+# RECORDED a pass. Edited copies of the script, each otherwise clean: `add_pass base` replaced
 # by a no-op holds with no fail= line; an injected unrelated fail= line holds although every
-# required check passed; and with the lessons carve-out block disabled, governance=lessons-only
-# still requires the two carve-out checks, so the PR holds with no fail= line.
+# required check passed; with the lessons carve-out block disabled, governance=lessons-only
+# still requires the two carve-out checks, so the PR holds with no fail= line; and with the
+# red-main check's `add_pass` lines replaced, a harness PR and a Dependabot PR hold the same way.
+# mutant:788-floor-not-required — red-main is in neither list of required checks.
 case_floor_positive_accounting() {
   local dir; dir="$(mk_fixture floor-positive-accounting)"
   build_floor_env "$dir"
@@ -13608,11 +13637,22 @@ case_floor_positive_accounting() {
   expect_hold
   expect_floor_line "governance=lessons-only"
   expect_floor_count "fail=" 0
+  build_floor_env "$dir/red"
+  sed 's/^    add_pass red-main$/    :/' "$root/bin/merge-floor.sh" > "$dir/red/floor/merge-floor.sh"
+  run_floor "$dir/red" 77
+  expect_hold
+  expect_floor_line "red-main=none"
+  expect_floor_count "fail=" 0
+  floor_pr "$dir/red" "Bumps x from 1 to 2" dependabot/npm_and_yarn/x-2 main CLEAN app/dependabot true
+  run_floor "$dir/red" --dependabot 77
+  expect_hold
+  expect_floor_line "mode=dependabot"
+  expect_floor_count "fail=" 0
 }
 
 # floor-never-mutates — booby traps for every write-capable command the script could reach; the
-# baseline and a lessons-append run leave the traps unfired, the cwd listing byte-identical, and
-# touch only the four read-only gh subcommands and the four read-only git ones.
+# baseline, a lessons-append run and a run that reaches the authors read leave the traps unfired,
+# the cwd listing byte-identical, and touch only read-only gh and git calls.
 case_floor_never_mutates() {
   local dir t line before after bad
   dir="$(mk_fixture floor-never-mutates)"
@@ -13629,13 +13669,18 @@ exit 1'
   expect_rc 0
   expect_floor_first "floor=pass"
   expect_floor_count "added|" 2
+  floor_red "$dir" 12:OWNER
+  run_floor "$dir" 77
+  expect_rc 0
+  expect_floor_line "red-main=this-issue"
   after="$(find "$dir/work" | sort)"
   [ "$before" = "$after" ] || { __ok=0; __why="${__why}the cwd listing changed\n"; }
   expect_no_log "$dir/.trap-calls"
   bad=""
   while IFS= read -r line; do
     case "$line" in
-      "pr view "*|"pr checks "*|"issue view "*|"repo view "*) : ;;
+      "pr view "*|"pr checks "*|"issue view "*|"repo view "*|"issue list "*) : ;;
+      "api repos/{owner}/{repo}/issues?state=open&per_page=100 --paginate --jq "*) : ;;
       *) bad="$bad [$line]" ;;
     esac
   done < "$dir/.gh-calls"
@@ -13720,8 +13765,9 @@ case_floor_backend_decoy_not_run() {
 }
 
 # floor-argv-intent — the floor, run end to end on a lessons-only harness PR against the recording
-# gh, reaches gh with exactly the five calls it always made, in order: the default branch, the PR
-# read, the archive read, the checks read and the lessons file list.
+# gh, reaches gh with exactly these calls, in order: the default branch, the PR read, the archive
+# read, the checks read, the lessons file list and the red-main list.
+# mutant:788-floor-argv-state — the red-main list asks for closed issues too.
 # mutant:691-floor-files-fields — the lessons file-list read asks for files alone.
 # mutant:691-gh-change-view-verb — `change view` runs `gh issue view`, so the PR reads change.
 # mutant:691-gh-change-checks-verb — `change checks` runs `gh pr view`, so the checks read changes.
@@ -13737,24 +13783,26 @@ case_floor_argv_intent() {
 <pr><view><77><--json><headRefName,baseRefName,body,headRefOid,mergeStateStatus,author>
 <issue><view><12><--json><comments>
 <pr><checks><77><--json><name,state,bucket>
-<pr><view><77><--json><changedFiles,files>'
+<pr><view><77><--json><changedFiles,files>
+<issue><list><--label><red-main><--state><open><--json><number><--limit><100>'
 }
 
 # floor-argv-retry — each retried read repeats its argument list byte for byte on the second
-# attempt: the default branch, the PR read, the archive read and the checks read each fail once
-# and are asked again, back to back, with one sleep apiece; the lessons file list is asked once.
+# attempt: the default branch, the PR read, the archive read, the checks read and the red-main list
+# each fail once and are asked again, back to back, with one sleep apiece; the lessons file list is
+# asked once.
 case_floor_argv_retry() {
   local dir site; dir="$(mk_fixture floor-argv-retry)"
   build_floor_env "$dir"
   floor_lessons "$dir"
   floor_record_gh "$dir"
-  for site in repo pr issue checks; do
+  for site in repo pr issue checks redmain; do
     printf 'armed' > "$dir/reject-$site-once"
   done
   run_floor "$dir" 77
   expect_rc 0
   expect_floor_first "floor=pass"
-  expect_sleep_calls "$dir/tbin" 4
+  expect_sleep_calls "$dir/tbin" 5
   expect_argv_log "$dir" '<repo><view><--json><defaultBranchRef>
 <repo><view><--json><defaultBranchRef>
 <pr><view><77><--json><headRefName,baseRefName,body,headRefOid,mergeStateStatus,author>
@@ -13763,7 +13811,260 @@ case_floor_argv_retry() {
 <issue><view><12><--json><comments>
 <pr><checks><77><--json><name,state,bucket>
 <pr><checks><77><--json><name,state,bucket>
-<pr><view><77><--json><changedFiles,files>'
+<pr><view><77><--json><changedFiles,files>
+<issue><list><--label><red-main><--state><open><--json><number><--limit><100>
+<issue><list><--label><red-main><--state><open><--json><number><--limit><100>'
+}
+
+# floor_red DIR NUMBER:ASSOCIATION... — the red-main check's two answers (#788): red.json lists these
+# issues, and authors.json is the page of open issues that holds them. An ASSOCIATION of "missing"
+# leaves the author_association field out.
+floor_red() {
+  local dir="$1" spec list="" page=""
+  shift
+  for spec in "$@"; do
+    list="$list${list:+,}{\"number\":${spec%%:*}}"
+    page="$page${page:+,}$(jq -n -c --argjson n "${spec%%:*}" --arg as "${spec#*:}" \
+      '{number:$n,user:{login:"someone"}} + (if $as == "missing" then {} else {author_association:$as} end)')"
+  done
+  printf '[%s]\n' "$list" > "$dir/red.json"
+  printf '[%s]\n' "$page" > "$dir/authors.json"
+}
+
+# floor_red_line REFS — the fail= line of a red-main hold naming REFS.
+floor_red_line() {
+  printf 'fail=red-main red-main issue(s) open: %s — only the PR that fixes one may merge; this clears when none is open with the red-main label' "$1"
+}
+
+# floor-red-main-none — with no red-main issue the PR passes on one list call and no authors read.
+# mutant:788-floor-authors-always — the authors read is made although the list is empty.
+case_floor_red_main_none() {
+  local dir; dir="$(mk_fixture floor-red-main-none)"
+  build_floor_env "$dir"
+  run_floor "$dir" 77
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  expect_floor_line "red-main=none"
+  expect_floor_count "red-main-ignored=" 0
+  expect_log_count "$dir/.gh-calls" "issue list" 1
+  expect_log_count "$dir/.gh-calls" "api repos/" 0
+  expect_sleep_calls "$dir/tbin" 0
+}
+
+# floor-red-main-holds — an open red-main issue by a maintainer holds a PR for another issue, with
+# one fail= line that names every such issue. An issue number that only contains the PR's own holds.
+# mutant:788-floor-exempt-any — any PR with an issue number passes.
+# mutant:788-floor-exempt-substring — a listed number that contains the PR's issue number passes it.
+case_floor_red_main_holds() {
+  local dir; dir="$(mk_fixture floor-red-main-holds)"
+  build_floor_env "$dir"
+  floor_red "$dir" 20:OWNER
+  run_floor "$dir" 77
+  expect_hold
+  expect_floor_count "fail=" 1
+  expect_floor_line "$(floor_red_line '#20')"
+  expect_floor_line "red-main=open"
+  expect_log_count "$dir/.gh-calls" "api repos/" 1
+  floor_red "$dir" 20:OWNER 21:MEMBER
+  run_floor "$dir" 77
+  expect_hold
+  expect_floor_line "$(floor_red_line '#20, #21')"
+  floor_red "$dir" 120:OWNER
+  run_floor "$dir" 77
+  expect_hold
+  expect_floor_line "$(floor_red_line '#120')"
+}
+
+# floor-red-main-dependabot — a Dependabot PR has no issue number, so it is held like any other.
+# mutant:788-floor-dependabot-skipped — --dependabot passes the check with no call.
+case_floor_red_main_dependabot() {
+  local dir; dir="$(mk_fixture floor-red-main-dependabot)"
+  build_floor_env "$dir"
+  floor_pr "$dir" "Bumps x from 1 to 2" dependabot/npm_and_yarn/x-2 main CLEAN app/dependabot true
+  floor_red "$dir" 20:OWNER
+  run_floor "$dir" --dependabot 77
+  expect_hold
+  expect_floor_count "fail=" 1
+  expect_floor_line "$(floor_red_line '#20')"
+  expect_floor_line "mode=dependabot"
+}
+
+# floor-red-main-fix-passes — the PR whose own issue is an open red-main issue passes, also while
+# another red-main issue is open.
+# mutant:788-floor-exempt-dropped — the PR that fixes a red-main issue is held too.
+case_floor_red_main_fix_passes() {
+  local dir; dir="$(mk_fixture floor-red-main-fix-passes)"
+  build_floor_env "$dir"
+  floor_red "$dir" 12:OWNER
+  run_floor "$dir" 77
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  expect_floor_line "red-main=this-issue"
+  floor_red "$dir" 20:OWNER 12:MEMBER
+  run_floor "$dir" 77
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  expect_floor_line "red-main=this-issue"
+}
+
+# floor-red-main-fix-governance — the fix PR skips no other check: one that touches a governance
+# path is held for it, and for that alone.
+# mutant:788-floor-exempt-clears-fails — the exemption also drops the other checks' fail= lines.
+case_floor_red_main_fix_governance() {
+  local dir; dir="$(mk_fixture floor-red-main-fix-governance)"
+  build_floor_env "$dir"
+  floor_red "$dir" 12:OWNER
+  printf 'governance: bin/merge-floor.sh\nchanged: src/x.sh\nverdict=hold\n' > "$dir/gov.txt"
+  run_floor "$dir" 77
+  expect_hold
+  expect_floor_count "fail=" 1
+  expect_floor_line "fail=governance governance path(s): bin/merge-floor.sh"
+  expect_floor_line "red-main=this-issue"
+}
+
+# floor-red-main-untrusted — the label on an issue whose author is not an owner, member or
+# collaborator holds nothing and exempts nothing; those numbers are printed as ignored.
+# mutant:788-floor-trust-filter — every listed issue counts, whoever opened it.
+# mutant:788-floor-ignored-line — the ignored numbers are not printed.
+case_floor_red_main_untrusted() {
+  local dir; dir="$(mk_fixture floor-red-main-untrusted)"
+  build_floor_env "$dir"
+  floor_red "$dir" 20:NONE 21:CONTRIBUTOR 22:missing
+  run_floor "$dir" 77
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  expect_floor_line "red-main=none"
+  expect_floor_line "red-main-ignored=#20, #21, #22"
+  floor_red "$dir" 20:NONE 23:MEMBER 24:COLLABORATOR
+  run_floor "$dir" 77
+  expect_hold
+  expect_floor_line "$(floor_red_line '#23, #24')"
+  expect_floor_line "red-main-ignored=#20"
+  floor_red "$dir" 12:NONE 23:OWNER
+  run_floor "$dir" 77
+  expect_hold
+  expect_floor_line "$(floor_red_line '#23')"
+  expect_floor_line "red-main-ignored=#12"
+}
+
+# floor-red-main-read-fails — either read failing twice holds the PR as a failed read, the fix PR
+# and a Dependabot PR included.
+# mutant:788-floor-unreadable-passes — an unread answer passes the check.
+case_floor_red_main_read_fails() {
+  local dir; dir="$(mk_fixture floor-red-main-read-fails)"
+  build_floor_env "$dir/list"
+  : > "$dir/list/reject-redmain"
+  run_floor "$dir/list" 77
+  expect_hold
+  expect_floor_count "fail=" 1
+  expect_floor_line "fail=read red-main: could not read the open red-main issues after one retry (gh issue list failed)"
+  expect_floor_count "red-main=" 0
+  expect_log_count "$dir/list/.gh-calls" "issue list" 2
+  expect_log_count "$dir/list/.gh-calls" "api repos/" 0
+  expect_sleep_calls "$dir/list/tbin" 1
+  build_floor_env "$dir/authors"
+  floor_red "$dir/authors" 12:OWNER
+  : > "$dir/authors/reject-authors"
+  run_floor "$dir/authors" 77
+  expect_hold
+  expect_floor_count "fail=" 1
+  expect_floor_line "fail=read red-main: could not read the open red-main issues after one retry (the issue authors read failed)"
+  expect_floor_count "red-main=" 0
+  expect_log_count "$dir/authors/.gh-calls" "api repos/" 2
+  expect_sleep_calls "$dir/authors/tbin" 1
+  floor_pr "$dir/list" "Bumps x from 1 to 2" dependabot/npm_and_yarn/x-2 main CLEAN app/dependabot true
+  run_floor "$dir/list" --dependabot 77
+  expect_hold
+  expect_floor_count "fail=read red-main: " 1
+}
+
+# floor-red-main-read-retried — either read failing once is asked again after one backoff.
+# mutant:788-floor-no-retry — the check is attempted once.
+case_floor_red_main_read_retried() {
+  local dir site; dir="$(mk_fixture floor-red-main-read-retried)"
+  for site in redmain authors; do
+    build_floor_env "$dir/$site"
+    floor_red "$dir/$site" 12:OWNER
+    printf 'armed' > "$dir/$site/reject-$site-once"
+    run_floor "$dir/$site" 77
+    expect_rc 0
+    expect_floor_first "floor=pass"
+    expect_floor_line "red-main=this-issue"
+    expect_sleep_calls "$dir/$site/tbin" 1
+  done
+}
+
+# floor-red-main-bad-answer — a list answer that is not one JSON array of issues with numeric
+# numbers is a failed read, never an empty list.
+# mutant:788-floor-list-shape — such an answer reads as no issue.
+case_floor_red_main_bad_answer() {
+  local dir answer; dir="$(mk_fixture floor-red-main-bad-answer)"
+  build_floor_env "$dir"
+  for answer in '' '{}' '[20]' '[{"number":"20"}]' '[{"title":"x"}]' '[] []' 'not json'; do
+    printf '%s' "$answer" > "$dir/red.json"
+    run_floor "$dir" 77
+    expect_hold
+    expect_floor_count "fail=" 1
+    expect_floor_line "fail=read red-main: could not read the open red-main issues after one retry (unexpected response shape)"
+    expect_floor_count "red-main=" 0
+  done
+}
+
+# floor-red-main-unlisted-author — a listed issue the authors answer does not name is a failed
+# read, also when another listed issue is named.
+# mutant:788-floor-unlisted-author — such an issue reads as an untrusted one.
+case_floor_red_main_unlisted_author() {
+  local dir; dir="$(mk_fixture floor-red-main-unlisted-author)"
+  build_floor_env "$dir"
+  floor_red "$dir" 20:OWNER
+  printf '[{"number":20},{"number":21}]\n' > "$dir/red.json"
+  run_floor "$dir" 77
+  expect_hold
+  expect_floor_count "fail=" 1
+  expect_floor_line "fail=read red-main: could not read the open red-main issues after one retry (the issue authors answer does not name every red-main issue)"
+  floor_red "$dir" 12:OWNER
+  printf '[]\n' > "$dir/authors.json"
+  run_floor "$dir" 77
+  expect_hold
+  expect_floor_count "fail=read red-main: " 1
+  expect_floor_count "red-main=" 0
+}
+
+# floor-red-main-base — on an integration base the check passes without asking: a red-main issue is
+# about the default branch.
+# mutant:788-floor-base-skip-dropped — the check runs with --base too.
+case_floor_red_main_base() {
+  local dir; dir="$(mk_fixture floor-red-main-base)"
+  build_floor_env "$dir"
+  floor_red "$dir" 20:OWNER
+  floor_ib "$dir" declared integration/v5
+  floor_base_run "$dir" integration/v5 --base integration/v5
+  expect_rc 0
+  expect_floor_first "floor=pass"
+  expect_floor_count "red-main" 0
+  expect_log_count "$dir/.gh-calls" "issue list" 0
+  expect_log_count "$dir/.gh-calls" "api repos/" 0
+}
+
+# floor-red-main-gitlab — the same check on the fake GitLab: a maintainer's red-main issue holds
+# the merge request, another user's is ignored, and the label on the merge request's own issue
+# passes it.
+case_floor_red_main_gitlab() {
+  local dir; dir="$(mk_fixture floor-red-main-gitlab)"
+  gl_floor_fixture "$dir"
+  gl_array "$(gl_issue 12 '["plan-approved","pr-open"]' "$(gl_alice)")" \
+    "$(gl_issue 15 '["red-main"]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_floor_holds "$dir" "$(floor_red_line '#15')"
+  gl_array "$(gl_issue 12 '["plan-approved","pr-open"]' "$(gl_alice)")" \
+    "$(gl_issue 15 '["red-main"]' "$(gl_dave)")" > "$dir/issues.json"
+  gl_floor_passes "$dir"
+  expect_floor_line "red-main-ignored=#15"
+  gl_array "$(gl_issue 12 '["plan-approved","pr-open","red-main"]' "$(gl_alice)")" > "$dir/issues.json"
+  gl_floor_passes "$dir"
+  expect_floor_line "red-main=this-issue"
+  gl_repo=""
+  gl_forge=""
+  gl_host=""
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -33535,8 +33836,20 @@ cases=(
   "floor-never-mutates|case_floor_never_mutates|#550: booby-trapped write commands never fire, the cwd listing is byte-identical, and only read-only gh and git calls are made"
   "floor-backend-bogus-exits-2|case_floor_backend_bogus_exits_2|merge-floor.sh exits 2 before any query when the backend is unusable, and a set stop switch still wins"
   "floor-backend-decoy-not-run|case_floor_backend_decoy_not_run|merge-floor.sh runs forge.sh from its own directory only, never a decoy on PATH"
-  "floor-argv-intent|case_floor_argv_intent|the floor reaches gh with exactly the five calls it always made, in order"
+  "floor-argv-intent|case_floor_argv_intent|the floor reaches gh with exactly these calls, the red-main list last, in order"
   "floor-argv-retry|case_floor_argv_retry|each retried read repeats its argument list byte for byte"
+  "floor-red-main-none|case_floor_red_main_none|#788: no red-main issue passes on one list call and no authors read"
+  "floor-red-main-holds|case_floor_red_main_holds|#788: a maintainer's open red-main issue holds any other PR, also when its number contains the PR's issue"
+  "floor-red-main-dependabot|case_floor_red_main_dependabot|#788: a Dependabot PR is held by an open red-main issue"
+  "floor-red-main-fix-passes|case_floor_red_main_fix_passes|#788: the PR whose issue is red-main passes, also with a second red-main issue open"
+  "floor-red-main-fix-governance|case_floor_red_main_fix_governance|#788: a red-main fix on a governance path is still held for it"
+  "floor-red-main-untrusted|case_floor_red_main_untrusted|#788: the label on an untrusted author's issue holds and exempts nothing and is printed"
+  "floor-red-main-read-fails|case_floor_red_main_read_fails|#788: either read failing twice holds as fail=read"
+  "floor-red-main-read-retried|case_floor_red_main_read_retried|#788: either read failing once is retried and passes"
+  "floor-red-main-bad-answer|case_floor_red_main_bad_answer|#788: a list answer that is not one array of numbered issues holds"
+  "floor-red-main-unlisted-author|case_floor_red_main_unlisted_author|#788: a listed issue the authors answer does not name holds"
+  "floor-red-main-base|case_floor_red_main_base|#788: with --base no red-main call is made and nothing is held"
+  "floor-red-main-gitlab|case_floor_red_main_gitlab|#788: on GitLab a maintainer's red-main issue holds, another's does not, and the fix passes"
   "tracker-absent|case_tracker_absent|#622: no Tracker section: exactly tracker=absent, exit 0, no gh call, nothing created"
   "tracker-no-claude-md|case_tracker_no_claude_md|#622: no CLAUDE.md at all: tracker=absent, exit 0, no gh call"
   "tracker-malformed-no-fence|case_tracker_malformed_no_fence|#622: a Tracker section with no fenced block: tracker=malformed reason=no-fence, exit 1, no gh call"

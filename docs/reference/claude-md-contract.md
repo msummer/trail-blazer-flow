@@ -66,7 +66,7 @@ generic subagents need:
    same plan still qualifies (#174, extended #213) — all of these mechanical checks are run by
    `bin/merge-floor.sh`, a read-only, fail-closed script whose header is the contract, and each of
    these reads (the PR read, the archive read, the discovery run, `gh pr checks`, the
-   default-branch lookup, and the up-to-date rail's two fetches of `origin`, which answer by
+   default-branch lookup, the open `red-main` issues with their authors, and the up-to-date rail's two fetches of `origin`, which answer by
    exiting 0 with their output unread, so any non-zero exit is the transient failure), like the skill's
    merge-landed read, gets one bounded retry on transient failure before the PR is held, never on
    a determinate answer — pending or failing checks, no checks, a base mismatch, and any
@@ -80,7 +80,9 @@ generic subagents need:
    otherwise held with "PR is behind `<base>` at `<short-sha>` — update the branch and let CI
    re-run" (the base is the default branch, or the integration branch a run passes as `--base`,
    item 16; the floor also holds a PR whose base, the run's base and the base declared for its
-   issue differ, or whose head carries another integration branch's commits) (#234, review F4 — because merges are sequential, every PR queued behind the first one
+   issue differ, or whose head carries another integration branch's commits; and while a
+   maintainer's issue labelled `red-main` is open, it holds every PR into the default branch but
+   the one whose issue that is, #788, item 13) (#234, review F4 — because merges are sequential, every PR queued behind the first one
    in a pass holds this way by construction, expected rather than an error, outside the serial
    merge train — item 9's "Autonomy mode" runs the update-branch fallback there instead) — each
    merge pinned to the head OID that rail compared (`forge.sh change merge … --match-head-commit`,
@@ -395,9 +397,9 @@ generic subagents need:
      moves the train on to the next issue; a merge-halting event (e.g. a merge denial or an
      unconfirmed merge) makes the rest of the run implement-only, opening PRs but attempting no
      further merge; a train-stopping event (a red baseline after a merge, a non-green post-merge CI result when item 13 is declared, or a stop-switch stop)
-     dispatches no further issue. With item 13's `on-red: issue`, a `red-main` issue changes two of
-     these: the train holds every other PR while the issue is open, and the PR that fixes it may
-     merge onto the red base tip. For a PR whose only hold is the up-to-date rail ("behind"),
+     dispatches no further issue. While a `red-main` issue by a maintainer is open, the merge floor
+     holds every other PR into the default branch. With item 13's `on-red: issue`, the PR that fixes
+     it may also merge onto the red base tip. For a PR whose only hold is the up-to-date rail ("behind"),
      the train tries `forge.sh change update-branch <pr>` once (merge-from-base, never a rebase, skipped
      when the repo's merge method is rebase), waits a bounded time for CI, then re-evaluates the
      whole merge floor from the top on the new head (pinning the merge to the head that re-run
@@ -623,12 +625,18 @@ generic subagents need:
     `red` push run is filed as one `red-main` issue without `no-plan`, so the planner takes it in
     the normal way. `issue-cycle` looks at the default branch's tip at its step 0, and the train's
     two checks file too. Both discovery scripts list such an issue first. In the serial merge
-    train, while a `red-main` issue by a maintainer is open, every other PR is held, and the PR
-    that fixes it may merge although the base tip is `red` (`pending` and `unknown` still stop). A
-    new fix issue is also labelled `needs-human` when a closed `red-main` issue's title carries
-    today's or yesterday's UTC date. The label approves nothing and passes no floor check. Filing, hold and exception are prompt-enforced
-    (`skills/issue-cycle/references/red-main.md`). Removing the `red-main` label releases the
-    other PRs.
+    train the PR that fixes it may merge although the base tip is `red` (`pending` and `unknown`
+    still stop). A new fix issue is also labelled `needs-human` when a closed `red-main` issue's
+    title carries today's or yesterday's UTC date. The label approves nothing and passes no floor
+    check. Filing and the exception are prompt-enforced
+    (`skills/issue-cycle/references/red-main.md`).
+
+    While a `red-main` issue by a maintainer is open, `merge-floor.sh` holds every PR into the
+    default branch but the one whose issue it is (`fail=red-main`), Dependabot PRs included. The
+    script reads the label and not this section, so the hold applies with or without
+    `on-red: issue` and in a full-auto run too; a run on an integration base is not held. The
+    serial merge train also does not evaluate or update the held PRs. Removing the `red-main` label
+    releases them.
 14. **Forge** (optional) — a section titled exactly "Forge" at any heading depth, whose first
     fenced block holds one `host: github` (or `host: gitlab`) line naming the code forge this repo
     lives on, for a repo whose `origin` host `forge.sh` does not recognise (GitHub Enterprise, a

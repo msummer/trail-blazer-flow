@@ -1,6 +1,7 @@
 # ADR 0001 — Autonomy mode
 
 - **Status:** Accepted, 2026-09-16 (maintainer decision); amended 2026-09-25 (#395, decision 3)
+  and 2026-12-31 (#788, decision 2)
 - **Verified against:** `main` at `4402354` (v2.7.3); Claude Code 2.1.273
 - **Tracking issues:** see [Implementation](#implementation)
 
@@ -81,6 +82,13 @@ rather than something to route around.
    run; deploys and schema changes are never applied; and the governance surface (CI
    configuration, settings files, hooks, the policy sections themselves) is never merged
    autonomously.
+
+   *Amended 2026-12-31 (#788):* a red push run on the default branch still stops merging, except
+   for the PR that fixes a `red-main` issue, which may merge onto the red tip in the serial merge
+   train outside a full-auto run. The harness files such an issue without `no-plan`, only in a repo
+   that declares `on-red: issue` in its "Post-merge CI" section. It is not a plan follow-up, so
+   decision 4 is unchanged. While a `red-main` issue by a trusted author is open, the merge floor
+   holds every other PR into the default branch, with or without that key.
 
 3. **Escalations are durable and never block — in every mode.** Every "ask the human" or "stop
    and warn" site becomes an issue comment stating the question and its evidence, plus a label

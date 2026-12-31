@@ -25448,6 +25448,247 @@
       "expect_fail": [
         "impl-red-main-order"
       ]
+    },
+    {
+      "name": "788-floor-authors-always",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-red-main",
+      "edits": [
+        {
+          "from": "if [ \"$listed\" = \"[]\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "floor-red-main-none"
+      ]
+    },
+    {
+      "name": "788-floor-exempt-any",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-red-main",
+      "edits": [
+        {
+          "from": "elif [ -n \"$issue_n\" ] && [[ \" $red_trusted \" == *\" $issue_n \"* ]]; then",
+          "to": "elif [ -n \"$issue_n\" ]; then"
+        }
+      ],
+      "expect_fail": [
+        "floor-red-main-gitlab",
+        "floor-red-main-holds",
+        "floor-red-main-untrusted"
+      ]
+    },
+    {
+      "name": "788-floor-exempt-substring",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-red-main",
+      "edits": [
+        {
+          "from": "[[ \" $red_trusted \" == *\" $issue_n \"* ]]",
+          "to": "[[ \" $red_trusted \" == *\"$issue_n\"* ]]"
+        }
+      ],
+      "expect_fail": [
+        "floor-red-main-holds"
+      ]
+    },
+    {
+      "name": "788-floor-exempt-dropped",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-red-main",
+      "edits": [
+        {
+          "from": "elif [ -n \"$issue_n\" ] && [[ \" $red_trusted \" == *\" $issue_n \"* ]]; then",
+          "to": "elif false; then"
+        }
+      ],
+      "expect_fail": [
+        "floor-red-main-fix-governance",
+        "floor-red-main-fix-passes",
+        "floor-red-main-gitlab",
+        "floor-red-main-read-retried"
+      ]
+    },
+    {
+      "name": "788-floor-dependabot-skipped",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-red-main",
+      "edits": [
+        {
+          "from": "if $have_base; then\n  add_pass red-main\n",
+          "to": "if $have_base || $dependabot; then\n  add_pass red-main\n"
+        }
+      ],
+      "expect_fail": [
+        "floor-red-main-dependabot",
+        "floor-red-main-read-fails"
+      ]
+    },
+    {
+      "name": "788-floor-base-skip-dropped",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-red-main",
+      "edits": [
+        {
+          "from": "if $have_base; then\n  add_pass red-main\nelif retry_read attempt_red_main; then",
+          "to": "if retry_read attempt_red_main; then"
+        }
+      ],
+      "expect_fail": [
+        "floor-red-main-base"
+      ]
+    },
+    {
+      "name": "788-floor-trust-filter",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-red-main",
+      "edits": [
+        {
+          "from": "--arg trusted \"$TRUSTED_ASSOCIATIONS\" \"$RED_SPLIT_JQ\"",
+          "to": "--arg trusted \"$TRUSTED_ASSOCIATIONS NONE CONTRIBUTOR MISSING\" \"$RED_SPLIT_JQ\""
+        }
+      ],
+      "expect_fail": [
+        "floor-red-main-gitlab",
+        "floor-red-main-untrusted"
+      ]
+    },
+    {
+      "name": "788-floor-ignored-line",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-red-main",
+      "edits": [
+        {
+          "from": "ev red-main-ignored \"$(c \"$(issue_refs \"$red_untrusted\")\")\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "floor-red-main-gitlab",
+        "floor-red-main-untrusted"
+      ]
+    },
+    {
+      "name": "788-floor-unreadable-passes",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-red-main",
+      "edits": [
+        {
+          "from": "add_fail read \"red-main: could not read the open red-main issues after one retry ($ATTEMPT_ERR)\"",
+          "to": "add_pass red-main"
+        }
+      ],
+      "expect_fail": [
+        "floor-red-main-bad-answer",
+        "floor-red-main-read-fails",
+        "floor-red-main-unlisted-author"
+      ]
+    },
+    {
+      "name": "788-floor-no-retry",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-red-main",
+      "edits": [
+        {
+          "from": "elif retry_read attempt_red_main; then",
+          "to": "elif attempt_red_main; then"
+        }
+      ],
+      "expect_fail": [
+        "floor-red-main-read-fails",
+        "floor-red-main-read-retried"
+      ]
+    },
+    {
+      "name": "788-floor-list-shape",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-red-main",
+      "edits": [
+        {
+          "from": "else error(\"not a list of issues\") end'",
+          "to": "else [] end'"
+        }
+      ],
+      "expect_fail": [
+        "floor-red-main-bad-answer"
+      ]
+    },
+    {
+      "name": "788-floor-unlisted-author",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-red-main",
+      "edits": [
+        {
+          "from": "if any($listed[]; $role[tostring] == null) then error(\"an issue without an author\") else . end | ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "floor-red-main-unlisted-author"
+      ]
+    },
+    {
+      "name": "788-floor-not-required",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-positive",
+      "edits": [
+        {
+          "from": "ci fetch rail ancestry merge-state governance base red-main\"\n  mode=\"dependabot\"",
+          "to": "ci fetch rail ancestry merge-state governance base\"\n  mode=\"dependabot\""
+        },
+        {
+          "from": "ci fetch rail ancestry merge-state governance base red-main\"\n  mode=\"harness\"",
+          "to": "ci fetch rail ancestry merge-state governance base\"\n  mode=\"harness\""
+        }
+      ],
+      "expect_fail": [
+        "floor-positive-accounting"
+      ]
+    },
+    {
+      "name": "788-floor-argv-state",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-argv-",
+      "edits": [
+        {
+          "from": "issue list --direct --state open --label \"$RED_MAIN_LABEL\" --json number --limit 100",
+          "to": "issue list --direct --state all --label \"$RED_MAIN_LABEL\" --json number --limit 100"
+        }
+      ],
+      "expect_fail": [
+        "floor-argv-intent",
+        "floor-argv-retry"
+      ]
+    },
+    {
+      "name": "788-floor-exempt-clears-fails",
+      "target": "bin/merge-floor.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "floor-red-main",
+      "edits": [
+        {
+          "from": "    red_main_ev=\"this-issue\"\n",
+          "to": "    red_main_ev=\"this-issue\"\n    FAILS=\"\"\n"
+        }
+      ],
+      "expect_fail": [
+        "floor-red-main-fix-governance"
+      ]
     }
   ]
 }
