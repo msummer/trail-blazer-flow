@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #788: this repository's `CLAUDE.md` now declares "Post-merge CI" (`selfcheck`, `on-red: issue`).
+  Merge it only once a release holding the first two pull requests of #788 is installed: an older one
+  reads `on-red:` as malformed. No consumer step.
 - #806: a full-auto run may merge the PR that fixes an in-scope `red-main` issue although the
   default branch's push CI is red. No consumer step.
 - #816: agents copy the checkout with the new `harness-scratch.sh copy`, which stays inside the
