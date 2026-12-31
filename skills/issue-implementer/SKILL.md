@@ -296,8 +296,8 @@ Give it a 10-minute timeout: it also removes this checkout's expired kept roots.
 failure or a denial, put one line in the summary and go on with `none`.
 
 **Every implementer and verifier dispatch** (retries, kickbacks, resume relaunches and CI fixes
-included) carries the line `Scratch root: <path>` or `Scratch root: none`. Your own copies follow
-the same rule.
+included) carries the line `Scratch root: <path>` or `Scratch root: none` (on Codex, also the
+script's absolute path). Your own copies: `harness-scratch.sh copy <path> <folder>`, never by hand.
 
 **Clean end:** the run reached its final report, took no STOP or abort path (journaled or not; a
 standalone `nothing-to-do` counts as clean), and no stage ended `died`, `incomplete` or with the

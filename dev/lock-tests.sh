@@ -96,6 +96,7 @@ real_sleep="$(command -v sleep)"
 real_find="$(command -v find)"
 real_git="$(command -v git)"
 real_pwd="$(type -P pwd)"
+real_cp="$(command -v cp)"
 
 pass=0; fail=0
 case_ok()  { echo "  PASS  $1 — $2"; pass=$((pass+1)); }
@@ -1675,7 +1676,7 @@ case_journal_prune() {
   run_lock "$dir" "$$" acquire
   expect_rc 0
   rid="$(run_id_from_out)"
-  count="$(ls "$jd" | grep -cE '^run-[0-9]{8}T[0-9]{6}Z-[0-9]+\.jsonl$')"
+  count="$(find "$jd" -mindepth 1 -maxdepth 1 | grep -cE '/run-[0-9]{8}T[0-9]{6}Z-[0-9]+\.jsonl$')"
   [ "$count" = "$keep" ] || { __ok=0; __why="${__why}shaped files after prune: expected $keep, got $count\n"; }
   [ -e "$jd/run-20200101T000000Z-00001.jsonl" ] && { __ok=0; __why="${__why}oldest file survived\n"; }
   [ -e "$jd/run-20200101T000000Z-00002.jsonl" ] && { __ok=0; __why="${__why}second-oldest file survived\n"; }
@@ -1698,7 +1699,7 @@ case_journal_prune() {
   expect_rc 0
   rid="$(run_id_from_out)"
   [ -f "$jd/$rid.jsonl" ] || { __ok=0; __why="${__why}current run's file was pruned while oldest\n"; }
-  count="$(ls "$jd" | grep -cE '^run-[0-9]{8}T[0-9]{6}Z-[0-9]+\.jsonl$')"
+  count="$(find "$jd" -mindepth 1 -maxdepth 1 | grep -cE '/run-[0-9]{8}T[0-9]{6}Z-[0-9]+\.jsonl$')"
   [ "$count" = "$keep" ] || { __ok=0; __why="${__why}future-dated fixture: expected $keep shaped files, got $count\n"; }
 }
 
@@ -1922,8 +1923,8 @@ case_journal_wave_size() {
 # SCRATCH ROOTS (#742) — bin/harness-scratch.sh. run_scratch sets the same
 # $lock_rc/$lock_stdout/$lock_stderr/$lock_out globals run_lock does, so the expect* helpers above
 # apply unchanged. Every run gets TMPDIR="<fixture>/tmp dir" (the space is deliberate) unless a
-# case sets $scratch_tmpdir; a case that needs a shimmed find/git/pwd/rmdir sets $scratch_shim to a
-# directory put first on PATH. Ages are set with `touch -t` in UTC, after the contents are written.
+# case sets $scratch_tmpdir; a case that needs a shimmed cp/du/find/git/pwd/rmdir sets
+# $scratch_shim to a directory put first on PATH. Ages are set with `touch -t` in UTC, after the contents are written.
 # No fixture reaches the owner check or a mounted filesystem.
 RID_A="run-20260101T000000Z-111"
 RID_B="run-20260102T000000Z-222"
@@ -3007,6 +3008,361 @@ scratch=$made"
 }
 
 # ---------------------------------------------------------------------------------------------
+# COPIES (#816) — `harness-scratch.sh copy`, run through run_scratch. Each checkout is
+# $tmpbase/<case>/co, so a sibling of it lives inside the fixture, and, except in
+# copy-root-in-checkout, the temp folder is outside it: a mutant that copied the checkout's parent
+# could not copy into its own output.
+
+# copy_fixture NAME — a checkout with a file `f` and a folder `d`, its path in $copy_dir, and a root
+# for RID_A, its path in $made. Call it directly, never in a subshell.
+copy_dir=""
+copy_fixture() {
+  copy_dir="$(mk_repo "$1/co")"
+  scratch_tmpdir="$tmpbase/$1-tmp dir"
+  mkdir -p "$scratch_tmpdir" "$copy_dir/d"
+  printf 'x\n' > "$copy_dir/f"
+  printf 'y\n' > "$copy_dir/d/g"
+  make_root "$copy_dir" "$RID_A"
+}
+
+# refused_copy RC REASON ARGS... — `copy ARGS` from $copy_dir exits RC with nothing on stdout and
+# REASON on stderr, and changes nothing in the fixture or under the temp folder.
+refused_copy() {
+  local rc="$1" why="$2" before
+  shift 2
+  before="$(tree_of "${copy_dir%/co}" "$scratch_tmpdir")"
+  run_scratch "$copy_dir" copy "$@"
+  expect_rc "$rc"
+  expect_stdout_is ""
+  expect_err "$why"
+  expect_unchanged "$before" "$(tree_of "${copy_dir%/co}" "$scratch_tmpdir")" "a refused copy ($why)"
+}
+
+# entries_of DIR — how many entries DIR holds.
+entries_of() { find "$1" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' '; }
+
+# mutant:816-git-copied — the top-level .git is copied too.
+# mutant:816-hidden-glob-dropped — hidden names are left out.
+# mutant:816-dotdot-glob-dropped — names starting with two dots are left out.
+# mutant:816-dangling-skipped — a link with no target is left out.
+# mutant:816-links-followed — cp copies what a link points at.
+# mutant:816-copy-line-first — the copy= line is not the last one.
+case_copy_tree() {
+  local r c sib before name first
+  copy_fixture copy-tree; r="$made"
+  sib="$tmpbase/copy-tree/sib"
+  mkdir -p "$sib" "$copy_dir/.hid dir"
+  printf 'SECRET-SIBLING\n' > "$sib/.env"
+  printf 'h\n' > "$copy_dir/.hidden"
+  printf 'i\n' > "$copy_dir/.hid dir/in"
+  printf 's\n' > "$copy_dir/a name"
+  printf 'o\n' > "$copy_dir/..odd"
+  printf 'r\n' > "$copy_dir/run"
+  chmod +x "$copy_dir/run"
+  ln -s ../sib "$copy_dir/link"
+  ln -s nowhere "$copy_dir/dangling"
+  before="$(tree_of "$tmpbase/copy-tree")"
+  run_scratch "$copy_dir" copy "$r" me-1
+  expect_rc 0
+  expect_no_stderr
+  c="$r/me-1/repo"
+  expect_last_is "copy=$c"
+  first="$(printf '%s\n' "$lock_stdout" | sed -n 1p)"
+  case "$first" in
+    "from=$copy_dir source-kb="[0-9]*" copy-kb="[0-9]*) ;;
+    *) __ok=0; __why="${__why}first stdout line wrong: $first\n" ;;
+  esac
+  [ "$(printf '%s\n' "$lock_stdout" | wc -l | tr -d ' ')" = "2" ] ||
+    { __ok=0; __why="${__why}stdout is not two lines: $lock_stdout\n"; }
+  for name in f d/g .hidden ".hid dir/in" "a name" ..odd run; do
+    cmp -s "$copy_dir/$name" "$c/$name" || { __ok=0; __why="${__why}not copied: $name\n"; }
+  done
+  [ -x "$c/run" ] || { __ok=0; __why="${__why}executable bit lost\n"; }
+  { [ -L "$c/link" ] && [ "$(readlink "$c/link")" = "../sib" ]; } ||
+    { __ok=0; __why="${__why}the link to the sibling was not copied as a link\n"; }
+  [ -L "$c/dangling" ] || { __ok=0; __why="${__why}the dangling link was not copied\n"; }
+  expect_gone "$c/.git"
+  [ -z "$(find "$r" -type f -exec grep -l SECRET-SIBLING {} +)" ] ||
+    { __ok=0; __why="${__why}the sibling's content is in the root\n"; }
+  expect_unchanged "$before" "$(tree_of "$tmpbase/copy-tree")" "copy"
+  run_scratch "$copy_dir" end "$RID_A"
+  expect_rc 0
+  expect_gone "$r"
+  # end drops its own record under .git/trail-blazer; everything else is as it was.
+  expect_unchanged "$(grep -v '/trail-blazer' <<<"$before")" \
+    "$(tree_of "$tmpbase/copy-tree" | grep -v '/trail-blazer')" "end after a copy"
+}
+
+# mutant:816-named-ignored — names given, the whole checkout is copied.
+# mutant:816-named-dangling — a named link with no target counts as missing.
+case_copy_named() {
+  local r c
+  copy_fixture copy-named; r="$made"
+  printf 's\n' > "$copy_dir/a name"
+  ln -s nowhere "$copy_dir/dangling"
+  run_scratch "$copy_dir" copy "$r" me-1 f "a name" dangling
+  expect_rc 0
+  c="$r/me-1/repo"
+  expect_last_is "copy=$c"
+  [ "$(entries_of "$c")" = "3" ] || { __ok=0; __why="${__why}expected 3 entries, got $(entries_of "$c")\n"; }
+  cmp -s "$copy_dir/f" "$c/f" && cmp -s "$copy_dir/a name" "$c/a name" && [ -L "$c/dangling" ] ||
+    { __ok=0; __why="${__why}a named entry is missing\n"; }
+}
+
+# mutant:816-name-empty — an empty name is accepted.
+# mutant:816-name-dot — `.` is accepted as a name.
+# mutant:816-name-dotdot — `..` is accepted as a name.
+# mutant:816-name-slash — a name with a `/` is accepted.
+# mutant:816-name-git — `.git` is accepted as a name.
+# mutant:816-name-git-case — only the lower-case `.git` is refused.
+# mutant:816-name-missing — a named entry that does not exist is passed over.
+# mutant:816-nothing-to-copy — a checkout with nothing but .git gives an empty copy.
+case_copy_names_refused() {
+  local r name empty out
+  copy_fixture copy-names-refused; r="$made"
+  mkdir "$tmpbase/copy-names-refused/sib"
+  for name in "" . .. d/g ../sib .git .GIT; do
+    refused_copy 2 "not a top-level name: '$name'" "$r" me-1 f "$name"
+  done
+  refused_copy 1 "the checkout has no entry 'nosuch'" "$r" me-1 f nosuch
+
+  # A checkout holding nothing but .git: run directly, so that no output file lands in it.
+  empty="$(mk_repo copy-empty/co)"
+  rmdir "$empty/home" "$empty/xdgcfg"
+  make_root "$empty" "$RID_B"
+  rm "$empty/.lock-out" "$empty/.lock-err"
+  out="$tmpbase/copy-empty"
+  ( cd "$empty" && HOME="$out" XDG_CONFIG_HOME="$out" \
+      "$bash_bin" "$root/bin/harness-scratch.sh" copy "$made" me-1 ) > "$out/out" 2> "$out/err"
+  lock_rc=$?
+  lock_stdout="$(cat "$out/out")"
+  lock_stderr="$(cat "$out/err")"
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "no copy made: nothing to copy in $empty"
+  expect_gone "$made/me-1"
+}
+
+# mutant:816-root-unequal — any path naming the run is taken for its recorded root.
+# mutant:816-runid-unchecked — a path naming no run id gets as far as the lock.
+# mutant:816-checks-skipped — a root that fails a check is copied into.
+case_copy_wrong_root() {
+  local r rb other arg
+  copy_fixture copy-wrong-root; r="$made"
+  other="$tmpbase/copy-wrong-root/elsewhere/${r##*/}"
+  mkdir -p "$other" "$r/sub"
+  cp "$r/.tbf-scratch-root" "$other/"
+  for arg in "$other" "$r/sub" "$r/"; do
+    refused_copy 1 "no copy made: not this run's recorded scratch root: $arg" "$arg" me-1
+  done
+  for arg in "$scratch_tmpdir" "$scratch_tmpdir/tbf-scratch-bogus.abcdef"; do
+    refused_copy 2 "not a scratch root path: '$arg'" "$arg" me-1
+  done
+  make_root "$copy_dir" "$RID_B"; rb="$made"
+  hold_lock "$copy_dir" "$RID_A"
+  refused_copy 3 "not held by run $RID_B" "$rb" me-1
+  rm "$r/.tbf-scratch-root"
+  refused_copy 1 "fails its checks (reason=marker)" "$r" me-1
+}
+
+# mutant:816-folder-empty — an empty folder name is accepted.
+# mutant:816-folder-dash — a folder name starting with `-` is accepted.
+# mutant:816-folder-charset — any character is accepted in a folder name.
+# mutant:816-folder-link — a folder that is a symlink is followed.
+# mutant:816-folder-unmade — a folder that cannot be made is not reported as such.
+# mutant:816-dest-unchecked — where the new folder resolves to is not checked.
+case_copy_folder_refused() {
+  local r name target
+  copy_fixture copy-folder-refused; r="$made"
+  for name in "" A a_b "a b" a/b -x . ..; do
+    refused_copy 2 "not a folder name: '$name'" "$r" "$name"
+  done
+  target="$tmpbase/copy-folder-refused/target"
+  mkdir "$target"
+  printf 'keep\n' > "$target/k"
+  ln -s "$target" "$r/ln"
+  refused_copy 1 "the folder ln is a symlink" "$r" ln
+  printf 'x\n' > "$r/plain"
+  refused_copy 1 "cannot make the folder plain" "$r" plain
+
+  mk_pwd_shim "$copy_dir" '*/me-1/repo' 1
+  scratch_shim="$copy_dir/.shim"
+  run_scratch "$copy_dir" copy "$r" me-1
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "me-1/repo does not resolve to a folder in the scratch root"
+  expect_gone "$r/me-1/repo"
+}
+
+# mutant:816-lock — copy no longer requires the lock.
+case_copy_lock_required() {
+  local r state
+  copy_fixture copy-lock-required; r="$made"
+  for state in free other; do
+    rm -rf "$(lockdir_of "$copy_dir")"
+    [ "$state" = free ] || hold_lock "$copy_dir" "$RID_B"
+    refused_copy 3 "not held by run $RID_A" "$r" me-1
+  done
+}
+
+# mutant:816-taken — a folder that already holds repo is copied into.
+case_copy_taken() {
+  local r
+  copy_fixture copy-taken; r="$made"
+  mkdir "$r/me-1"
+  printf 'notes\n' > "$r/me-1/notes"
+  run_scratch "$copy_dir" copy "$r" me-1 f
+  expect_rc 0
+  expect_exists "$r/me-1/repo/f"
+  refused_copy 1 "a folder that already holds repo is taken" "$r" me-1
+}
+
+# mutant:816-root-in-checkout — a root inside the checkout is copied into.
+# The entry is named, so that a mutant copies only that file and never the root into itself.
+case_copy_root_in_checkout() {
+  copy_dir="$(mk_repo copy-root-in-checkout/co)"
+  scratch_tmpdir="$copy_dir/tmp dir"
+  mkdir "$scratch_tmpdir"
+  printf 'x\n' > "$copy_dir/f"
+  make_root "$copy_dir" "$RID_A"
+  refused_copy 1 "the scratch root is inside the checkout $copy_dir" "$made" me-1 f
+}
+
+# mk_du_shim DIR COPYKB [FAILS] — DIR/.shim/du: COPYKB for a path ending in /repo, 100 for any
+# other; exits 1 for a last argument matching the pattern FAILS.
+mk_du_shim() {
+  mkdir -p "$1/.shim"
+  {
+    printf '#!%s\n' "$bash_bin"
+    printf '%s\n' 'for last in "$@"; do :; done'
+    [ -z "${3:-}" ] || printf 'case "$last" in %s) exit 1 ;; esac\n' "$3"
+    printf 'case "$last" in */repo) kb="%s" ;; *) kb=100 ;; esac\n' "$2"
+    printf '%s\n' 'printf "%s\t%s\n" "$kb" "$last"'
+  } > "$1/.shim/du"
+  chmod +x "$1/.shim/du"
+}
+
+# mutant:816-limit-inclusive — a copy exactly at the limit is refused.
+# mutant:816-limit-dropped — no copy is too large.
+# mutant:816-limit-factor — the source counts three times in the limit.
+# mutant:816-limit-margin — the margin is doubled.
+# mutant:816-source-sum — the source is the last entry's size alone.
+# mutant:816-source-size-ignored — an entry whose size cannot be read counts as nothing.
+# mutant:816-empty-size-accepted — a `du` that prints no number counts as having answered.
+# mutant:816-copy-size-unread — a copy whose size cannot be read is kept.
+# Two named entries of 100 KB each, so the limit is 2 x 200 + 10240.
+case_copy_size_limit() {
+  local r
+  copy_fixture copy-size-limit; r="$made"
+  scratch_shim="$copy_dir/.shim"
+  mk_du_shim "$copy_dir" 10640
+  run_scratch "$copy_dir" copy "$r" at-limit f d
+  expect_rc 0
+  expect_stdout_is "from=$copy_dir source-kb=200 copy-kb=10640
+copy=$r/at-limit/repo"
+
+  mk_du_shim "$copy_dir" 10641
+  run_scratch "$copy_dir" copy "$r" over f d
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "no copy made: the copy is 10641 KB, over the limit of 10640 KB for 200 KB of source"
+  expect_absent_err "part of it is left"
+  expect_gone "$r/over/repo"
+
+  mk_du_shim "$copy_dir" 1 '*/repo'
+  run_scratch "$copy_dir" copy "$r" unread f d
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "cannot read the size of the copy"
+  expect_gone "$r/unread/repo"
+
+  mk_du_shim "$copy_dir" 1 '*/f'
+  refused_copy 1 "cannot read the size of $copy_dir/f" "$r" source f d
+
+  printf '#!%s\nexit 0\n' "$bash_bin" > "$copy_dir/.shim/du"
+  refused_copy 1 "cannot read the size of $copy_dir/f" "$r" silent f d
+}
+
+# mutant:816-cp-status-ignored — a failing cp is not noticed.
+# mutant:816-failed-copy-kept — what a failed copy wrote stays.
+# mutant:816-drop-no-chmod — a read-only folder in a failed copy is not emptied.
+# mutant:816-left-unsaid — what could not be removed is not mentioned.
+# The shim copies for real and then fails for the read-only folder, so there is something to remove.
+case_copy_cp_fails() {
+  local r
+  copy_fixture copy-cp-fails; r="$made"
+  mkdir "$copy_dir/ro"
+  printf 'x\n' > "$copy_dir/ro/inner"
+  chmod a-w "$copy_dir/ro"
+  mkdir "$copy_dir/.shim"
+  {
+    printf '#!%s\n' "$bash_bin"
+    printf '"%s" "$@" || exit\n' "$real_cp"
+    printf '%s\n' 'case "$2" in */ro) exit 1 ;; esac'
+  } > "$copy_dir/.shim/cp"
+  chmod +x "$copy_dir/.shim/cp"
+  scratch_shim="$copy_dir/.shim"
+  run_scratch "$copy_dir" copy "$r" me-1 f ro
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "no copy made: cp failed on $copy_dir/ro"
+  expect_absent_err "part of it is left"
+  expect_gone "$r/me-1/repo"
+
+  printf '#!%s\nexit 1\n' "$bash_bin" > "$copy_dir/.shim/rmdir"
+  chmod +x "$copy_dir/.shim/rmdir"
+  run_scratch "$copy_dir" copy "$r" me-2 f ro
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "part of it is left in $r/me-2/repo until end removes the root"
+  scratch_shim=""
+  run_scratch "$copy_dir" end "$RID_A"
+  expect_rc 0
+  expect_gone "$r"
+}
+
+# mutant:816-source-common-dir — the checkout is taken from the git common dir, not the worktree.
+# mutant:816-checkout-none — outside a work tree, the current folder is copied.
+# mutant:816-checkout-unresolved — a checkout path that cannot be resolved is not reported as such.
+case_copy_worktree() {
+  local r main wt c
+  copy_fixture copy-worktree; r="$made"; main="$copy_dir"
+  wt="$tmpbase/copy-worktree/wt"
+  git -C "$main" worktree add -q "$wt" -b linked
+  printf 'm\n' > "$main/main-only"
+  printf 'w\n' > "$wt/wt-only"
+  run_scratch "$wt" copy "$r" me-1
+  expect_rc 0
+  c="$r/me-1/repo"
+  expect_out "from=$wt source-kb="
+  expect_exists "$c/wt-only"
+  expect_gone "$c/main-only"
+  expect_gone "$c/.git"
+
+  run_scratch "$main/.git" copy "$r" me-2
+  expect_rc 1
+  expect_stdout_is ""
+  expect_err "no copy made: no checkout here"
+  rm "$main/.git/.lock-out" "$main/.git/.lock-err"
+
+  mk_pwd_shim "$main" '*/co' 1
+  scratch_shim="$main/.shim"
+  refused_copy 1 "no copy made: the checkout's path cannot be resolved" "$r" me-3
+}
+
+# mutant:816-usage-operands — too few operands are not refused as usage.
+# mutant:816-usage-stdout — copy's usage error goes to stdout.
+case_copy_usage() {
+  local r
+  copy_fixture copy-usage; r="$made"
+  refused_copy 2 "usage: harness-scratch.sh start <run-id>"
+  refused_copy 2 "harness-scratch.sh copy <scratch root> <folder>" "$r"
+  run_scratch "$copy_dir" --help
+  expect_rc 0
+  expect_out "harness-scratch.sh copy <scratch root> <folder> [<top-level name>...]"
+}
+
+# ---------------------------------------------------------------------------------------------
 # name|fn|desc
 cases=(
   "acquire-fresh|case_acquire_fresh|control: rc 0, run-id= last line, all six files written, pid == fixture's CLAUDE_PID"
@@ -3111,6 +3467,18 @@ cases=(
   "scratch-letter-case|case_scratch_letter_case|#742: a checkout entered in another letter case reuses, sweeps, measures and ends its own roots"
   "scratch-letter-case-nested|case_scratch_letter_case_nested|#742: TMPDIR in another letter case inside an expired root keeps both, reason=nested"
   "scratch-nested-unreadable|case_scratch_nested_unreadable|#742: another record that cannot be read keeps the root, reason=nested"
+  "copy-tree|case_copy_tree|#816: copy takes every entry but .git, links as links, nothing outside the checkout; end removes it"
+  "copy-named|case_copy_named|#816: with names, only those entries"
+  "copy-names-refused|case_copy_names_refused|#816: a refused name form is a usage error; a missing name or nothing to copy exits 1"
+  "copy-wrong-root|case_copy_wrong_root|#816: only the recorded root of the run holding the lock, passing its checks, is copied into"
+  "copy-folder-refused|case_copy_folder_refused|#816: a bad folder name, a symlinked or unusable folder and a destination resolving elsewhere are refused"
+  "copy-lock-required|case_copy_lock_required|#816: a free lock or another run's lock: rc 3, nothing changed"
+  "copy-taken|case_copy_taken|#816: a folder holding notes is used; one that already holds repo is refused unchanged"
+  "copy-root-in-checkout|case_copy_root_in_checkout|#816: a root inside the checkout is refused"
+  "copy-size-limit|case_copy_size_limit|#816: a copy at the limit passes, one KB over is removed, an unreadable size refuses"
+  "copy-cp-fails|case_copy_cp_fails|#816: a failing cp leaves no repo folder, or says what is left"
+  "copy-worktree|case_copy_worktree|#816: a linked worktree is copied as itself; no checkout, or an unresolvable one, refuses"
+  "copy-usage|case_copy_usage|#816: too few operands: rc 2, usage on stderr only"
 )
 
 matched=0
