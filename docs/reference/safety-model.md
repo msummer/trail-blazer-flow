@@ -1368,11 +1368,15 @@ dispatch). The honest limit: this mechanical coverage (the `has_harness_marker` 
 `cleanup-after-merge.sh` too — its comment-marker trust gate (#231, above) is real, but the
 verifier-side half of the untrusted-data rule is still prompt-enforced, not mechanically checked.
 
-**One active cycle per checkout (#232).** `bin/harness-lock.sh` is a single-flight lock: an
-atomic `mkdir` of `<git-common-dir>/trail-blazer/lock` (`git rev-parse --git-common-dir`, so
+**One active cycle per checkout (#232).** `bin/harness-lock.sh` is a single-flight lock: the
+directory `<git-common-dir>/trail-blazer/lock` (`git rev-parse --git-common-dir`, so
 every worktree of one checkout — including a worktree-parallel swarm — shares a single lock;
-never inside the tracked working tree, never committed). The lock directory holds six plain
-files: `run-id`, `pid`, `host`, `started-at`, `harness-version`, `checkout-path`. The
+never inside the tracked working tree, never committed). It is owned by the one process that made
+the directory with a plain `mkdir` and then created its `run-id` file with the shell's
+no-overwrite redirection (`set -C`). `mkdir` alone does not decide it, because uutils `mkdir`,
+the default on Ubuntu 26.04, can report success to two racing calls (#809). The lock directory
+holds six plain files: `run-id`, `pid`, `host`, `started-at`, `harness-version`,
+`checkout-path`. The
 `issue-cycle`, `issue-planner`, and `issue-implementer` skills each `acquire` it at their own
 step 0 and `release` it at their closing step — except that the outermost run owns the lock:
 when `issue-cycle` runs the planner or implementer's own step 0 as part of a composed pass, that
@@ -1396,15 +1400,16 @@ where `$PPID` is the session's own `codex` process under `codex exec`/`codex --n
 owner never dies, so a lock recorded against it could never be reclaimed; see
 `docs/reference/codex.md`. **Reclaim rule:** a lock held by a live process on the SAME host, or by ANY process on a
 DIFFERENT host, refuses; a same-host holder whose pid is no longer alive is reclaimed
-automatically (one audit line quoting the stale record), but only while holding a second atomic
-`mkdir` marker, `<git-common-dir>/trail-blazer/reclaim` (#482): under it `acquire` re-reads the
+automatically (one audit line quoting the stale record), but only while holding a marker,
+`<git-common-dir>/trail-blazer/reclaim` (#482), owned the way the lock is (a plain `mkdir`, then
+an exclusive create of its `pid`): under it `acquire` re-reads the
 holder's run-id and pid and refuses (exit 3) if they changed since the stale check, so two
 contenders that both judged one holder stale cannot both succeed; an `acquire` that finds the
 marker already present refuses at once (exit 3), never waiting on it or clearing it, and `status`
 reports it as `reclaim=held`; a record with a missing or non-digits
 `pid`/`host` file always refuses rather than reclaiming — the remedy is always
 `harness-lock.sh release --force`, which also clears the marker. **Honest limits:** this is an advisory lock, not a kernel
-mutex — `mkdir` atomicity holds on a local filesystem only, not a synced/shared network volume;
+mutex — exclusive creation holds on a local filesystem only, not a synced/shared network volume;
 liveness is same-host only, so a lock held on a different machine is never inspected, only
 refused; a dead pid recycled by an unrelated process before the next check fails CLOSED (refuses,
 never silently reclaims); a marker left by an `acquire` killed mid-reclaim blocks every later

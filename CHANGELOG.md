@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #809: `harness-lock.sh` no longer takes a successful `mkdir` as owning the lock, because uutils
+  `mkdir` (Ubuntu 26.04) can report success to two racing calls, so two runs could both take it. It
+  must also create a file in the directory with `set -C`. No consumer step.
 - #813: second part. CI runs the suites in two jobs, with more shards for the gate tests, the
   planning suite and the ubuntu mutant driver. `dev/repeat-cases.sh` now repeats each case more
   times by default, with a larger time budget. No consumer step.

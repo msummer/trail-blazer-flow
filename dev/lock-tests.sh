@@ -28,11 +28,12 @@
 # $$) — so wrapping the invocation in a subshell would fork an extra process whose pid becomes
 # bin/harness-lock.sh's own $PPID, which would never equal this file's own top-level $$, breaking
 # cases 19/20's fallback-pid assertion (case 19's own comment below records the measured proof).
-# Avoiding subshells everywhere (not just for 19/20) keeps one runner for every case that drives
-# the script synchronously. The one exception is the reclaim-race cases (#482): they need two
-# real `acquire` processes alive at once, held at barriers, so start_contender launches those as
-# backgrounded processes instead (see RECLAIM RACE HARNESS below); reclaim-marker-dead stays on
-# run_lock.
+# Avoiding subshells everywhere (not just for 19/20) keeps one runner for the cases that drive
+# the script synchronously; not-a-git-repo and release-race-lax-mkdir need another environment and
+# invoke the script directly, also outside any subshell. The one exception is the race cases (#482's reclaim races and #809's
+# lax-`mkdir` acquire and reclaim races): they need two real `acquire` processes alive at once, held
+# at barriers, so start_contender launches those as backgrounded processes instead (see RECLAIM RACE
+# HARNESS below); reclaim-marker-dead stays on run_lock.
 #
 # CLAUDE_PID PER FIXTURE (RESOLVED): every case passes an explicit CLAUDE_PID value to run_lock —
 # live-holder fixtures pass "$$" (this harness's own pid, alive for the whole run), stale
@@ -42,7 +43,7 @@
 # 19 passes the sentinel "UNSET", routing run_lock through
 # `bash -c 'unset CLAUDE_PID; exec "$@"' _ bash harness-lock.sh acquire` (exec keeps the same
 # pid, so bin/harness-lock.sh's own $PPID is this file's $$); 20 passes the literal garbage value
-# "not-a-pid" through the normal direct-invocation branch. The reclaim-race contenders (#482) are
+# "not-a-pid" through the normal direct-invocation branch. The race contenders (#482, #809) are
 # the other exception: each is launched with its own live owner pid, passed both as CLAUDE_PID and
 # as --owner-pid, never this harness's $$.
 #
@@ -318,15 +319,17 @@ run_id_from_out() { printf '%s\n' "$lock_stdout" | sed -n 's/^run-id=//p' | tail
 
 # ---------------------------------------------------------------------------------------------
 # RECLAIM RACE HARNESS (#482). Two real `acquire` processes are held at barriers inside
-# bin/harness-lock.sh's stale-reclaim path, so the interleaving is decided by files, never by
-# sleeps. A barrier is a PATH shim for `mkdir` or `rm` that, only for the one command the
-# script's reclaim path issues (mkdir of .../trail-blazer/reclaim; rm of .../trail-blazer/lock/
-# run-id, remove_lock's first argument), writes `arrived-<cmd>-<id>` into $dir/.barrier, then
-# waits for `go-<cmd>-<id>` and finally `exec`s the real binary with its argv unchanged. The
-# shim only ever delays: every other mkdir/rm call (and a gated one, once released) is the real
-# binary. `arrived-mkdir-a` AND `arrived-mkdir-b` both existing proves both contenders passed the
-# stale check before either took the marker. Every wait polls in 1s slices against a $SECONDS
-# deadline; a timeout fails the case, releases every barrier and reaps every contender and owner.
+# bin/harness-lock.sh, so the interleaving is decided by files, never by sleeps. A barrier is a
+# PATH shim for `mkdir` or `rm` that, only for one command of the script (in mk_barrier_shims:
+# mkdir of .../trail-blazer/reclaim, and remove_lock's rm, whose arguments include
+# .../trail-blazer/lock/run-id), writes `arrived-<point>-<id>` into $dir/.barrier, then waits for
+# `go-<point>-<id>` and finally `exec`s the real binary with its argv unchanged. That shim only ever
+# delays: every other mkdir/rm call (and a gated one, once released) is the real binary.
+# `arrived-mkdir-a` AND `arrived-mkdir-b` both existing proves both contenders passed the stale
+# check before either took the marker. The #809 race cases replace the `mkdir` shim with
+# mk_lax_mkdir's, which also gates the lock's own mkdir (point `mkdir-lock`) and, unlike the other,
+# changes what a gated call reports. Every wait polls in 1s slices against a $SECONDS deadline; a
+# timeout fails the case, releases every barrier and reaps every contender and owner.
 
 # mk_barrier_shims DIR — writes DIR/.shims/{mkdir,rm} and DIR/.barrier. Built with printf lines;
 # the real binaries' absolute paths are substituted in at build time.
@@ -363,6 +366,65 @@ mk_barrier_shims() {
   done
 }
 
+# mk_lax_mkdir DIR — replaces DIR/.shims/mkdir (call it after mk_barrier_shims) with a `mkdir` that
+# reports success to two racing calls, as uutils' can. It treats .../trail-blazer/lock and
+# .../trail-blazer/reclaim specially: a call that starts while the path is absent stops at its
+# barrier (`mkdir-lock` for the lock, `mkdir` for the marker) when LOCK_BARRIER_POINTS names it,
+# then runs the real `mkdir -p`, which succeeds even if the other contender made the directory
+# meanwhile. A call that finds the path present, and every other call, is the real `mkdir` with its
+# arguments unchanged.
+mk_lax_mkdir() {
+  local f="$1/.shims/mkdir"
+  {
+    printf '%s\n' "#!$bash_bin"
+    printf '%s\n' 'point=""'
+    printf '%s\n' 'path=""'
+    printf '%s\n' 'for a in "$@"; do'
+    printf '%s\n' '  case "$a" in'
+    printf '%s\n' '    */trail-blazer/lock) point=mkdir-lock; path="$a" ;;'
+    printf '%s\n' '    */trail-blazer/reclaim) point=mkdir; path="$a" ;;'
+    printf '%s\n' '  esac'
+    printf '%s\n' 'done'
+    printf '%s\n' "if [ -z \"\$point\" ] || [ -e \"\$path\" ]; then exec \"$real_mkdir\" \"\$@\"; fi"
+    printf '%s\n' 'case " ${LOCK_BARRIER_POINTS:-} " in'
+    printf '%s\n' '  *" $point "*)'
+    printf '%s\n' '    : > "$LOCK_BARRIER_DIR/arrived-$point-$LOCK_BARRIER_ID"'
+    printf '%s\n' '    deadline=$((SECONDS+60))'
+    printf '%s\n' '    while [ ! -e "$LOCK_BARRIER_DIR/go-$point-$LOCK_BARRIER_ID" ] && [ "$SECONDS" -lt "$deadline" ]; do'
+    printf '%s\n' "      \"$real_sleep\" 1"
+    printf '%s\n' '    done ;;'
+    printf '%s\n' 'esac'
+    printf '%s\n' "exec \"$real_mkdir\" -p \"\$@\""
+  } > "$f"
+  chmod +x "$f"
+}
+
+# mk_rival_rm DIR — writes DIR/.shims/rm, an `rm` that deletes its arguments one at a time, in
+# order, and right after deleting .../trail-blazer/lock/run-id writes a second holder's full record
+# (each file holding `rival-<name>`) into that directory.
+mk_rival_rm() {
+  local f="$1/.shims/rm"
+  mkdir -p "$1/.shims"
+  {
+    printf '%s\n' "#!$bash_bin"
+    printf '%s\n' 'flags=""'
+    printf '%s\n' 'for a in "$@"; do'
+    printf '%s\n' '  case "$a" in'
+    printf '%s\n' '    -*) flags="$a" ;;'
+    printf '%s\n' '    *)'
+    printf '%s\n' "      \"$real_rm\" \$flags \"\$a\""
+    printf '%s\n' '      case "$a" in'
+    printf '%s\n' '        */trail-blazer/lock/run-id)'
+    printf '%s\n' '          for n in run-id pid host started-at harness-version checkout-path; do'
+    printf '%s\n' '            printf "%s" "rival-$n" > "${a%/run-id}/$n"'
+    printf '%s\n' '          done ;;'
+    printf '%s\n' '      esac ;;'
+    printf '%s\n' '  esac'
+    printf '%s\n' 'done'
+  } > "$f"
+  chmod +x "$f"
+}
+
 # start_contender DIR ID OWNER POINTS — backgrounds one `acquire --owner-pid OWNER` in DIR behind
 # the shims, with LOCK_BARRIER_POINTS naming the barrier commands it stops at. `exec` makes the
 # recorded $! the script's own pid. Sets $contender_pid. stdout/stderr go to DIR/.out-ID/.err-ID.
@@ -380,7 +442,7 @@ start_contender() {
 # release_all_barriers DIR — lets every possible barrier through.
 release_all_barriers() {
   local dir="$1" c i
-  for c in mkdir rm; do
+  for c in mkdir mkdir-lock rm; do
     for i in a b; do
       : > "$dir/.barrier/go-$c-$i"
     done
@@ -444,9 +506,10 @@ race_cleanup() {
   done
 }
 
-# reclaim_race MODE — the shared body of the three reclaim-race cases. MODE is serial, replaced or
-# concurrent (see each case). A stale lock (dead holder, this host) is contended by A and B, each
-# with its own live owner process; both are held at the reclaim-marker mkdir.
+# reclaim_race MODE — the shared body of the three reclaim-race cases and of
+# reclaim-marker-lax-mkdir. MODE is serial, replaced, concurrent or lax (see each case); lax is the
+# concurrent order behind mk_lax_mkdir's `mkdir`. A stale lock (dead holder, this host) is contended
+# by A and B, each with its own live owner process; both are held at the reclaim-marker mkdir.
 reclaim_race() {
   local mode="$1" dir host dead oa ob pa pb rca=0 rcb=0 ld rid f pts_a rd
   dir="$(mk_repo "reclaim-race-$mode")"
@@ -456,12 +519,13 @@ reclaim_race() {
   dead="$(dead_pid)"
   write_lock "$dir" "run-old-$dead" "$dead" "$host" "2020-01-01T00:00:00Z" "0.0.0" "/nowhere"
   mk_barrier_shims "$dir"
+  [ "$mode" = lax ] && mk_lax_mkdir "$dir"
   sleep 60 &
   oa=$!
   sleep 60 &
   ob=$!
   pts_a="mkdir"
-  [ "$mode" = concurrent ] && pts_a="mkdir rm"
+  case "$mode" in concurrent|lax) pts_a="mkdir rm" ;; esac
   start_contender "$dir" a "$oa" "$pts_a"
   pa="$contender_pid"
   start_contender "$dir" b "$ob" mkdir
@@ -486,7 +550,7 @@ reclaim_race() {
       : > "$dir/.barrier/go-mkdir-b"
       await_exit "$pb" 20 "$dir"; rcb=$await_rc; pb=""
       ;;
-    concurrent)
+    concurrent|lax)
       : > "$dir/.barrier/go-mkdir-a"
       if ! await_file "$dir/.barrier/arrived-rm-a" 20; then
         __ok=0; __why="${__why}contender a never reached the remove_lock barrier\n"
@@ -520,9 +584,25 @@ reclaim_race() {
   expect_last_line_prefix "run-id=$rid"
   load_capture "$dir" b
   expect_absent_out "run-id="
-  if [ "$mode" = concurrent ]; then
-    expect_err "release --force"
-  fi
+  case "$mode" in
+    concurrent|lax) expect_err "release --force" ;;
+  esac
+}
+
+# race_record_is LOCKDIR OWNER — the six files are all there, the recorded pid is OWNER and the
+# run-id ends with it.
+race_record_is() {
+  local ld="$1" owner="$2" f rid
+  for f in run-id pid host started-at harness-version checkout-path; do
+    [ -s "$ld/$f" ] || { __ok=0; __why="${__why}missing/empty record file: $f\n"; }
+  done
+  [ "$(cat "$ld/pid" 2>/dev/null)" = "$owner" ] \
+    || { __ok=0; __why="${__why}recorded pid: expected $owner, got '$(cat "$ld/pid" 2>/dev/null)'\n"; }
+  rid="$(cat "$ld/run-id" 2>/dev/null)"
+  case "$rid" in
+    *"-$owner") : ;;
+    *) __ok=0; __why="${__why}run-id does not end with -$owner: '$rid'\n" ;;
+  esac
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -569,11 +649,12 @@ case_acquire_fresh() {
   esac
 }
 
-# 2. acquire-twice-refused. Mutant: drop the mkdir-failure (else) branch in cmd_acquire —
-# `mkdir "$lockdir"` -> `mkdir -p "$lockdir"`, which never fails on an already-existing lock dir,
-# so the entire already-held branch (reclaim rule, refuse-foreign-host, refuse-live-pid,
-# refuse-incomplete-record, refuse-unparseable-pid) never runs. Fails this case, and every other
-# case that pre-writes or acquires a lock and expects the already-held branch.
+# 2. acquire-twice-refused. A second acquire reaches the already-held branch (reclaim rule,
+# refuse-foreign-host, refuse-live-pid, refuse-incomplete-record, refuse-unparseable-pid) only if
+# create_exclusive refuses it, and either of its two steps does: the plain `mkdir` on the existing
+# directory, or `set -C` on the existing run-id.
+# mutant:809-create-always-succeeds — `mkdir -p` and no `set -C` in create_exclusive, so the second
+#   acquire takes the held lock.
 case_acquire_twice_refused() {
   local dir; dir="$(mk_repo acquire-twice-refused)"
   local ld; ld="$(lockdir_of "$dir")"
@@ -622,9 +703,8 @@ case_refuse_foreign_host() {
 }
 
 # 5. refuse-live-pid-same-host — pins the liveness conjunct. Mutant: pid_alive() body replaced
-# with `return 1` unconditionally (never alive). Fails
-# acquire-twice-refused, refuse-live-pid-same-host (this case), worktree-shares-lock (all three
-# depend on a live-pid refusal).
+# with `return 1` unconditionally (never alive). Fails this case and the others that depend on a
+# live-pid refusal.
 case_refuse_live_pid_same_host() {
   local dir; dir="$(mk_repo refuse-live-pid-same-host)"
   local host; host="$(uname -n)"
@@ -665,8 +745,8 @@ case_refuse_unparseable_pid() {
 
 # 8. release-own-run-id. Mutant: remove_lock — drop the `rmdir "$lockdir"` call (and its warning
 # branch), so the lock dir's six files are removed but the now-empty directory itself is left
-# behind. A reclaim's own `mkdir "$lockdir"` after remove_lock then loses to the leftover empty
-# dir, so every case that reclaims fails too, alongside this case and release-force.
+# behind. A reclaim's own take_lock after remove_lock then loses to the leftover empty dir (its
+# `mkdir` fails), so every case that reclaims fails too, alongside this case and release-force.
 case_release_own_run_id() {
   local dir; dir="$(mk_repo release-own-run-id)"
   run_lock "$dir" "$$" acquire
@@ -1029,8 +1109,9 @@ case_reclaim_race_replaced() {
 # 31. reclaim-race-concurrent (#482) — A holds the marker, paused at remove_lock's rm; B is
 # released meanwhile. B must refuse at once (rc 3, stderr names `release --force`) without
 # touching the marker or the lock; A then finishes (rc 0) and its record stands.
-# mutant:482-lock-arbiter-bypassed — turns the marker's `mkdir` into `mkdir -p`, which succeeds on
-#   an existing directory, so B enters the critical section beside A.
+# mutant:482-lock-arbiter-bypassed — replaces the marker's create_exclusive with `mkdir -p` and a
+#   plain write of pid, both of which succeed on an existing marker, so B enters the critical
+#   section beside A.
 case_reclaim_race_concurrent() {
   reclaim_race concurrent
 }
@@ -1092,6 +1173,161 @@ case_reclaim_marker_dead() {
   expect_out "reclaim=cleared"
   expect_out "released=none"
   [ -d "$rd" ] && { __ok=0; __why="${__why}marker-only fixture: marker still present after --force\n"; }
+}
+
+# 32b. acquire-race-lax-mkdir (#809) — no lock, two contenders, and a `mkdir` that tells both they
+# made the lock directory. A runs to completion, then B: B must refuse (rc 3, no `run-id=` on its
+# stdout), leave A's record and write no journal file.
+# mutant:809-create-not-exclusive — drops `set -C` from create_exclusive, so the second create
+#   overwrites the first and both contenders take what the lax `mkdir` offered them.
+case_acquire_race_lax_mkdir() {
+  local dir oa ob pa pb rca=0 rcb=0 ld rid
+  dir="$(mk_repo acquire-race-lax-mkdir)"
+  ld="$(lockdir_of "$dir")"
+  mk_barrier_shims "$dir"
+  mk_lax_mkdir "$dir"
+  sleep 60 &
+  oa=$!
+  sleep 60 &
+  ob=$!
+  start_contender "$dir" a "$oa" mkdir-lock
+  pa="$contender_pid"
+  start_contender "$dir" b "$ob" mkdir-lock
+  pb="$contender_pid"
+
+  if ! await_file "$dir/.barrier/arrived-mkdir-lock-a" 20 || ! await_file "$dir/.barrier/arrived-mkdir-lock-b" 20; then
+    __ok=0; __why="${__why}a contender never reached the lock mkdir barrier\n"
+    race_cleanup "$dir" "$pa" "$pb" "$oa" "$ob"
+    return
+  fi
+  : > "$dir/.barrier/go-mkdir-lock-a"
+  await_exit "$pa" 20 "$dir"; rca=$await_rc; pa=""
+  : > "$dir/.barrier/go-mkdir-lock-b"
+  await_exit "$pb" 20 "$dir"; rcb=$await_rc; pb=""
+  race_cleanup "$dir" "$pa" "$pb" "$oa" "$ob"
+
+  [ "$rca" -eq 0 ] || { __ok=0; __why="${__why}contender a rc: expected 0, got $rca\n"; }
+  [ "$rcb" -eq 3 ] || { __ok=0; __why="${__why}contender b rc: expected 3, got $rcb\n"; }
+  race_record_is "$ld" "$oa"
+  rid="$(cat "$ld/run-id" 2>/dev/null)"
+  [ "$(ls "$(journal_dir_of "$dir")" 2>/dev/null)" = "$rid.jsonl" ] \
+    || { __ok=0; __why="${__why}journal files: expected only $rid.jsonl, got '$(ls "$(journal_dir_of "$dir")" 2>/dev/null)'\n"; }
+  load_capture "$dir" a
+  expect_last_line_prefix "run-id=$rid"
+  load_capture "$dir" b
+  expect_absent_out "run-id="
+}
+
+# 32c. reclaim-marker-lax-mkdir (#809) — reclaim-race-concurrent's order with a `mkdir` that tells
+# both contenders they made reclaim/. B must refuse while A is paused inside remove_lock, with the
+# marker still naming A; A then finishes and its record stands.
+case_reclaim_marker_lax_mkdir() {
+  reclaim_race lax
+}
+
+# 32d. reclaim-lock-lax-mkdir (#809) — A reclaims a stale lock and is held at its own re-create of
+# it, after the stale directory is gone; a fresh acquirer B then takes the free lock and finishes;
+# A's `mkdir` is then told it succeeded too. A must refuse as having lost the race, leave B's record
+# and remove its marker. A's stdout carries the stale-reclaim audit line, which quotes a run-id, so
+# only a line starting `run-id=` counts against it.
+# mutant:809-reclaim-lock-mkdir-only — the reclaimer's re-create goes back to a bare `mkdir` and a
+#   plain write of run-id, so A overwrites B's record.
+case_reclaim_lock_lax_mkdir() {
+  local dir host dead oa ob pa pb rca=0 rcb=0 ld rd rid
+  dir="$(mk_repo reclaim-lock-lax-mkdir)"
+  ld="$(lockdir_of "$dir")"
+  rd="$(reclaimdir_of "$dir")"
+  host="$(uname -n)"
+  dead="$(dead_pid)"
+  write_lock "$dir" "run-old-$dead" "$dead" "$host" "2020-01-01T00:00:00Z" "0.0.0" "/nowhere"
+  mk_barrier_shims "$dir"
+  mk_lax_mkdir "$dir"
+  sleep 60 &
+  oa=$!
+  sleep 60 &
+  ob=$!
+  start_contender "$dir" a "$oa" mkdir-lock
+  pa="$contender_pid"
+  if ! await_file "$dir/.barrier/arrived-mkdir-lock-a" 20; then
+    __ok=0; __why="${__why}the reclaimer never reached the lock mkdir barrier\n"
+    race_cleanup "$dir" "$pa" "" "$oa" "$ob"
+    return
+  fi
+  [ -e "$ld" ] && { __ok=0; __why="${__why}stale lock still there at the reclaimer's re-create\n"; }
+  start_contender "$dir" b "$ob" mkdir-lock
+  pb="$contender_pid"
+  if ! await_file "$dir/.barrier/arrived-mkdir-lock-b" 20; then
+    __ok=0; __why="${__why}the fresh acquirer never reached the lock mkdir barrier\n"
+    race_cleanup "$dir" "$pa" "$pb" "$oa" "$ob"
+    return
+  fi
+  : > "$dir/.barrier/go-mkdir-lock-b"
+  await_exit "$pb" 20 "$dir"; rcb=$await_rc; pb=""
+  : > "$dir/.barrier/go-mkdir-lock-a"
+  await_exit "$pa" 20 "$dir"; rca=$await_rc; pa=""
+  race_cleanup "$dir" "$pa" "$pb" "$oa" "$ob"
+
+  [ "$rcb" -eq 0 ] || { __ok=0; __why="${__why}fresh acquirer rc: expected 0, got $rcb\n"; }
+  [ "$rca" -eq 3 ] || { __ok=0; __why="${__why}reclaimer rc: expected 3, got $rca\n"; }
+  race_record_is "$ld" "$ob"
+  rid="$(cat "$ld/run-id" 2>/dev/null)"
+  [ -e "$rd" ] && { __ok=0; __why="${__why}reclaim marker still present: $rd\n"; }
+  load_capture "$dir" b
+  expect_last_line_prefix "run-id=$rid"
+  load_capture "$dir" a
+  expect_err "lost the race"
+  case $'\n'"$lock_stdout" in
+    *$'\n'"run-id="*) __ok=0; __why="${__why}the reclaimer printed a run-id= line\n" ;;
+  esac
+}
+
+# 32e. release-race-lax-mkdir (#809) — a second holder's record appears the moment `release` removes
+# run-id (mk_rival_rm): all six of its files must survive the rest of that release.
+# mutant:809-run-id-removed-first — remove_lock removes run-id first again, so the rm that follows
+#   takes the new holder's other files.
+case_release_race_lax_mkdir() {
+  local dir ld rid f orig
+  dir="$(mk_repo release-race-lax-mkdir)"
+  ld="$(lockdir_of "$dir")"
+  run_lock "$dir" "$$" acquire
+  expect_rc 0
+  rid="$(run_id_from_out)"
+  mk_rival_rm "$dir"
+  orig="$(pwd)"
+  cd "$dir" || { __ok=0; __why="${__why}cd failed\n"; return; }
+  PATH="$dir/.shims:$PATH" HOME="$dir/home" XDG_CONFIG_HOME="$dir/xdgcfg" CLAUDE_PID="$$" \
+    TBF_OWNER_PID="" "$bash_bin" "$root/bin/harness-lock.sh" release "$rid" \
+    > "$dir/.lock-out" 2> "$dir/.lock-err"
+  lock_rc=$?
+  cd "$orig" || true
+  lock_stdout="$(cat "$dir/.lock-out" 2>/dev/null)"
+  lock_stderr="$(cat "$dir/.lock-err" 2>/dev/null)"
+  lock_out="$(cat "$dir/.lock-out" "$dir/.lock-err" 2>/dev/null)"
+  expect_rc 0
+  for f in run-id pid host started-at harness-version checkout-path; do
+    [ "$(cat "$ld/$f" 2>/dev/null)" = "rival-$f" ] \
+      || { __ok=0; __why="${__why}new holder's file lost: $f\n"; }
+  done
+}
+
+# 32f. refuse-empty-lock-dir (#809) — an existing, empty lock/ counts as held: rc 3, reported as an
+# unreadable record (what a contender also reads while a winner is still writing its own), naming
+# `release --force`, and nothing is written into it. The exclusive create of run-id would succeed
+# there, so it is the plain `mkdir` that this pins.
+# mutant:809-mkdir-existing-accepted — `mkdir` becomes `mkdir -p` in create_exclusive, so an empty
+#   lock/ is taken.
+case_refuse_empty_lock_dir() {
+  local dir ld
+  dir="$(mk_repo refuse-empty-lock-dir)"
+  ld="$(lockdir_of "$dir")"
+  mkdir -p "$ld"
+  run_lock "$dir" "$$" acquire
+  expect_rc 3
+  expect_err "unreadable record"
+  expect_err "release --force"
+  expect_absent_out "run-id="
+  [ -d "$ld" ] || { __ok=0; __why="${__why}lock dir gone\n"; }
+  [ -z "$(ls -A "$ld" 2>/dev/null)" ] || { __ok=0; __why="${__why}lock dir no longer empty: '$(ls -A "$ld")'\n"; }
 }
 
 
@@ -2805,6 +3041,11 @@ cases=(
   "reclaim-race-replaced|case_reclaim_race_replaced|#482: as serial, but A's owner dies before B is released: B still rc 3 (only the record re-read stops it), record still A's"
   "reclaim-race-concurrent|case_reclaim_race_concurrent|#482: B is released while A holds the marker paused inside remove_lock: B rc 3 naming release --force, marker untouched, then A rc 0"
   "reclaim-marker-dead|case_reclaim_marker_dead|#482: stale lock plus a marker with a dead pid: acquire rc 3, status shows reclaim=held, release --force clears both, next acquire rc 0; a marker-only fixture is cleared too"
+  "acquire-race-lax-mkdir|case_acquire_race_lax_mkdir|#809: no lock and a mkdir that reports success to both contenders: A rc 0, B rc 3 with no run-id= on stdout, record still A's, only A has a journal file"
+  "reclaim-marker-lax-mkdir|case_reclaim_marker_lax_mkdir|#809: both contenders told they created reclaim/: B rc 3 while A is paused inside remove_lock and the marker still names A, then A rc 0, no marker left"
+  "reclaim-lock-lax-mkdir|case_reclaim_lock_lax_mkdir|#809: a fresh acquirer takes the lock before the reclaimer's re-create, whose mkdir falsely succeeds: reclaimer rc 3 lost the race, the acquirer's record intact, no marker left"
+  "release-race-lax-mkdir|case_release_race_lax_mkdir|#809: a new holder's record appearing right after release removes run-id keeps all six files"
+  "refuse-empty-lock-dir|case_refuse_empty_lock_dir|#809: an existing empty lock/: rc 3, names release --force, stays empty"
   "journal-acquire-release|case_journal_acquire_release|#251: acquire appends one valid acquire record, stdout keeps run-id= last; release appends one; a mismatch and released=none append none"
   "journal-stage-record|case_journal_stage_record|#251: journal appends a stage record with fixed key order and numeric issue/pr/retries; a minimal call omits optional keys"
   "journal-rejects-unsafe-values|case_journal_rejects_unsafe_values|#251: unknown/duplicate/missing keys, out-of-set or over-long values and malformed run ids exit 2 and change nothing"
