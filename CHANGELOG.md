@@ -21,6 +21,14 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+## v4.2.1
+
+A red default branch gets fixed first: a `red-main` label puts the fix at the front of the queue, a
+cycle can file that issue when "Post-merge CI" says `on-red: issue`, and the merge floor holds other
+pull requests while it is open (#788). Plan overlap is decided by `plan-overlap.sh` (#784), and
+this repository's own CI repeats changed test cases (#789). One consumer step: re-run
+`setup-labels.sh`.
+
 - #788: while a maintainer's `red-main` issue is open, `merge-floor.sh` holds every other PR into
   the default branch (`fail=red-main`), with or without `on-red: issue`. Re-run `setup-labels.sh`
   for the label's new description.
