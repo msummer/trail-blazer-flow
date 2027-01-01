@@ -48,9 +48,9 @@ the macOS suite jobs, on `macos-latest`: `selfcheck-macos` (nine commands),
 `selfcheck-macos-planning` (`dev/planning-tests.sh`, a three-shard matrix) (#753), which prepend `/bin`
 to `PATH` so the same commands run under Apple's bash 3.2 instead of a newer bash, and which since
 #365 and #581 run only nightly and on manual dispatch — never on a pull request or a push to
-`main`, because the maintainer's own local run already happens under bash 3.2, so a BSD-only
-regression is caught on `main` within a day rather than holding every merge for those jobs' run
-time; and `selfcheck-macos-driver`, also on `macos-latest` with the same `/bin` PATH pin, which
+`main`, so those jobs' run time holds no merge: a pull request runs the same suites on ubuntu, and
+a regression that only macOS or bash 3.2 shows is found on `main` within a day; and
+`selfcheck-macos-driver`, also on `macos-latest` with the same `/bin` PATH pin, which
 runs only `bash dev/mutant-driver.sh`, only on the workflow's weekly (Sunday) `schedule` entry and
 on `workflow_dispatch`, in parallel with the three macOS suite jobs (the workflow's two `schedule`
 entries split the week at the same time of day, so each of the other scheduled jobs still runs once
@@ -72,26 +72,55 @@ included) — reproduce locally with `bash dev/selfcheck.sh`, `bash dev/selfchec
 `bash dev/hook-tests.sh`, `bash dev/cleanup-tests.sh`, `bash dev/planning-tests.sh`,
 `bash dev/lock-tests.sh`, `bash dev/stop-tests.sh`, `bash dev/repeat-cases-tests.sh`,
 `bash dev/repeat-cases.sh --since main`, `bash dev/mutant-driver.sh`, and
-`bash dev/mutant-driver-tests.sh` (on a
-Mac, prefix each with `PATH=/bin:$PATH` to match the macOS jobs' shell, e.g.
-`PATH=/bin:$PATH bash dev/selfcheck.sh`).
+`bash dev/mutant-driver-tests.sh` (to
+reproduce a red macOS job, on a Mac, prefix the command with `PATH=/bin:$PATH` to match that job's
+shell, e.g. `PATH=/bin:$PATH bash dev/selfcheck.sh`).
 There is no test suite and no build step: this repo is Markdown instruction files, Bash scripts,
 and JSON manifests. The gate prints what it checks — run it. A change existing checks can't catch
 is closed by a new fixture or case in the relevant suite, not waived; a new gate assertion is the
 exception, governed by the machine-parsed-artifacts convention below.
 
-**Iterate narrow, finish full.** While iterating, run only the suite your change touches — the
-paragraphs below name which script each suite covers, and a suite takes a name filter: a substring
-of case names, or `=<name>` for exactly one case. Run the full command set once, before reporting done; on a Mac, that final pass also
-runs under `PATH=/bin:$PATH`, not every iteration.
+**Run what the change touches; pull request CI is the full run.** For this repo, "the verification
+commands" in every skill and agent file means the set this rule selects from the paths the change
+adds, edits or deletes. While iterating, narrow further with a suite's name filter: a substring of
+case names, or `=<name>` for exactly one case. Run each selected command once, unfiltered, on the
+final tree before reporting done.
+
+- Always run `bash dev/selfcheck.sh`.
+- Run each suite that has a pattern in `dev/mutants/suite-deps.txt` matching a changed path (the
+  file's header gives the format). A bare `*` line does not count: it is there for the mutant
+  driver. A suite with no line in the map runs on every change.
+- The map does not carry three cases: a changed `dev/*-tests.sh` runs itself; a change to
+  `.github/workflows/selfcheck.yml` runs `dev/selfcheck-tests.sh`; and a change to this file's
+  "Append-only changelog" section, or to `CHANGELOG.md`'s `## Unreleased` heading line, runs
+  `dev/doctor-tests.sh`.
+- A path that selects no suite (`README.md` or a page under `docs/`, say) needs no command beyond
+  the gate, unless the driver or full-set item in this list applies to it.
+- **Driver.** No pull request job runs the mutant driver, so run it when a changed path is the
+  `target` (`CHANGELOG.md` aside) or `suite` of a `dev/mutants/*.json` record, is under
+  `dev/mutants/`, or matches a map pattern other than a bare `*`:
+  `bash dev/mutant-driver.sh --changed-from <file listing the changed paths>`, or, once the work
+  is committed, `MUTANT_DRIVER_SINCE=main bash dev/mutant-driver.sh`. It picks its own records
+  from those paths and runs all of them only on one of its own fallbacks (see its header).
+- Leave `dev/repeat-cases.sh` to its pull request job.
+- **Full set.** It is `bash dev/selfcheck.sh` and its nine `dev/*-tests.sh` harnesses. It is
+  required when a changed path under `bin/`, `hooks/`, `templates/`, `agents/`, `skills/` or
+  `dev/` is not under `dev/mutants/` and is matched by no map pattern other than a bare `*`, and
+  when a baseline refresh has no usable recorded commit.
+- **Baseline refresh.** Apply this rule to the paths changed between the baseline's recorded
+  commit and the base tip, carry the other suites' last results forward, and label each carried
+  result with the commit it ran on. With no baseline, or a recorded commit that is not an ancestor
+  of the tip, run the full set.
+- A suite this rule does not select is checked by the pull request's CI, which runs every suite on
+  ubuntu. A report names it as not run locally, never as passed.
+- Local runs use the default `PATH`. The macOS CI jobs cover bash 3.2.
 
 `dev/selfcheck-tests.sh` is the gate's own negative-test harness — a separate script, not part of
 `dev/selfcheck.sh` itself, that copies this repo to a throwaway temp directory, applies one
 documented perturbation per case, and asserts the gate fails with exactly the expected assertion
-id(s). It runs in CI; run it by hand whenever `dev/selfcheck.sh` changes,
-and add a case for any assertion that parses structure out of a file, compares two extracted
-sets, or exercises script behavior — a fixed-string or numeric-threshold assertion may ship
-without one, listed in the harness's exempt comment with a one-line reason each. Cases run
+id(s). It runs in CI. Add a case for any assertion that parses structure out of a file, compares
+two extracted sets, or exercises script behavior — a fixed-string or numeric-threshold assertion
+may ship without one, listed in the harness's exempt comment with a one-line reason each. Cases run
 concurrently by default, through a rolling pool sized from the host's core count (clamped at 16,
 falling back to 2 when no probe answers) — a new case starts whenever a running one finishes,
 never waiting for the rest of a batch to drain — overridable with `SELFCHECK_TESTS_JOBS=<n>` or
@@ -143,12 +172,7 @@ rolling pool `dev/selfcheck-tests.sh` uses — one child per case, sized from th
 `--serial` (`-j 1`) restoring one case at a time — and print in declared order whatever order they
 finish in, a child that dies before reporting counting as a FAIL naming the case; its time-bound
 rows run in that pool like every other row. The suite runs in CI, but
-it is not part of `dev/selfcheck.sh` itself; run it by hand whenever `bin/check-harness.sh`,
-`bin/forge.sh`, `bin/forge-github.sh`, `bin/forge-gitlab.sh`, `bin/check-decision-record.sh`, `bin/governance-paths.sh`, `bin/reserve-paths.sh`,
-`bin/changelog-merge.sh`, `bin/codex-setup.sh`, `bin/codex-scheduled-run.sh`,
-`bin/harness-scratch.sh` (the doctor's scratch-root cases run it), `bin/integration-base.sh` (the
-doctor's integration-branch cases run it), or this file's
-"Append-only changelog" section changes.
+it is not part of `dev/selfcheck.sh` itself.
 
 `dev/hook-tests.sh` is a separate negative-test harness for all five plugin-shipped `PreToolUse`
 hooks (`hooks/git-c-guard.sh`, `hooks/agent-boundary.sh`, `hooks/push-guard.sh`,
@@ -174,8 +198,7 @@ own lexer legitimately uses `awk`, so that isn't in its trap set). `run_push_gua
 read the developer's or CI runner's real global `git` config. Its time-bound cases use the same
 active-deadline helpers as `dev/doctor-tests.sh`, and several of its flood cases (for example
 `ab-lostscan-noop-flood`) size their deadlines from a same-run control measurement (#470). It runs
-in CI, but it is not part of `dev/selfcheck.sh` itself; run it by hand
-whenever any of the five `hooks/*.sh` scripts changes.
+in CI, but it is not part of `dev/selfcheck.sh` itself.
 
 `dev/cleanup-tests.sh` is a separate negative-test harness for `bin/cleanup-after-merge.sh`: it
 builds throwaway fixture repos under `mktemp`, with a stub `gh` (and, where needed, a stub
@@ -187,8 +210,7 @@ The stub validates every `--json` field list the script sends against `gh`'s own
 field sets, `GH_ISSUE_JSON_FIELDS` and `GH_PR_JSON_FIELDS` — its `repo)` arm stays deliberately
 unvalidated, a third, unprobed field set. `GH_ISSUE_JSON_FIELDS` is a byte-identical copy shared by
 `dev/cleanup-tests.sh`, `dev/planning-tests.sh`, and `dev/stop-tests.sh`. It runs in CI,
-but it is not part of `dev/selfcheck.sh` itself; run it by hand whenever
-`bin/cleanup-after-merge.sh`, `bin/forge.sh` or `bin/forge-github.sh` changes.
+but it is not part of `dev/selfcheck.sh` itself.
 
 `dev/planning-tests.sh` is a separate negative-test harness for both of this repo's discovery
 scripts, `bin/find-planning-work.sh` and `bin/find-implementation-work.sh`, for their
@@ -265,14 +287,7 @@ fixture), `bin/tracker-sync.sh` retries none of its queries (Part 17's `reject-<
 a fail-closed skip on the first failure), and a stub `sleep` keeps the suite's wall clock free of the real backoff wait.
 `PLANNING_TESTS_SHARD=<i>/<n>` runs every n-th matched case, starting at the i-th, so the n shards
 together run each exactly once; a malformed value exits 2 before any case runs. It runs
-in CI, but it is not part of `dev/selfcheck.sh` itself; run it by hand
-whenever `bin/find-planning-work.sh`, `bin/find-implementation-work.sh`,
-`bin/harness-status.sh`, `bin/merge-floor.sh`, `bin/tracker-sync.sh`, `bin/full-auto-order.sh`,
-`bin/check-decision-record.sh`, `bin/cleanup-after-merge.sh`,
-`bin/forge.sh`, `bin/forge-github.sh`, `bin/forge-gitlab.sh`, `dev/live/gitlab-read.sh`,
-`bin/plan-overlap.sh`, `bin/changelog-merge.sh`, `bin/integration-base.sh`,
-`bin/integration-setup.sh`, `bin/harness-lock.sh`,
-`skills/issue-cycle/references/full-auto.md`, or `templates/tracker/index.html` changes. It reads the repository's own
+in CI, but it is not part of `dev/selfcheck.sh` itself. It reads the repository's own
 `origin` host unless `HARNESS_FORGE` is set, so run it from a checkout whose origin is on
 github.com, or with `HARNESS_FORGE=github` (the mutant driver sets it for every suite run).
 
@@ -291,8 +306,7 @@ Codex `app-server` daemon (#408). Its `scratch-` cases run `bin/harness-scratch.
 scratch root (#742), against the same kind of fixtures: the lock requirement, the marker and record,
 the checks that refuse a removal (a copied checkout and a root nested in another included; the owner
 check has no fixture), when a root counts as gone, the age rule, the sweep, `status`, and that a
-removal follows no link. It runs in CI, but it is not part of `dev/selfcheck.sh` itself; run it by
-hand whenever `bin/harness-lock.sh` or `bin/harness-scratch.sh` changes.
+removal follows no link. It runs in CI, but it is not part of `dev/selfcheck.sh` itself.
 
 `dev/stop-tests.sh` is a separate negative-test harness for `bin/harness-stop.sh`, the read-only
 maintainer stop switch checked before each stage and before each merge: it builds throwaway repos
@@ -303,8 +317,7 @@ carrying the same `GH_ISSUE_JSON_FIELDS` copy `dev/cleanup-tests.sh` and
 stop routes, the stdout grammar, the one-bounded-retry `gh` query, and a
 `never-mutates` case (a recording `git` wrapper plus a byte-identical fixture-tree
 listing) proving the script only reads the tree it checks, never writes to it. It runs in CI,
-but it is not part of `dev/selfcheck.sh` itself; run it by hand
-whenever `bin/harness-stop.sh` changes.
+but it is not part of `dev/selfcheck.sh` itself.
 
 `dev/mutant-driver.sh` (#359) is a checked-in mutant driver: it reads every `dev/mutants/*.json`
 registry file, and for each selected record applies the recorded exact-text `{from,to}` edits
@@ -322,9 +335,8 @@ mutant is trusted; a red baseline short-circuits every mutant that depends on it
 through a rolling pool of concurrent jobs — a new job starts whenever a running one finishes, and
 no mutant starts before its own baseline has finished — and prints results in
 declared order regardless of completion order, with its own `PASS <name> <total> <set>`/
-`FAIL <name> <total|-> <set|->` grammar and a `== summary: N pass, M fail ==` footer. Run it by
-hand before pushing any change to a registry `target`, a registry `suite`, or the registry itself
-— it runs in CI as twelve parallel shards in the `selfcheck-driver` (ubuntu) job, post-merge on
+`FAIL <name> <total|-> <set|->` grammar and a `== summary: N pass, M fail ==` footer. It runs in
+CI as twelve parallel shards in the `selfcheck-driver` (ubuntu) job, post-merge on
 `main`, nightly, and on manual dispatch, and as eight more in its own parallel
 `selfcheck-macos-driver` job (#471), weekly and on manual dispatch only; never on a pull
 request. Sharding (#526): `--shard <i>/<n>` (or `MUTANT_DRIVER_SHARD=<i>/<n>`; the flag wins)
@@ -389,7 +401,7 @@ unknown filter). It runs in CI in both the `selfcheck-suites` and `selfcheck-mac
 (neither driver job runs it) — but since `selfcheck-macos`'s job-level `if:` (#365, #581) keeps
 it off pull requests and pushes entirely, a pull request or a merge runs it only via the
 `selfcheck-suites` (ubuntu) job; both jobs run it nightly and on manual dispatch. It is not part of
-`dev/selfcheck.sh` itself — run it by hand whenever `dev/mutant-driver.sh` changes.
+`dev/selfcheck.sh` itself.
 
 `dev/repeat-cases.sh` (#789) runs the test cases a change adds or edits many times in parallel, so
 that a case which fails only under load is caught before it merges. With a base (`--since <ref>` or
@@ -407,8 +419,7 @@ table and column-0 function definitions, so a new suite keeps that shape.
 suite it pins the selection, the exit codes, the failure report, the parallel and budget behaviour
 (with a stub `date`) and the refusals; its `exact-*` cases pin the `=<name>` filter of every suite,
 and one case selects from copies of the real suites. It runs in CI, but it is not part of
-`dev/selfcheck.sh` itself; run it by hand whenever `dev/repeat-cases.sh` or a suite's name filter
-changes.
+`dev/selfcheck.sh` itself.
 
 Per-PR history of what each suite pins — the "Since #N, X gains…" narrative — lives in
 `CHANGELOG.md`'s archive, not here; each suite's own header comment and fixture/case comments
