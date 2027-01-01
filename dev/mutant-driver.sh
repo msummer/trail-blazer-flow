@@ -132,14 +132,16 @@
 # "selected 0 of <M>" line, then the summary footer, exit 0, no suite ever runs; so is a set the
 # skip leaves empty ("skip-self: <M> of <M> records skipped", then the footer).
 #
-# Writes only under its own single mktemp -d root (an EXIT trap removes it); the tracked tree is
+# Writes only under its own single mktemp -d root (an EXIT trap removes it), apart from the run's
+# line in the local suite log (dev/local/run-log.sh); the tracked tree is
 # never touched — every edit lands on a fresh_copy scratch copy, and the copy's own root (never a
 # bare name resolved off $PATH) is what gets invoked, so a same-named decoy elsewhere on $PATH is
 # never reached. Reads: registry JSON under dev/mutants/ (or $MUTANT_DRIVER_REGISTRY_DIR), that
 # directory's own suite-deps.txt dependency map and group-costs.txt cost file, the repo tree it
-# copies from, and (when given) the --changed-from file. No network, no gh; git only when
-# MUTANT_DRIVER_SINCE is set, and then only `git diff --no-renames --name-only` to list changed
-# paths.
+# copies from, (when given) the --changed-from file and, for the local suite log, this checkout's
+# .git or a scratch copy's marker. No network, no gh; git only for `git diff --no-renames
+# --name-only`, to list changed paths when MUTANT_DRIVER_SINCE is set, and for the log's
+# `git rev-parse --git-common-dir` in a linked worktree.
 #
 # A pull request's CI runs the records the change can affect. Locally, run the records a change
 # adds or edits, by name, and a red record by name to reproduce it. CLAUDE.md's Verification section
@@ -147,6 +149,10 @@
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+
+# The local suite log (#826): one line for this run.
+. "$root/dev/local/run-log.sh"
+runlog_start "$@"
 
 if ! command -v jq >/dev/null 2>&1; then
   echo "mutant-driver: jq not installed — required to read the registry and drive the edit engine" >&2
@@ -1011,6 +1017,7 @@ collect_job() {
   local idx="$1" v out
   v="$(cat "$resdir/$idx.verdict" 2>/dev/null)"
   out="$(cat "$resdir/$idx.out" 2>/dev/null)"
+  [ "$v" = pass ] || runlog_fail "${job_name[$idx]}"
   case "$v" in
     pass)
       pass=$((pass+1))
@@ -1451,6 +1458,7 @@ done
 
 echo
 echo "== summary: $pass pass, $fail fail =="
+runlog_end
 if [ "$fail" -gt 0 ]; then
   exit 1
 fi

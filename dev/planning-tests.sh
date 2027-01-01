@@ -61,7 +61,8 @@
 # unset once read, so a nested run does not inherit it.
 #
 # Every write happens under one `mktemp -d` root, removed via an EXIT trap (but the live suite that
-# Part 20 runs makes, and removes, a temporary directory of its own). Parts 1-17 need no git
+# Part 20 runs makes, and removes, a temporary directory of its own), apart from the run's line in
+# the local suite log (dev/local/run-log.sh). Parts 1-17 need no git
 # fixture, except Part 16's floor-rail-shadow and intmerge-foreign-real cases (those, Part 18, the forge layer, Part
 # 19's real-repository cases, Part 20, the GitLab backend, Part 21's two real-sibling cases, Part
 # 22's repository cases and Part 23 build small real repos — see their own comments) —(#353) bin/harness-status.sh now also shells out to harness-stop.sh, but the canned
@@ -356,6 +357,10 @@
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+
+# The local suite log (#826): one line for this run.
+. "$root/dev/local/run-log.sh"
+runlog_start "$@"
 filter="${1:-}"
 # matches_filter NAME: "=<name>" selects exactly that case; anything else is a substring match.
 matches_filter() {
@@ -416,7 +421,7 @@ bash_bin="$(command -v bash)"
 
 pass=0; fail=0
 case_ok()  { echo "  PASS  $1 — $2"; pass=$((pass+1)); }
-case_bad() { echo "  FAIL  $1 — $2"; fail=$((fail+1)); }
+case_bad() { echo "  FAIL  $1 — $2"; fail=$((fail+1)); runlog_fail "$1"; }
 
 # ---------------------------------------------------------------------------------------------
 # Fixture builders.
@@ -35686,6 +35691,7 @@ fi
 echo
 [ -z "$shard_n" ] || echo "== planning-tests: shard $shard_i/$shard_n: $((pass+fail)) of $matched cases =="
 echo "== summary: $pass pass, $fail fail =="
+runlog_end
 if [ "$fail" -gt 0 ]; then
   exit 1
 fi

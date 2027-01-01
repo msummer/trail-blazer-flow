@@ -1460,6 +1460,21 @@
       "expect_fail": [
         "time-lines"
       ]
+    },
+    {
+      "name": "826-drv-name",
+      "target": "dev/mutant-driver.sh",
+      "suite": "dev/mutant-driver-tests.sh",
+      "filter": "runlog-driver",
+      "edits": [
+        {
+          "from": "  [ \"$v\" = pass ] || runlog_fail \"${job_name[$idx]}\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "runlog-driver"
+      ]
     }
   ]
 }

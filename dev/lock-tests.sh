@@ -8,7 +8,8 @@
 # exit 0 iff nothing failed; a filter with no match exits 1. The name-filter is a substring of case
 # names; "=<name>" runs exactly the case with that name.
 #
-# Every write happens under one `mktemp -d` root, removed via an EXIT trap. Each fixture is a
+# Every write happens under one `mktemp -d` root, removed via an EXIT trap, apart from the run's
+# line in the local suite log (dev/local/run-log.sh). Each fixture is a
 # real, throwaway git repo (mk_repo: one empty commit on a branch renamed to "main"), with its
 # own HOME/XDG_CONFIG_HOME. $tmpbase itself is resolved through `pwd -P` right after mktemp — on
 # macOS, mktemp -d lives under /var, a symlink to /private/var, and bin/harness-lock.sh's own
@@ -62,6 +63,10 @@
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+
+# The local suite log (#826): one line for this run.
+. "$root/dev/local/run-log.sh"
+runlog_start "$@"
 filter="${1:-}"
 # matches_filter NAME: "=<name>" selects exactly that case; anything else is a substring match.
 matches_filter() {
@@ -100,7 +105,7 @@ real_cp="$(command -v cp)"
 
 pass=0; fail=0
 case_ok()  { echo "  PASS  $1 — $2"; pass=$((pass+1)); }
-case_bad() { echo "  FAIL  $1 — $2"; fail=$((fail+1)); }
+case_bad() { echo "  FAIL  $1 — $2"; fail=$((fail+1)); runlog_fail "$1"; }
 
 # ---------------------------------------------------------------------------------------------
 # Fixture builders.
@@ -3523,6 +3528,7 @@ fi
 
 echo
 echo "== summary: $pass pass, $fail fail =="
+runlog_end
 if [ "$fail" -gt 0 ]; then
   exit 1
 fi

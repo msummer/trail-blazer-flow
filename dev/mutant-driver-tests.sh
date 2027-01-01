@@ -31,6 +31,10 @@ unset MUTANT_DRIVER_SKIP_SELF
 unset MUTANT_DRIVER_JOBS
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+
+# The local suite log (#826): one line for this run.
+. "$root/dev/local/run-log.sh"
+runlog_start "$@"
 filter="${1:-}"
 # matches_filter NAME: "=<name>" selects exactly that case; anything else is a substring match.
 matches_filter() {
@@ -55,7 +59,7 @@ trap cleanup EXIT
 
 pass=0; fail=0
 case_ok()  { echo "  PASS  $1 — $2"; pass=$((pass+1)); }
-case_bad() { echo "  FAIL  $1 — $2"; fail=$((fail+1)); }
+case_bad() { echo "  FAIL  $1 — $2"; fail=$((fail+1)); runlog_fail "$1"; }
 
 # needle_required NAME NEEDLE (#262) — an empty NEEDLE degenerates grep -qF -- "" into an
 # unconditional match, so treat it as a harness bug IN THE CASE, not a fact about the driver.
@@ -71,12 +75,15 @@ needle_required() {
 # ---------------------------------------------------------------------------------------------
 # Fixture builders. Each returns (via stdout) the path to a fresh synthetic "repo" root containing
 # dev/mutant-driver.sh (a byte-identical copy of THIS checkout's pristine, tracked script — never a
-# perturbed one), so that when it runs, its own $root resolves to the fixture root, not this repo.
+# perturbed one) and the dev/local/run-log.sh it sources, so that when it runs, its own $root
+# resolves to the fixture root, not this repo.
 
 fresh_driver_root() {
   local dst="$tmpbase/$1"
   mkdir -p "$dst/dev"
   cp "$root/dev/mutant-driver.sh" "$dst/dev/mutant-driver.sh"
+  mkdir -p "$dst/dev/local"
+  cp "$root/dev/local/run-log.sh" "$dst/dev/local/run-log.sh"
   printf '%s' "$dst"
 }
 
@@ -2288,6 +2295,58 @@ EOF
   expect_out "PASS m-unsorted 2 Zeta,alpha"
 }
 
+# The local suite log (#826): a driver run writes one line, its own, naming the mutant that failed;
+# the suites it starts write none, and a run with nothing to do writes none.
+# mutant:826-drv-name — the driver does not record the name of a failed job.
+case_runlog_driver() {
+  local dir log got
+  dir="$(fresh_driver_root runlog-driver)"
+  log="$dir/runs.tsv"
+  write_generic_fixture "$dir"
+  mv "$dir/dev/fixture-suite.sh" "$dir/dev/body.sh"
+  awk '
+    $0 == "pass=0; fail=0" { print ". \"$froot/dev/local/run-log.sh\""; print "runlog_start \"$@\"" }
+    { print }
+    /^echo "== summary:/ { print "runlog_end" }
+  ' "$dir/dev/body.sh" > "$dir/dev/fixture-suite.sh"
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":"m-survivor","target":"lib.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"TAG_ALPHA=\"on\"","to":"TAG_ALPHA=\"on\" # edited"}],
+   "expect_fail":["case-alpha"]}
+]}
+EOF
+  export TBF_RUN_LOG="$log"
+  run_driver "$dir" --serial
+  expect_rc 1
+  expect_out "FAIL m-survivor "
+  got="$(awk -F'\t' '{ print $3 "|" $4 "|" $5 "|" $6 "|" $8 "|" $9 }' "$log" 2>/dev/null)"
+  [ "$got" = "dev/mutant-driver.sh|fail|1|1|--serial|m-survivor" ] \
+    || { __ok=0; __why="${__why}log: $got\n"; }
+  # The three runs with nothing to do: a selection, a shard and a self-mutant skip that leave no
+  # record.
+  printf 'dev/fixture-suite.sh lib.sh\n' > "$dir/mutants/suite-deps.txt"
+  printf 'README.md\n' > "$dir/changed.txt"
+  run_driver "$dir" --serial --changed-from "$dir/changed.txt"
+  expect_out "selected 0 of 1 records"
+  run_driver "$dir" --serial --shard 2/2
+  expect_out "shard 2/2: 0 of 1 records"
+  write_registry "$dir" <<'EOF'
+{"mutants":[
+  {"name":"m-self","target":"dev/mutant-driver.sh","suite":"dev/fixture-suite.sh","filter":"",
+   "edits":[{"from":"set -uo pipefail","to":"set -u"}],
+   "expect_fail":["case-alpha"]}
+]}
+EOF
+  export MUTANT_DRIVER_SKIP_SELF=1
+  run_driver "$dir" --serial
+  unset MUTANT_DRIVER_SKIP_SELF
+  expect_out "skip-self: 1 of 1 records skipped"
+  export TBF_RUN_LOG=off
+  [ "$(awk 'END { print NR }' "$log")" = 1 ] \
+    || { __ok=0; __why="${__why}a run with nothing to do added a line\n"; }
+}
+
 case_empty_needle_guard() {
   local saved_ok=1 saved_why=""
   expect_out ""
@@ -3037,6 +3096,7 @@ cases=(
   "jobs-line|case_jobs_line|the first stdout line's job count: -j 3, --serial, MUTANT_DRIVER_JOBS=4, MUTANT_DRIVER_JOBS with -j/--serial together (-j/--serial wins), and an invalid -j value (exit 2)"
   "footer-format|case_footer_format|the exact '== summary: N pass, M fail ==' footer wording"
   "unsorted-set-order|case_unsorted_set_order|the printed <set> is true LC_ALL=C-sorted, not merely the suite's own print order (kills drv-unsorted)"
+  "runlog-driver|case_runlog_driver|a driver run records one line naming the failed mutant, and its suites record none"
   "empty-needle-guard|case_empty_needle_guard|expect_out/expect_not_out with an empty needle, and expect_reg_errors with an empty or no line, fail the CASE, not the driver, and name themselves"
   "shard-partition|case_shard_partition|for n in 1, 2, 3, 6 the shards' mutant lines hold every record exactly once; a group over its unit cap (the floor of 2 here) costs one baseline where one shard holds both its units and one in each shard otherwise; an excess shard runs nothing and exits 0 (kills drv-shard-group, drv-shard-cap)"
   "shard-balance|case_shard_balance|with no cost file a group is cut into units of at most 2 records here and each unit goes to the shard whose estimated load is lowest after taking it, ties to the lowest index: exact membership a round-robin would fail (kills drv-shard-greedy, drv-shard-cap, drv-shard-keysuite)"
@@ -3092,6 +3152,7 @@ fi
 
 echo
 echo "== summary: $pass pass, $fail fail =="
+runlog_end
 if [ "$fail" -gt 0 ]; then
   exit 1
 fi

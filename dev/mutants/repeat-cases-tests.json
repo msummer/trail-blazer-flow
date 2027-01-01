@@ -149,6 +149,201 @@
       "expect_fail": [
         "empty-needle-guard"
       ]
+    },
+    {
+      "name": "826-exit-status",
+      "target": "dev/local/run-log.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "runlog-same-output",
+      "edits": [
+        {
+          "from": "  } 2>/dev/null\n  return 0\n}",
+          "to": "  } 2>/dev/null\n  exit 0\n}"
+        }
+      ],
+      "expect_fail": [
+        "runlog-same-output"
+      ]
+    },
+    {
+      "name": "826-write-fatal",
+      "target": "dev/local/run-log.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "runlog-unwritable",
+      "edits": [
+        {
+          "from": "  } 2>/dev/null\n",
+          "to": "  } 2>/dev/null || exit 1\n"
+        }
+      ],
+      "expect_fail": [
+        "runlog-unwritable"
+      ]
+    },
+    {
+      "name": "826-write-noisy",
+      "target": "dev/local/run-log.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "runlog-unwritable",
+      "edits": [
+        {
+          "from": "  } 2>/dev/null\n",
+          "to": "  }\n"
+        }
+      ],
+      "expect_fail": [
+        "runlog-unwritable"
+      ]
+    },
+    {
+      "name": "826-name-dropped",
+      "target": "dev/local/run-log.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "runlog-names",
+      "edits": [
+        {
+          "from": "runlog_names=\"${runlog_names:-}${runlog_names:+ }${name//[[:space:]]/_}\"",
+          "to": "runlog_names=\"${name//[[:space:]]/_}\""
+        }
+      ],
+      "expect_fail": [
+        "runlog-names"
+      ]
+    },
+    {
+      "name": "826-nested-recorded",
+      "target": "dev/local/run-log.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "runlog-nested",
+      "edits": [
+        {
+          "from": "  export TBF_RUN_LOG=off\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "runlog-nested"
+      ]
+    },
+    {
+      "name": "826-scratch-lost",
+      "target": "dev/local/run-log.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "runlog-find-scratch",
+      "edits": [
+        {
+          "from": "elif [ -f \"$marker\" ] && [ ! -L \"$marker\" ]; then",
+          "to": "elif false; then"
+        }
+      ],
+      "expect_fail": [
+        "runlog-find-scratch"
+      ]
+    },
+    {
+      "name": "826-any-copy",
+      "target": "dev/local/run-log.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "runlog-find-none",
+      "edits": [
+        {
+          "from": "elif [ -f \"$base/.git\" ]; then",
+          "to": "elif [ -f \"$base/.git\" ] || [ ! -f \"$marker\" ]; then"
+        }
+      ],
+      "expect_fail": [
+        "runlog-find-none"
+      ]
+    },
+    {
+      "name": "826-worktree-lost",
+      "target": "dev/local/run-log.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "runlog-find-worktree",
+      "edits": [
+        {
+          "from": "elif [ -f \"$base/.git\" ]; then",
+          "to": "elif false; then"
+        }
+      ],
+      "expect_fail": [
+        "runlog-find-worktree"
+      ]
+    },
+    {
+      "name": "826-ci-recorded",
+      "target": "dev/local/run-log.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "runlog-ci",
+      "edits": [
+        {
+          "from": "*) [ -z \"${CI:-}\" ] || return 0 ;;",
+          "to": "*) ;;"
+        }
+      ],
+      "expect_fail": [
+        "runlog-ci"
+      ]
+    },
+    {
+      "name": "826-summary-copies",
+      "target": "dev/local/run-log.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "runlog-summary",
+      "edits": [
+        {
+          "from": "if (index($7, \"/tbf-scratch-\")) copies[$3]++",
+          "to": "if (0) copies[$3]++"
+        }
+      ],
+      "expect_fail": [
+        "runlog-summary"
+      ]
+    },
+    {
+      "name": "826-stop-unwired",
+      "target": "dev/stop-tests.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "exact-stop",
+      "edits": [
+        {
+          "from": "\nrunlog_end\n",
+          "to": "\n"
+        }
+      ],
+      "expect_fail": [
+        "exact-stop"
+      ]
+    },
+    {
+      "name": "826-pool-name",
+      "target": "dev/doctor-tests.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "runlog-pool-names",
+      "edits": [
+        {
+          "from": "  [ \"$v\" = pass ] || runlog_fail \"${job_name[$idx]}\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "runlog-pool-names"
+      ]
+    },
+    {
+      "name": "826-repeat-recorded",
+      "target": "dev/repeat-cases.sh",
+      "suite": "dev/repeat-cases-tests.sh",
+      "filter": "run-environment",
+      "edits": [
+        {
+          "from": " TBF_RUN_LOG=off \"$BASH\" \"$root/$suite\"",
+          "to": " \"$BASH\" \"$root/$suite\""
+        }
+      ],
+      "expect_fail": [
+        "run-environment"
+      ]
     }
   ]
 }

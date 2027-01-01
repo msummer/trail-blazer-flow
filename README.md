@@ -1110,6 +1110,17 @@ Its scheduled runs (ubuntu nightly, macOS weekly) skip only the driver's own sel
 pull request that changes the driver or its tests re-runs. This repo's `CLAUDE.md` "Verification"
 section lists the exact commands and jobs.
 
+On your machine, each run of the gate, a harness or the mutant driver that reaches its summary also
+appends one line to `<git common dir>/trail-blazer/suite-runs.tsv`: the command, pass or fail, the
+failing case names and the run time. A run that another suite or the driver starts leaves no line,
+and neither does a driver run with nothing to do. The file is local, is never committed and is safe
+to delete. Nothing is written when `CI` is set or with `TBF_RUN_LOG=off`, and `TBF_RUN_LOG=<path>`
+names the file to write instead, whether or not `CI` is set. To summarize it by command:
+
+```bash
+bash dev/local/run-log.sh
+```
+
 This repo deliberately does **not** aim to pass `bin/check-harness.sh`, the *consumer* doctor.
 Onboarding it here would mean checking in a `.claude/settings.json` that registers this repo's own
 published marketplace (with `autoUpdate: true`) and enables a cached copy of itself over the

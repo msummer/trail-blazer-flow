@@ -221,8 +221,9 @@
 # behaviour under an externally loaded host, and not that a freed slot is refilled by a later case
 # rather than after a batch drains (a barrier regression would only slow the suite).
 #
-# Every write happens under one `mktemp -d` root, removed via an EXIT trap; this repo's own .git
-# is never opened. Each fixture gets its OWN copy of bin/check-harness.sh + its template (the
+# Every write happens under one `mktemp -d` root, removed via an EXIT trap, and this repo's own .git
+# is never opened, apart from the run's line in the local suite log (dev/local/run-log.sh).
+# Each fixture gets its OWN copy of bin/check-harness.sh + its template (the
 # doctor derives the template path from $0, so "template missing" is otherwise untestable
 # against the real tree); every run points HOME/CLAUDE_CONFIG_DIR into the fixture and prepends
 # a stub `gh` (offline, deterministic, FAIL-free) to PATH, so a developer's real
@@ -240,6 +241,10 @@
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+
+# The local suite log (#826): one line for this run.
+. "$root/dev/local/run-log.sh"
+runlog_start "$@"
 
 # detect_jobs — the default worker count when neither -j/--serial nor DOCTOR_TESTS_JOBS is given.
 # Tries, in order, `sysctl -n hw.ncpu`, `nproc`, `getconf _NPROCESSORS_ONLN`, each command
@@ -362,7 +367,7 @@ real_jq="$(command -v jq)"
 
 pass=0; fail=0
 case_ok()  { echo "  PASS  $1 — $2"; pass=$((pass+1)); }
-case_bad() { echo "  FAIL  $1 — $2"; fail=$((fail+1)); }
+case_bad() { echo "  FAIL  $1 — $2"; fail=$((fail+1)); runlog_fail "$1"; }
 
 # ---------------------------------------------------------------------------------------------
 # Fixture builders.
@@ -12196,6 +12201,7 @@ collect_case() {
   v="$(cat "$resdir/$idx.verdict" 2>/dev/null)"
   out="$(cat "$resdir/$idx.out" 2>/dev/null)"
   err="$(cat "$resdir/$idx.err" 2>/dev/null)"
+  [ "$v" = pass ] || runlog_fail "${job_name[$idx]}"
   case "$v" in
     pass)
       pass=$((pass+1))
@@ -12431,11 +12437,13 @@ fi
 accounting_bad=0
 if [ "$((pass+fail))" -ne "$matched" ]; then
   echo "  FAIL  harness-accounting — pass ($pass) + fail ($fail) = $((pass+fail)), expected $matched matched work items; a case vanished from the totals"
+  runlog_fail harness-accounting
   accounting_bad=1
 fi
 
 echo
 echo "== summary: $pass pass, $fail fail =="
+runlog_end
 if [ "$fail" -gt 0 ] || [ "$accounting_bad" -eq 1 ]; then
   exit 1
 fi

@@ -11,12 +11,15 @@
 # The gate prints what it checks, grouped by concern — run it. The assertion total is the
 # summary footer's pass + fail; no count is hand-maintained here.
 #
-# Read-only: writes no files, mutates nothing (no chmod, no auto-fix), makes no network
-# calls. Prints one PASS/FAIL line per assertion and a `== summary: N pass, M fail ==`
-# footer; exits 0 iff nothing failed.
+# Read-only: writes no files, mutates nothing (no chmod, no auto-fix), apart from the run's line in
+# the local suite log (dev/local/run-log.sh), and makes no network calls. Prints one PASS/FAIL line
+# per assertion and a `== summary: N pass, M fail ==` footer; exits 0 iff nothing failed.
 set -uo pipefail
 
 root="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
+# The local suite log (#826): sourced from this script's own folder, not from root, and before the cd.
+. "$(dirname "$0")/local/run-log.sh"
+runlog_start "$@"
 cd "$root" 2>/dev/null || { echo "  FAIL  cannot cd to root: $root"; exit 1; }
 
 if ! command -v jq >/dev/null 2>&1; then
@@ -26,7 +29,7 @@ fi
 
 pass=0; fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass+1)); }
-bad() { echo "  FAIL  $1"; fail=$((fail+1)); }
+bad() { echo "  FAIL  $1"; fail=$((fail+1)); runlog_fail "${1%% *}"; }
 
 # frontmatter_text FILE — prints lines 1..(second '^---$' line), inclusive.
 frontmatter_text() {
@@ -3055,6 +3058,7 @@ fi
 # ============================================================================
 echo
 echo "== summary: $pass pass, $fail fail =="
+runlog_end
 if [ "$fail" -gt 0 ]; then
   exit 1
 fi

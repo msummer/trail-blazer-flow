@@ -20,7 +20,10 @@
 # file itself claims nothing, so a change to it forces a full run on its pull request (dev/ is a
 # watched prefix, and no record or pattern here claims this file itself).
 
-# hook-tests.sh runs the five hooks/*.sh scripts directly against fixture stdin; it reads nothing else.
+# hook-tests.sh runs the five hooks/*.sh scripts directly against fixture stdin; it reads nothing else
+# but dev/local/run-log.sh. Every suite sources that file for the local suite log (#826), and only
+# repeat-cases-tests.sh, which tests it, has a line for it: recording never changes a verdict, and a
+# line for every suite would select every record of every suite.
 dev/hook-tests.sh           hooks/*.sh
 
 # doctor-tests.sh builds fixture repos and copies/reads bin/*, agents/*, templates/*,
@@ -91,8 +94,10 @@ dev/stop-tests.sh           bin/forge.sh
 dev/stop-tests.sh           bin/forge-*.sh
 
 # repeat-cases-tests.sh copies and runs dev/repeat-cases.sh. Its exact-* cases run the other
-# suites, and its real-select case copies them.
+# suites, and its real-select case copies them. Its runlog-* cases copy and run dev/local/run-log.sh,
+# run dev/selfcheck.sh and dev/selfcheck-tests.sh, and run other suites over links to this checkout.
 dev/repeat-cases-tests.sh   dev/repeat-cases.sh
+dev/repeat-cases-tests.sh   dev/local/*
 dev/repeat-cases-tests.sh   dev/*-tests.sh
 
 # mutant-driver-tests.sh runs dev/mutant-driver.sh itself — belt-and-suspenders alongside
