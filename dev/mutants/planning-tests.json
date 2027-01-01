@@ -2272,8 +2272,10 @@
         "forge-change-merge-doubt",
         "forge-change-update-branch-argv",
         "forge-change-view-jq-argv",
+        "forge-ci-rerun-argv",
         "forge-ci-run-log-argv",
         "forge-ci-runs-argv",
+        "forge-ci-runs-schedule-argv",
         "forge-issue-block-argv",
         "forge-issue-comment-body-file-argv",
         "forge-issue-create-full-argv",
@@ -3085,7 +3087,8 @@
         "forge-reject-part2",
         "forge-reject-part4",
         "forge-reject-part5",
-        "forge-reject-part6-change"
+        "forge-reject-part6-change",
+        "forge-reject-part6-ci-repo"
       ]
     },
     {
