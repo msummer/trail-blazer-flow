@@ -2818,6 +2818,36 @@
       ]
     },
     {
+      "name": "830-hook-kill-slow-grace",
+      "target": "dev/hook-tests.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "deadline-kill-tree",
+      "edits": [
+        {
+          "from": "    $alive || break\n    sleep 0.1",
+          "to": "    $alive || break\n    sleep 7"
+        }
+      ],
+      "expect_fail": [
+        "deadline-kill-tree"
+      ]
+    },
+    {
+      "name": "830-hook-kill-long-grace",
+      "target": "dev/hook-tests.sh",
+      "suite": "dev/hook-tests.sh",
+      "filter": "deadline-kill-tree",
+      "edits": [
+        {
+          "from": "  deadline=$((SECONDS + 2))",
+          "to": "  deadline=$((SECONDS + 6))"
+        }
+      ],
+      "expect_fail": [
+        "deadline-kill-tree"
+      ]
+    },
+    {
       "name": "463-hook-boundary-override-leaks",
       "target": "dev/hook-tests.sh",
       "suite": "dev/hook-tests.sh",
