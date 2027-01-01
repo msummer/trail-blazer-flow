@@ -126,8 +126,8 @@ step 1 below gets its own `<n> seed -` row then, not here.
 
 **Red main** (#788) — on Claude Code, outside a full-auto run, when the base branch is the default
 branch and the "Post-merge CI" section has `on-red: issue`: read `references/red-main.md` (next to
-this SKILL.md), run its start check now and follow it for the rest of the run. Otherwise skip it,
-silently.
+this SKILL.md), run its start and scheduled-run checks now and follow it for the rest of the run.
+Otherwise skip it, silently.
 
 ### 1. Planning pass
 
@@ -535,8 +535,8 @@ step 5.
   authority is defined once, in the merge pass's activation conditions (which, for a full-auto
   grant, cite that file's "Authority") and hard floor (step 3, and the `merge-floor.sh` it runs),
   nowhere else; the ratchet pass files
-  issues and nothing else; `references/red-main.md` files its one issue and nothing else; never
-  touch a dirty tree that isn't the harness's own.
+  issues and nothing else; `references/red-main.md` files one issue, reruns a red scheduled run's
+  failed jobs once, and nothing else; never touch a dirty tree that isn't the harness's own.
 - **Fail towards the human.** Any pass in an unexpected state (red baseline, bar a full-auto
   run's one fix forward; repeated crash recovery on the same issue, discovery truncation that
   won't drain, a resume cap exceeded, an exhausted retry ladder) stops that issue's progress and

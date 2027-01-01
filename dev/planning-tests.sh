@@ -28,7 +28,9 @@
 # bin/merge-floor.sh, bin/cleanup-after-merge.sh, bin/tracker-sync.sh and
 # bin/check-decision-record.sh end to end on it; the gl-contract-scope cases run the full-auto
 # milestone scope query of skills/issue-cycle/references/full-auto.md on both backends, and the
-# gl-contract-pending cases the two pending-plan list commands of skills/issue-planner/SKILL.md) —
+# gl-contract-pending cases the two pending-plan list commands of skills/issue-planner/SKILL.md;
+# the nightly- cases run the closing-time and decision commands of
+# skills/issue-cycle/references/red-main.md with a stub GitHub `gh`) —
 # not this repo's own gate (that's dev/selfcheck.sh +
 # dev/selfcheck-tests.sh) and not the consumer doctor's harness (dev/doctor-tests.sh). Builds
 # throwaway fixture directories under mktemp, with a stub `gh` on PATH, and runs the REAL script(s)
@@ -18239,6 +18241,26 @@ case_forge_ci_run_log_argv() {
   forge_call "$dir" '<run><view><12345><--log-failed>' ci run-log 12345
 }
 
+# forge-ci-runs-schedule-argv (#823) — the scheduled shape of `ci runs` is `run list` with its
+# flags in the order given, a branch holding a slash included.
+# mutant:823-forge-ci-schedule-shape-dropped — --branch is read as the --commit shape.
+case_forge_ci_runs_schedule_argv() {
+  local dir; dir="$(mk_fixture forge-ci-runs-schedule-argv)"
+  build_argv_gh "$dir"
+  forge_call "$dir" '<run><list><--workflow><CI build><--branch><main><--event><schedule><--limit><5><--json><databaseId,attempt><--jq><.[0]>' \
+    ci runs --workflow 'CI build' --branch main --event schedule --limit 5 --json databaseId,attempt --jq '.[0]'
+  forge_call "$dir" '<run><list><--workflow><w><--branch><release/1.x><--event><schedule><--limit><1><--json><status>' \
+    ci runs --workflow w --branch release/1.x --event schedule --limit 1 --json status
+}
+
+# forge-ci-rerun-argv (#823) — `ci rerun ID` is `run rerun ID --failed`.
+# mutant:823-gh-rerun-whole-run — --failed is dropped, so the whole run is rerun.
+case_forge_ci_rerun_argv() {
+  local dir; dir="$(mk_fixture forge-ci-rerun-argv)"
+  build_argv_gh "$dir"
+  forge_call "$dir" '<run><rerun><12345><--failed>' ci rerun 12345
+}
+
 # forge-repo-create-argv (#694) — `repo create` passes the name and the visibility flag given,
 # adds `--source . --remote origin`, and keeps --host from the CLI.
 # mutant:694-gh-repo-create-private — the visibility is always --private.
@@ -18514,6 +18536,9 @@ case_forge_reject_part6_change() {
 #     misplaced, a workflow that is empty, dash-led, outside the grammar or 101 characters, a commit
 #     that is short or upper-case, an event other than push, a non-numeric limit, a bad field list,
 #     another flag for --jq, an empty --jq; run-log with no id, a non-numeric one, an extra argument;
+#     the scheduled shape (#823): --commit with schedule, --branch with push or another event,
+#     another flag for --event, a branch that is empty, dash-led, holds a space or `..`, and
+#     --commit and --branch together; rerun with no id, a non-numeric one, an extra argument;
 #   repo create: a wrong argument count, no --host, a dash-led slug, a name that is neither a name
 #     nor a slug, another visibility, a misspelt --host, a bad host;
 #   repo list: no --host, a misspelt one, a bad host, an extra argument;
@@ -18537,6 +18562,11 @@ case_forge_reject_part6_change() {
 # mutant:694-forge-ci-jq-empty — an empty filter is accepted.
 # mutant:694-forge-run-log-argc — extra arguments are accepted.
 # mutant:694-forge-run-log-number — the run id is not checked.
+# mutant:823-forge-ci-branch-unchecked — any --branch value is accepted.
+# mutant:823-forge-ci-branch-event-flag — --event is not required by name after --branch.
+# mutant:823-forge-ci-branch-event-any — any event is accepted with --branch.
+# mutant:823-forge-rerun-argc — `ci rerun` takes extra arguments.
+# mutant:823-forge-rerun-number — the rerun's run id is not checked.
 # mutant:694-forge-repo-create-argc — extra arguments are accepted.
 # mutant:694-forge-repo-create-dash — a slug may start with a dash.
 # mutant:694-forge-repo-create-name — any name is accepted.
@@ -18577,6 +18607,20 @@ case_forge_reject_part6_ci_repo() {
   forge_reject "$dir" ci run-log
   forge_reject "$dir" ci run-log x
   forge_reject "$dir" ci run-log 7 --log
+  forge_reject "$dir" ci runs --workflow w --commit "$s" --event schedule --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow w --branch main --event push --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow w --branch main --event pull_request --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow w --branch main --on schedule --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow w --branch '' --event schedule --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow w --branch -x --event schedule --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow w --branch 'a b' --event schedule --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow w --branch a..b --event schedule --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow w --commit "$s" --branch main --event push --limit 1 --json a
+  forge_reject "$dir" ci runs --workflow w --branch main --commit "$s" --event schedule --limit 1 --json a
+  forge_reject "$dir" ci rerun
+  forge_reject "$dir" ci rerun x
+  forge_reject "$dir" ci rerun 7 --failed
+  forge_reject "$dir" ci rerun 7 8
   forge_reject "$dir" repo create
   forge_reject "$dir" repo create demo --private
   forge_reject "$dir" repo create demo --private --host github extra
@@ -26552,6 +26596,261 @@ case_gl_not_supported() {
   gl_no_calls "$dir"
 }
 
+# gl-ci-schedule-not-supported (#823) — `ci runs` with --event schedule and `ci rerun` exit 6 with
+# one stderr line, empty stdout and no call, before any tool check. The push shape beside them is
+# answered, and the red-main closing-time command, read from red-main.md, fails here: this backend
+# has no `closedAt` field.
+# mutant:823-gl-schedule-supported — the scheduled shape is sent to the push list.
+# mutant:823-gl-rerun-unnamed — `ci rerun` reads as not implemented yet.
+# mutant:823-gl-unsupported-after-tools — the tools are checked first.
+case_gl_ci_schedule_not_supported() {
+  local dir row tools; dir="$(mk_fixture gl-ci-schedule-not-supported)"
+  build_gl_fixture "$dir"
+  mkdir -p "$dir/tools"
+  ln -s "$bash_bin" "$dir/tools/bash"
+  for tools in "" "$dir/tools"; do
+    for row in "ci runs --event schedule|ci runs --workflow w --branch main --event schedule --limit 5 --json databaseId" \
+        "ci rerun|ci rerun 9"; do
+      gl_forge="gitlab"
+      gl_path="$tools"
+      # shellcheck disable=SC2086
+      gl "$dir" ${row#*|}
+      gl_forge=""
+      gl_path=""
+      gl_no_out 6 "$row"
+      [ "$planning_err" = "forge-gitlab.sh: '${row%%|*}' is not supported on this backend" ] \
+        || { __ok=0; __why="${__why}$row: unexpected stderr: $planning_err\n"; }
+    done
+  done
+  gl_no_calls "$dir"
+  gl_team "$dir"
+  gl_array "$(gl_pipeline 9 success)" > "$dir/pipelines.json"
+  gl "$dir" $gl_runs_args 1 --json databaseId
+  gl_is "push shape" 0 '[{"databaseId":9}]'
+  red_main_command "$dir" 'forge\.sh issue list --direct --state [a-z]* --label red-main --limit [0-9]* --json closedAt .*' || return
+  gl "$dir" "${red_main_args[@]}"
+  [ "$planning_rc" -ne 0 ] && [ -z "$planning_out" ] \
+    || { __ok=0; __why="${__why}closing times: rc $planning_rc, stdout $planning_out\n"; }
+}
+
+# red_main_command DIR PATTERN [SINCE] — reads the one line of red-main.md that PATTERN (a sed
+# basic expression for the whole line, leading spaces aside) matches, so the documented command is
+# what runs, and leaves its arguments after `forge.sh` in $red_main_args. It may hold no dollar
+# sign and no backtick. <name> is the workflow `CI`, <default branch> `main` and <since> SINCE. The
+# shell's own quoting splits the line.
+red_main_args=()
+red_main_command() {
+  local doc="$root/skills/issue-cycle/references/red-main.md" line
+  line="$(sed -n "s/^ *\($2\)\$/\1/p" "$doc")"
+  case "$line" in
+    ""|*$'\n'*|*'$'*|*'`'*)
+      __ok=0; __why="${__why}red-main.md holds no single plain command matching $2: $line\n"
+      return 1 ;;
+  esac
+  line="${line//<name>/CI}"
+  line="${line//<default branch>/main}"
+  line="${line//<since>/${3:-0}}"
+  eval "set -- $line"
+  shift
+  red_main_args=("$@")
+}
+
+# nightly_runs DIR SPEC... — DIR/runs.json, newest first. A SPEC is `STATUS:CONCLUSION:ATTEMPT:AGE`,
+# CONCLUSION empty for a run that is not completed and AGE the seconds between its creation and
+# $nightly_now.
+nightly_now=""
+nightly_runs() {
+  local dir="$1"
+  shift
+  printf '%s\n' "$@" | jq -Rn --argjson now "$nightly_now" '
+    [ inputs | select(. != "") | split(":")
+      | {status: .[0], conclusion: .[1], attempt: (.[2] | tonumber),
+         createdAt: (($now - (.[3] | tonumber)) | todateiso8601)} ]
+    | to_entries
+    | map(.value + {databaseId: (900 - .key), headSha: "abc\(900 - .key)",
+        url: "https://example.invalid/runs/\(900 - .key)", workflowName: "CI"})' > "$dir/runs.json"
+}
+
+# nightly_at AGE — the createdAt nightly_runs gives a run AGE seconds before $nightly_now.
+nightly_at() {
+  jq -rn --argjson now "$nightly_now" --argjson age "$1" '($now - $age) | todateiso8601'
+}
+
+# nightly_setup DIR — the stub GitHub gh serving DIR/runs.json, behind a recorder of every call.
+nightly_setup() {
+  local dir="$1"
+  nightly_now="$(jq -n 'now | floor')"
+  build_contract_change_gh "$dir"
+  nightly_record "$dir"
+}
+
+# nightly_record DIR — puts a recorder in front of DIR/gh: each call is appended to DIR/.argv-calls,
+# in build_argv_gh's format, and then answered by the gh that was there.
+nightly_record() {
+  local dir="$1"
+  mv "$dir/gh" "$dir/gh.answers"
+  {
+    printf '#!%s\n' "$bash_bin"
+    printf '{ printf "<%%s>" "$@"; printf "\\n"; } >> %q\n' "$dir/.argv-calls"
+    printf 'exec %q "$@"\n' "$dir/gh.answers"
+  } > "$dir/gh"
+  chmod +x "$dir/gh"
+}
+
+# nightly_decide DIR SINCE EXPECTED NAME — runs the documented decision command on DIR/runs.json.
+# EXPECTED is `none`, or a word and the index in runs.json of the run the line must describe. The
+# call must be the documented `run list` for scheduled runs, and the line is the word and that
+# run's fields.
+nightly_decide() {
+  local dir="$1" since="$2" word="${3%% *}" index="${3#* }" want="$3" got
+  red_main_command "$dir" 'forge\.sh ci runs --workflow "<name>" --branch "<default branch>" --event schedule .*' "$since" || return
+  rm -f "$dir/.argv-calls"
+  forge_run "$dir" "$dir" "set:github" "${red_main_args[@]}"
+  if [ "$word" != "none" ]; then
+    want="$word $(jq -r --argjson i "$index" '.[$i] | "\(.databaseId) \(.attempt) \(.status) \(if .conclusion == "" then "-" else .conclusion end) \(.createdAt) \(.headSha) \(.url)"' "$dir/runs.json")"
+  fi
+  [ "$planning_rc" -eq 0 ] && [ "$planning_out" = "$want" ] \
+    || { __ok=0; __why="${__why}$4: expected '$want', got rc $planning_rc: $planning_out ($planning_err)\n"; }
+  got="$(cat "$dir/.argv-calls" 2>/dev/null || true)"
+  case "$got" in
+    '<run><list><--workflow><CI><--branch><main><--event><schedule><--limit><5><--json><databaseId,attempt,status,conclusion,createdAt,headSha,url><--jq><'*) : ;;
+    *) __ok=0; __why="${__why}$4: unexpected call: $got\n" ;;
+  esac
+}
+
+# nightly-none (#823) — no scheduled run, and only a run older than 14 days, print `none`; a run of
+# 13 days is still read.
+# mutant:823-nightly-empty-unchecked — an empty list is judged like a run.
+# mutant:823-nightly-no-cutoff — a run of any age is read.
+# mutant:823-nightly-short-cutoff — the cutoff is shorter than 13 days.
+case_nightly_none() {
+  local dir; dir="$(mk_fixture nightly-none)"
+  nightly_setup "$dir"
+  nightly_runs "$dir"
+  nightly_decide "$dir" 0 none "no run"
+  nightly_runs "$dir" completed:failure:1:1296000
+  nightly_decide "$dir" 0 none "15 days old"
+  nightly_runs "$dir" completed:failure:1:1123200
+  nightly_decide "$dir" 0 "rerun 0" "13 days old"
+}
+
+# nightly-superseded (#823) — a run created at or before the newest red-main closing time is not
+# read; one created after it is.
+# mutant:823-nightly-since-ignored — the closing time is not looked at.
+# mutant:823-nightly-since-inclusive — a run created at the closing time is read.
+case_nightly_superseded() {
+  local dir; dir="$(mk_fixture nightly-superseded)"
+  nightly_setup "$dir"
+  nightly_runs "$dir" completed:failure:2:7200
+  nightly_decide "$dir" "$(nightly_at 3600)" none "created before"
+  nightly_decide "$dir" "$(nightly_at 7200)" none "created at that time"
+  nightly_decide "$dir" "$(nightly_at 10800)" "red 0" "created after"
+}
+
+# nightly-first-failure (#823) — a failed first attempt is `rerun`, also after a run that failed on
+# its first attempt or passed on its second.
+# mutant:823-nightly-previous-any-attempt — a first-attempt failure before it makes it red.
+# mutant:823-nightly-previous-any-conclusion — a second-attempt success before it makes it red.
+# mutant:823-nightly-completed-dropped — a completed first attempt is left out like a running one.
+case_nightly_first_failure() {
+  local dir; dir="$(mk_fixture nightly-first-failure)"
+  nightly_setup "$dir"
+  nightly_runs "$dir" completed:failure:1:3600
+  nightly_decide "$dir" 0 "rerun 0" "alone"
+  nightly_runs "$dir" completed:failure:1:3600 completed:failure:1:90000
+  nightly_decide "$dir" 0 "rerun 0" "after a first-attempt failure"
+  nightly_runs "$dir" completed:failure:1:3600 completed:success:2:90000
+  nightly_decide "$dir" 0 "rerun 0" "after a rerun that passed"
+}
+
+# nightly-stays-red (#823) — a failure on attempt 2 or later is `red`.
+# mutant:823-nightly-rerun-forever — a later attempt's failure is rerun again.
+# mutant:823-nightly-line-no-run-id — the line does not carry the run id.
+case_nightly_stays_red() {
+  local dir; dir="$(mk_fixture nightly-stays-red)"
+  nightly_setup "$dir"
+  nightly_runs "$dir" completed:failure:2:3600
+  nightly_decide "$dir" 0 "red 0" "second attempt"
+  nightly_runs "$dir" completed:failure:3:3600 completed:success:1:90000
+  nightly_decide "$dir" 0 "red 0" "third attempt"
+}
+
+# nightly-next-night (#823) — a first-attempt failure is `red` when the run before it failed on a
+# later attempt, and `rerun` when that older run is from before the closing time.
+# mutant:823-nightly-previous-ignored — the run before it is not looked at.
+case_nightly_next_night() {
+  local dir; dir="$(mk_fixture nightly-next-night)"
+  nightly_setup "$dir"
+  nightly_runs "$dir" completed:failure:1:3600 completed:failure:2:90000
+  nightly_decide "$dir" 0 "red 0" "the run before stayed red"
+  nightly_decide "$dir" "$(nightly_at 45000)" "rerun 0" "the run before is superseded"
+}
+
+# nightly-green (#823) — a newest completed run of success, skipped or neutral is `green`, one that
+# passed on its second attempt included.
+# mutant:823-nightly-success-not-green — success is not green.
+# mutant:823-nightly-skipped-not-green — skipped is not green.
+# mutant:823-nightly-neutral-not-green — neutral is not green.
+case_nightly_green() {
+  local dir c; dir="$(mk_fixture nightly-green)"
+  nightly_setup "$dir"
+  for c in success:2 success:1 skipped:1 neutral:1; do
+    nightly_runs "$dir" "completed:$c:3600" completed:failure:1:90000
+    nightly_decide "$dir" 0 "green 0" "$c"
+  done
+}
+
+# nightly-in-progress (#823) — a first attempt still going is left out and the run before it is
+# judged; a rerun still going is `pending`.
+# mutant:823-nightly-tonight-kept — the running first attempt is judged.
+# mutant:823-nightly-rerun-dropped — a running rerun is left out too.
+# mutant:823-nightly-pending-lost — a running rerun is not reported as pending.
+# mutant:823-nightly-empty-conclusion — a run with no conclusion prints an empty field, not "-".
+case_nightly_in_progress() {
+  local dir; dir="$(mk_fixture nightly-in-progress)"
+  nightly_setup "$dir"
+  nightly_runs "$dir" in_progress::1:60 completed:failure:1:90000
+  nightly_decide "$dir" 0 "rerun 1" "running after a failure"
+  nightly_runs "$dir" in_progress::1:60
+  nightly_decide "$dir" 0 none "running alone"
+  nightly_runs "$dir" queued::2:60 completed:failure:1:90000
+  nightly_decide "$dir" 0 "pending 0" "rerun queued"
+  nightly_runs "$dir" in_progress::2:60 completed:failure:1:90000
+  nightly_decide "$dir" 0 "pending 0" "rerun running"
+}
+
+# nightly-unknown (#823) — a completed run of any other conclusion is `unknown`.
+# mutant:823-nightly-other-rerun — a cancelled run is rerun, or filed.
+case_nightly_unknown() {
+  local dir; dir="$(mk_fixture nightly-unknown)"
+  nightly_setup "$dir"
+  nightly_runs "$dir" completed:cancelled:1:3600
+  nightly_decide "$dir" 0 "unknown 0" "cancelled"
+  nightly_runs "$dir" completed:timed_out:2:3600
+  nightly_decide "$dir" 0 "unknown 0" "timed_out"
+}
+
+# nightly-since (#823) — the documented closing-time command asks for the closed red-main issues
+# and prints the newest closing time, or `0` with none.
+# mutant:823-nightly-since-oldest — the oldest closing time is printed.
+# mutant:823-nightly-since-null — with no closed issue it prints null.
+# mutant:823-nightly-since-open — open issues are asked for.
+# mutant:823-nightly-since-limit — fewer issues are asked for.
+case_nightly_since() {
+  local dir row; dir="$(mk_fixture nightly-since)"
+  build_contract_gh "$dir"
+  nightly_record "$dir"
+  red_main_command "$dir" 'forge\.sh issue list --direct --state [a-z]* --label red-main --limit [0-9]* --json closedAt .*' || return
+  for row in '2026-12-30T04:00:00Z|[{"closedAt":"2026-12-01T04:00:00Z"},{"closedAt":"2026-12-30T04:00:00Z"},{"closedAt":"2026-11-02T04:00:00Z"}]' '0|[]'; do
+    printf '%s\n' "${row#*|}" > "$dir/issue-list.json"
+    rm -f "$dir/.argv-calls"
+    forge_run "$dir" "$dir" "set:github" "${red_main_args[@]}"
+    [ "$planning_rc" -eq 0 ] && [ "$planning_out" = "${row%%|*}" ] \
+      || { __ok=0; __why="${__why}expected ${row%%|*}, got rc $planning_rc: $planning_out ($planning_err)\n"; }
+    expect_argv "$dir" '<issue><list><--label><red-main><--state><closed><--json><closedAt><--limit><100><--jq><[.[].closedAt] | max // "0">'
+  done
+}
+
 # gl-info-settings — `repo info` also gives the five settings the doctor reads, false kept as false
 # and each null when GitLab does not return it.
 # mutant:721-info-merge-method — mergeMethod is always null.
@@ -34308,6 +34607,18 @@ cases=(
   "forge-change-merge-argv|case_forge_change_merge_argv|#694: change merge is pr merge with the method and head pin, status passed through"
   "forge-ci-runs-argv|case_forge_ci_runs_argv|#694: ci runs is run list with its flags in order, the workflow name one argument"
   "forge-ci-run-log-argv|case_forge_ci_run_log_argv|#694: ci run-log is run view --log-failed"
+  "forge-ci-runs-schedule-argv|case_forge_ci_runs_schedule_argv|#823: ci runs with --branch and --event schedule is run list with its flags in order"
+  "forge-ci-rerun-argv|case_forge_ci_rerun_argv|#823: ci rerun is run rerun --failed"
+  "gl-ci-schedule-not-supported|case_gl_ci_schedule_not_supported|#823: ci runs --event schedule and ci rerun exit 6 with no call"
+  "nightly-none|case_nightly_none|#823: red-main.md's decision prints none for no run or only old runs"
+  "nightly-superseded|case_nightly_superseded|#823: a run created at or before the newest closing time is not read"
+  "nightly-first-failure|case_nightly_first_failure|#823: a failed first attempt is rerun"
+  "nightly-stays-red|case_nightly_stays_red|#823: a failure on a later attempt is red"
+  "nightly-next-night|case_nightly_next_night|#823: a new night's failure after one that stayed red is red"
+  "nightly-green|case_nightly_green|#823: success, skipped and neutral are green"
+  "nightly-in-progress|case_nightly_in_progress|#823: a running first attempt is left out, a running rerun is pending"
+  "nightly-unknown|case_nightly_unknown|#823: any other conclusion is unknown"
+  "nightly-since|case_nightly_since|#823: the closing-time command prints the newest closing time or 0"
   "forge-repo-create-argv|case_forge_repo_create_argv|#694: repo create adds --source . --remote origin and never passes --host on"
   "forge-repo-list-argv|case_forge_repo_list_argv|#694: repo list is repo list, without the --host pair"
   "forge-host-choice|case_forge_host_choice|#694: --host names the backend over every other rung"

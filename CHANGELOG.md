@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #823: with `on-red: issue`, a cycle reads the newest scheduled run of each declared workflow,
+  reruns a first failure once and files a `red-main` issue for one that stays red (GitHub only).
+  Consumer step: add `Bash(forge.sh ci rerun:*)`, re-run `setup-labels.sh`, on Codex `codex-setup.sh`.
 - #817: `docs/proposals/` holds a written review of this repository's CI and test design, with the
   CI failures it counts. Nothing in it is adopted and no test or workflow changes. No consumer step.
 

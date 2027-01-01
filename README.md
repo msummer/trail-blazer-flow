@@ -416,7 +416,8 @@ edit that only a human can make.
   a base branch (normally the default branch) that already contains the previous merge, so PRs don't pile up and conflict. If
   a PR is only held because it's behind, the train updates the branch once, waits for CI, and
   re-checks the whole floor. If your PR checks don't run every suite, add a `Post-merge CI` section (item 13): each merge then waits for its push CI, and anything but green stops the run with a report.
-  With `on-red: issue` there, a red push run on your default branch is also filed as a `red-main`
+  With `on-red: issue` there, a red push run on your default branch, or a scheduled run that stays
+  red after one rerun of its failed jobs (GitHub only), is also filed as a `red-main`
   issue that the queue takes first. While it is open the harness holds your other PRs into that
   branch, and the one exception to that stop is the fix itself, which may merge onto the red tip
   ([how](docs/reference/claude-md-contract.md)).
@@ -605,7 +606,7 @@ item, including every hard floor, are in
 | 10 | `Governance paths` | Optional | Extra paths the merge floor always holds for a human |
 | 11 | `Tracker` | Optional | The URL of the repo's live tracker page and optional `section:` lines naming repo files to project onto it, `label-state:` lines mapping labels to display states, and optional `cycle-note: on` and `narrative: on` lines, read by the `tracker` skill ([tracker.md](docs/reference/tracker.md)) |
 | 12 | `Append-only changelog` | Optional | The changelog file and section that only ever grows, so a full-auto run can build issues that share it in parallel and settle its merge conflict mechanically ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
-| 13 | `Post-merge CI` | Optional | The workflows the serial merge train (Autonomous mode or full auto) waits for after each merge, and how long, so a red that only post-merge CI shows stops the run (full auto fixes it forward once). Optional `on-red: issue` files a `red-main` fix issue on a red default branch. Needs the `Bash(forge.sh ci runs:*)` grant ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
+| 13 | `Post-merge CI` | Optional | The workflows the serial merge train (Autonomous mode or full auto) waits for after each merge, and how long, so a red that only post-merge CI shows stops the run (full auto fixes it forward once). Optional `on-red: issue` files a `red-main` fix issue on a red default branch, and may rerun a scheduled run's failed jobs, so don't declare a workflow that deploys. Needs the `Bash(forge.sh ci runs:*)` grant, and `Bash(forge.sh ci rerun:*)` for the rerun ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
 | 14 | `Forge` | Optional | `host: github` (or `gitlab`), for a repo whose `origin` host is not github.com or gitlab.com (GitHub Enterprise, a self-managed GitLab, an SSH host alias), read by `bin/forge.sh`. GitLab support is experimental; see [Running on GitLab](#running-on-gitlab) |
 | 15 | `Full auto orders` | Optional | The GitHub App bot logins (`issuer: <slug>[bot]`) whose order issue can start a headless full-auto run for one scope, and how old an order may be (`max-age-hours:`), read by `bin/full-auto-order.sh` ([claude-md-contract.md](docs/reference/claude-md-contract.md)). Needs the `Bash(full-auto-order.sh consume:*)` grant |
 | 16 | `Integration branches` | Optional | Maps a milestone title to a long-lived `integration/<name>` branch. A run invoked with `integration:<milestone title>` builds and merges that milestone's issues on the branch, a run that names none leaves them out, and no run merges that branch into the default branch ([claude-md-contract.md](docs/reference/claude-md-contract.md)) |
@@ -643,7 +644,7 @@ passes 300 lines or 20,000 bytes.
 | `needs-human` | harness | The harness asked you a question and moved on. Answer it, then remove the label |
 | `no-plan` | you, or the harness on follow-ups | Keep this issue out of planning |
 | `no-auto-approve` | **you only** | Never auto-approve this issue's plans |
-| `red-main` | harness (with `on-red: issue`), or you | A push run on the default branch failed. Planned and built first; the harness merges no other PR into that branch until it closes or you remove the label |
+| `red-main` | harness (with `on-red: issue`), or you | CI on the default branch failed. Planned and built first; the harness merges no other PR into that branch until it closes or you remove the label |
 | `test-ratchet` | harness | Filed by the test ratchet. Always needs human approval |
 | `multi-pr` | **you only** | This issue ships as several PRs, so keep it open when one merges |
 | `triaged-held` | **you only** | A follow-up you've read and decided to park |
@@ -788,7 +789,7 @@ check-harness.sh
 It lists what the new version needs that your repo is missing. Fix what it flags and you're done.
 
 <details>
-<summary>Per-version migration notes (v1.9.0 → v4.3.0)</summary>
+<summary>Per-version migration notes (v1.9.0 → v4.3.1)</summary>
 
 For older history, see `CHANGELOG.md`'s archive (the "README.md: per-repo migration notes, v1.9.0
 to v2.7.7" subsection).
@@ -973,6 +974,10 @@ re-copy.
 
 **v4.2.1 → v4.3.0** — on Codex, re-run `bin/codex-setup.sh` (#816). Nothing to re-copy, and no step
 on Claude Code.
+
+**v4.3.0 → v4.3.1** — re-copy the permissions block from `templates/repo-settings.json`, or add
+`"Bash(forge.sh ci rerun:*)"` to `permissions.allow`, and re-run `bin/setup-labels.sh` (#823). On
+Codex, re-run `bin/codex-setup.sh`.
 
 </details>
 

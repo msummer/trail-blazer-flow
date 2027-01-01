@@ -1228,7 +1228,13 @@ A red default branch is one more source (#788, `on-red: issue` in the "Post-merg
 by default): the cycle files one `red-main` issue without `no-plan`, so it can be planned,
 auto-approved and built with no person, under the same hard floor and merge floor as any other. Its
 body quotes CI output, capped, fenced and labelled as evidence, and ends with a fixed goal that
-forbids retrying, skipping, deleting or weakening a test; the planner's dispatch says the same. A
+forbids retrying, skipping, deleting or weakening a test; the planner's dispatch says the same. The
+same key also has the cycle read the newest scheduled run of each declared workflow (GitHub only) and,
+for a first failed attempt, rerun its failed jobs and their dependencies once before filing (a run
+whose predecessor stayed red is filed without a rerun). The rerun starts CI jobs with the workflow's own rights: `forge.sh ci rerun` takes a run id
+alone and always passes `--failed`, it does not check that the run belongs to a declared
+workflow, and choosing the run is prompt-enforced. A run that is still red files the issue, which
+holds merges like any other `red-main` issue. A
 new one is also labelled `needs-human` when a closed `red-main` issue's title carries today's or
 yesterday's UTC date. The label counts, for planning
 order, the merge hold and the hold's one exception, only on an issue an owner, member or

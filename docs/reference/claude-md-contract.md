@@ -609,7 +609,7 @@ generic subagents need:
     reaches the train (at the train's start in Autonomy mode, at the start of a full-auto run), and
     the doctor does not validate it. It needs the `Bash(forge.sh ci runs:*)` grant in
     `templates/repo-settings.json`; `on-red: issue` also uses that file's `ci run-log`,
-    `issue list` and `issue create` grants.
+    `ci rerun`, `issue list` and `issue create` grants.
 
     What the declaration changes: each merge waits, up to `wait` minutes, for the declared
     workflows' push run on the merge commit, so merges serialise at CI pace, and before the run's
@@ -633,12 +633,21 @@ generic subagents need:
     check. Filing and the exception are prompt-enforced
     (`skills/issue-cycle/references/red-main.md`).
 
+    The same step 0 also reads the newest scheduled run of each declared workflow (GitHub only; on
+    GitLab it is reported as not supported). A first failed attempt is rerun once, its failed jobs
+    and their dependencies, and a later cycle reads the result; a run that is still `failure` on a
+    later attempt is filed as a `red-main` issue, as a red push run is. A first failed attempt whose
+    preceding run failed on a later attempt is filed at once. So the harness may rerun
+    failed jobs of a declared workflow: do not declare a workflow that deploys together with
+    `on-red: issue`. A `cancelled` or `timed_out` run is neither rerun nor filed, and a run older
+    than 14 days is ignored. The check is skipped while a maintainer's `red-main` issue is open.
+
     While a `red-main` issue by a maintainer is open, `merge-floor.sh` holds every PR into the
     default branch but the one whose issue it is (`fail=red-main`), Dependabot PRs included. The
     script reads the label and not this section, so the hold applies with or without
     `on-red: issue` and in a full-auto run too; a run on an integration base is not held. The
-    serial merge train also does not evaluate or update the held PRs. Removing the `red-main` label
-    releases them.
+    serial merge train also does not evaluate or update the held PRs. An issue filed for a
+    scheduled run holds them the same way. Removing the `red-main` label releases them.
 14. **Forge** (optional) — a section titled exactly "Forge" at any heading depth, whose first
     fenced block holds one `host: github` (or `host: gitlab`) line naming the code forge this repo
     lives on, for a repo whose `origin` host `forge.sh` does not recognise (GitHub Enterprise, a

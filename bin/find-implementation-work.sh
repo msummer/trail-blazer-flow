@@ -398,7 +398,7 @@ RETRY_SLEEP=30
 # removes it. Declared byte-identically in bin/find-planning-work.sh and bin/harness-status.sh
 # (gate assertion 4.48).
 ESCALATION_LABEL="needs-human"
-# RED_MAIN_LABEL (#788) — a push run on the default branch failed; see "Red-main issues come first"
+# RED_MAIN_LABEL (#788) — CI on the default branch failed; see "Red-main issues come first"
 # above. Declared in bin/find-planning-work.sh too.
 RED_MAIN_LABEL="red-main"
 PLAN_MARKER="<!-- planner-plan -->"

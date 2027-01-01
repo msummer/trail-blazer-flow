@@ -270,7 +270,8 @@ run; `full-auto.md` has its own rule, "An in-scope red-main issue". `red_main` i
   extra.
 - **Limits.** Classification is prompt-enforced. A declared workflow that does not run on every
   push to the base branch (path filters, skip-ci commits) leaves the result `pending` and
-  stops the run. A flaky red is not re-run (no forge verb re-runs a CI run).
+  stops the run. A flaky red is not re-run: only `red-main.md`'s scheduled-run check calls
+  `forge.sh ci rerun`.
 
 ## Ledger and report
 

@@ -39,7 +39,7 @@ The `issue-planner` skill:
    trusted plan), via `find-planning-work.sh`. Comments from anyone else are reported, never
    acted on — see "Safety model" below. Each issue also carries its author's association;
    non-maintainer-authored issues are still planned but can never be auto-approved (step 6).
-   A maintainer's issue labelled `red-main` (a failed push run on the default branch, #788) is
+   A maintainer's issue labelled `red-main` (failed CI on the default branch, #788) is
    listed first, and the skill plans it, compares it and judges its auto-approval before it
    dispatches any other issue (in a full-auto run only the order applies). A plan written later in
    that run therefore cannot hold the fix; a plan already pending still can.
@@ -727,9 +727,10 @@ answers and removes the label. `harness-stop` (#310) is a human-only stop switch
 carrying it stops an `issue-cycle` run — one already in progress included — at its next checked
 boundary, and a standalone `issue-planner`/`issue-implementer` run at its own per-issue dispatch
 loop (`bin/harness-stop.sh`) — see "Stopping a cycle" above; the harness only ever reads this
-label, and never applies or removes it. `red-main` (#788) marks an issue for a failed push run on
+label, and never applies or removes it. `red-main` (#788) marks an issue for failed CI on
 the default branch: `issue-cycle` files it where the "Post-merge CI" section says `on-red: issue`,
-and a human may add it too. Both discovery scripts list such issues first (the planning script
+for a red push run or for a scheduled run that stays red after one rerun (GitHub only), and a human
+may add it too. Both discovery scripts list such issues first (the planning script
 only those a maintainer opened). While one a maintainer opened is open, the merge floor holds
 every other PR into the default branch, with or without `on-red: issue` (`fail=red-main`);
 removing the label releases them. `triaged-held` (#346) is human-applied: it marks a held
