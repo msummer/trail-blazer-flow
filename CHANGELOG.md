@@ -21,6 +21,8 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #825: this repository's CI runs the change-selected mutant driver on pull requests and no longer on
+  pushes to `main`, and the required `selfcheck` check waits for it. No consumer step.
 - #824: this repository's `CLAUDE.md` selects the suites to run locally from what a change touches,
   with pull request CI as the full run, and local runs use the default `PATH`. No consumer step.
 - #830 (CI fix): the hook suite's `deadline-kill-tree` case judges the kill by exit status and the

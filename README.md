@@ -1104,11 +1104,11 @@ and its nine negative-test harnesses (`dev/selfcheck-tests.sh`, `dev/doctor-test
 every pull request on ubuntu, and again under Apple's bash 3.2 on macOS nightly and on manual
 dispatch. A pull request also runs each test case it adds or edits many times in parallel
 (`dev/repeat-cases.sh`), to catch a case that fails only under load.
-`dev/mutant-driver.sh` re-runs the records a merge can affect post-merge on `main` on ubuntu only,
-and every `dev/mutants/*.json` record on both runners on manual dispatch. Its scheduled runs
-(ubuntu nightly, macOS weekly) skip only the driver's own self-mutants, which a merge that changes
-the driver or its tests re-runs. This repo's
-`CLAUDE.md` "Verification" section lists the exact commands and jobs.
+`dev/mutant-driver.sh` re-runs the records a change can affect on the pull request, on ubuntu only,
+not on a push to `main`, and every `dev/mutants/*.json` record on both runners on manual dispatch.
+Its scheduled runs (ubuntu nightly, macOS weekly) skip only the driver's own self-mutants, which a
+pull request that changes the driver or its tests re-runs. This repo's `CLAUDE.md` "Verification"
+section lists the exact commands and jobs.
 
 This repo deliberately does **not** aim to pass `bin/check-harness.sh`, the *consumer* doctor.
 Onboarding it here would mean checking in a `.claude/settings.json` that registers this repo's own

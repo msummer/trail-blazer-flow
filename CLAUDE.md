@@ -36,7 +36,8 @@ It prints a `PASS`/`FAIL` line per assertion (grouped and labelled in its own ou
 `== summary: N pass, M fail ==` footer, and exits 0 iff nothing failed. The same command runs in
 CI (`.github/workflows/selfcheck.yml`, eleven jobs — `selfcheck` on `ubuntu-latest`, the only
 required check on every pull request, a gate that runs no command itself and passes only when each
-of its five part jobs succeeded; the parts, on `ubuntu-latest`: `selfcheck-suites`
+of its five part jobs and the `selfcheck-driver` job succeeded (on a push the driver job is skipped,
+and the gate accepts that one skip) (#825); the parts, on `ubuntu-latest`: `selfcheck-suites`
 (`dev/selfcheck.sh`, `dev/doctor-tests.sh` and `dev/mutant-driver-tests.sh`, one after another),
 `selfcheck-suites-2` (`dev/hook-tests.sh`, `dev/cleanup-tests.sh`, `dev/lock-tests.sh`,
 `dev/stop-tests.sh` and `dev/repeat-cases-tests.sh`, one after another) (#813),
@@ -56,23 +57,23 @@ on `workflow_dispatch`, in parallel with the three macOS suite jobs (the workflo
 entries split the week at the same time of day, so each of the other scheduled jobs still runs once
 a night).
 The driver (#359) runs as a matrix on each platform (#526, #753): twelve
-ubuntu shards, the `selfcheck-driver` job, gated by `if: github.event_name != 'pull_request'`
-and on a push running only the records the pushed range can affect (#464), and eight macOS shards,
+ubuntu shards, the `selfcheck-driver` job, gated by `if: github.event_name != 'push'` (#825),
+which on a pull request runs only the records the change can affect (#464), and eight macOS shards,
 `selfcheck-macos-driver`; each shard's `timeout-minutes` is sized for its own slice of a
 *full* driver run. The five parts together run the other eleven commands on every event, and the
 three macOS suite jobs together run the same eleven and never the driver. So a pull request runs
-eleven commands on `ubuntu` only (driver-tests still runs; the driver itself, and every macOS job
-entirely, never run on a pull request), a merge to `main` runs all twelve on `ubuntu` and nothing on
-macOS, a Monday-to-Saturday nightly run runs twelve on `ubuntu` and eleven on macOS, and only the
-Sunday (weekly) run and a dispatch run run all twelve on both platforms, the twelve on each split
-across that platform's jobs. Outside a pull request `dev/repeat-cases.sh` has no base, so it runs
-no case. A red check means one of the commands that ran
-failed, or, for the `selfcheck` check, that a part job did not succeed (cancelled and skipped
-included) — reproduce locally with `bash dev/selfcheck.sh`, `bash dev/selfcheck-tests.sh`, `bash dev/doctor-tests.sh`,
+all twelve commands on `ubuntu` only (no macOS job ever runs on a pull request), a push
+to `main` runs eleven on `ubuntu`, skipping the driver, and nothing on macOS, a Monday-to-Saturday
+nightly run runs twelve on `ubuntu` and eleven on macOS, and only the Sunday (weekly) run and a
+dispatch run run all twelve on both platforms, the twelve on each split across that platform's jobs.
+Outside a pull request `dev/repeat-cases.sh` has no base, so it runs no case. A red check means one
+of the commands that ran failed, or, for the `selfcheck` check, that a part job or the driver job did
+not succeed (cancelled and skipped included, except the driver job's skip on a push) — reproduce
+locally with `bash dev/selfcheck.sh`, `bash dev/selfcheck-tests.sh`, `bash dev/doctor-tests.sh`,
 `bash dev/hook-tests.sh`, `bash dev/cleanup-tests.sh`, `bash dev/planning-tests.sh`,
 `bash dev/lock-tests.sh`, `bash dev/stop-tests.sh`, `bash dev/repeat-cases-tests.sh`,
-`bash dev/repeat-cases.sh --since main`, `bash dev/mutant-driver.sh`, and
-`bash dev/mutant-driver-tests.sh` (to
+`bash dev/repeat-cases.sh --since main`, `bash dev/mutant-driver.sh <name>` (a red record, by
+name), and `bash dev/mutant-driver-tests.sh` (to
 reproduce a red macOS job, on a Mac, prefix the command with `PATH=/bin:$PATH` to match that job's
 shell, e.g. `PATH=/bin:$PATH bash dev/selfcheck.sh`).
 There is no test suite and no build step: this repo is Markdown instruction files, Bash scripts,
@@ -95,13 +96,11 @@ final tree before reporting done.
   "Append-only changelog" section, or to `CHANGELOG.md`'s `## Unreleased` heading line, runs
   `dev/doctor-tests.sh`.
 - A path that selects no suite (`README.md` or a page under `docs/`, say) needs no command beyond
-  the gate, unless the driver or full-set item in this list applies to it.
-- **Driver.** No pull request job runs the mutant driver, so run it when a changed path is the
-  `target` (`CHANGELOG.md` aside) or `suite` of a `dev/mutants/*.json` record, is under
-  `dev/mutants/`, or matches a map pattern other than a bare `*`:
-  `bash dev/mutant-driver.sh --changed-from <file listing the changed paths>`, or, once the work
-  is committed, `MUTANT_DRIVER_SINCE=main bash dev/mutant-driver.sh`. It picks its own records
-  from those paths and runs all of them only on one of its own fallbacks (see its header).
+  the gate, unless the full-set item in this list applies to it or the change adds or edits a
+  mutant record.
+- **Driver.** The pull request's `selfcheck-driver` job runs the records the change can affect, so
+  leave that run to CI. Locally, run only the records the change adds or edits, by name
+  (`bash dev/mutant-driver.sh <name>`), and a red record by name to reproduce it.
 - Leave `dev/repeat-cases.sh` to its pull request job.
 - **Full set.** It is `bash dev/selfcheck.sh` and its nine `dev/*-tests.sh` harnesses. It is
   required when a changed path under `bin/`, `hooks/`, `templates/`, `agents/`, `skills/` or
@@ -336,10 +335,9 @@ through a rolling pool of concurrent jobs — a new job starts whenever a runnin
 no mutant starts before its own baseline has finished — and prints results in
 declared order regardless of completion order, with its own `PASS <name> <total> <set>`/
 `FAIL <name> <total|-> <set|->` grammar and a `== summary: N pass, M fail ==` footer. It runs in
-CI as twelve parallel shards in the `selfcheck-driver` (ubuntu) job, post-merge on
-`main`, nightly, and on manual dispatch, and as eight more in its own parallel
-`selfcheck-macos-driver` job (#471), weekly and on manual dispatch only; never on a pull
-request. Sharding (#526): `--shard <i>/<n>` (or `MUTANT_DRIVER_SHARD=<i>/<n>`; the flag wins)
+CI as twelve parallel shards in the `selfcheck-driver` (ubuntu) job, on pull requests, nightly, and
+on manual dispatch, never on a push (#825), and as eight more in its own parallel
+`selfcheck-macos-driver` job (#471), weekly and on manual dispatch only. Sharding (#526): `--shard <i>/<n>` (or `MUTANT_DRIVER_SHARD=<i>/<n>`; the flag wins)
 partitions whatever set the run would otherwise run — after the name filter, any skip-self (below)
 and any change-based selection — by estimated cost: each `(suite, filter)` group is cut into units
 whose cap is a quarter of one shard's fair share, or 2 records if that is more, the units of the
@@ -352,8 +350,8 @@ groups' seconds per suite run and a default for the rest; a listed group's jobs 
 It changes only placement and launch order, never which records run or their verdicts, and a
 malformed or duplicate line exits 2 before any suite runs. Every run that executes a job prints one
 `time <runs> <seconds> <suite> [<filter>]` line per group, which is what the file is refreshed from.
-Change-based selection (#464): a post-merge ubuntu run passes
-`MUTANT_DRIVER_SINCE=<the pushed range's base>` (a `--changed-from <file>` flag, reading
+Change-based selection (#464): a pull request's ubuntu run passes
+`MUTANT_DRIVER_SINCE=<the pull request's base sha>` (a `--changed-from <file>` flag, reading
 repo-relative changed paths from a file, is also accepted and wins over the env var), and the
 driver then runs only the records whose `target`, `suite`, or registry file a changed path names,
 or that a `dev/mutants/suite-deps.txt` pattern claims for that record's own suite (an unmapped
@@ -365,15 +363,15 @@ and the weekly macOS one) also passes no base, but sets `MUTANT_DRIVER_SKIP_SELF
 only, the value must be `1` or empty, anything else exits 2), which drops every record whose
 `target` is `dev/mutant-driver.sh` — the driver's own self-mutants — and prints a `skip-self`
 line; under `--changed-from` or a non-empty `MUTANT_DRIVER_SINCE`, full-run fallbacks included,
-it has no effect. The self-mutants therefore run when a push's selection picks them (a driver
-change forces a full run, and a change to `dev/mutant-driver-tests.sh` or to
-`dev/mutants/mutant-driver-tests.json` selects them), on any push full-run fallback, on manual
-dispatch, and in local runs — never in a scheduled run. A record goes red when its mutant
+it has no effect. The self-mutants therefore run when a pull request's selection picks them (a
+driver change forces a full run, and a change to `dev/mutant-driver-tests.sh` or to
+`dev/mutants/mutant-driver-tests.json` selects them), on any pull request full-run fallback, on
+manual dispatch, and in local runs — never in a scheduled run. A record goes red when its mutant
 survives or fails a case outside its recorded set (a recorded case it no longer fails leaves it
-green). Such a record turns the post-merge ubuntu run red once some push selects it, and at the
-latest at the following nightly run — never silently skipped forever — except a self-mutant,
-which no scheduled run includes but every push that touches its inputs (the driver, its test
-suite, their registry) selects. The ubuntu shards set `MUTANT_DRIVER_JOBS=8`, more jobs than the
+green). Such a record turns a pull request's ubuntu run red once some change selects it, and at
+the latest at the following nightly run — never silently skipped forever — except a self-mutant,
+which no scheduled run includes but every pull request that touches its inputs (the driver, its
+test suite, their registry) selects. The ubuntu shards set `MUTANT_DRIVER_JOBS=8`, more jobs than the
 runner has cores, because the suites
 it runs spend most of their wall clock waiting rather than computing; the macOS shards set 4,
 because an oversubscribed 3-core runner stretches the hook suite's timing cases past their
@@ -607,9 +605,9 @@ section: ## Unreleased
 
 ## Post-merge CI
 
-Names the workflow whose push run the serial merge train waits for after each merge, because pull
-request checks here do not run the mutant driver; outside full auto, a red run is filed as a
-`red-main` issue (see `docs/reference/claude-md-contract.md`, item 13).
+Names the workflow whose push run the serial merge train waits for after each merge, because that
+run checks the merged tree. Outside full auto, a red push run, or a scheduled run that stays red,
+is filed as a `red-main` issue (see `docs/reference/claude-md-contract.md`, item 13).
 
 ```
 workflow: selfcheck
