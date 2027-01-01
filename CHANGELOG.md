@@ -21,6 +21,8 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #824: this repository's `CLAUDE.md` selects the suites to run locally from what a change touches,
+  with pull request CI as the full run, and local runs use the default `PATH`. No consumer step.
 - #830 (CI fix): the hook suite's `deadline-kill-tree` case judges the kill by exit status and the
   sleep the helpers ask for, not elapsed time, so a host stall of a few seconds no longer fails it.
   No consumer step.
