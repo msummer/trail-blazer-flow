@@ -21,6 +21,16 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+## v4.3.1
+
+With `on-red: issue`, a cycle now also reads the newest scheduled run of each declared workflow,
+reruns a first failure once and files a `red-main` issue for one that stays red, on GitHub only
+(#823). The rest is this repository's own CI and test work from the written review (#817): local
+runs cover the suites a change touches (#824), the change-selected mutant driver runs on pull
+requests and no longer on pushes to `main` (#825), and each local run is recorded in a local log
+(#826). One consumer step: add `Bash(forge.sh ci rerun:*)` and re-run `setup-labels.sh`; on Codex,
+re-run `codex-setup.sh`.
+
 - #826: in this repository, each local run of the gate, a `dev/*-tests.sh` harness or the mutant
   driver is recorded in a machine-local log under the git common dir, and
   `bash dev/local/run-log.sh` summarizes it. No consumer step.
