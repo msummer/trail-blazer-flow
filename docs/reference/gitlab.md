@@ -24,6 +24,7 @@ against a live GitLab.
 |---|---|
 | Planning, building, verifying, opening a merge request, squash merging, post-merge cleanup, kickoff | experimental |
 | Live tracker | not supported |
+| The check of a scheduled pipeline for a `red-main` issue | not supported |
 | Codex with GitLab | not supported |
 | Plan auto-approval, in any mode | not supported |
 | Full-auto orders | not supported |

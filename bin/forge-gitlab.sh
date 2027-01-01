@@ -206,10 +206,10 @@
 # deletes the others, or, with none, appends it after a blank line. Whoever may edit the description
 # can write the line, so nothing may be approved, skipped, held or merged because of it.
 #
-# Every `snapshot` verb, `repo protection --rules` and `change merge` with `--merge` or `--rebase`
-# are not supported here: exit 6, one stderr line, before any tool check and without a call. Any
-# other verb not listed above exits 2 the same way. On this backend a failed or unreadable call
-# exits 1, never 2.
+# Every `snapshot` verb, `repo protection --rules`, `change merge` with `--merge` or `--rebase`,
+# `ci runs` with `--event schedule` and `ci rerun` are not supported here: exit 6, one stderr line,
+# before any tool check and without a call. Any other verb not listed above exits 2 the same way.
+# On this backend a failed or unreadable call exits 1, never 2.
 #
 # Branch protection: the rules matching B, by exact name or `*` wildcard, case-sensitively; none
 # exits 1. Over all matching rules the answer is {required_status_checks: {strict, contexts},
@@ -2066,6 +2066,12 @@ verb="${2:-}"
 if [ "$group $verb" = "repo protection" ] && [ "${5:-}" = "--rules" ]; then
   unsupported "repo protection --rules"
 fi
+# A scheduled run is not read here and no run is rerun. ${8} is the --event value, in the argument
+# order forge.sh requires.
+if [ "$group $verb" = "ci runs" ] && [ "${8:-}" = "schedule" ]; then
+  unsupported "ci runs --event schedule"
+fi
+[ "$group $verb" != "ci rerun" ] || unsupported "ci rerun"
 # A merge here lands as one commit, so no other method is offered.
 if [ "$group $verb" = "change merge" ] && [ "${4:-}" != "--squash" ]; then
   unsupported "change merge ${4:-}"

@@ -164,7 +164,7 @@ RETRY_SLEEP=30
 # The authorAssociation values the archive and red-main checks trust — the same set as the two
 # discovery scripts and cleanup-after-merge.sh (gate assertion 4.26 pins all four together).
 TRUSTED_ASSOCIATIONS="OWNER MEMBER COLLABORATOR"
-# RED_MAIN_LABEL (#788) — the label of an issue about a failed push run on the default branch.
+# RED_MAIN_LABEL (#788) — the label of an issue about failed CI on the default branch.
 RED_MAIN_LABEL="red-main"
 # The jq programs below are single-quoted one-liners so dev/selfcheck.sh can extract and run them
 # offline (assertions 5.5-5.9, 5.15). Untrusted values arrive as --arg n/outcome/branch/author/needle

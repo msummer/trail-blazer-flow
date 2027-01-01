@@ -74,6 +74,7 @@ prefix_rule(pattern = ["forge.sh", "change", "edit"], decision = "allow", justif
 prefix_rule(pattern = ["forge.sh", "change", "update-branch"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
 prefix_rule(pattern = ["forge.sh", "ci", "runs"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
 prefix_rule(pattern = ["forge.sh", "ci", "run-log"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
+prefix_rule(pattern = ["forge.sh", "ci", "rerun"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
 prefix_rule(pattern = ["forge.sh", "repo", "create"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
 prefix_rule(pattern = ["forge.sh", "repo", "list"], decision = "allow", justification = "forge layer verb, gated by host_executable below")
 host_executable(name = "forge.sh", paths = ["@PLUGIN_BIN@/forge.sh"])

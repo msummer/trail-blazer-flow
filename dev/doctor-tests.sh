@@ -1656,7 +1656,7 @@ case_doctor_forge_deny_drift() {
 case_template_forge_allow_set() {
   local want got v
   want="$( { for v in "issue list" "issue view" "issue authors" "issue label-events"; do
-      printf 'Bash(forge.sh %s:*)\n' "$v"; done; printf '%s\n' "${forge_move_entries[@]}"; } | sort)"
+      printf 'Bash(forge.sh %s:*)\n' "$v"; done; printf '%s\n' "${forge_move_entries[@]}" 'Bash(forge.sh ci rerun:*)'; } | sort)"
   got="$(jq -r '.permissions.allow[] | select(startswith("Bash(forge"))' "$root/templates/repo-settings.json" | sort)"
   [ "$want" = "$got" ] || { __ok=0; __why="${__why}forge.sh allow entries differ\nwant:\n$want\ngot:\n$got\n"; }
   got="$(jq -r '.permissions.allow[] | select(startswith("Bash(gh"))' "$root/templates/repo-settings.json")"

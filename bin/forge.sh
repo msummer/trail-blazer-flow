@@ -51,7 +51,10 @@
 #   forge.sh change ref <number>
 #   forge.sh ci runs --workflow <name> --commit <sha> --event push --limit <n> --json <fields>
 #                    [--jq <filter>]
+#   forge.sh ci runs --workflow <name> --branch <branch> --event schedule --limit <n>
+#                    --json <fields> [--jq <filter>]
 #   forge.sh ci run-log <run-id>
+#   forge.sh ci rerun <run-id>
 #   forge.sh backend [--how]
 #
 # This script validates the verb and its arguments (anything else exits 2 with a reason on stderr
@@ -108,7 +111,7 @@ script_dir="$(cd "$forge_dir" && pwd)"
 
 usage_err() {
   echo "forge.sh: $1" >&2
-  echo "forge.sh: usage: forge.sh issue list|view|create|authors|label-events|comment-updated|comment|label-add|label-remove|block|close|provenance|body-edited|edits|ref ... | auth check|whoami | repo info|protection|create|list ... | label list|ensure ... | milestone list ... | snapshot branch|checks|tree|blob|issues|changes ... | change list|view|checks|create|edit|update-branch|merge|ref ... | ci runs|run-log ... | backend [--how] (see docs/reference/forge.md)" >&2
+  echo "forge.sh: usage: forge.sh issue list|view|create|authors|label-events|comment-updated|comment|label-add|label-remove|block|close|provenance|body-edited|edits|ref ... | auth check|whoami | repo info|protection|create|list ... | label list|ensure ... | milestone list ... | snapshot branch|checks|tree|blob|issues|changes ... | change list|view|checks|create|edit|update-branch|merge|ref ... | ci runs|run-log|rerun ... | backend [--how] (see docs/reference/forge.md)" >&2
   exit 2
 }
 
@@ -254,15 +257,21 @@ take_host() {
 }
 
 # validate_ci_runs ARGS... — the arguments after `ci runs`, in this fixed order: --workflow <name>,
-# --commit <sha>, --event push, --limit <n>, --json <fields>, then optionally --jq <filter>.
+# then --commit <sha> with --event push, or --branch <branch> with --event schedule, then
+# --limit <n>, --json <fields> and optionally --jq <filter>.
 validate_ci_runs() {
-  [ "$#" -eq 10 ] || [ "$#" -eq 12 ] || usage_err "ci runs --workflow <name> --commit <sha> --event push --limit <n> --json <fields> [--jq <filter>]"
+  [ "$#" -eq 10 ] || [ "$#" -eq 12 ] || usage_err "ci runs --workflow <name> --commit <sha> --event push|--branch <branch> --event schedule --limit <n> --json <fields> [--jq <filter>]"
   [ "$1" = "--workflow" ] || usage_err "ci runs: expected --workflow first"
   valid_workflow "$2" || usage_err "ci runs: --workflow value '$2' is not a workflow name (1-100 of [A-Za-z0-9 ._-], no leading dash)"
-  [ "$3" = "--commit" ] || usage_err "ci runs: expected --commit after the workflow"
-  valid_commit "$4" || usage_err "ci runs: --commit value '$4' is not 40 or 64 lowercase hexadecimal digits"
-  [ "$5" = "--event" ] || usage_err "ci runs: expected --event after the commit"
-  [ "$6" = "push" ] || usage_err "ci runs: --event must be push"
+  if [ "$3" = "--branch" ]; then
+    valid_branch "$4" || usage_err "ci runs: --branch value '$4' is not an acceptable branch name"
+    [ "$5" = "--event" ] && [ "$6" = "schedule" ] || usage_err "ci runs: --branch takes --event schedule"
+  else
+    [ "$3" = "--commit" ] || usage_err "ci runs: expected --commit or --branch after the workflow"
+    valid_commit "$4" || usage_err "ci runs: --commit value '$4' is not 40 or 64 lowercase hexadecimal digits"
+    [ "$5" = "--event" ] || usage_err "ci runs: expected --event after the commit"
+    [ "$6" = "push" ] || usage_err "ci runs: --event must be push"
+  fi
   [ "$7" = "--limit" ] || usage_err "ci runs: expected --limit after the event"
   valid_number "$8" || usage_err "ci runs: --limit value '$8' is not a number"
   [ "$9" = "--json" ] || usage_err "ci runs: expected --json after --limit"
@@ -745,6 +754,10 @@ case "$group" in
       run-log)
         [ "$#" -eq 3 ] || usage_err "ci run-log <run-id>"
         valid_number "$3" || usage_err "ci run-log: '$3' is not a run id"
+        ;;
+      rerun)
+        [ "$#" -eq 3 ] || usage_err "ci rerun <run-id>"
+        valid_number "$3" || usage_err "ci rerun: '$3' is not a run id"
         ;;
       *) usage_err "unknown ci verb '$2'" ;;
     esac

@@ -25689,6 +25689,505 @@
       "expect_fail": [
         "floor-red-main-fix-governance"
       ]
+    },
+    {
+      "name": "823-forge-ci-schedule-shape-dropped",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-ci-runs-schedule-argv",
+      "edits": [
+        {
+          "from": "if [ \"$3\" = \"--branch\" ]; then",
+          "to": "if false; then"
+        }
+      ],
+      "expect_fail": [
+        "forge-ci-runs-schedule-argv"
+      ]
+    },
+    {
+      "name": "823-gh-rerun-whole-run",
+      "target": "bin/forge-github.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-ci-rerun-argv",
+      "edits": [
+        {
+          "from": "exec gh run rerun \"$3\" --failed",
+          "to": "exec gh run rerun \"$3\""
+        }
+      ],
+      "expect_fail": [
+        "forge-ci-rerun-argv"
+      ]
+    },
+    {
+      "name": "823-forge-ci-branch-unchecked",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "valid_branch \"$4\" || usage_err \"ci runs:",
+          "to": "true || usage_err \"ci runs:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "823-forge-ci-branch-event-flag",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$5\" = \"--event\" ] && [ \"$6\"",
+          "to": "true && [ \"$6\""
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "823-forge-ci-branch-event-any",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$6\" = \"schedule\" ] || usage_err",
+          "to": "true || usage_err"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "823-forge-rerun-argc",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "[ \"$#\" -eq 3 ] || usage_err \"ci rerun",
+          "to": "[ \"$#\" -ge 3 ] || usage_err \"ci rerun"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "823-forge-rerun-number",
+      "target": "bin/forge.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "forge-reject-part6-ci-repo",
+      "edits": [
+        {
+          "from": "valid_number \"$3\" || usage_err \"ci rerun:",
+          "to": "true || usage_err \"ci rerun:"
+        }
+      ],
+      "expect_fail": [
+        "forge-reject-part6-ci-repo"
+      ]
+    },
+    {
+      "name": "823-gl-schedule-supported",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-schedule-not-supported",
+      "edits": [
+        {
+          "from": "unsupported \"ci runs --event schedule\"\n",
+          "to": ":\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-schedule-not-supported"
+      ]
+    },
+    {
+      "name": "823-gl-rerun-unnamed",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-schedule-not-supported",
+      "edits": [
+        {
+          "from": "[ \"$group $verb\" != \"ci rerun\" ] || unsupported \"ci rerun\"\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-schedule-not-supported"
+      ]
+    },
+    {
+      "name": "823-gl-unsupported-after-tools",
+      "target": "bin/forge-gitlab.sh",
+      "suite": "dev/planning-tests.sh",
+      "filter": "gl-ci-schedule-not-supported",
+      "edits": [
+        {
+          "from": "[ \"$group $verb\" != \"ci rerun\" ] || unsupported \"ci rerun\"\n",
+          "to": ""
+        },
+        {
+          "from": "command -v glab >/dev/null 2>&1 || fail \"glab (GitLab CLI) is not installed\"\n",
+          "to": "command -v glab >/dev/null 2>&1 || fail \"glab (GitLab CLI) is not installed\"\n[ \"$group $verb\" != \"ci rerun\" ] || unsupported \"ci rerun\"\n"
+        }
+      ],
+      "expect_fail": [
+        "gl-ci-schedule-not-supported"
+      ]
+    },
+    {
+      "name": "823-nightly-empty-unchecked",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-none",
+      "edits": [
+        {
+          "from": "if length == 0 then \"none\"",
+          "to": "if false then \"none\""
+        }
+      ],
+      "expect_fail": [
+        "nightly-none"
+      ]
+    },
+    {
+      "name": "823-nightly-no-cutoff",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-none",
+      "edits": [
+        {
+          "from": " and (.createdAt | fromdateiso8601) > now - 1209600",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "nightly-none"
+      ]
+    },
+    {
+      "name": "823-nightly-short-cutoff",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-none",
+      "edits": [
+        {
+          "from": "now - 1209600",
+          "to": "now - 86400"
+        }
+      ],
+      "expect_fail": [
+        "nightly-none"
+      ]
+    },
+    {
+      "name": "823-nightly-since-ignored",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-superseded",
+      "edits": [
+        {
+          "from": ".createdAt > \"<since>\" and ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "nightly-superseded"
+      ]
+    },
+    {
+      "name": "823-nightly-since-inclusive",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-superseded",
+      "edits": [
+        {
+          "from": ".createdAt > \"<since>\"",
+          "to": ".createdAt >= \"<since>\""
+        }
+      ],
+      "expect_fail": [
+        "nightly-superseded"
+      ]
+    },
+    {
+      "name": "823-nightly-previous-any-attempt",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-first-failure",
+      "edits": [
+        {
+          "from": " and .[1].attempt > 1)",
+          "to": ")"
+        }
+      ],
+      "expect_fail": [
+        "nightly-first-failure"
+      ]
+    },
+    {
+      "name": "823-nightly-previous-any-conclusion",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-first-failure",
+      "edits": [
+        {
+          "from": "(.[1].conclusion == \"failure\" and ",
+          "to": "("
+        }
+      ],
+      "expect_fail": [
+        "nightly-first-failure"
+      ]
+    },
+    {
+      "name": "823-nightly-rerun-forever",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-stays-red",
+      "edits": [
+        {
+          "from": ".[0].attempt > 1 or ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "nightly-stays-red"
+      ]
+    },
+    {
+      "name": "823-nightly-previous-ignored",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-next-night",
+      "edits": [
+        {
+          "from": " or (.[1].conclusion == \"failure\" and .[1].attempt > 1)",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "nightly-next-night"
+      ]
+    },
+    {
+      "name": "823-nightly-success-not-green",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-green",
+      "edits": [
+        {
+          "from": ".[0].conclusion == \"success\" or ",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "nightly-green"
+      ]
+    },
+    {
+      "name": "823-nightly-skipped-not-green",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-green",
+      "edits": [
+        {
+          "from": " or .[0].conclusion == \"skipped\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "nightly-green"
+      ]
+    },
+    {
+      "name": "823-nightly-neutral-not-green",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-green",
+      "edits": [
+        {
+          "from": " or .[0].conclusion == \"neutral\"",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
+        "nightly-green"
+      ]
+    },
+    {
+      "name": "823-nightly-tonight-kept",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-in-progress",
+      "edits": [
+        {
+          "from": "then .[1:] else . end",
+          "to": "then . else . end"
+        }
+      ],
+      "expect_fail": [
+        "nightly-in-progress"
+      ]
+    },
+    {
+      "name": "823-nightly-rerun-dropped",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-in-progress",
+      "edits": [
+        {
+          "from": " and .[0].attempt == 1 then",
+          "to": " then"
+        }
+      ],
+      "expect_fail": [
+        "nightly-in-progress"
+      ]
+    },
+    {
+      "name": "823-nightly-pending-lost",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-in-progress",
+      "edits": [
+        {
+          "from": "(if .[0].status != \"completed\" then \"pending\"",
+          "to": "(if false then \"pending\""
+        }
+      ],
+      "expect_fail": [
+        "nightly-in-progress"
+      ]
+    },
+    {
+      "name": "823-nightly-other-rerun",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-unknown",
+      "edits": [
+        {
+          "from": "elif .[0].conclusion != \"failure\" then \"unknown\"",
+          "to": "elif false then \"unknown\""
+        }
+      ],
+      "expect_fail": [
+        "nightly-unknown"
+      ]
+    },
+    {
+      "name": "823-nightly-completed-dropped",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-first-failure",
+      "edits": [
+        {
+          "from": "if .[0].status != \"completed\" and .[0].attempt == 1 then",
+          "to": "if .[0].attempt == 1 then"
+        }
+      ],
+      "expect_fail": [
+        "nightly-first-failure"
+      ]
+    },
+    {
+      "name": "823-nightly-empty-conclusion",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-in-progress",
+      "edits": [
+        {
+          "from": "\\(if .conclusion == \"\" then \"-\" else .conclusion end)",
+          "to": "\\(.conclusion)"
+        }
+      ],
+      "expect_fail": [
+        "nightly-in-progress"
+      ]
+    },
+    {
+      "name": "823-nightly-line-no-run-id",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-stays-red",
+      "edits": [
+        {
+          "from": "\\(.databaseId) \\(.attempt) ",
+          "to": "\\(.attempt) "
+        }
+      ],
+      "expect_fail": [
+        "nightly-stays-red"
+      ]
+    },
+    {
+      "name": "823-nightly-since-oldest",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-since",
+      "edits": [
+        {
+          "from": "max // \"0\"",
+          "to": "min // \"0\""
+        }
+      ],
+      "expect_fail": [
+        "nightly-since"
+      ]
+    },
+    {
+      "name": "823-nightly-since-null",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-since",
+      "edits": [
+        {
+          "from": "max // \"0\"",
+          "to": "max"
+        }
+      ],
+      "expect_fail": [
+        "nightly-since"
+      ]
+    },
+    {
+      "name": "823-nightly-since-open",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-since",
+      "edits": [
+        {
+          "from": "--state closed --label red-main --limit 100",
+          "to": "--state open --label red-main --limit 100"
+        }
+      ],
+      "expect_fail": [
+        "nightly-since"
+      ]
+    },
+    {
+      "name": "823-nightly-since-limit",
+      "target": "skills/issue-cycle/references/red-main.md",
+      "suite": "dev/planning-tests.sh",
+      "filter": "nightly-since",
+      "edits": [
+        {
+          "from": "--limit 100 --json closedAt",
+          "to": "--limit 20 --json closedAt"
+        }
+      ],
+      "expect_fail": [
+        "nightly-since"
+      ]
     }
   ]
 }

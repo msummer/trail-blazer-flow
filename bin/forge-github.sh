@@ -95,8 +95,10 @@
 #   change merge N METHOD --match-head-commit SHA
 #                                gh pr merge with those arguments
 #   ci runs --workflow W --commit SHA --event push --limit N --json F [--jq J]
+#   ci runs --workflow W --branch B --event schedule --limit N --json F [--jq J]
 #                                gh run list with those arguments
 #   ci run-log ID                gh run view ID --log-failed
+#   ci rerun ID                  gh run rerun ID --failed
 #
 # No error output is suppressed here: a caller that wants a quiet failure redirects it itself.
 set -euo pipefail
@@ -465,6 +467,9 @@ case "$group:$verb" in
     ;;
   ci:run-log)
     exec gh run view "$3" --log-failed
+    ;;
+  ci:rerun)
+    exec gh run rerun "$3" --failed
     ;;
   *)
     echo "forge-github.sh: unsupported verb '$group $verb' (run through forge.sh)" >&2

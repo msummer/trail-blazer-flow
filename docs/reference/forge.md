@@ -107,7 +107,10 @@ forge.sh change merge <number> --squash|--merge|--rebase --match-head-commit <sh
 forge.sh change ref <number>
 forge.sh ci runs --workflow <name> --commit <sha> --event push --limit <n> --json <fields>
                  [--jq <filter>]
+forge.sh ci runs --workflow <name> --branch <branch> --event schedule --limit <n> --json <fields>
+                 [--jq <filter>]
 forge.sh ci run-log <run-id>
+forge.sh ci rerun <run-id>
 forge.sh backend [--how]
 ```
 
@@ -162,8 +165,9 @@ the PATH (see "Own-directory resolution").
 | `change update-branch` | `<number>`: merges the base branch into the change's branch | stdout is not part of the contract. Refused for a change whose head is an integration branch (see "Exit codes") |
 | `change merge` | `<number>`, one of `--squash`, `--merge` or `--rebase`, then `--match-head-commit <sha>` | stdout is not part of the contract. Refused while a settings file denies merging (see "`change merge` and the settings check"), and for a change whose head is an integration branch (see "Exit codes"). The GitLab backend takes `--squash` only (exit 6 for the other two) |
 | `change ref` | `<number>` | how text on this host names that change: `#<number>` on GitHub, `!<number>` on GitLab. Answered by `forge.sh` itself, like `issue ref` |
-| `ci runs` | `--workflow <name> --commit <sha> --event push --limit <n> --json <fields>`, then optionally `--jq <filter>` (non-empty), in that order | JSON array of CI runs with the requested fields; with `--jq`, whatever the filter prints |
+| `ci runs` | `--workflow <name>`, then `--commit <sha> --event push` or `--branch <branch> --event schedule`, then `--limit <n> --json <fields>`, then optionally `--jq <filter>` (non-empty), in that order | JSON array of CI runs with the requested fields; with `--jq`, whatever the filter prints. The GitLab backend takes the `--commit` form only (exit 6 for the other) |
 | `ci run-log` | `<run-id>` | the log of that run's failed steps, text |
+| `ci rerun` | `<run-id>`: reruns that run's failed jobs and their dependencies. It does not check which workflow the run belongs to | stdout is not part of the contract. Not supported on GitLab (exit 6) |
 | `backend` | optionally `--how` | the chosen backend's name, one line; with `--how`, the name, a space and what chose it: `env` (`HARNESS_FORGE`), `section` (the `## Forge` section) or `origin` (the `origin` remote's host) |
 
 Argument rules, all checked by `forge.sh` before any backend runs:
@@ -182,7 +186,8 @@ Argument rules, all checked by `forge.sh` before any backend runs:
 - A milestone `<title>` is not empty, does not start with `-` and holds no control character; it is
   one argument, spaces and all.
 - A workflow `<name>` is 1 to 100 letters, digits, spaces and `. _ -` (the grammar of the
-  `## Post-merge CI` section) and does not start with `-`. `--event` takes `push` only.
+  `## Post-merge CI` section) and does not start with `-`. `--event` takes `push` with `--commit`
+  and `schedule` with `--branch`; the `--branch` value follows the `<branch>` rule below.
 - The repository `<name>` of `repo create` is a label-shaped name, an `<owner/name>` slug or, on
   GitLab only, the path of a project in a nested group (below). It does not start with `-`.
 - The `<sha>` of `--match-head-commit` and `--commit` is a full commit id: exactly 40 or 64
@@ -204,7 +209,7 @@ Argument rules, all checked by `forge.sh` before any backend runs:
   chosen backend is `gitlab`, `forge.sh` then refuses it after the backend choice, with the same
   message and exit 2 (so with no usable backend it is exit 3).
 - `<branch>`, wherever a verb takes one (`repo protection`, `snapshot branch`, `change view`,
-  `change edit` and `change checks` with `--branch`, `change create --head` and `--base`), is not
+  `change edit`, `change checks` and `ci runs` with `--branch`, `change create --head` and `--base`), is not
   empty, does not start with `-`, and holds no whitespace, control character, `~ ^ : ? * [` or
   backslash, no `..` and no `@{` (the version-control tool refuses every one of those in a branch
   name too). `repo protection` and `snapshot branch` put the branch into a request path, so they
@@ -256,7 +261,7 @@ parse rejects rather than a clean list. On failure the combined text goes to std
 | 2 | Usage error: an unaccepted shape (a reason on stderr, nothing on stdout, no backend run), a `--body-file` that is not a readable file or a bad `--host` value included. Also the status of a backend that refuses a verb it does not implement, and of the GitLab backend's refusal to post an approval text with `issue comment` |
 | 3 | No usable backend: a bad `HARNESS_FORGE` value, a malformed `## Forge` section, an unknown or absent `origin` host, or a backend that is not installed. One stderr message names the three ways to fix it (`HARNESS_FORGE`, the `## Forge` section of `CLAUDE.md`, the `origin` host). `--host` is answered here too when that backend is not installed |
 | 5 | From `forge.sh` itself, a refusal: `change merge` when the settings check refuses (no backend run), and `change update-branch` or `change merge` when the change's head is an `integration/*` branch (#761; the backend reads the head and writes nothing). One stderr line, nothing on stdout. The head is read only inside a repository that has some `refs/remotes/origin/integration/*` ref (or whose refs cannot be listed); a head that cannot be read exits 1, with a stderr line from `forge.sh` after any the backend printed, and writes nothing |
-| 6 | Not supported on this backend: the host has no counterpart the backend offers. One stderr line containing `is not supported on this backend`, nothing on stdout, no call. Only the GitLab backend exits it, for every `snapshot` verb, for `repo protection --rules` and for `change merge` with `--merge` or `--rebase` |
+| 6 | Not supported on this backend: the host has no counterpart the backend offers. One stderr line containing `is not supported on this backend`, nothing on stdout, no call. Only the GitLab backend exits it, for every `snapshot` verb, for `repo protection --rules`, for `change merge` with `--merge` or `--rebase`, for `ci runs --event schedule` and for `ci rerun` |
 | 127 | `auth check` only: the forge CLI is not installed (the backend says so on stderr). Every other verb leaves 127 to the backend's own status |
 | anything else | The backend's own status — for GitHub, `gh`'s (1, 2, 4 and 8 are all possible; `change checks` exits 8 while checks are pending); for GitLab, 1 for a failed or unreadable call, for a write whose label or milestone does not exist or whose answer does not show the change, for a branch with no merge request or no protection rule, for a detached `HEAD` where a branch is needed or a project with no default branch where one is needed, for a `change update-branch` whose merge request is closed, merged, from another project, from the default branch or not at the head on `origin`, that cannot read the project or its default branch, that meets a conflict or a failed git step, or whose push GitLab does not show, for a `change merge` whose merge request is not open, has another head or does not become mergeable, or that a failed or unreadable merge call leaves unmerged or unreadable, for a `repo create` that finds no git repository or an `origin` already, cannot confirm the host, the username or the namespace, gets no readable answer or another path or visibility back, or cannot set `origin`, for an `<owner/name>` that is not this directory's project, and for a failed or canceled check in `change checks --text` or `--watch`, for a `--watch --commit` whose commit GitLab does not show as the head, and 8 for a pending one in `--text`. A caller treats any non-zero status of a verb as a failure, except that 8 from `change checks` means pending, and uses `forge.sh backend` to tell a missing backend from an outage |
 
@@ -422,6 +427,7 @@ files beside it.
 | `change merge` | `gh pr merge <number> <method> --match-head-commit <sha>` |
 | `ci runs` | `gh run list` with the arguments as given |
 | `ci run-log` | `gh run view <run-id> --log-failed` |
+| `ci rerun` | `gh run rerun <run-id> --failed` |
 
 If `gh` rewords the no-checks message, a caller that opts a no-CI repository in holds every change:
 it fails closed, and loudly.
@@ -457,10 +463,11 @@ an empty list. `glab`'s stderr passes through, the body of a failed call is not 
 `GLAB_DEBUG_HTTP` is unset so no request header reaches a log. It needs `glab`, signed in to the
 project's host (`glab auth login`, or `GITLAB_TOKEN` with `GITLAB_HOST`), `jq`, and `git`.
 
-Every `snapshot` verb, `repo protection --rules` and `change merge` with `--merge` or `--rebase`
+Every `snapshot` verb, `repo protection --rules`, `change merge` with `--merge` or `--rebase`,
+`ci runs` with `--event schedule` and `ci rerun`
 exit 6 with one stderr line, `forge-gitlab.sh: '<what>' is not supported on this backend`: the
-tracker's snapshot is out of scope on GitLab, there are no rulesets, and a merge there lands as one
-commit. Any other verb it does not implement exits 2 with one stderr line,
+tracker's snapshot is out of scope on GitLab, there are no rulesets, a merge there lands as one
+commit, and this backend reads no scheduled pipeline and reruns none. Any other verb it does not implement exits 2 with one stderr line,
 `forge-gitlab.sh: '<group> <verb>' is not implemented for GitLab yet (#684)`. Neither makes a call.
 On this backend a failed or unreadable call exits 1,
 never 2; a missing `jq` or `glab` and a failing `--jq` filter exit 1 too.
@@ -1028,7 +1035,8 @@ change reads `none`.
 **CI runs.** A run is a pipeline; `ci runs` accepts `databaseId`, `status`, `conclusion` and `url`, and
 lists the push pipelines of exactly that commit, newest first, cut to `--limit` (`0` is refused).
 `--workflow` is validated as on GitHub and **not used as a filter**, because GitLab has no named
-workflows: every push pipeline of the commit is listed.
+workflows: every push pipeline of the commit is listed. The `--branch <branch> --event schedule`
+form and `ci rerun` exit 6.
 
 | Pipeline status | `status` | `conclusion` |
 |---|---|---|
@@ -1200,7 +1208,7 @@ run sheet is
 `Bash(forge.sh:*)`: the reads `issue list`, `issue view`, `issue authors`, `issue label-events`,
 `auth check`, `repo info`, `change list`, `change view`, `change checks`, `ci runs` and
 `ci run-log`, and the writes `issue create`, `issue comment`, `issue label-add`,
-`issue label-remove`, `issue block`, `change create`, `change edit` and `change update-branch`,
+`issue label-remove`, `issue block`, `change create`, `change edit`, `change update-branch` and `ci rerun`,
 each as `Bash(forge.sh <group> <verb>:*)`. An entry covers every shape of its verb. A backend takes
 no entry: only `forge.sh` runs it. The gate's `bin/` bijection (assertion 2.4) accepts either entry
 form, exempts `bin/forge-*.sh`, and fails a script that has both a blanket and per-verb entries.

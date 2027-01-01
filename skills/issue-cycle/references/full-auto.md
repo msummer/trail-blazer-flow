@@ -266,8 +266,8 @@ When step 3's merge pass is not active for this run, every merge step is skipped
 
 ## An in-scope red-main issue (#806)
 
-A `red-main` issue reports a failed push run on the default branch (`red-main.md`, next to this
-file). A full-auto run runs no start check from that file and files no such issue. It may still
+A `red-main` issue reports a failed push or scheduled run on the default branch (`red-main.md`, next
+to this file). A full-auto run runs no check from that file and files no such issue. It may still
 merge the fix for an in-scope one onto the red tip.
 
 This section applies only when the run's base is the default branch, and whatever the "Post-merge
@@ -366,8 +366,8 @@ state>`.
 
 **Limits.** Attribution and the watch's classification are prompt-enforced; nothing mechanical
 checks them. A rebase-method merge of more than one commit is never attributable, because
-`<oid>^1` is then another of the PR's own commits, not the last-green tip. A flaky CI red is not re-run (no forge verb
-re-runs a CI run), so the plan should surface it as BLOCKING. The fix issue's body is
+`<oid>^1` is then another of the PR's own commits, not the last-green tip. A flaky CI red is not re-run (a full-auto
+run never calls `forge.sh ci rerun`), so the plan should surface it as BLOCKING. The fix issue's body is
 model-authored, and only the hard floor and the PR gate stand between it and a merge.
 
 ## Passes skipped

@@ -55,6 +55,7 @@
       "Bash(forge.sh change update-branch:*)",
       "Bash(forge.sh ci runs:*)",
       "Bash(forge.sh ci run-log:*)",
+      "Bash(forge.sh ci rerun:*)",
       "Bash(git status:*)",
       "Bash(git fetch:*)",
       "Bash(git pull:*)",
