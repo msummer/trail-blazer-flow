@@ -866,8 +866,9 @@ fi
 # into that job's group instead of forming its own — a legitimate exception needs an explicit entry
 # here, not a silent gap. In the selfcheck group, every job that runs one of these steps must also
 # be named in the selfcheck job's one-line `needs: [...]`, or its script would not be part of the
-# check a pull request waits for; mutant-driver.sh's step is the one exemption, because it never
-# runs on a pull request. A parsed-job-count cross-check against the `runs-on:` line count keeps the
+# check a pull request waits for. The selfcheck-driver job may run mutant-driver.sh only, because
+# the selfcheck job accepts that job's skip on a push (#825), so any other script there would go
+# unchecked on pushes. A parsed-job-count cross-check against the `runs-on:` line count keeps the
 # job-key parser itself from passing vacuously (a re-indented `jobs:` block that yields zero parsed
 # jobs must still fail, not silently produce zero empty groups). Report all failure modes
 # separately, like 2.4 (closes #63).
@@ -945,18 +946,18 @@ else
   ungated=""
   while read -r tag job s; do
     [ "$tag" = "S" ] || continue
-    [ "$s" = "mutant-driver.sh" ] && continue
+    [ "$job" = "selfcheck-driver" ] && [ "$s" != "mutant-driver.sh" ] && { ungated="$ungated $s@$job"; continue; }
     grep -qxF -- "$job" <<<"$gate_needs" || ungated="$ungated $s@$job"
   done <<<"$wf9_pairs"
   if [ -z "$scripts_without_step" ] && [ -z "$steps_without_script" ] && [ -z "$uneven" ] && [ -z "$jobs_mismatch" ] && [ -z "$ungated" ]; then
-    ok "4.9 dev/*.sh <-> .github/workflows/selfcheck.yml run-step bijection holds, per job group, and each selfcheck-group step but the mutant driver's is in a job the selfcheck job needs"
+    ok "4.9 dev/*.sh <-> .github/workflows/selfcheck.yml run-step bijection holds, per job group, each selfcheck-group step is in a job the selfcheck job needs, and the selfcheck-driver job has no dev/*.sh step but mutant-driver.sh's"
   else
     msg="4.9 bijection broken:"
     [ -n "$scripts_without_step" ] && msg="$msg dev/ script(s) with no CI run step: $(printf '%s' "$scripts_without_step" | tr '\n' ' ');"
     [ -n "$steps_without_script" ] && msg="$msg CI run step(s) naming a nonexistent dev/ script: $(printf '%s' "$steps_without_script" | tr '\n' ' ');"
     [ -n "$uneven" ] && msg="$msg dev/ script(s) not run exactly once per job group (script@group(run-steps)):$uneven;"
     [ -n "$jobs_mismatch" ] && msg="$msg job parse mismatch: $jobs_mismatch;"
-    [ -n "$ungated" ] && msg="$msg dev/ script step(s) in a job the selfcheck job does not need (script@job):$ungated;"
+    [ -n "$ungated" ] && msg="$msg dev/ script step(s) in a job the selfcheck job does not need, or a script other than mutant-driver.sh in selfcheck-driver (script@job):$ungated;"
     bad "$msg"
   fi
 fi

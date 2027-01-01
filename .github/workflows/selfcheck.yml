@@ -24,11 +24,13 @@ permissions:
 jobs:
   selfcheck:
     # The gate (#728): the one check a branch rule asks for by name. The work runs in the five part
-    # jobs below; this job runs after them whatever their outcome, and passes only when every entry
-    # in `needs` succeeded, so a failed, cancelled or skipped part turns it red. Keep `needs:` on
-    # one line: dev/selfcheck.sh 4.9 reads it, and fails when a job that runs a dev/*.sh step for
-    # this check is not listed there (the mutant driver's own step excepted).
-    needs: [selfcheck-suites, selfcheck-suites-2, selfcheck-gate-tests, selfcheck-repeat, selfcheck-planning]
+    # jobs and the mutant driver job below; this job runs after them whatever their outcome, and
+    # passes only when every entry in `needs` succeeded, so a failed, cancelled or skipped job turns
+    # it red. The one exemption (#825): selfcheck-driver skipped on a push. It matches that job's
+    # `if:`, so the two must change together. Keep `needs:` on one line: dev/selfcheck.sh 4.9 reads
+    # it, and fails when a job that runs a dev/*.sh step for this check is not listed there, or when
+    # selfcheck-driver runs any script but the driver.
+    needs: [selfcheck-suites, selfcheck-suites-2, selfcheck-gate-tests, selfcheck-repeat, selfcheck-driver, selfcheck-planning]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -36,9 +38,10 @@ jobs:
       - name: every part succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS"
+          jq -e --arg event "$EVENT" 'length > 0 and all(to_entries[]; .value.result == "success" or (.key == "selfcheck-driver" and $event == "push" and .value.result == "skipped"))' <<<"$NEEDS"
 
   selfcheck-suites:
     # A part of selfcheck: with selfcheck-suites-2 below, every command of that check except the two
@@ -136,9 +139,10 @@ jobs:
     # which balances the shards by the costs in dev/mutants/group-costs.txt and can spread one slow
     # group over shards). Declared against selfcheck in dev/selfcheck.sh 4.9's
     # split_jobs, so together with the five part jobs it must still run every dev/*.sh exactly once.
-    # Post-merge, nightly and manual dispatch only — never a pull request, and not in selfcheck's
-    # `needs:`, so the required `selfcheck` check is unaffected.
-    if: github.event_name != 'pull_request'
+    # Pull request, nightly and manual dispatch — never a push (#825). It is in selfcheck's
+    # `needs:`, so the required `selfcheck` check waits for it; that job's verdict accepts this
+    # job's skip on a push, so a change to this `if:` needs the matching change there.
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     # Per-shard ceiling, per the headroom rule in selfcheck-suites above.
     # Basis: slowest shard 785 s (push run 53002438848, a full run on eight shards);
@@ -150,18 +154,19 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        # Full history (#464): the driver step below diffs github.event.before..HEAD to select
-        # which registry records a push can affect. A shallow checkout would make that diff fail
-        # against the missing base — safe, since the driver falls back to a full run, but this
-        # keeps that fallback for a genuinely unusable base only, not every push.
+        # Full history (#464): the driver step below diffs the pull request's base against HEAD to
+        # select which registry records the change can affect. A shallow checkout would make that
+        # diff fail against the missing base — safe, since the driver falls back to a full run, but
+        # this keeps that fallback for a genuinely unusable base only, not every pull request.
         with:
           fetch-depth: 0
       # The driver's suites spend most of their wall clock waiting, not computing, so it runs
-      # more jobs than the runner has cores. MUTANT_DRIVER_SINCE (#464) selects, on a push, only
-      # the registry records the pushed range can affect; schedule/dispatch runs pass it empty,
-      # so they apply no selection and a dispatch runs every record. A scheduled run also sets
-      # MUTANT_DRIVER_SKIP_SELF (#582), which skips the driver's own self-mutants: those run on
-      # any push that changes the driver, its self-test suite or its registry, and on dispatch.
+      # more jobs than the runner has cores. MUTANT_DRIVER_SINCE (#464) selects, on a pull
+      # request, only the registry records the change can affect; schedule/dispatch runs pass it
+      # empty, so they apply no selection and a dispatch runs every record. A scheduled run also
+      # sets MUTANT_DRIVER_SKIP_SELF (#582), which skips the driver's own self-mutants: those run
+      # on any pull request that changes the driver, its self-test suite or its registry, and on
+      # dispatch.
       # MUTANT_DRIVER_SHARD (#526) then takes this job's slice of whatever set that leaves. All
       # three are passed only through env:, never interpolated into shell text — and the step line
       # stays a bare `bash dev/mutant-driver.sh`, which is the shape 4.9 counts.
@@ -169,14 +174,14 @@ jobs:
         env:
           MUTANT_DRIVER_JOBS: 8
           MUTANT_DRIVER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-          MUTANT_DRIVER_SINCE: ${{ github.event_name == 'push' && github.event.before || '' }}
+          MUTANT_DRIVER_SINCE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
           MUTANT_DRIVER_SKIP_SELF: ${{ github.event_name == 'schedule' && '1' || '' }}
 
   selfcheck-macos-driver:
     # The mutant driver's own bash-3.2 run, split out of selfcheck-macos (#471) so it runs in
     # parallel with the macOS suite jobs instead of one runner absorbing both, and sharded eight
-    # ways (#526). Post-merge, selfcheck-driver already runs the driver (#464:
-    # only the records the pushed range can affect), so this job runs only on the weekly (Sunday)
+    # ways (#526). On a pull request, selfcheck-driver already runs the driver (#825, #464: only
+    # the records the change can affect), so this job runs only on the weekly (Sunday)
     # schedule entry and on manual dispatch (#581). Declared against its partner in
     # dev/selfcheck.sh 4.9's split_jobs, as are selfcheck-macos-gate-tests and
     # selfcheck-macos-planning, so together with those two and selfcheck-macos it must still run
@@ -203,8 +208,8 @@ jobs:
           /bin/bash --version | head -1
           bash --version | head -1 | grep -q 'version 3\.2' || {
             echo "PATH bash is not 3.2 — this job would not be testing the BSD/3.2 userland"; exit 1; }
-      # Weekly and manual dispatch only: selfcheck-driver already runs the driver after every
-      # merge and every night, and the registry's recorded sets are the same on both shells. Fewer
+      # Weekly and manual dispatch only: selfcheck-driver already runs the driver on every pull
+      # request and every night, and the registry's recorded sets are the same on both shells. Fewer
       # concurrent mutants than on ubuntu: the macOS runner has fewer cores, and an oversubscribed
       # one stretched the hook suite's timing cases past their budgets (#527). The weekly
       # scheduled run skips the driver's own self-mutants the same way selfcheck-driver's

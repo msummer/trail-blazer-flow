@@ -868,6 +868,37 @@
       ],
       "expect_fail": [
         "4.9-ungated-part",
+        "4.9-ungated-driver",
+        "4.9-ungated-move"
+      ]
+    },
+    {
+      "name": "825-sc-driver-exempt",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "4.9-ungated",
+      "edits": [
+        {
+          "from": "    [ \"$tag\" = \"S\" ] || continue\n",
+          "to": "    [ \"$tag\" = \"S\" ] || continue\n    [ \"$s\" = \"mutant-driver.sh\" ] && continue\n"
+        }
+      ],
+      "expect_fail": [
+        "4.9-ungated-driver"
+      ]
+    },
+    {
+      "name": "825-sc-driver-job-shared",
+      "target": "dev/selfcheck.sh",
+      "suite": "dev/selfcheck-tests.sh",
+      "filter": "4.9-ungated",
+      "edits": [
+        {
+          "from": "    [ \"$job\" = \"selfcheck-driver\" ] && [ \"$s\" != \"mutant-driver.sh\" ] && { ungated=\"$ungated $s@$job\"; continue; }\n",
+          "to": ""
+        }
+      ],
+      "expect_fail": [
         "4.9-ungated-move"
       ]
     }

@@ -891,12 +891,19 @@ p_4_9_cross_job_move() {
 }
 # mutant:728-sc-ungated-off — 4.9 no longer requires a selfcheck-group script step to be in a job
 # the selfcheck job needs.
+# mutant:825-sc-driver-exempt — 4.9 passes over mutant-driver.sh's step when it asks whether a
+# step's job is needed.
+# mutant:825-sc-driver-job-shared — 4.9 accepts a script other than mutant-driver.sh in
+# selfcheck-driver when the selfcheck job needs that job.
 # p_4_9_ungated_part — takes one part job out of the selfcheck job's needs: list, so that job's
 # script runs outside the required check while every group count still holds.
 p_4_9_ungated_part() { edit "$1/.github/workflows/selfcheck.yml" 's/^\(    needs: \[.*\), selfcheck-planning\]/\1]/'; }
+# p_4_9_ungated_driver — takes selfcheck-driver out of the selfcheck job's needs: list, so the
+# driver's own step runs outside the required check while every group count still holds.
+p_4_9_ungated_driver() { edit "$1/.github/workflows/selfcheck.yml" 's/^\(    needs: \[.*\) selfcheck-driver,/\1/'; }
 # p_4_9_ungated_move — moves the hook-tests.sh run step out of selfcheck-suites-2 into
-# selfcheck-driver, which folds into the same coverage group but is not in needs: and never runs on
-# a pull request. Every group count and the set bijection still hold.
+# selfcheck-driver, which folds into the same coverage group and is in needs:, but is skipped on a
+# push, so the script would not run there. Every group count and the set bijection still hold.
 p_4_9_ungated_move() {
   local f="$1/.github/workflows/selfcheck.yml"
   awk '
@@ -1258,7 +1265,8 @@ cases=(
   "4.9-cross-job-move|4.9|p_4_9_cross_job_move|move the doctor-tests.sh run step from selfcheck-suites into selfcheck-macos-driver: total count unchanged, per-group coverage broken"
   "4.9-job-extraction|4.9|p_4_9_job_extraction|re-indent every job key so the gate parses zero jobs under jobs: (runs-on cross-check)"
   "4.9-ungated-part|4.9|p_4_9_ungated_part|take selfcheck-planning out of the selfcheck job's needs: list, so its script runs outside the required check"
-  "4.9-ungated-move|4.9|p_4_9_ungated_move|move the hook-tests.sh run step into selfcheck-driver, which the selfcheck job does not need: per-group coverage unchanged"
+  "4.9-ungated-driver|4.9|p_4_9_ungated_driver|take selfcheck-driver out of the selfcheck job's needs: list, so the driver runs outside the required check"
+  "4.9-ungated-move|4.9|p_4_9_ungated_move|move the hook-tests.sh run step into selfcheck-driver, which a push skips: per-group coverage unchanged"
   "4.9-duplicate-in-group|4.9|p_4_9_duplicate_in_group|run dev/mutant-driver-tests.sh twice in the selfcheck-macos group (a second step inside selfcheck-macos-driver): every group still covers every script at least once"
   "4.11-local|4.11|p_4_11_local|reintroduce a raw sed of \"\$settings_local\" in bin/check-harness.sh"
   "4.11-comment||p_4_11_comment|control: an indented comment mentioning grep and quoting \"\$settings\" is not flagged"

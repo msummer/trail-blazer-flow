@@ -141,10 +141,9 @@
 # MUTANT_DRIVER_SINCE is set, and then only `git diff --no-renames --name-only` to list changed
 # paths.
 #
-# Run this locally before pushing any change to a registry "target", a registry "suite", or the
-# registry itself — see CLAUDE.md's Verification section for the CI placement (this script runs
-# post-merge/nightly/dispatch only, never per pull request; dev/mutant-driver-tests.sh runs per
-# PR).
+# A pull request's CI runs the records the change can affect. Locally, run the records a change
+# adds or edits, by name, and a red record by name to reproduce it. CLAUDE.md's Verification section
+# has the CI placement: this script runs on pull requests, nightly and on dispatch, never on a push.
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

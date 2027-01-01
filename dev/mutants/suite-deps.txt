@@ -17,8 +17,8 @@
 #     silently going dark).
 #
 # When a suite starts reading or executing another repo file, add a line here for it. Editing this
-# file itself claims nothing, so a change to it forces a full run on merge (dev/ is a watched
-# prefix, and no record or pattern here claims this file itself).
+# file itself claims nothing, so a change to it forces a full run on its pull request (dev/ is a
+# watched prefix, and no record or pattern here claims this file itself).
 
 # hook-tests.sh runs the five hooks/*.sh scripts directly against fixture stdin; it reads nothing else.
 dev/hook-tests.sh           hooks/*.sh
