@@ -106,6 +106,12 @@ EOF
 # STILL alive — re-snapshots and re-collects (a TERM-ignoring descendant may have spawned a further
 # child during the grace poll) before KILLing every pid still alive from either walk. If `ps` itself
 # fails, falls back to signalling ROOT alone.
+# mutant:830-hook-kill-slow-grace — the grace poll's 0.1s slice becomes one 7s sleep, so the KILL
+#   arrives late but still before the synthetic child's own end: the root still exits 137 and both
+#   pids still die, and only case_deadline_kill_tree's sleep budget catches it.
+# mutant:830-hook-kill-long-grace — the grace bound grows from 2s to 6s, still polled in 0.1s
+#   slices, so the loops either request at least case_deadline_kill_tree's whole sleep budget or
+#   outlast the synthetic child, and the root then exits 0. The case fails either way.
 kill_tree() {
   local root="$1" snapshot desc1 desc2 p deadline alive
   if ! snapshot="$(ps -A -o pid= -o ppid= 2>/dev/null)"; then
@@ -147,7 +153,7 @@ kill_tree() {
 # $deadline_overran set to true/false for the caller to branch on.
 # mutant:463-hook-deadline-no-kill — the `kill_tree "$pid"` call below becomes `:`: an overrun is
 #   still detected and the case still fails, but nothing is ever killed, so the reap that follows
-#   waits out case_deadline_kill_tree's own 15s child instead of returning in under 8s.
+#   waits out case_deadline_kill_tree's own 15s child and the root exits 0 instead of 137.
 deadline_overran=false
 deadline_rc=0
 wait_deadline() {
@@ -293,9 +299,16 @@ case_deadline_flood_tokens() {
 # case_deadline_kill_tree (#463) — pins the shared wait_deadline/kill_tree mechanism directly,
 # independent of any hook fixture: builds a synthetic TERM-ignoring process tree (a root script plus
 # one real "sleep 15" child), runs it through wait_deadline with a 2s deadline, and asserts the
-# overrun was detected, the case was failed and told why, the call returned quickly rather than
-# waiting out the child's own 15s lifetime, and both pids are actually dead afterwards — not merely
-# that the case's own bookkeeping says so.
+# overrun was detected, the case was failed and told why, the root was ended by SIGKILL (status 137,
+# so it was killed before its own end), the helpers asked for less than 8s of sleep in total, and
+# both pids are actually dead afterwards — not merely that the case's own bookkeeping says so.
+# The helpers' poll loops run on a simulated clock: a local SECONDS, which bash leaves at its
+# assigned value instead of advancing (the case depends on that), moved on only by a temporary
+# `sleep` function that adds up the sleep the helpers request. So a poll bound counts requested
+# sleep, not the time each pass takes, and a stalled host or a stepped clock does not change what
+# the loops request; slow passes or a stall fail the correct helpers only if they push the KILL
+# past the 15s child's own end. The `sleep` function exists only around the wait_deadline call; the
+# local SECONDS lasts until the case returns, and nothing after the call reads it.
 case_deadline_kill_tree() {
   local dir="$tmpbase/deadline-kill-tree" real_sleep script
   mkdir -p "$dir"
@@ -332,9 +345,20 @@ TREEEOF
 
   local saved_ok="$__ok" saved_why="$__why"
   __ok=1; __why=""
-  local t0=$SECONDS
+  # slept counts tenths of a second requested; any argument but 0.<digit> counts as the whole budget.
+  # SECONDS, local and set only from slept, is the clock wait_deadline and kill_tree read.
+  local slept=0 SECONDS=0
+  sleep() {
+    case "$1" in
+      0.[0-9]) slept=$((slept + ${1#0.})) ;;
+      *) slept=$((slept + 80)) ;;
+    esac
+    SECONDS=$((slept / 10))
+    "$real_sleep" "$@"
+  }
   wait_deadline "$root_pid" 2
-  local elapsed=$((SECONDS - t0)) sub_overran="$deadline_overran" sub_ok="$__ok" sub_why="$__why"
+  unset -f sleep
+  local sub_overran="$deadline_overran" sub_ok="$__ok" sub_why="$__why" sub_rc="$deadline_rc"
   __ok="$saved_ok"; __why="$saved_why"
 
   if [ "$sub_overran" != true ]; then
@@ -347,8 +371,11 @@ TREEEOF
     *"deadline"*) : ;;
     *) __ok=0; __why="${__why}wait_deadline's own __why did not name the deadline: '$sub_why'\n" ;;
   esac
-  if [ "$elapsed" -ge 8 ]; then
-    __ok=0; __why="${__why}wait_deadline took ${elapsed}s to return — should kill and return well under the child's own 15s lifetime\n"
+  if [ "$sub_rc" -ne 137 ]; then
+    __ok=0; __why="${__why}the root exited with status $sub_rc, not 137 — the tree was not ended by kill_tree's KILL\n"
+  fi
+  if [ "$slept" -ge 80 ]; then
+    __ok=0; __why="${__why}wait_deadline and kill_tree asked for $slept tenths of a second of sleep — the limit is under 80\n"
   fi
 
   local survive_waited=0 root_alive="" child_alive=""
@@ -9840,7 +9867,7 @@ case_pd_int_setup_command() {
 cases=(
   "status-rel|case_status_rel|allow: relative sibling path, status"
   "status-abs|case_status_abs|allow: absolute path, status"
-  "deadline-kill-tree|case_deadline_kill_tree|#463: wait_deadline/kill_tree's shared mechanism against a synthetic TERM-ignoring root+child tree -> overrun detected, case failed and told why, returns in under 8s (not the child's own 15s lifetime), both pids dead afterwards"
+  "deadline-kill-tree|case_deadline_kill_tree|#463: wait_deadline/kill_tree's shared mechanism against a synthetic TERM-ignoring root+child tree -> overrun detected, case failed and told why, root ended by kill_tree's KILL, under 8s of sleep requested, both pids dead afterwards"
   "deadline-site-budget|case_deadline_site_budget|#476: calibrated_site_budget's whole-second window, K-scaling and MAX clamp arithmetic -- no live clock"
   "deadline-flood-tokens|case_deadline_flood_tokens|#507: calibrated_flood_tokens' control scaling and MIN/MAX clamps -- no live clock"
   "deadline-calibrate|case_deadline_calibrate|#470: calibrated_deadline's floor/scale/round-up arithmetic and _ms_from_timeformat's shape parsing (leading-zero sub-second digits, comma decimal separator, unparseable input) -- plus a real sleep 0.3 through measure_ms, lower bound only"

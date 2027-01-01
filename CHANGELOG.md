@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #830 (CI fix): the hook suite's `deadline-kill-tree` case judges the kill by exit status and the
+  sleep the helpers ask for, not elapsed time, so a host stall of a few seconds no longer fails it.
+  No consumer step.
 - #823: with `on-red: issue`, a cycle reads the newest scheduled run of each declared workflow,
   reruns a first failure once and files a `red-main` issue for one that stays red (GitHub only).
   Consumer step: add `Bash(forge.sh ci rerun:*)`, re-run `setup-labels.sh`, on Codex `codex-setup.sh`.
