@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #817: `docs/proposals/` holds a written review of this repository's CI and test design, with the
+  CI failures it counts. Nothing in it is adopted and no test or workflow changes. No consumer step.
+
 ## v4.3.0
 
 Scratch copies stay inside the checkout: agents make them with `harness-scratch.sh copy` and never
