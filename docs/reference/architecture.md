@@ -79,9 +79,10 @@
 │   ├── lock-tests.sh             # fixture-based negative-test harness for bin/harness-lock.sh and bin/harness-scratch.sh (not run by the gate)
 │   ├── stop-tests.sh             # fixture-based negative-test harness for bin/harness-stop.sh (not run by the gate)
 │   ├── repeat-cases.sh           # runs the test cases a change adds or edits many times in parallel, the selfcheck-repeat job (#789) (not run by the gate)
-│   ├── repeat-cases-tests.sh     # fixture-based negative-test harness for dev/repeat-cases.sh and every suite's =<name> filter (not run by the gate)
+│   ├── repeat-cases-tests.sh     # fixture-based negative-test harness for dev/repeat-cases.sh, every suite's =<name> filter and the local suite log, dev/local/run-log.sh (not run by the gate)
 │   ├── mutant-driver.sh          # checked-in mutant driver: applies dev/mutants/*.json's recorded edits to a scratch copy and re-runs each record's suite (#359)
 │   ├── mutant-driver-tests.sh    # the driver's own negative-test harness, over synthetic targets/suites (not run by the gate)
+│   ├── local/                    # run-log.sh: sourced by the gate, its harnesses and the mutant driver to record each local run in a machine-local file; run directly, it summarizes that file (#826)
 │   ├── live/                     # checks against a real host, never run in CI: gitlab-read.sh, the opt-in suite for the GitLab verbs and probes (#720, #723), and gitlab-end-to-end.md, the run sheet for the two end-to-end runs (#726)
 │   └── mutants/                  # machine-readable mutant registries the driver reads — {name,target,suite,filter,edits,expect_fail} per record, plus suite-deps.txt, the change-based selection dependency map (#464), and group-costs.txt, the slow groups' costs that balance the shards (#768)
 ├── docs/

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# repeat-cases-tests.sh — fixture harness for dev/repeat-cases.sh (#789).
+# repeat-cases-tests.sh — fixture harness for dev/repeat-cases.sh (#789) and for the local suite log,
+# dev/local/run-log.sh (#826).
 #
 # Usage: bash dev/repeat-cases-tests.sh [name-filter] — same output contract as dev/stop-tests.sh:
 # one PASS/FAIL line per case, a `== summary: N pass, M fail ==` footer, exit 0 iff nothing failed;
@@ -13,13 +14,20 @@
 # synthetic suites are written with printf, so that this file's only line reading "cases=(" is its
 # own table. Where the time budget matters a stub `date` reads a clock that the fixture's cases
 # advance, so no verdict there depends on real time. The exact-* cases run the real suites of this
-# checkout, and real-select copies them into a fixture repo.
+# checkout, and real-select copies them into a fixture repo. The runlog-* cases run copies of
+# dev/local/run-log.sh beside synthetic suites, or real suites with one case each, over links to this
+# checkout where a suite has to be changed; each sets or unsets TBF_RUN_LOG and CI for the run it
+# checks, and where seconds are checked a stub `date` gives both readings.
 #
 # needle_required NAME NEEDLE (#262) — guards every needle-taking helper: an empty NEEDLE would
 # match everything, so it fails the case instead.
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+
+# The local suite log (#826): one line for this run.
+. "$root/dev/local/run-log.sh"
+runlog_start "$@"
 filter="${1:-}"
 # matches_filter NAME: "=<name>" selects exactly that case; anything else is a substring match.
 matches_filter() {
@@ -50,7 +58,7 @@ bash_bin="$(command -v bash)"
 
 pass=0; fail=0
 case_ok()  { echo "  PASS  $1 — $2"; pass=$((pass+1)); }
-case_bad() { echo "  FAIL  $1 — $2"; fail=$((fail+1)); }
+case_bad() { echo "  FAIL  $1 — $2"; fail=$((fail+1)); runlog_fail "$1"; }
 
 # why TEXT — fails the running case with TEXT as a reason.
 why() { __ok=0; __why="${__why}$1\n"; }
@@ -663,14 +671,16 @@ case_run_formula() {
   expect_line "== summary: 17 pass, 0 fail =="
 }
 
-# The case records what a run sees: the forge, inherited variables and whether stdin holds anything.
+# The case records what a run sees: the forge, inherited variables, whether stdin holds anything and
+# the suite log setting.
+# mutant:826-repeat-recorded — a run inherits the caller's TBF_RUN_LOG, so every repeat is recorded.
 case_run_environment() {
   local functions rows
   functions="$(printf '%s\n' \
     'case_env() {' \
     '  seen="$(compgen -e | grep -E "^REPEAT_CASES_|_TESTS_SHARD$" | tr "\n" " ")"' \
     '  input=empty; if read -r line; then input=data; fi' \
-    '  note "forge=${HARNESS_FORGE:-unset} seen=[$seen] stdin=$input"' \
+    '  note "forge=${HARNESS_FORGE:-unset} seen=[$seen] stdin=$input log=${TBF_RUN_LOG:-unset}"' \
     '}')"
   rows='  "env|case_env|records"'
   new_repo run-environment "$functions" "$rows"
@@ -679,11 +689,12 @@ case_run_environment() {
   set_runs=1
   set_since="$base"
   out="$(cd "$repo" && echo data | HARNESS_FORGE=gitlab PLANNING_TESTS_SHARD=1/2 DOCTOR_TESTS_SHARD=1/2 \
+    TBF_RUN_LOG="$repo.log" \
     REPEAT_CASES_SINCE="$set_since" REPEAT_CASES_RUNS=1 REPEAT_CASES_JOBS=2 REPEAT_CASES_BUDGET=600 \
     "$bash_bin" dev/repeat-cases.sh 2>"$repo.err")"
   rc=$?
   expect_rc 0
-  expect_log "forge=github seen=[] stdin=empty"
+  expect_log "forge=github seen=[] stdin=empty log=off"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -791,6 +802,439 @@ case_help() {
 }
 
 # ---------------------------------------------------------------------------------------------
+# The local suite log, dev/local/run-log.sh (#826). This suite's own run exports TBF_RUN_LOG=off, so
+# every run checked here sets or unsets TBF_RUN_LOG and CI itself.
+
+tab="$(printf '\t')"
+
+# phys DIR — DIR as the log writes a checkout path: with every symlink resolved.
+phys() { (cd "$1" && env pwd -P); }
+
+# logged_suite FILE BODY — a synthetic suite wired as the real ones are; BODY reports its cases.
+logged_suite() {
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'set -uo pipefail' \
+    'froot="$(cd "$(dirname "$0")/.." && pwd)"' \
+    '. "$froot/dev/local/run-log.sh"' \
+    'runlog_start "$@"' \
+    'pass=0; fail=0' \
+    'case_ok()  { echo "  PASS  $1 — $2"; pass=$((pass+1)); }' \
+    'case_bad() { echo "  FAIL  $1 — $2"; fail=$((fail+1)); runlog_fail "$1"; }' \
+    "$2" \
+    'echo' \
+    'echo "== summary: $pass pass, $fail fail =="' \
+    'runlog_end' \
+    '[ "$fail" -eq 0 ]' > "$1"
+}
+
+# logged_dir DIR [BODY] — DIR with this checkout's run-log.sh and a logged suite, dev/fix-tests.sh.
+logged_dir() {
+  mkdir -p "$1/dev/local"
+  cp "$root/dev/local/run-log.sh" "$1/dev/local/run-log.sh"
+  logged_suite "$1/dev/fix-tests.sh" "${2:-case_ok alpha d}"
+}
+
+# logged_repo NAME [BODY] — logged_dir committed in its own git repo. Sets $repo and $log.
+logged_repo() {
+  repo="$tmpbase/$1"
+  log="$tmpbase/$1.log"
+  stubdir=""
+  logged_dir "$repo" "${2:-}"
+  g init -q
+  g symbolic-ref HEAD refs/heads/main
+  commit
+}
+
+# env_run DIR LOG CI SCRIPT [ARGS...] — runs DIR's SCRIPT from DIR with TBF_RUN_LOG=LOG and CI=CI,
+# "-" leaving the variable unset. Stdout in $out, stderr in $err, exit status in $rc.
+env_run() {
+  local dir="$1" setting="$2" ci="$3" script="$4"
+  shift 4
+  out="$(
+    cd "$dir" || exit 99
+    unset TBF_RUN_LOG CI
+    [ "$setting" = - ] || export TBF_RUN_LOG="$setting"
+    [ "$ci" = - ] || export CI="$ci"
+    PATH="${stubdir:+$stubdir:}$PATH" "$bash_bin" "$script" "$@" 2>"$tmpbase/env-run.err"
+  )"
+  rc=$?
+  err="$(cat "$tmpbase/env-run.err")"
+}
+
+# logged_run DIR LOG CI [ARGS...] — env_run of DIR's dev/fix-tests.sh.
+logged_run() {
+  local dir="$1" setting="$2" ci="$3"
+  shift 3
+  env_run "$dir" "$setting" "$ci" dev/fix-tests.sh "$@"
+}
+
+# line_count FILE — its number of lines, 0 when there is no file.
+line_count() { if [ -f "$1" ]; then awk 'END { print NR }' "$1"; else echo 0; fi; }
+expect_lines() { [ "$(line_count "$1")" -eq "$2" ] || why "$1: expected $2 line(s), got $(line_count "$1")"; }
+# log_fields FILE NUMBERS — those tab-separated fields of the last line, joined by "|"; NUMBERS is an
+# awk list such as "3 4".
+log_fields() {
+  awk -F'\t' -v want="$2" 'END { n = split(want, w, " "); s = $(w[1]); for (i = 2; i <= n; i++) s = s "|" $(w[i]); print s }' "$1" 2>/dev/null
+}
+# expect_fields FILE NUMBERS TEXT — the last line's fields NUMBERS read TEXT.
+expect_fields() {
+  local got
+  got="$(log_fields "$1" "$2")"
+  [ "$got" = "$3" ] || why "$1 fields $2: expected '$3', got '$got'"
+}
+
+# stub_times START END — a `date` on PATH: the start reading is START with a fixed UTC time, the end
+# reading is END.
+stub_times() {
+  stubdir="$repo.stub"
+  mkdir -p "$stubdir"
+  printf '#!/bin/sh\ncase "$*" in *%%Y*) echo "%s 2027-01-01T00:00:00Z" ;; *) echo "%s" ;; esac\n' \
+    "$1" "$2" > "$stubdir/date"
+  chmod +x "$stubdir/date"
+}
+
+case_runlog_line() {
+  local want
+  logged_repo runlog-line 'case_ok alpha d
+case_ok beta d'
+  stub_times 1000 1042
+  logged_run "$repo" "$log" -
+  expect_rc 0
+  want="2027-01-01T00:00:00Z${tab}42${tab}dev/fix-tests.sh${tab}pass${tab}2${tab}0${tab}$(phys "$repo")${tab}-${tab}-"
+  [ "$(cat "$log")" = "$want" ] || why "line: expected '$want', got '$(cat "$log")'"
+  # A tab and a newline in an argument become spaces, so the line keeps its nine fields.
+  rm -f "$log"
+  logged_run "$repo" "$log" - alpha "x${tab}y
+z"
+  expect_lines "$log" 1
+  expect_fields "$log" 8 "alpha x y z"
+  [ "$(awk -F'\t' '{ print NF }' "$log")" = 9 ] || why "not nine fields: $(cat "$log")"
+  # An end reading that is not a number gives 0 seconds and ends nothing.
+  rm -f "$log"
+  stub_times 1000 soon
+  logged_run "$repo" "$log" -
+  expect_rc 0
+  [ -z "$err" ] || why "stderr: $err"
+  expect_fields "$log" "2 4" "0|pass"
+  # A run that ends before its footer leaves no line.
+  rm -f "$log"
+  logged_suite "$repo/dev/fix-tests.sh" 'case_ok alpha d
+exit 3'
+  logged_run "$repo" "$log" -
+  expect_rc 3
+  expect_lines "$log" 0
+  # A relative path is taken from where the run started, wherever the suite is when it ends.
+  logged_suite "$repo/dev/fix-tests.sh" 'case_ok alpha d
+cd /'
+  logged_run "$repo" rel/log.tsv -
+  expect_lines "$repo/rel/log.tsv" 1
+}
+
+# mutant:826-name-dropped — each failing name replaces the ones before it.
+case_runlog_names() {
+  logged_repo runlog-names 'case_bad bad-one d
+case_ok good d
+case_bad "bad two" d'
+  logged_run "$repo" "$log" -
+  expect_rc 1
+  expect_fields "$log" "4 5 6 9" "fail|1|2|bad-one bad_two"
+  # A recorded name fails the run even when the fail count is 0.
+  logged_repo runlog-names-uncounted 'case_ok alpha d
+runlog_fail harness-accounting'
+  logged_run "$repo" "$log" -
+  expect_fields "$log" "4 5 6 9" "fail|1|0|harness-accounting"
+}
+
+# mutant:826-exit-status — runlog_end ends the suite with status 0, so a failing run passes.
+case_runlog_same_output() {
+  local body off_out off_err off_rc n=0
+  for body in 'case_ok alpha d' 'case_bad beta d
+echo noise >&2'; do
+    n=$((n+1))
+    logged_repo "runlog-same-$n" "$body"
+    logged_run "$repo" off -
+    off_out="$out"; off_err="$err"; off_rc="$rc"
+    expect_lines "$log" 0
+    logged_run "$repo" "$log" -
+    expect_lines "$log" 1
+    [ "$out" = "$off_out" ] || why "stdout differs: '$off_out' / '$out'"
+    [ "$err" = "$off_err" ] || why "stderr differs: '$off_err' / '$err'"
+    [ "$rc" -eq "$off_rc" ] || why "status differs: $off_rc / $rc"
+  done
+}
+
+# mutant:826-write-fatal — a write that fails ends the suite with status 1.
+# mutant:826-write-noisy — the error of a failed write reaches stderr.
+case_runlog_unwritable() {
+  local body target off_out off_err off_rc line n=0
+  for body in 'case_ok alpha d' 'case_bad beta d'; do
+    n=$((n+1))
+    logged_repo "runlog-unwritable-$n" "$body"
+    mkdir "$repo/adir"
+    echo text > "$repo/afile"
+    logged_run "$repo" off -
+    off_out="$out"; off_err="$err"; off_rc="$rc"
+    for target in "$repo/adir" "$repo/afile/log.tsv"; do
+      logged_run "$repo" "$target" -
+      [ "$out" = "$off_out" ] || why "$target: stdout differs: '$out'"
+      [ "$err" = "$off_err" ] || why "$target: stderr differs: '$err'"
+      [ "$rc" -eq "$off_rc" ] || why "$target: status $rc, expected $off_rc"
+    done
+    [ "$(cat "$repo/afile")" = text ] || why "the file in the way was changed"
+  done
+  # A path that is not a regular file is left alone. The FIFO is held open for reading and writing,
+  # so a write to it would not block and would be read back ahead of the marker.
+  mkfifo "$repo/afifo"
+  exec 9<> "$repo/afifo"
+  logged_run "$repo" "$repo/afifo" -
+  echo marker >&9
+  IFS= read -r line <&9
+  exec 9>&-
+  [ "$line" = marker ] || why "the log was written to a FIFO: $line"
+}
+
+# mutant:826-nested-recorded — runlog_start leaves TBF_RUN_LOG as it found it, so a suite started by
+# a suite records too.
+case_runlog_nested() {
+  logged_repo runlog-nested 'bash "$froot/dev/inner-tests.sh" >/dev/null 2>&1
+case_ok outer d'
+  logged_suite "$repo/dev/inner-tests.sh" 'case_ok inner-one d
+case_ok inner-two d'
+  logged_run "$repo" "$log" -
+  expect_rc 0
+  expect_lines "$log" 1
+  expect_fields "$log" "3 5" "dev/fix-tests.sh|1"
+}
+
+case_runlog_find_checkout() {
+  logged_repo runlog-find-checkout
+  logged_run "$repo" - -
+  expect_rc 0
+  expect_lines "$repo/.git/trail-blazer/suite-runs.tsv" 1
+  expect_fields "$repo/.git/trail-blazer/suite-runs.tsv" 7 "$(phys "$repo")"
+  # An empty TBF_RUN_LOG is the same as none.
+  logged_run "$repo" "" -
+  expect_lines "$repo/.git/trail-blazer/suite-runs.tsv" 2
+}
+
+# mutant:826-worktree-lost — a .git file counts as no checkout, so a linked worktree records nothing.
+case_runlog_find_worktree() {
+  local main wt="$tmpbase/runlog-find-worktree.wt"
+  logged_repo runlog-find-worktree
+  main="$repo/.git/trail-blazer/suite-runs.tsv"
+  g worktree add -q -b side "$wt" || why "no worktree"
+  logged_run "$wt" - -
+  expect_rc 0
+  expect_lines "$main" 1
+  expect_fields "$main" 7 "$(phys "$wt")"
+  # A git variable of the caller's does not move the log.
+  mkdir -p "$tmpbase/runlog-elsewhere"
+  export GIT_COMMON_DIR="$tmpbase/runlog-elsewhere"
+  logged_run "$wt" - -
+  unset GIT_COMMON_DIR
+  expect_lines "$main" 2
+}
+
+# scratch_root DIR GITDIR — a folder marked as harness-scratch.sh marks its roots.
+scratch_root() {
+  mkdir -p "$1"
+  printf '%s\n' 'trail-blazer-flow scratch root v1' 'run-id=fixture' "path=$1" "git-dir=$2" > "$1/.tbf-scratch-root"
+}
+
+# mutant:826-scratch-lost — the scratch root's marker is not read, so a copy records nothing.
+case_runlog_find_scratch() {
+  local main scratch="$tmpbase/tbf-scratch-run-fixture.abc123" linked="$tmpbase/tbf-scratch-run-fixture.def456"
+  logged_repo runlog-find-scratch
+  main="$repo/.git/trail-blazer/suite-runs.tsv"
+  scratch_root "$scratch" "$(phys "$repo")/.git"
+  logged_dir "$scratch/implementer-1/repo"
+  logged_run "$scratch/implementer-1/repo" - -
+  expect_rc 0
+  expect_lines "$main" 1
+  expect_fields "$main" 7 "$(phys "$scratch/implementer-1/repo")"
+  # A marker that is a symlink is not followed.
+  mkdir -p "$linked"
+  ln -s "$scratch/.tbf-scratch-root" "$linked/.tbf-scratch-root"
+  logged_dir "$linked/implementer-1/repo"
+  logged_run "$linked/implementer-1/repo" - -
+  expect_rc 0
+  expect_lines "$main" 1
+}
+
+# mutant:826-any-copy — a folder with no .git of its own asks git, which finds the repository around
+# it.
+case_runlog_find_none() {
+  local found
+  logged_repo runlog-find-none
+  logged_dir "$repo/sub/copy"
+  logged_run "$repo/sub/copy" - -
+  expect_rc 0
+  [ -z "$err" ] || why "stderr: $err"
+  found="$(find "$repo" -name suite-runs.tsv)"
+  [ -z "$found" ] || why "a log was written: $found"
+}
+
+# mutant:826-ci-recorded — CI no longer turns recording off.
+case_runlog_ci() {
+  local main
+  logged_repo runlog-ci
+  main="$repo/.git/trail-blazer/suite-runs.tsv"
+  logged_run "$repo" - true
+  expect_rc 0
+  expect_lines "$main" 0
+  logged_run "$repo" "$log" true
+  expect_lines "$log" 1
+  logged_run "$repo" off -
+  expect_lines "$main" 0
+  [ ! -e "$repo/off" ] || why "off was taken for a file name"
+}
+
+# link_farm DIR — DIR as this checkout looks: a symlink to every top-level entry but .git and dev,
+# and to every entry of dev/.
+link_farm() {
+  local dir="$1" e
+  mkdir -p "$dir/dev"
+  for e in "$root"/* "$root"/.[!.]*; do
+    [ -e "$e" ] || continue
+    case "${e##*/}" in .git|dev) continue ;; esac
+    ln -s "$e" "$dir/${e##*/}"
+  done
+  for e in "$root"/dev/*; do ln -s "$e" "$dir/dev/${e##*/}"; done
+}
+
+# farm_suite DIR SUITE FROM TO — replaces DIR's link to SUITE with a copy in which the lines that
+# hold FROM hold TO instead. The link goes first, so that no write reaches this checkout.
+farm_suite() {
+  rm "$1/dev/$2" && FROM="$3" TO="$4" awk '
+    (at = index($0, ENVIRON["FROM"])) {
+      $0 = substr($0, 1, at - 1) ENVIRON["TO"] substr($0, at + length(ENVIRON["FROM"])); n++
+    }
+    { print }
+    END { exit n ? 0 : 1 }' "$root/dev/$2" > "$1/dev/$2" || why "farm_suite: '$3' not replaced in $2"
+}
+
+case_runlog_plain_names() {
+  local pair suite name farm="$tmpbase/runlog-farm" log="$tmpbase/runlog-plain.log"
+  stubdir=""
+  link_farm "$farm"
+  for pair in \
+    'hook-tests.sh status-abs case_status_abs' \
+    'cleanup-tests.sh empty-needle-guard case_empty_needle_guard' \
+    'planning-tests.sh empty-needle-guard case_empty_needle_guard' \
+    'lock-tests.sh empty-needle-guard case_empty_needle_guard' \
+    'stop-tests.sh help case_help' \
+    'mutant-driver-tests.sh empty-needle-guard case_empty_needle_guard' \
+    'repeat-cases-tests.sh empty-needle-guard case_empty_needle_guard'
+  do
+    # shellcheck disable=SC2086
+    set -- $pair
+    suite="$1"; name="$2"
+    farm_suite "$farm" "$suite" "$3()" "$3_gone()"
+    rm -f "$log"
+    env_run "$farm" "$log" - "dev/$suite" "=$name"
+    expect_rc 1
+    expect_lines "$log" 1
+    expect_fields "$log" "3 4 5 6 9" "dev/$suite|fail|0|1|$name"
+  done
+}
+
+# mutant:826-pool-name — doctor-tests does not record a pooled case's name, which its own case_bad
+# sees only in the child.
+case_runlog_pool_names() {
+  local fault farm="$tmpbase/runlog-pool-farm" log="$tmpbase/runlog-pool.log"
+  stubdir=""
+  for fault in fail die; do
+    rm -f "$log"
+    export DOCTOR_TESTS_FAULT="$fault:empty-needle-guard"
+    env_run "$root" "$log" - dev/doctor-tests.sh =empty-needle-guard
+    unset DOCTOR_TESTS_FAULT
+    expect_rc 1
+    expect_fields "$log" "3 4 5 6 9" "dev/doctor-tests.sh|fail|0|1|empty-needle-guard"
+  done
+  export SELFCHECK_TESTS_FAULT="die:1.1-hooks"
+  rm -f "$log"
+  env_run "$root" "$log" - dev/selfcheck-tests.sh =1.1-hooks
+  expect_fields "$log" "3 4 5 6 9" "dev/selfcheck-tests.sh|fail|0|1|1.1-hooks"
+  # With the accounting check turned round it reports a sound run, and that name is recorded too.
+  link_farm "$farm"
+  farm_suite "$farm" selfcheck-tests.sh '-ne "$selected"' '-eq "$selected"'
+  farm_suite "$farm" doctor-tests.sh '-ne "$matched" ]; then' '-eq "$matched" ]; then'
+  rm -f "$log"
+  env_run "$farm" "$log" - dev/selfcheck-tests.sh =1.1-hooks
+  expect_fields "$log" 9 "1.1-hooks harness-accounting"
+  unset SELFCHECK_TESTS_FAULT
+  rm -f "$log"
+  env_run "$farm" "$log" - dev/doctor-tests.sh =empty-needle-guard
+  expect_fields "$log" "4 5 6 9" "fail|1|0|harness-accounting"
+}
+
+case_runlog_gate() {
+  local farm="$tmpbase/runlog-gate-farm" log="$tmpbase/runlog-gate.log" ids
+  stubdir=""
+  link_farm "$farm"
+  rm "$farm/README.md" && : > "$farm/README.md"
+  env_run "$root" "$log" - dev/selfcheck.sh "$farm"
+  expect_rc 1
+  ids="$(sed -n 's/^  FAIL  \([^ ]*\).*/\1/p' <<<"$out" | tr '\n' ' ')"
+  [ -n "$ids" ] || why "the gate failed nothing"
+  expect_lines "$log" 1
+  expect_fields "$log" "3 4 8 9" "dev/selfcheck.sh|fail|$farm|${ids% }"
+}
+
+# mutant:826-summary-copies — a failure in a scratch copy is not counted apart.
+case_runlog_summary() {
+  local copy=/tmp/tbf-scratch-run-1.abc123/a/repo want
+  logged_repo runlog-summary
+  {
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+      2027-01-01T10:00:00Z 5 dev/lock-tests.sh pass 3 0 /w/repo - - \
+      2027-01-02T10:00:00Z 7 dev/hook-tests.sh fail 1 2 /w/repo - 'zeta alpha' \
+      2027-01-01T09:00:00Z 4 dev/hook-tests.sh fail 2 1 "$copy" =x zeta
+    echo 'not a line'
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+      2027-01-03T10:00:00Z 1 dev/lock-tests.sh pass 3 0 "$copy" - - \
+      2027-01-01T11:00:00Z 2 dev/hook-tests.sh fail 0 11 /w/repo - 'Beta t t t t t t t t t t'
+  } > "$log"
+  want="== suite runs: 5 from 2027-01-01T09:00:00Z to 2027-01-03T10:00:00Z, $log ==
+dev/hook-tests.sh runs=3 failed=3 in-copies=1 seconds=13
+    10 t
+    2 zeta
+    1 Beta
+    1 alpha
+dev/lock-tests.sh runs=2 failed=0 in-copies=0 seconds=6
+unreadable lines: 1"
+  env_run "$repo" "$log" true dev/local/run-log.sh
+  expect_rc 0
+  expect_stdout "$want"
+  # With TBF_RUN_LOG unset it reads the checkout's own log, CI set or not; off means the same here.
+  mkdir -p "$repo/.git/trail-blazer"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    2027-01-01T10:00:00Z 5 dev/lock-tests.sh pass 3 0 /w/repo - - > "$repo/.git/trail-blazer/suite-runs.tsv"
+  want="== suite runs: 1 from 2027-01-01T10:00:00Z to 2027-01-01T10:00:00Z, $(phys "$repo")/.git/trail-blazer/suite-runs.tsv ==
+dev/lock-tests.sh runs=1 failed=0 in-copies=0 seconds=5"
+  env_run "$repo" - true dev/local/run-log.sh
+  expect_stdout "$want"
+  env_run "$repo" off - dev/local/run-log.sh
+  expect_stdout "$want"
+  env_run "$repo" "$repo/none.tsv" - dev/local/run-log.sh
+  expect_rc 0
+  expect_stdout "no suite runs recorded in $repo/none.tsv"
+  env_run "$repo" "$log" - dev/local/run-log.sh --bogus
+  expect_rc 2
+  expect_err "usage: bash dev/local/run-log.sh"
+  [ -z "$out" ] || why "--bogus: stdout: $out"
+  env_run "$repo" "$log" - dev/local/run-log.sh --help
+  expect_rc 0
+  expect_out "usage: bash dev/local/run-log.sh"
+  logged_dir "$tmpbase/runlog-summary-bare"
+  env_run "$tmpbase/runlog-summary-bare" - - dev/local/run-log.sh
+  expect_rc 1
+  expect_err "no suite log location"
+  [ -z "$out" ] || why "no location: stdout: $out"
+}
+
+# ---------------------------------------------------------------------------------------------
 # This file's own helpers.
 
 case_empty_needle_guard() {
@@ -810,13 +1254,17 @@ case_empty_needle_guard() {
 
 # ---------------------------------------------------------------------------------------------
 # The exact-name filter of the real suites.
+# mutant:826-stop-unwired — stop-tests never ends its log entry, so its run leaves no line.
 
 # exact_case SUITE NAME — "=NAME" runs that case alone, "=" with NAME's last character dropped
-# matches nothing, and the dropped form without "=" still runs it.
+# matches nothing, and the dropped form without "=" still runs it. The first run also records one
+# line in the local suite log, which shows that SUITE is wired to it.
 exact_case() {
-  local suite_name="$1" want="$2" short="${2%?}" got lines
-  got="$(HARNESS_FORGE=github "$bash_bin" "$root/dev/$suite_name" "=$want" 2>&1)"
+  local suite_name="$1" want="$2" short="${2%?}" got lines log="$tmpbase/exact-$1.log"
+  got="$(TBF_RUN_LOG="$log" HARNESS_FORGE=github "$bash_bin" "$root/dev/$suite_name" "=$want" 2>&1)"
   rc=$?
+  expect_lines "$log" 1
+  expect_fields "$log" "3 4 5 6 8 9" "dev/$suite_name|pass|1|0|=$want|-"
   [ "$rc" -eq 0 ] || why "$suite_name =$want: exit $rc"
   lines="$(grep -cE '^  (PASS|FAIL)  ' <<<"$got")"
   [ "$lines" -eq 1 ] || why "$suite_name =$want: $lines case lines"
@@ -882,6 +1330,20 @@ cases=(
   "refuse-table|case_refuse_table|a changed suite that cannot be parsed exits 2 with nothing run"
   "refuse-args|case_refuse_args|a bad flag or number exits 2 with usage on stderr"
   "help|case_help|-h and --help print the usage"
+  "runlog-line|case_runlog_line|a run appends one line of nine fields, with the seconds between two date readings"
+  "runlog-names|case_runlog_names|every failing name is on the line, in order"
+  "runlog-same-output|case_runlog_same_output|recording changes neither stdout, stderr nor the exit status"
+  "runlog-unwritable|case_runlog_unwritable|a log that cannot be written changes nothing and prints nothing"
+  "runlog-nested|case_runlog_nested|only the outermost run records"
+  "runlog-find-checkout|case_runlog_find_checkout|with no TBF_RUN_LOG the line goes into the checkout's git common dir"
+  "runlog-find-worktree|case_runlog_find_worktree|a linked worktree records in the main checkout's git common dir"
+  "runlog-find-scratch|case_runlog_find_scratch|a scratch copy records in the git common dir its root's marker names"
+  "runlog-find-none|case_runlog_find_none|a copy with no .git and no marker records nothing, even inside a repository"
+  "runlog-ci|case_runlog_ci|CI and TBF_RUN_LOG=off record nothing; an explicit path records under CI"
+  "runlog-plain-names|case_runlog_plain_names|each unpooled suite records the name of a failing case"
+  "runlog-pool-names|case_runlog_pool_names|the pooled suites record a failed case, a dead one and harness-accounting"
+  "runlog-gate|case_runlog_gate|the gate records the ids of its failing assertions"
+  "runlog-summary|case_runlog_summary|the summary counts runs, failures, copy failures and failed cases per command"
   "empty-needle-guard|case_empty_needle_guard|every needle-taking helper refuses an empty needle"
   "exact-selfcheck|case_exact_selfcheck|selfcheck-tests runs exactly the case or self-test written =<name>"
   "exact-doctor|case_exact_doctor|doctor-tests runs exactly the case or self-test written =<name>"
@@ -928,6 +1390,7 @@ fi
 
 echo
 echo "== summary: $pass pass, $fail fail =="
+runlog_end
 if [ "$fail" -gt 0 ]; then
   exit 1
 fi

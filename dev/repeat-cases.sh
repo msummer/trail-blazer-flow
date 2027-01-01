@@ -28,8 +28,9 @@
 # they are never found from a diff; --case repeats one by name.
 #
 # Running: the runs are queued round-robin (run 1 of every case, then run 2), so a budget cut is
-# spread over the cases. Each run is `bash <suite> "=<name>"` with HARNESS_FORGE=github, stdin from
-# /dev/null and no REPEAT_CASES_* or *_TESTS_SHARD variable. A run passes only when the suite
+# spread over the cases. Each run is `bash <suite> "=<name>"` with HARNESS_FORGE=github and
+# TBF_RUN_LOG=off (no line in the local suite log, dev/local/run-log.sh), stdin from /dev/null and
+# no REPEAT_CASES_* or *_TESTS_SHARD variable. A run passes only when the suite
 # exits 0 and prints its "  PASS  <name> — " line; a run that leaves no result failed. A case that
 # no run started for is reported SKIP and fails nothing.
 #
@@ -56,7 +57,7 @@ run_one() {
     case "$var" in REPEAT_CASES_*|*_TESTS_SHARD) unset "$var" ;; esac
   done
   out="$work/out.$i.$run"
-  HARNESS_FORGE=github "$BASH" "$root/$suite" "=$name" </dev/null >"$out" 2>&1
+  HARNESS_FORGE=github TBF_RUN_LOG=off "$BASH" "$root/$suite" "=$name" </dev/null >"$out" 2>&1
   rc=$?
   if [ "$rc" -eq 0 ] && awk -v want="  PASS  $name — " 'index($0, want) == 1 { found = 1 } END { exit !found }' "$out"; then
     rm -f "$out"

@@ -76,7 +76,8 @@
 # dev/stop-tests.sh also do
 # (the consumer doctor bin/check-harness.sh also seeds .claude/LESSONS.md when absent). Every one
 # of them writes only under its own single `mktemp -d` root, removed via a trap on EXIT; nothing
-# outside that root is ever touched — the per-case result files above are no exception: $resdir is
+# outside that root is ever touched, apart from the run's line in the local suite log
+# (dev/local/run-log.sh) — the per-case result files above are no exception: $resdir is
 # a subdirectory of that same one root. By
 # convention (CLAUDE.md), no perturbation helper here uses `sed -i` either — plain `sed` writing
 # to a sibling temp file, same idiom as the rest of this repo.
@@ -94,6 +95,10 @@
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+
+# The local suite log (#826): one line for this run.
+. "$root/dev/local/run-log.sh"
+runlog_start "$@"
 
 # detect_jobs — the default worker count when neither -j/--serial nor SELFCHECK_TESTS_JOBS is
 # given. Tries, in order, `sysctl -n hw.ncpu`, `nproc`, `getconf _NPROCESSORS_ONLN`, each
@@ -233,7 +238,7 @@ echo "== selfcheck-tests: $jobs jobs =="
 
 pass=0; fail=0
 case_ok()  { echo "  PASS  $1 — $2"; pass=$((pass+1)); }
-case_bad() { echo "  FAIL  $1 — $2"; fail=$((fail+1)); }
+case_bad() { echo "  FAIL  $1 — $2"; fail=$((fail+1)); runlog_fail "$1"; }
 
 # ---------------------------------------------------------------------------------------------
 # Portable helpers. No sed -i anywhere (see header note above).
@@ -1620,6 +1625,7 @@ collect_case() {
   v="$(cat "$resdir/$idx.verdict" 2>/dev/null)"
   out="$(cat "$resdir/$idx.out" 2>/dev/null)"
   err="$(cat "$resdir/$idx.err" 2>/dev/null)"
+  [ "$v" = pass ] || runlog_fail "${job_name[$idx]}"
   case "$v" in
     pass)
       pass=$((pass+1))
@@ -1865,12 +1871,14 @@ fi
 accounting_bad=0
 if [ "$((pass+fail))" -ne "$selected" ]; then
   echo "  FAIL  harness-accounting — pass ($pass) + fail ($fail) = $((pass+fail)), expected $selected selected work items; a case vanished from the totals"
+  runlog_fail harness-accounting
   accounting_bad=1
 fi
 
 echo
 [ -z "$shard_n" ] || echo "== selfcheck-tests: shard $shard_i/$shard_n: $selected of $matched cases =="
 echo "== summary: $pass pass, $fail fail =="
+runlog_end
 if [ "$fail" -gt 0 ] || [ "$accounting_bad" -eq 1 ]; then
   exit 1
 fi

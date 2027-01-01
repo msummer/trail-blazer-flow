@@ -21,6 +21,9 @@ CLAUDE.md's "Release ritual" and README's "Releasing a new version").
 
 ## Unreleased
 
+- #826: in this repository, each local run of the gate, a `dev/*-tests.sh` harness or the mutant
+  driver is recorded in a machine-local log under the git common dir, and
+  `bash dev/local/run-log.sh` summarizes it. No consumer step.
 - #825: this repository's CI runs the change-selected mutant driver on pull requests and no longer on
   pushes to `main`, and the required `selfcheck` check waits for it. No consumer step.
 - #824: this repository's `CLAUDE.md` selects the suites to run locally from what a change touches,
